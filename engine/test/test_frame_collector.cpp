@@ -945,6 +945,78 @@ int main()
         std::fprintf(stderr, "[TEST:FrameCollector] Test 6: PASSED\n");
     }
 
+    // ── Test 7: cue-driven snapshot resolution at render tick ────────────────
+    // Proves collectRequests resolves the grid arrangement by ABSOLUTE PROJECT
+    // TICK: before the first cue it composites the Base snapshot; at a tick inside
+    // a cue's range it composites the CUED snapshot — while the editing read
+    // (getGridLayout) stays on the active snapshot. Editing state and render
+    // state can therefore differ, which is the whole point of this phase.
+    {
+        std::fprintf(stderr, "\n[TEST:FrameCollector] --- Test 7: cue-driven snapshot at render tick ---\n");
+
+        const int    sampleRate = 48000;
+        const double bpm        = 140.0;
+        Timeline tl(bpm, static_cast<double>(sampleRate));
+
+        SourceMedia s; s.filePath = "cue.mp4"; s.hasVideo = true; s.fps = 30.0;
+        s.duration = 60.0; s.totalFrames = 1800; s.width = 1920; s.height = 1080;
+        int sid = tl.addSource(s);
+
+        TrackInfo a; a.type = TrackInfo::Type::Pattern; int tA = tl.addTrack(a);
+        TrackInfo b; b.type = TrackInfo::Type::Pattern; int tB = tl.addTrack(b);
+
+        const int FCOL = kGridSubUnitsPerColumn;
+        const int FROW = kGridSubUnitsPerRow;
+
+        // Base snapshot: one grid cell showing track A.
+        GridLayout base; base.columns = 1; base.rows = 1;
+        base.slots.push_back({tA, 0, 0, FCOL, FROW, 1.0f, 0});
+        tl.setGridLayout(base);
+        const std::string baseId = tl.getActiveSnapshotId();
+
+        // Alt snapshot: the same cell, but showing track B instead.
+        const std::string altId = tl.createGridSnapshot(/*cloneActive=*/false, "Alt");
+        GridLayout alt; alt.columns = 1; alt.rows = 1;
+        alt.slots.push_back({tB, 0, 0, FCOL, FROW, 1.0f, 0});
+        tl.setGridLayout(alt);
+
+        // Editing returns to Base; a cue at beat 4 switches the RENDER to Alt.
+        tl.setActiveGridSnapshot(baseId);
+        tl.addGridCue(TickTime::fromBeats(4.0), altId);
+
+        // Editing read is unaffected — still the active (Base) arrangement.
+        assert(tl.getGridLayout().slots.size() == 1);
+        assert(tl.getGridLayout().slots[0].trackId == tA);
+
+        // Both tracks stay active across the whole tested range.
+        std::vector<VideoEvent> evs = {
+            makeEvent(tA, sid, 0.0, 8.0, 0.0, 1.0f, 0),
+            makeEvent(tB, sid, 0.0, 8.0, 0.0, 1.0f, 0),
+        };
+
+        FrameCollector collector;
+        AVRational fps = {30, 1};
+
+        // Before the cue (beat 0): Base snapshot → grid cell for A, none for B.
+        auto before = collector.collectRequests(0, tl, sampleRate, fps, evs);
+        assert(findGridRequestForTrack(before, tA) != nullptr);
+        assert(findGridRequestForTrack(before, tB) == nullptr);
+
+        // Inside the cue's range (beat 5 > beat 4): Alt snapshot → cell for B,
+        // none for A. Shift the sampled project tick via projectStartSample.
+        const int64_t insideStart = TickTime::fromBeats(5.0).toSamples(bpm, sampleRate);
+        auto inside = collector.collectRequests(0, tl, sampleRate, fps, evs,
+                                                /*allowProxy=*/true,
+                                                /*projectStartSample=*/insideStart);
+        assert(findGridRequestForTrack(inside, tB) != nullptr);
+        assert(findGridRequestForTrack(inside, tA) == nullptr);
+
+        // Divergence proven: render (Alt / track B) differs from edit (Base / track A).
+        assert(tl.getGridLayout().slots[0].trackId == tA);
+
+        std::fprintf(stderr, "[TEST:FrameCollector] Test 7: PASSED\n");
+    }
+
     std::fprintf(stderr, "\n[TEST:FrameCollector] ALL TESTS PASSED\n");
     return 0;
 }

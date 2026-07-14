@@ -28,6 +28,30 @@ process.env.PATH = dllDir + ';' + process.env.PATH;
 
 const { METHODS, validateManifest } = require(path.resolve(__dirname, '../ui/rpc-manifest.js'));
 
+// Grid RPCs still follow the established hand-registered bridge path rather
+// than the generated manifest because their Electron registration is grouped in
+// electron-main/grid-layout.js. Keep the contract list explicit here.
+const GRID_METHODS = [
+  'timeline_getGridLayout',
+  'timeline_setGridLayout',
+  'timeline_assignTrackToGrid',
+  'timeline_assignTrackToGridWithZOrder',
+  'timeline_removeTrackFromGrid',
+  'timeline_setFullscreenLayers',
+  'timeline_setPlacementZOrder',
+  'timeline_createSnapshot',
+  'timeline_duplicateSnapshot',
+  'timeline_deleteSnapshot',
+  'timeline_renameSnapshot',
+  'timeline_setActiveSnapshot',
+  'timeline_listSnapshots',
+  'timeline_addCue',
+  'timeline_moveCue',
+  'timeline_removeCue',
+  'timeline_listCues',
+  'timeline_getDefaultSnapshot',
+];
+
 let passed = 0;
 let failed = 0;
 let total  = 0;
@@ -69,6 +93,10 @@ async function main() {
     assert(typeof addon[m.method] === 'function',
       `addon exports '${m.method}' (generated XlethRpcExports.inc)`);
   }
+  for (const method of GRID_METHODS) {
+    assert(typeof addon[method] === 'function',
+      `addon exports '${method}' (grid RPC contract)`);
+  }
 
   // ── 4. End-to-end through the generated dispatch ──────────────────────────
   console.log('\n[ generated dispatch round-trip ]');
@@ -86,6 +114,63 @@ async function main() {
 
   const locked = addon.timeline_getTempoLocked();
   assert(typeof locked === 'boolean', `timeline_getTempoLocked() returns boolean (got ${typeof locked})`);
+
+  const baseSnapshots = addon.timeline_listSnapshots();
+  assert(Array.isArray(baseSnapshots) && baseSnapshots.length === 1
+    && baseSnapshots[0].active === true, 'timeline_listSnapshots() returns one active Base');
+  const cloneId = addon.timeline_duplicateSnapshot('RPC Clone');
+  assert(typeof cloneId === 'string' && cloneId.length > 0,
+    'timeline_duplicateSnapshot() returns a generated id');
+  assert(addon.timeline_renameSnapshot(cloneId, 'RPC Renamed') === true,
+    'timeline_renameSnapshot() renames an existing snapshot');
+  assert(addon.timeline_setActiveSnapshot(baseSnapshots[0].id) === true,
+    'timeline_setActiveSnapshot() activates an existing snapshot');
+  assert(addon.timeline_deleteSnapshot(cloneId) === true,
+    'timeline_deleteSnapshot() deletes a non-final snapshot');
+
+  // ── Grid cues (time-based snapshot resolution) ────────────────────────────
+  const baseId = baseSnapshots[0].id;
+  assert(typeof addon.timeline_getDefaultSnapshot() === 'string'
+    && addon.timeline_getDefaultSnapshot().length > 0,
+    'timeline_getDefaultSnapshot() returns the default snapshot id string');
+  // Fresh project starts with no cues.
+  const cues0 = addon.timeline_listCues();
+  assert(Array.isArray(cues0) && cues0.length === 0,
+    'timeline_listCues() starts empty');
+  // addCue returns the post-mutation list; large int64 tick survives the JS
+  // double round-trip (well under the 2^53 exact-integer ceiling).
+  const BIG_TICK = 4 * 960 * 1000;   // 4000 quarter-notes @ 960 PPQ
+  const afterAdd = addon.timeline_addCue(BIG_TICK, baseId);
+  assert(Array.isArray(afterAdd) && afterAdd.length === 1
+    && afterAdd[0].tick === BIG_TICK && afterAdd[0].snapshotId === baseId,
+    'timeline_addCue() inserts a cue and returns it with tick precision intact');
+  // Dangling snapshotId is accepted verbatim (engine tolerates it; no reject).
+  addon.timeline_addCue(960, 'no-such-snapshot');
+  // Exact-tick re-add REPLACES snapshotId (no double-insert at the bridge).
+  const afterReplace = addon.timeline_addCue(960, baseId);
+  assert(afterReplace.length === 2,
+    'timeline_addCue() at an existing tick replaces (no double-insert)');
+  const replaced = afterReplace.find(c => c.tick === 960);
+  assert(replaced && replaced.snapshotId === baseId,
+    'timeline_addCue() exact-tick collision replaced the snapshotId');
+  // listCues returns ascending tick order.
+  const listed = addon.timeline_listCues();
+  assert(listed.length === 2 && listed[0].tick === 960 && listed[1].tick === BIG_TICK,
+    'timeline_listCues() returns cues in ascending tick order');
+  // moveCue → engine bool.
+  assert(addon.timeline_moveCue(960, 480) === true,
+    'timeline_moveCue() relocates an existing cue (true)');
+  assert(addon.timeline_moveCue(999999, 12345) === false,
+    'timeline_moveCue() on a missing tick returns false (no throw)');
+  // removeCue → engine bool.
+  assert(addon.timeline_removeCue(480) === true,
+    'timeline_removeCue() deletes an existing cue (true)');
+  assert(addon.timeline_removeCue(999999) === false,
+    'timeline_removeCue() on a missing tick returns false (no throw)');
+  assert(addon.timeline_removeCue(BIG_TICK) === true,
+    'timeline_removeCue() deletes the remaining cue (true)');
+  assert(addon.timeline_listCues().length === 0,
+    'timeline_listCues() empty again after removals');
 
   // Binary frame path: no video is loaded, so we only assert the generated
   // dispatch reaches the handler and returns without throwing. The Buffer
