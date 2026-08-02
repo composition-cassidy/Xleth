@@ -62,6 +62,10 @@ private:
     int    width_    = 0;
     int    height_   = 0;
 
+    // [DESYNC-PROBE] TEMPORARY — which file this decoder has open, so the probe
+    // logs can tell original-vs-proxy apart. Remove with the probe blocks.
+    std::string filePath_;
+
     // Decode packets forward until we have a frame at or past targetPTS.
     bool decodeUntilFrame(int64_t targetPTS, DecodedFrame& outFrame);
 

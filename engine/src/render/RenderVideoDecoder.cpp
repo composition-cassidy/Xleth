@@ -3,7 +3,23 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+
+// ===========================================================================
+// [DESYNC-PROBE] TEMPORARY INSTRUMENTATION — frame-desync measurement.
+// Strip with: grep -n "DESYNC-PROBE" and delete the marked blocks.
+// Gated on env XLETH_DESYNC_PROBE=1 so normal runs pay nothing and the
+// preview decode loop is not flooded at previewFps.
+// ===========================================================================
+static bool desyncProbeEnabled()   // [DESYNC-PROBE]
+{
+    static const bool on = [] {
+        const char* e = std::getenv("XLETH_DESYNC_PROBE");
+        return e && (std::strcmp(e, "1") == 0 || std::strcmp(e, "true") == 0);
+    }();
+    return on;
+}
 
 // ===========================================================================
 // DecoderContext
@@ -378,6 +394,12 @@ bool RenderVideoDecoder::seekToFrame(DecoderContext& ctx, int64_t frameIndex)
     // seek-back where target < lastDecodedFrame, or a second different frame of
     // the same source within one tick) fail the `+ 1` test and seek as before.
     if (ctx.lastDecodedFrame >= 0 && frameIndex == ctx.lastDecodedFrame + 1) {
+        // [DESYNC-PROBE]
+        if (desyncProbeEnabled()) {
+            std::fprintf(stderr,
+                "[DESYNC-PROBE] seekToFrame SKIP(sequential) req=%lld lastDecoded=%lld file='%s'\n",
+                (long long)frameIndex, (long long)ctx.lastDecodedFrame, ctx.sourcePath.c_str());
+        }
         std::fprintf(stderr, "[RenderDecoder] Sequential hint: skipping seek for frame %lld\n",
                      (long long)frameIndex);
         return true;
@@ -394,6 +416,12 @@ bool RenderVideoDecoder::seekToFrame(DecoderContext& ctx, int64_t frameIndex)
     // is at frame 0 regardless. (Seek-back to frame 0 on an already-used context,
     // lastDecodedFrame >= 0, still seeks as before.)
     if (ctx.lastDecodedFrame < 0 && frameIndex == 0) {
+        // [DESYNC-PROBE]
+        if (desyncProbeEnabled()) {
+            std::fprintf(stderr,
+                "[DESYNC-PROBE] seekToFrame SKIP(fresh-open-frame0) req=0 file='%s'\n",
+                ctx.sourcePath.c_str());
+        }
         return true;
     }
 
@@ -407,6 +435,26 @@ bool RenderVideoDecoder::seekToFrame(DecoderContext& ctx, int64_t frameIndex)
     //   → PTS = N / F / time_base = N * time_base.den / (F * time_base.num)
     AVRational frameDur = {1, static_cast<int>(std::round(ctx.fps))};
     int64_t targetPTS = av_rescale_q(frameIndex, frameDur, stream->time_base);
+
+    // [DESYNC-PROBE] — the asymmetric round-trip under measurement. Logs the
+    // rounded frameDur actually used vs the stream's true r_frame_rate, plus
+    // what an unrounded conversion would have produced.
+    if (desyncProbeEnabled()) {
+        const int64_t truePTS = av_rescale_q(
+            frameIndex,
+            AVRational{ stream->r_frame_rate.den, stream->r_frame_rate.num },
+            stream->time_base);
+        std::fprintf(stderr,
+            "[DESYNC-PROBE] seekToFrame req=%lld ctx.fps=%.9f frameDur=%d/%d "
+            "r_frame_rate=%d/%d time_base=%d/%d start_time=%lld "
+            "targetPTS=%lld truePTS=%lld ptsDelta=%lld file='%s'\n",
+            (long long)frameIndex, ctx.fps, frameDur.num, frameDur.den,
+            stream->r_frame_rate.num, stream->r_frame_rate.den,
+            stream->time_base.num, stream->time_base.den,
+            (long long)stream->start_time,
+            (long long)targetPTS, (long long)truePTS,
+            (long long)(truePTS - targetPTS), ctx.sourcePath.c_str());
+    }
 
     int flags = AVSEEK_FLAG_BACKWARD;
     // Intra-only codecs: we can seek to any frame, but BACKWARD still works
@@ -495,6 +543,32 @@ bool RenderVideoDecoder::decodeFrame(DecoderContext& ctx, int64_t frameIndex)
             // but continue decoding for non-intra codecs
             av_frame_unref(ctx.frame);
         }
+    }
+
+    // [DESYNC-PROBE] — delivered frame vs requested frame, end to end.
+    // deliveredFrame is the TRUE frame index of the picture we are about to
+    // show: pts converted back through the stream's real r_frame_rate.
+    if (desyncProbeEnabled()) {
+        const int64_t deliveredPts = gotFrame
+            ? ((ctx.frame->pts != AV_NOPTS_VALUE) ? ctx.frame->pts
+                                                  : ctx.frame->best_effort_timestamp)
+            : AV_NOPTS_VALUE;
+        int64_t deliveredFrame = -1;
+        if (gotFrame && deliveredPts != AV_NOPTS_VALUE && stream->r_frame_rate.den > 0) {
+            deliveredFrame = av_rescale_q(
+                deliveredPts, stream->time_base,
+                AVRational{ stream->r_frame_rate.den, stream->r_frame_rate.num });
+        }
+        std::fprintf(stderr,
+            "[DESYNC-PROBE] decodeFrame req=%lld ctx.fps=%.9f frameDur=%d/%d "
+            "targetPTS=%lld deliveredPTS=%lld deliveredFrame=%lld deltaFrames=%lld "
+            "gotFrame=%d intraOnly=%d hw=%d file='%s'\n",
+            (long long)frameIndex, ctx.fps, frameDur.num, frameDur.den,
+            (long long)targetPTS, (long long)deliveredPts,
+            (long long)deliveredFrame,
+            (long long)(deliveredFrame >= 0 ? deliveredFrame - frameIndex : 0),
+            gotFrame ? 1 : 0, ctx.isIntraOnly ? 1 : 0, ctx.isHwAccel ? 1 : 0,
+            ctx.sourcePath.c_str());
     }
 
     if (gotFrame) {

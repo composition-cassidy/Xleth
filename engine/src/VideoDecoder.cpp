@@ -1,7 +1,23 @@
 #include "VideoDecoder.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
+
+// ===========================================================================
+// [DESYNC-PROBE] TEMPORARY INSTRUMENTATION — frame-desync measurement.
+// Strip with: grep -n "DESYNC-PROBE" and delete the marked blocks.
+// Same env gate as RenderVideoDecoder.cpp: XLETH_DESYNC_PROBE=1.
+// ===========================================================================
+static bool desyncProbeEnabled()   // [DESYNC-PROBE]
+{
+    static const bool on = [] {
+        const char* e = std::getenv("XLETH_DESYNC_PROBE");
+        return e && (std::strcmp(e, "1") == 0 || std::strcmp(e, "true") == 0);
+    }();
+    return on;
+}
 
 VideoDecoder::VideoDecoder() = default;
 
@@ -15,6 +31,8 @@ VideoDecoder::~VideoDecoder()
 bool VideoDecoder::open(const std::string& filePath)
 {
     close();
+
+    filePath_ = filePath;   // [DESYNC-PROBE] original-vs-proxy attribution
 
     // 1. Open the file
     if (avformat_open_input(&formatCtx_, filePath.c_str(), nullptr, nullptr) < 0)
@@ -160,6 +178,25 @@ bool VideoDecoder::seekAndDecode(double timeSeconds, DecodedFrame& outFrame)
     // Convert wall-clock time to stream PTS
     int64_t targetPTS = static_cast<int64_t>(timeSeconds / av_q2d(stream->time_base));
 
+    // [DESYNC-PROBE] — seconds-based path. No fps rounding happens here, so
+    // targetPTS should land on the true PTS of the requested instant.
+    if (desyncProbeEnabled()) {
+        const int64_t reqFrameAtRfr = (stream->r_frame_rate.den > 0)
+            ? av_rescale_q(targetPTS, stream->time_base,
+                           AVRational{ stream->r_frame_rate.den, stream->r_frame_rate.num })
+            : -1;
+        std::fprintf(stderr,
+            "[DESYNC-PROBE] seekAndDecode reqTime=%.9f fps_=%.9f "
+            "r_frame_rate=%d/%d time_base=%d/%d start_time=%lld "
+            "targetPTS=%lld reqFrameAtRfr=%lld timeToFrame=%d file='%s'\n",
+            timeSeconds, fps_,
+            stream->r_frame_rate.num, stream->r_frame_rate.den,
+            stream->time_base.num, stream->time_base.den,
+            (long long)stream->start_time,
+            (long long)targetPTS, (long long)reqFrameAtRfr,
+            timeToFrame(timeSeconds), filePath_.c_str());
+    }
+
     // Seek backward to the nearest keyframe
     if (av_seek_frame(formatCtx_, videoStreamIdx_, targetPTS,
                       AVSEEK_FLAG_BACKWARD) < 0)
@@ -255,6 +292,29 @@ bool VideoDecoder::decodeUntilFrame(int64_t targetPTS, DecodedFrame& outFrame)
             if (pts >= targetPTS)
                 reachedTarget = true;
         }
+    }
+
+    // [DESYNC-PROBE] — delivered frame vs requested PTS on the seconds-based path.
+    if (desyncProbeEnabled()) {
+        AVStream* stream = formatCtx_->streams[videoStreamIdx_];
+        const int64_t deliveredPts = found
+            ? ((best->pts != AV_NOPTS_VALUE) ? best->pts : best->best_effort_timestamp)
+            : AV_NOPTS_VALUE;
+        int64_t deliveredFrame = -1;
+        int64_t reqFrame       = -1;
+        if (stream->r_frame_rate.den > 0) {
+            const AVRational frameRateInv{ stream->r_frame_rate.den, stream->r_frame_rate.num };
+            reqFrame = av_rescale_q(targetPTS, stream->time_base, frameRateInv);
+            if (found && deliveredPts != AV_NOPTS_VALUE)
+                deliveredFrame = av_rescale_q(deliveredPts, stream->time_base, frameRateInv);
+        }
+        std::fprintf(stderr,
+            "[DESYNC-PROBE] decodeUntilFrame targetPTS=%lld reqFrameAtRfr=%lld "
+            "deliveredPTS=%lld deliveredFrame=%lld deltaFrames=%lld found=%d file='%s'\n",
+            (long long)targetPTS, (long long)reqFrame,
+            (long long)deliveredPts, (long long)deliveredFrame,
+            (long long)(deliveredFrame >= 0 && reqFrame >= 0 ? deliveredFrame - reqFrame : 0),
+            found ? 1 : 0, filePath_.c_str());
     }
 
     if (found)

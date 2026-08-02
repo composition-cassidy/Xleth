@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>   // [DESYNC-PROBE] getenv
+#include <cstring>   // [DESYNC-PROBE] strcmp
 #include <unordered_set>
 
 namespace {
@@ -333,6 +335,27 @@ std::vector<CellFrameRequest> FrameCollector::collectRequests(
             if (posterEngaged) {
                 pickedPath  = posterPick;
                 pickedFrame = 0;   // single-frame texture; index is irrelevant
+            }
+        }
+
+        // [DESYNC-PROBE] TEMPORARY — request side of the frame-desync measurement.
+        // Ties sourceTime -> frameIndex -> the file actually picked (original vs
+        // proxy/poster), so the decoder-side probes can be matched up. Strip with:
+        // grep -n "DESYNC-PROBE". Env gate: XLETH_DESYNC_PROBE=1.
+        {
+            static const bool probeOn = [] {
+                const char* e = std::getenv("XLETH_DESYNC_PROBE");
+                return e && (std::strcmp(e, "1") == 0 || std::strcmp(e, "true") == 0);
+            }();
+            if (probeOn) {
+                std::fprintf(stderr,
+                    "[DESYNC-PROBE] collectRequest track=%d regionId=%d sourceId=%d "
+                    "src.fps=%.9f sourceTime=%.9f srcFrame=%lld pickedFrame=%lld "
+                    "isOriginal=%d picked='%s' original='%s'\n",
+                    trackId, ev->regionId, ev->sourceId, src->fps,
+                    sourceTime, (long long)srcFrame, (long long)pickedFrame,
+                    (pickedPath == src->filePath) ? 1 : 0,
+                    pickedPath.c_str(), src->filePath.c_str());
             }
         }
 
