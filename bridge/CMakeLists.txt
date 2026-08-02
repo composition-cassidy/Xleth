@@ -139,6 +139,22 @@ target_link_libraries(xleth_native PRIVATE
 # the editor-host target.
 add_dependencies(xleth_native xleth-editor-host)
 
+# ── Runtime DLLs ──────────────────────────────────────────────────────────────
+# xleth_native.node dynamically links FFmpeg/GLEW/GLFW/pkgconf DLLs from the
+# pre-installed vcpkg tree. Node's addon loader resolves these next to the
+# .node file, not via CMAKE_PREFIX_PATH, so they must be copied alongside it.
+# A POST_BUILD step (not a configure-time step) so this re-runs on every
+# build, including after `cmake-js rebuild` wipes bridge/build from scratch.
+if(EXISTS "${_VCPKG_INSTALLED}/bin")
+    file(GLOB _VCPKG_RUNTIME_DLLS "${_VCPKG_INSTALLED}/bin/*.dll")
+    add_custom_command(TARGET xleth_native POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${_VCPKG_RUNTIME_DLLS}
+            $<TARGET_FILE_DIR:xleth_native>
+        COMMENT "Copying vcpkg runtime DLLs next to xleth_native.node"
+    )
+endif()
+
 # ── Export naming unit test (no external dependencies) ────────────────────────
 add_executable(test_export_naming test_export_naming.cpp)
 target_include_directories(test_export_naming PRIVATE src)
