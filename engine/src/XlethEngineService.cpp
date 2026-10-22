@@ -23277,6 +23277,24 @@ JsonApi::Value Diag_GetVisualPreviewDiagnostic(const JsonApi::CallbackInfo& info
           static_cast<double>(g_previewDiag.heldCellFrames.load())));
     c.Set("idleDecodes",     JsonApi::Number::New(env,
           static_cast<double>(g_previewDiag.idleDecodes.load())));
+    // Which extraction path decoded frames took. decoderHwTransferFrames must
+    // stay 0 while hw decode is active: a non-zero value means a frame took
+    // the GPU→CPU→GPU detour (av_hwframe_transfer_data + sws_scale) that the
+    // GPU-resident NV12 path exists to remove. Read under the compositor
+    // mutex, the lock the video thread's decode loop holds.
+    {
+        RenderVideoDecoder::ExtractStats xs;
+        bool gpuPath = false;
+        if (g_previewRenderDecoder) {
+            std::lock_guard<std::mutex> compLock(g_previewCompositorMutex);
+            xs      = g_previewRenderDecoder->extractStats();
+            gpuPath = g_previewRenderDecoder->hwGpuPathAvailable();
+        }
+        c.Set("decoderHwGpuFrames",      JsonApi::Number::New(env, static_cast<double>(xs.hwGpuFrames)));
+        c.Set("decoderHwTransferFrames", JsonApi::Number::New(env, static_cast<double>(xs.hwTransferFrames)));
+        c.Set("decoderSwFrames",         JsonApi::Number::New(env, static_cast<double>(xs.swFrames)));
+        c.Set("decoderHwGpuPath",        JsonApi::Boolean::New(env, gpuPath));
+    }
     o.Set("counters", c);
 
     // ── Last-tick snapshot ───────────────────────────────────────────────────

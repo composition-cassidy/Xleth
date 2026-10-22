@@ -383,6 +383,7 @@ add_library(XlethEngineCore STATIC
     src/render/VisualEchoTypes.cpp
     src/render/VideoFlipApplier.cpp
     src/render/RenderVideoDecoder.cpp
+    src/render/Nv12Converter.cpp
     src/render/GridCompositor.cpp
     src/render/SnapshotTransitionRenderer.cpp
     src/render/VisualFrameDiagnostics.cpp
