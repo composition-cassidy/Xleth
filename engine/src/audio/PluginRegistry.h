@@ -111,11 +111,19 @@ public:
     // Immutable snapshot of the current list. Never null.
     std::shared_ptr<const juce::KnownPluginList> getKnownPluginsSnapshot() const;
 
-    // Exact createIdentifierString() match first; if none, parses the legacy
-    // "<format>-<name>-<hex pathhash>-<hex uid>" form and matches format + uid
-    // (so ids minted from a path the dedupe dropped still resolve). Returns an
-    // empty description (name.isEmpty()) if nothing matches. By value.
+    // Accepts, in order:
+    //   1. an exact createIdentifierString() (the "legacyId");
+    //   2. a stableId "<format>:<uniqueIdHex>:<deprecatedUidHex>" (P4, path-free);
+    //   3. the P1 legacy fallback: parses "<format>-<name>-<hex pathhash>-<hex uid>"
+    //      and matches format + uid (so ids minted from a path the dedupe
+    //      dropped still resolve).
+    // Returns an empty description (name.isEmpty()) if nothing matches. By value.
     juce::PluginDescription findPluginByIdentifier(const juce::String& identifierString) const;
+
+    // P4 stable identity: "<format>:<uniqueIdHex>:<deprecatedUidHex>", lower-case
+    // hex as PluginLoadBreadcrumb::uidHex writes it (e.g. "VST3:ad82305:961d138").
+    // Contains no path, so it survives a plugin moving. CLAP will reuse the shape.
+    static juce::String stableIdFor(const juce::PluginDescription& desc);
 
     // ── Search paths (persisted in plugin-settings.json) ─────────────────────
     // Names of the registered formats ("VST3", "VST"; later "CLAP").

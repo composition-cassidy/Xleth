@@ -19939,6 +19939,9 @@ JsonApi::Value Audio_RetryFailedPlugins(const JsonApi::CallbackInfo& info)
 }
 
 // audio_getScannedPlugins() → JSON string (array of plugin descriptors)
+// DEPRECATED (P4): use audio_getPluginLibrary, which returns a structured object
+// with stable ids, version, isInstrument and fileTime. Kept until P5 removes the
+// last consumer (vstStore.fetchPlugins).
 JsonApi::Value Audio_GetScannedPlugins(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
@@ -19965,6 +19968,86 @@ JsonApi::Value Audio_GetFailedPlugins(const JsonApi::CallbackInfo& info)
     const juce::String json =
         audioEngine->getMixEngine().getPluginRegistry().getFailuresAsJSON();
     return JsonApi::String::New(env, json.toStdString());
+}
+
+// audio_getPluginLibrary() → {
+//   entries: [{ stableId, legacyId, format, name, vendor, version, rawCategory,
+//               isInstrument, numInputs, numOutputs, fileOrIdentifier, fileTime }],
+//   failures:    [{ format, path, reason, fileTime, firstSeen, lastAttempt, attempts }],
+//   quarantined: [{ format, uniqueId, deprecatedUid, name, vendor, fileOrIdentifier,
+//                   phase, context, crashedAt, crashes }] }
+// P4 (docs/PLUGIN_HOSTING_LOG.md). A real object (structured clone across the
+// worker's 'advanced' IPC), not a JSON string. stableId is
+// "<format>:<uniqueIdHex>:<deprecatedUidHex>" (path-free); legacyId is
+// createIdentifierString() (path-hashed). rawCategory is PluginDescription::
+// category untouched — the renderer's taxonomy interprets it. fileTime is ms
+// since epoch. Family grouping and user metadata live in the renderer / main.
+JsonApi::Value Audio_GetPluginLibrary(const JsonApi::CallbackInfo& info)
+{
+    JsonApi::Env env = info.Env();
+    if (!isInitialised() || !audioEngine) {
+        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    const auto& registry = audioEngine->getMixEngine().getPluginRegistry();
+
+    nlohmann::json entries = nlohmann::json::array();
+    const auto snapshot = registry.getKnownPluginsSnapshot();
+    for (const auto& d : snapshot->getTypes())
+    {
+        entries.push_back({
+            {"stableId",         PluginRegistry::stableIdFor(d).toStdString()},
+            {"legacyId",         d.createIdentifierString().toStdString()},
+            {"format",           d.pluginFormatName.toStdString()},
+            {"name",             d.name.toStdString()},
+            {"vendor",           d.manufacturerName.toStdString()},
+            {"version",          d.version.toStdString()},
+            {"rawCategory",      d.category.toStdString()},
+            {"isInstrument",     d.isInstrument},
+            {"numInputs",        d.numInputChannels},
+            {"numOutputs",       d.numOutputChannels},
+            {"fileOrIdentifier", d.fileOrIdentifier.toStdString()},
+            {"fileTime",         (int64_t)d.lastFileModTime.toMilliseconds()},
+        });
+    }
+
+    nlohmann::json failures = nlohmann::json::array();
+    for (const auto& f : registry.getFailures())
+    {
+        failures.push_back({
+            {"format",      f.format.toStdString()},
+            {"path",        f.path.toStdString()},
+            {"reason",      f.reason.toStdString()},
+            {"fileTime",    (int64_t)f.fileTime},
+            {"firstSeen",   f.firstSeen.toStdString()},
+            {"lastAttempt", f.lastAttempt.toStdString()},
+            {"attempts",    f.attempts},
+        });
+    }
+
+    nlohmann::json quarantined = nlohmann::json::array();
+    for (const auto& q : registry.getQuarantine())
+    {
+        quarantined.push_back({
+            {"format",           q.format.toStdString()},
+            {"uniqueId",         q.uniqueId.toStdString()},
+            {"deprecatedUid",    q.deprecatedUid.toStdString()},
+            {"name",             q.name.toStdString()},
+            {"vendor",           q.vendor.toStdString()},
+            {"fileOrIdentifier", q.fileOrIdentifier.toStdString()},
+            {"phase",            q.phase.toStdString()},
+            {"context",          q.context.toStdString()},
+            {"crashedAt",        q.crashedAt.toStdString()},
+            {"crashes",          q.crashes},
+        });
+    }
+
+    nlohmann::json out = {
+        {"entries",     std::move(entries)},
+        {"failures",    std::move(failures)},
+        {"quarantined", std::move(quarantined)},
+    };
+    return jsonToValue(env, out);
 }
 
 // ── Main window HWND (for VST editor parenting) ───────────────────────────────

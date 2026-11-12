@@ -35,6 +35,7 @@
 #include "audio/GuardedPluginWrapper.h"
 #include "audio/PluginCrashGuard.h"
 #include "audio/PluginLoadBreadcrumb.h"
+#include "audio/PluginIdentity.h"
 #include "audio/GraphEffectParameters.h"
 
 #include <algorithm>
@@ -298,10 +299,24 @@ bool AudioGraph::setNodeEffectInstanceId(int nodeId, const std::string& effectIn
     return true;
 }
 
-int AudioGraph::addNode(const std::string& pluginId)
+int AudioGraph::addNode(const std::string& requestedPluginId)
 {
     if (!graph_) return -1;
     if (static_cast<int>(nodes_.size()) >= kMaxNodes) return -1;
+
+    // P4: an insert may name a third-party plugin by its path-free stableId
+    // ("<format>:<uniqueIdHex>:<deprecatedUidHex>"). Resolve it to the plugin's
+    // createIdentifierString() here, so the node carries the same pluginId as a
+    // legacyId insert and every existing consumer of node pluginIds (chain
+    // payload, FX Chain Library, vendor tags) sees no difference. Stock ids
+    // never contain ':'. Unresolvable: keep it, createEffect then fails cleanly.
+    std::string pluginId = requestedPluginId;
+    if (pluginRegistry_ && pluginId.find(':') != std::string::npos)
+    {
+        const auto resolved = pluginRegistry_->findPluginByIdentifier(juce::String(pluginId));
+        if (!resolved.name.isEmpty())
+            pluginId = resolved.createIdentifierString().toStdString();
+    }
 
     // P2 load breadcrumb: createEffect opens it for a third-party plugin
     // (phase "instantiate"); it stays open through prepare and is deleted when
@@ -1252,6 +1267,12 @@ nlohmann::json AudioGraph::toJSON() const
             {
                 if (auto xmlElem = vit->second.createXml())
                     obj["pluginDescription"] = xmlElem->toString().toStdString();
+                // P4: additive identity fields. Load ignores them (fromJSON still
+                // instantiates from pluginDescription); old projects without them
+                // load unchanged. familyKey must match ui/src/plugins/familyKey.js.
+                obj["stableId"]  = PluginRegistry::stableIdFor(vit->second).toStdString();
+                obj["familyKey"] = xleth::plugin_identity::familyKey(
+                    vit->second.manufacturerName.toStdString(), vit->second.name.toStdString());
             }
         }
 

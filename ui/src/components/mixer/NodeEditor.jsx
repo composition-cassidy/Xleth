@@ -33,6 +33,8 @@ const PLUGIN_NAMES = {
   fedda: 'Fedda',
 }
 
+// TODO(P5): remove — stale third copy of the stock categories (still has "Time");
+// the single source is components/mixer/effectCatalog.js on plugins/pluginTaxonomy.js.
 const EFFECT_CATEGORIES = [
   { label: 'Dynamics', submenu: [
     { label: 'Compressor', id: 'compressor' }, { label: 'Glue Comp', id: 'glue' },

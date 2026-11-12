@@ -486,6 +486,20 @@ target_link_libraries(XlethEngineCore PUBLIC
     XlethPluginInspect
 )
 
+# -- XlethPluginIdentity ---------------------------------------------------------
+# Cross-format plugin family key (P4, docs/PLUGIN_HOSTING_LOG.md). Must match
+# ui/src/plugins/familyKey.js. Pure std + Win32 (Normaliz), no JUCE, so the unit
+# test links it without the engine.
+add_library(XlethPluginIdentity STATIC
+    src/audio/PluginIdentity.cpp
+)
+target_include_directories(XlethPluginIdentity PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(XlethEngineCore PUBLIC
+    XlethPluginIdentity
+)
+
 # ── XlethEngineHeaders ────────────────────────────────────────────────────────
 # INTERFACE library: propagates only include directories and compile definitions
 # to consumers (e.g. the Node.js addon) without adding any compiled sources.
@@ -2259,6 +2273,16 @@ target_link_libraries(test_plugin_binary_inspector PRIVATE
     XlethPluginInspect
 )
 add_test(NAME test_plugin_binary_inspector COMMAND test_plugin_binary_inspector)
+
+# -- test_plugin_identity ---------------------------------------------------------
+# Family-key normalisation; same vectors as ui/src/plugins/familyKey.test.js.
+add_executable(test_plugin_identity
+    test/test_plugin_identity.cpp
+)
+target_link_libraries(test_plugin_identity PRIVATE
+    XlethPluginIdentity
+)
+add_test(NAME test_plugin_identity COMMAND test_plugin_identity)
 add_test(NAME test_metronome COMMAND test_metronome)
 
 # ── test_effect_audio_thread_reset ──────────────────────────────────────────

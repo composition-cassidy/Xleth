@@ -2378,6 +2378,8 @@ const METHODS = [
     returns: 'value',
     binary: null,
   },
+  // DEPRECATED (P4): JSON-string plugin list; superseded by audio_getPluginLibrary.
+  // P5 removes the last consumer (vstStore.fetchPlugins).
   {
     method: 'audio_getScannedPlugins',
     channels: ['xleth:audio:getScannedPlugins'],
@@ -2391,6 +2393,16 @@ const METHODS = [
     channels: ['xleth:audio:getFailedPlugins'],
     api: { 'audio.getFailedPlugins': 'xleth:audio:getFailedPlugins' },
     handler: 'Audio_GetFailedPlugins',
+    returns: 'value',
+    binary: null,
+  },
+  // P4 plugin library model (docs/PLUGIN_HOSTING_LOG.md): structured
+  // { entries, failures, quarantined } object — not a JSON string.
+  {
+    method: 'audio_getPluginLibrary',
+    channels: ['xleth:audio:getPluginLibrary'],
+    api: { 'audio.getPluginLibrary': 'xleth:audio:getPluginLibrary' },
+    handler: 'Audio_GetPluginLibrary',
     returns: 'value',
     binary: null,
   },

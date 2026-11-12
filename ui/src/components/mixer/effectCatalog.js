@@ -10,69 +10,63 @@
 // storage- and routing-agnostic: Mixer Chain turns a pluginId into a chain
 // slot, FX Graph turns the same pluginId into a graph-owned effect node.
 
-export const EFFECT_CATEGORIES = [
-  {
-    label: 'Dynamics',
-    submenu: [
-      { label: 'Compressor', id: 'compressor' },
-      { label: 'Glue Comp', id: 'glue' },
-      { label: 'Opto Comp', id: 'opto' },
-      { label: 'FET Comp', id: 'fet' },
-      { label: 'Vari-Mu Comp', id: 'varimu' },
-      { label: 'Limiter', id: 'limiter' },
-      { label: 'APEX', id: 'apex' },
-      { label: 'GLOSS', id: 'gloss' },
-      { label: 'Overdone', id: 'overdone' },
-      { label: 'Transient Proc', id: 'transientproc' },
-      { label: 'Resonance Suppressor', id: 'resonancesuppressor' },
-    ],
-  },
-  {
-    label: 'EQ & Filter',
-    submenu: [
-      { label: 'Xleth EQ', id: 'xletheq' },
-      { label: 'Xleth Filter', id: 'xlethfilter' },
-    ],
-  },
-  {
-    label: 'Distortion',
-    submenu: [
-      { label: 'Distortion', id: 'distortion' },
-      { label: 'Waveshaper', id: 'waveshaper' },
-      { label: 'Amp Stack', id: 'amp' },
-    ],
-  },
-  {
-    label: 'Modulation',
-    submenu: [
-      { label: 'UniFlange', id: 'uniflange' },
-      { label: 'Chorus', id: 'chorus' },
-      { label: 'Flanger', id: 'flanger' },
-      { label: 'Phaser', id: 'phaser' },
-      { label: 'Phanjer', id: 'phanjer' },
-    ],
-  },
-  {
-    label: 'Time',
-    submenu: [
-      { label: 'Delay', id: 'delay' },
-      { label: 'Reverb', id: 'reverb' },
-    ],
-  },
-  {
-    label: 'Pitch',
-    submenu: [
-      { label: 'Pitch Shifter', id: 'pitchshifter' },
-    ],
-  },
-  {
-    label: 'Utility',
-    submenu: [
-      { label: 'Smart Balance', id: 'smartbalance' },
-      { label: 'Fedda', id: 'fedda' },
-    ],
-  },
+import { categoryLabel } from '../../plugins/pluginTaxonomy.js'
+
+// Category ids and labels come from the shared taxonomy (P4,
+// plugins/pluginTaxonomy.js) so stock and third-party effects use one set of
+// categories. Membership is fixed here; the order follows CATEGORIES. Only
+// categories with stock members are listed. The old "Time" category is split
+// by function: Delay (a delay line) and Reverb (a reverberator).
+const STOCK_MEMBERSHIP = [
+  ['dynamics', [
+    { label: 'Compressor', id: 'compressor' },
+    { label: 'Glue Comp', id: 'glue' },
+    { label: 'Opto Comp', id: 'opto' },
+    { label: 'FET Comp', id: 'fet' },
+    { label: 'Vari-Mu Comp', id: 'varimu' },
+    { label: 'Limiter', id: 'limiter' },
+    { label: 'APEX', id: 'apex' },
+    { label: 'GLOSS', id: 'gloss' },
+    { label: 'Overdone', id: 'overdone' },
+    { label: 'Transient Proc', id: 'transientproc' },
+    { label: 'Resonance Suppressor', id: 'resonancesuppressor' },
+  ]],
+  ['eq-filter', [
+    { label: 'Xleth EQ', id: 'xletheq' },
+    { label: 'Xleth Filter', id: 'xlethfilter' },
+  ]],
+  ['distortion', [
+    { label: 'Distortion', id: 'distortion' },
+    { label: 'Waveshaper', id: 'waveshaper' },
+    { label: 'Amp Stack', id: 'amp' },
+  ]],
+  ['modulation', [
+    { label: 'UniFlange', id: 'uniflange' },
+    { label: 'Chorus', id: 'chorus' },
+    { label: 'Flanger', id: 'flanger' },
+    { label: 'Phaser', id: 'phaser' },
+    { label: 'Phanjer', id: 'phanjer' },
+  ]],
+  ['delay', [
+    { label: 'Delay', id: 'delay' },
+  ]],
+  ['reverb', [
+    { label: 'Reverb', id: 'reverb' },
+  ]],
+  ['pitch', [
+    { label: 'Pitch Shifter', id: 'pitchshifter' },
+  ]],
+  ['utility', [
+    { label: 'Smart Balance', id: 'smartbalance' },
+    { label: 'Fedda', id: 'fedda' },
+  ]],
 ]
+
+export const EFFECT_CATEGORIES = STOCK_MEMBERSHIP.map(([id, submenu]) => ({
+  id,
+  label: categoryLabel(id),
+  submenu,
+}))
 
 // Every stock pluginId, derived from EFFECT_CATEGORIES so there is exactly one
 // list to keep current. Used to decide whether an effect is ours or a scanned

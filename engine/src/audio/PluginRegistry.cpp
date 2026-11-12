@@ -326,6 +326,33 @@ juce::PluginDescription PluginRegistry::findPluginByIdentifier(
         if (desc.createIdentifierString() == identifierString)
             return desc;
 
+    // ── P4 stableId: "<format>:<uniqueIdHex>:<deprecatedUidHex>" ─────────────
+    // createIdentifierString() never contains ':' (JUCE joins with '-'), so a
+    // colon means a stableId. Same plugin under two paths cannot survive the
+    // P1 dedupe, so the first match is the match; more than one is logged.
+    if (identifierString.containsChar(':'))
+    {
+        const auto wanted = identifierString.trim();
+        const juce::PluginDescription* hit = nullptr;
+        int hits = 0;
+        for (const auto& desc : types)
+        {
+            if (stableIdFor(desc) != wanted)
+                continue;
+            if (hit == nullptr)
+                hit = &desc;
+            ++hits;
+        }
+        if (hit != nullptr)
+        {
+            if (hits > 1)
+                PREG_LOG("stableId \"%s\" matches %d entries - using %s\n",
+                         wanted.toRawUTF8(), hits, hit->fileOrIdentifier.toRawUTF8());
+            return *hit;
+        }
+        return {};
+    }
+
     // ── Legacy fallback: "<format>-<name>-<hex pathhash>-<hex uid>" ──────────
     // The id embeds a hash of fileOrIdentifier, so it changes when the surviving
     // path changes (bundle dir vs inner binary). Match on format + uid instead.
@@ -375,6 +402,12 @@ juce::PluginDescription PluginRegistry::findPluginByIdentifier(
              identifierString.toRawUTF8(), best->createIdentifierString().toRawUTF8(),
              matches > 1 ? " (ambiguous: name tie-break)" : "");
     return *best;
+}
+
+juce::String PluginRegistry::stableIdFor(const juce::PluginDescription& desc)
+{
+    return desc.pluginFormatName + ":" + PluginLoadBreadcrumb::uidHex(desc.uniqueId)
+         + ":" + PluginLoadBreadcrumb::uidHex(desc.deprecatedUid);
 }
 
 // ── Search paths ─────────────────────────────────────────────────────────────
