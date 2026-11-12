@@ -884,3 +884,385 @@ Also: `build.bat all` passed twice (after `a65f29f` and after `b4f866d`), 0 comp
 - No Steinberg VST2 SDK, no `juce_VSTInterface.h`, no JUCE source edits, no 32-bit bridge, no VST2/VST3 dedupe,
   no UI layout or label changes, no SPDX headers.
 - Not merged into `ui-rebuild/phase-0`, not pushed; the worktree is kept.
+
+---
+
+## P4 — Plugin library model
+
+Branch `feat/plugin-library` in the worktree `C:\Users\Krasen\Desktop\XLETH-vst2`, cut from `feat/vst2-fst`
+(`a8496ef`, P3). Commits: `be25670` (engine RPC, identity, taxonomy, frecency core), then the main-process store,
+renderer store and insert hooks, then this section. Not merged, not pushed. No visible UI change.
+
+### What changed, in one paragraph
+
+The engine now hands the renderer a structured plugin library (`audio_getPluginLibrary`) with a path-free
+`stableId` next to the old path-hashed id, plus version, `isInstrument` and `fileTime`. Every insert path accepts a
+`stableId`. Project saves write `stableId` and `familyKey` next to each third-party node's `pluginDescription`
+(additive; loading is unchanged). One normaliser, implemented in C++ and JS and pinned by shared test vectors,
+groups the same product across VST3/VST2/CLAP into a family. One taxonomy now serves stock and third-party effects.
+Electron main owns the user's per-family metadata (`%APPDATA%\Xleth\plugin-library.json`), and a renderer store
+merges the three sources into families with selectors, fuzzy search and usage frecency. A use counts only when the
+insert is kept (20 s, or still there at save).
+
+### Files
+
+**Added**
+
+| file | role |
+|---|---|
+| `engine/src/audio/PluginIdentity.{h,cpp}` | C++ family-key normaliser (`XlethPluginIdentity` static lib, pure std + Win32 `NormalizeString`/`LCMapStringEx`/`GetStringTypeW`) |
+| `engine/test/test_plugin_identity.cpp` | ctest: the shared family-key vectors |
+| `ui/src/plugins/familyKey.js` (+ `.test.js`) | JS family key, stock keys, vendor near-miss finder |
+| `ui/src/plugins/pluginTaxonomy.js` (+ `.test.js`) | `CATEGORIES`, keyword table, `categorize()` |
+| `ui/src/plugins/frecency.js` (+ `.test.js`) | `FRECENCY` constants, decay, `rankFrecency` (gold/frequent/recent); the test also covers the tracker |
+| `ui/src/plugins/keptUseTracker.js` | pending-insert tracker (20 s timer, flush on save, cancel on project load) |
+| `ui/electron-main/pluginLibrary.js` (+ `.test.js`) | the `plugin-library.json` store and its IPC handlers |
+| `ui/src/stores/pluginLibraryStore.js` (+ `__tests__/pluginLibraryStore.test.js`) | the renderer view model, selectors, search, kept-use wiring |
+
+**Changed**
+
+| file | change |
+|---|---|
+| `engine/src/audio/PluginRegistry.{h,cpp}` | `stableIdFor(desc)`; `findPluginByIdentifier` accepts a stableId between the exact and the P1 legacy match |
+| `engine/src/audio/AudioGraph.cpp` | `addNode` canonicalises a stableId to the legacy id; `toJSON` writes `stableId` + `familyKey` |
+| `engine/src/XlethEngineService.cpp` | `Audio_GetPluginLibrary`; deprecation comment on `Audio_GetScannedPlugins` |
+| `engine/CMakeLists.txt` | `XlethPluginIdentity` lib (PUBLIC into `XlethEngineCore`), `test_plugin_identity` + `add_test` |
+| `ui/rpc-manifest.js`, `bridge/src/XlethRpcExports.inc`, `engine/src/XlethRpcDispatch.inc` | one entry; registries regenerated |
+| `ui/main.js` | `pluginLibrary.init({ log })`; `pluginLibrary.flushSync()` first thing in `before-quit` |
+| `ui/preload.js` | `window.xleth.pluginLibrary.*` |
+| `ui/src/stores/effectChainStore.js` | kept-use tracking in `addEffect` (chain) and `addGraphEffectNodeForTrack` (graph) |
+| `ui/src/XlethRoot.jsx` | `flushKeptInsertsForSave()` before each of the three `project.save`/`saveAs` calls |
+| `ui/src/stores/vstStore.js` | reads through `pluginLibraryStore`, maps to the old shape; the deprecated RPCs stay as fallback |
+| `ui/src/components/mixer/effectCatalog.js` | `EFFECT_CATEGORIES` built from taxonomy ids/labels; Time → Delay + Reverb |
+| `ui/src/components/mixer/NodeEditor.jsx` | `// TODO(P5): remove` on the stale list |
+
+### RPC
+
+`audio_getPluginLibrary()` (manifest pass-through, `returns: 'value'`, `window.xleth.audio.getPluginLibrary`) returns
+a **real object** (structured clone over the worker's `serialization: 'advanced'`), not a JSON string:
+
+```ts
+{
+  entries: Array<{
+    stableId: string,        // `${format}:${uniqueIdHex}:${deprecatedUidHex}`, e.g. "VST3:ad82305:961d138"
+    legacyId: string,        // createIdentifierString(), e.g. "VST3-UniFlange-753847fd-ad82305"
+    format: 'VST3' | 'VST',  // 'CLAP' later, same shape
+    name: string, vendor: string, version: string,
+    rawCategory: string,     // PluginDescription::category, untouched
+    isInstrument: boolean,
+    numInputs: number, numOutputs: number,
+    fileOrIdentifier: string, fileTime: number,   // ms since epoch
+  }>,
+  failures:    Array<{ format, path, reason, fileTime, firstSeen, lastAttempt, attempts }>,          // P1/P2 list
+  quarantined: Array<{ format, uniqueId, deprecatedUid, name, vendor, fileOrIdentifier,
+                       phase, context, crashedAt, crashes }>,                                         // P2
+}
+```
+
+Uid hex is `PluginLoadBreadcrumb::uidHex` (lower case, JUCE `toHexString`), the same form the quarantine uses.
+`audio_getScannedPlugins` is unchanged and marked deprecated (engine and manifest comments).
+
+**Identifier lookup** (`PluginRegistry::findPluginByIdentifier`), in order: exact `createIdentifierString()`; a
+stableId (any id containing `:`, which JUCE identifiers never do); the P1 legacy `format + uid` fallback.
+`AudioGraph::addNode` (every chain and graph insert goes through it) turns a resolvable stableId into the legacy id
+before creating the node, so the node's `pluginId` looks exactly like a legacyId insert to the chain payload, the FX
+Chain Library and the vendor tags.
+
+**Project save.** `AudioGraph::toJSON` (the only writer of `pluginDescription`) also writes, for each third-party
+node (missing placeholders included):
+
+```json
+{ "pluginId": "VST3-Pro-C 2-f1a6549f-763029ad", "pluginDescription": "<PLUGIN …/>",
+  "stableId": "VST3:763029ad:ee537cab", "familyKey": "fabfilter::proc2" }
+```
+
+`fromJSON` is untouched: it ignores both fields and still instantiates from `pluginDescription`.
+
+### `plugin-library.json` (schema 1)
+
+`%APPDATA%\Xleth\plugin-library.json`, the engine's data dir (JUCE `userApplicationDataDirectory` + `Xleth`).
+Electron's `userData` is `%APPDATA%\xleth-ui` (or whatever `--user-data-dir` says), so the engine's directory is
+used explicitly (`process.env.APPDATA`, falling back to `app.getPath('appData')`). The startup log line confirms it:
+`[PluginLib] library file C:\Users\…\AppData\Roaming\Xleth\plugin-library.json (engine data dir; Electron userData is …)`.
+
+```json
+{ "version": 1,
+  "formatOrder": ["CLAP", "VST3", "VST"],
+  "families": {
+    "fabfilter::proc2": {
+      "favorite": false, "favoritedAt": null,
+      "hidden": false,
+      "categoryOverride": null,
+      "preferredFormat": null,
+      "frecency": { "score": 1, "updatedAt": 1794467754616 },
+      "uses": 1, "lastUsedAt": 1794467754616 } } }
+```
+
+- Stock effects are families keyed `xleth::<stockId>` (e.g. `xleth::compressor`).
+- Single writer (Electron main). Writes are debounced 500 ms, go to `plugin-library.json.tmp` and are then renamed,
+  and are flushed synchronously in `before-quit`.
+- Invalid JSON is moved aside to `plugin-library.json.corrupt-<ms>` and the store starts empty. A file with a newer
+  schema is read but never written. Bad records are sanitised on load: unknown formats, non-category ids,
+  negative scores and keys without `::` are dropped or reset.
+- Why main and not `localStorage`: one writer, it survives renderer reloads and HMR, the file can be inspected next
+  to `plugin-cache.xml`, and it is not tied to a Chromium storage partition. The reasoning is in the header comment of
+  `electron-main/pluginLibrary.js`. Favorites and frecency never go into project files or `localStorage`.
+
+### Main-process API and transport
+
+The same pattern as `fx-chains.js` / `knob-presets.js`: `ipcMain.handle('xleth:pluginLibrary:<name>')` registered by
+`pluginLibrary.init()` in `main.js`, and an explicit `window.xleth.pluginLibrary` namespace in `preload.js`. It is
+not an engine RPC and not in the manifest.
+
+| preload method | channel | returns |
+|---|---|---|
+| `getLibraryMeta()` | `xleth:pluginLibrary:getLibraryMeta` | the whole document (copy) |
+| `setFavorite(familyKey, bool)` | `…:setFavorite` | the family record (`favoritedAt` = now / null) |
+| `setHidden(familyKey, bool)` | `…:setHidden` | the family record |
+| `setCategoryOverride(familyKey, categoryId \| null)` | `…:setCategoryOverride` | the family record |
+| `setPreferredFormat(familyKey, 'CLAP' \| 'VST3' \| 'VST' \| null)` | `…:setPreferredFormat` | the family record |
+| `recordKeptUse(familyKey, ts)` | `…:recordKeptUse` | the family record (`uses+1`, `lastUsedAt`, frecency) |
+
+Invalid arguments reject (`invalid familyKey`, `invalid format`, `invalid categoryId`).
+
+### Family key
+
+`familyKey(vendor, name) = norm(vendor) + '::' + norm(name)`. `norm`:
+
+1. NFKD, drop combining marks (U+0300–036F, U+1AB0–1AFF, U+1DC0–1DFF, U+20D0–20FF, U+FE20–FE2F), lower-case.
+2. Split into words on every non-letter/non-digit.
+3. Drop trailing `vst3`, `vst2`, `vst`, `clap`, `x64`, `64bit` and the pair `64 bit` (which covers `(x64)`,
+   `64-bit` and `(VST3)`). The last remaining word is never dropped.
+4. Vendor only: `.` is removed before the split (`S.A.` → `sa`). Trailing `llc inc ltd gmbh co corp sa ab oy bv
+   srl pty` are dropped the same way.
+5. Join the remaining words.
+
+`ui/src/plugins/familyKey.js` and `engine/src/audio/PluginIdentity.cpp` implement it twice, because the engine writes
+it into project files. Both run the same 14 exact-key vectors (`familyKey.test.js`, `test_plugin_identity.cpp`). On
+the real library, the keys the engine wrote into `project.json` equalled the renderer's for all three saved nodes.
+Families are never merged on name alone. A normalised name under two different normalised vendors is logged as
+`[PluginLib] vendor near-miss: "<name>" under "<vendor>" / "<vendor>" - kept as N families`.
+
+### Taxonomy
+
+`CATEGORIES` (display order): `dynamics` Dynamics, `eq-filter` EQ & Filter, `distortion` Distortion, `modulation`
+Modulation, `delay` Delay, `reverb` Reverb, `pitch` Pitch, `spatial` Spatial, `utility` Utility, `analysis`
+Analysis, `unsorted` Unsorted.
+
+`categorize({ rawCategory, name, format }) → { categoryId, source }`. `rawCategory` is split on `| ; , /`; each
+segment is one phrase. These segments are ignored: `fx effect audio-effect instrument stereo mono mastering tools`.
+Phrases match keywords on whole words, and the first category in this priority order wins:
+
+| priority | category | keywords |
+|---|---|---|
+| 1 | reverb | reverb, **verb** (added, see deviation 4) |
+| 2 | delay | delay, echo |
+| 3 | pitch | pitch, pitch shift, harmonizer, pitch correction, tuning |
+| 4 | distortion | distortion, saturation, overdrive, bitcrush, lofi, amp |
+| 5 | modulation | modulation, chorus, flanger, phaser, tremolo, vibrato, rotary, ring |
+| 6 | dynamics | dynamics, compressor, limiter, gate, expander, transient, de-esser |
+| 7 | eq-filter | eq, equalizer, filter |
+| 8 | spatial | spatial, surround, panner, imager, widener, stereo-image |
+| 9 | analysis | analyzer, meter, spectrum, analysis |
+| 10 | utility | utility, restoration, gain, tools |
+
+If no declared token matches (VST2's JUCE categories are `Effect`, `Synth`, …), the same table is tried on the
+name split on CamelCase (`ValhallaVintageVerb` → `valhalla vintage verb`), and the source is `name-guess`.
+Otherwise the result is `unsorted` with source `none`. In the store, a family takes, in order: a user override
+(`override`); the first variant in format order that **declares** a category (so a VST2 build inherits its VST3
+sibling's); a name guess on the active variant.
+
+**Stock catalog.** `EFFECT_CATEGORIES` keeps exact membership, takes `id` and `label` from `CATEGORIES`, and only
+lists categories with stock members: Dynamics (11), EQ & Filter (2), Distortion (3), Modulation (5), **Delay (1)
+`delay`**, **Reverb (1) `reverb`**, Pitch (1), Utility (2). The old Time category split by function: `delay` is a
+delay line (XlethDelayEffect), `reverb` is a reverberator (XlethReverbEffect).
+
+### Frecency
+
+```js
+FRECENCY = { halfLifeDays: 14, keptAfterMs: 20000, goldTopN: 8, goldMinScore: 2.5, frequentTopN: 12, recentTopN: 10 }
+```
+
+- A kept use applies `score = score * 0.5 ** (Δdays / 14) + 1`, written by main. `electron-main/pluginLibrary.test.js`
+  pins main's formula and half-life to the renderer's. Reading applies the same decay up to now.
+- A use is **kept** when the insert survives 20 s or is still present at a project save, whichever comes first. It
+  is recorded once per insert.
+  - Chain mode: `nodeKey = chain:<key>:<nodeId>`. The existence check asks the engine for the chain (same `nodeId`,
+    and the same `pluginId` unless the insert was by stableId).
+  - Graph mode: `nodeKey = graph:<track>:<effectInstanceId>`. The check looks in that track's `graphState`.
+- The family key resolves lazily when the use is kept (stock id → `xleth::<id>`; legacyId/stableId → the library
+  entry).
+- A project load cancels every pending insert. Project load, FX Chain Library load, preset application and graph
+  undo/redo never call the two hooks.
+- Tiers are ranked by current score over non-hidden, non-instrument families. **Gold**: the top 8 with score ≥ 2.5;
+  ranks 1–3 get `goldRank`. **Frequent**: the top 12 with score ≥ 1. **Recent**: the top 10 by `lastUsedAt`.
+
+### Store and selectors (`ui/src/stores/pluginLibraryStore.js`)
+
+`usePluginLibraryStore` (zustand, like `vstStore`). `load()` (concurrent callers share one load) → `status`,
+`entries`, `failures`, `quarantined`, `meta`, `nearMisses`, and derived:
+
+| selector | contents |
+|---|---|
+| `families` | non-hidden, non-instrument families (stock + third-party), alphabetical |
+| `byCategory(id)` | `families` in that category, alphabetical; never sorted by usage |
+| `favorites` | favorite families by `favoritedAt` (oldest first) |
+| `frequent` / `recent` | `rankFrecency` lists |
+| `hiddenFamilies`, `instruments`, `duplicates` (more than one variant), `failures`, `quarantined` | as named |
+| `search(query, limit?)` | fuzzy, see below |
+| `getFamily`, `familyKeyForPluginId`, `resolveFamilyKey` | lookups |
+| `setFavorite`, `setHidden`, `setCategoryOverride`, `setPreferredFormat`, `recordKeptUse` | call main, merge the returned record |
+| `report()` | devtools summary (`window.__xlethPluginLibrary.getState().report()`) |
+
+`Family = { familyKey, displayName, vendor, isStock, stockId, isInstrument, categoryId, categorySource, variants,
+active, pluginId, favorite, favoritedAt, hidden, tier, goldRank, score, uses, lastUsedAt }`. `active` is the
+`preferredFormat` variant if present, otherwise the first by `formatOrder`. Instruments are excluded from every FX
+selector and from tier ranking.
+
+**Search.**
+- Haystack: displayName, vendor, category label and formats, lower-cased once per derive.
+- Each query term scores the best of: haystack prefix (100 + 2n), word start (80 + 2n), substring (50 + n), scattered
+  subsequence (10 + 20·n/span + 2 per word-start hit). Every term must match.
+- Favorite and frecency add at most 10 % of the text score (`SEARCH_BONUS_CAP`).
+- Ties fall back to the precomputed alphabetical position.
+- Benchmark (vitest, 1,026 families, 8 queries × 20 runs): **median 0.07 ms, p90 0.10–0.17 ms**; the limit is 5 ms.
+  The first version sorted ties with `localeCompare` and had a 10 ms p90; the precomputed order fixed it.
+
+Module exports besides the store: `trackKeptInsert`, `flushKeptInsertsForSave`, `cancelKeptInserts`,
+`buildFamilies`, `buildSearchIndex`, `searchFamilies`, `toLegacyPluginList`, `toLegacyFailureList`.
+
+`vstStore.fetchPlugins` / `fetchFailed` now call `pluginLibraryStore.load()` and map entries/failures to the exact
+old payload (`id = legacyId`, `category = rawCategory`, `filePath = fileOrIdentifier`, `hasEditor: true`, same
+order). They fall back to `getScannedPlugins` / `getFailedPlugins` only if the library RPC is missing.
+
+### Smoke results
+
+**How they were run.**
+- The real Electron app from the worktree, launched in **dev mode** through Playwright `_electron`:
+  `main.js --user-data-dir=<scratch>` with `XLETH_STRICT_IPC=1`.
+- Vite on :5173 served the worktree's `ui/`.
+- The freshly built `bridge/build/Release/xleth_native.node` ran against the real `%APPDATA%\Xleth`, which was
+  backed up first.
+- A scratch project was created through the Welcome window.
+- Dev mode is what lets `page.evaluate(() => import('/src/stores/effectChainStore.js'))` return the app's **own**
+  store instance, so inserts went through the real `addEffect` choke point and engine.
+- Afterwards `%APPDATA%\Xleth` was restored: `plugin-cache.xml` SHA-256 is identical to the backup
+  (`3a216195…`), and the smoke's `plugin-library.json` and `plugin-scan-failures.json` were removed.
+
+1. **PASS. Unit tests.**
+   - `familyKey.test.js` 25/25, `pluginTaxonomy.test.js` 16/16, `frecency.test.js` 15/15 (decay math, the 2.5
+     threshold, audition, save-before-20 s, project-load cancel).
+   - `electron-main/pluginLibrary.test.js` 9/9 and `pluginLibraryStore.test.js` 14/14.
+   - Search benchmark: **1,026 families, median 0.07 ms, p90 0.10–0.17 ms** (limit 5 ms).
+   - C++ `test_plugin_identity`: passed, the same vectors as JS. `test_plugin_binary_inspector` still passes.
+2. **PASS. `pluginLibraryStore.report()` on the real library.**
+   - **The user's cache (22 VST3).** 48 families: 22 third-party and 26 stock. **0 multi-variant families**, because
+     the cache holds no VST2. Name-guess 2 (`TAL-Chorus-LX` → modulation, `TAL Reverb 4 Plugin` → reverb, both
+     `Fx` only). Unsorted 1 (`UniFlange`, `Fx` only). Near-misses 0.
+     Histogram (FX families, stock included): dynamics 18, eq-filter 6, distortion 4, modulation 6, delay 3,
+     reverb 7, pitch 1, spatial 0, utility 2, analysis 0, unsorted 1.
+   - **A full scan of the default VST3 + VST2 folders** (same session, then restored). 317 files in 213.6 s,
+     22 failures (as in P3). 301 entries → **276 families** (250 third-party + 26 stock): 227 FX families,
+     **49 instruments** (excluded from FX selectors), 0 hidden.
+   - **51 multi-variant families.** 48 are `VST3+VST`, for example `kilohearts::carveeq`, `kilohearts::disperser`,
+     `kilohearts::faturator`, the whole kHs line and `spectrasonics::keyscape`, all with VST3 active by
+     `formatOrder`. 2 are `VST+VST` (`imageline::flstudiovsti`, `…multi`). 1 is `VST3+VST3`
+     (`alloyaudio::alloysampler`); see Found, not fixed.
+   - **Vendor near-miss log lines: none.** No normalised name appears under two normalised vendors on this machine,
+     so the console printed no `[PluginLib] vendor near-miss` line. The rule is covered by the unit test.
+   - **Category histogram (FX families, stock included):**
+
+     | dynamics | eq-filter | distortion | modulation | delay | reverb | pitch | spatial | utility | analysis | unsorted |
+     |---|---|---|---|---|---|---|---|---|---|---|
+     | 39 | 35 | 16 | 21 | 8 | 16 | 15 | 11 | 3 | 4 | **59** |
+
+     **name-guess 10**: EchoBoy → delay, FilterFreak1/2 → eq-filter, JUNO-60 CHORUS / Phaser-DDL / TAL-Chorus-LX →
+     modulation, kHs Gain → utility, kHs Gate / kHs Trance Gate → dynamics, TAL Reverb 4 Plugin → reverb.
+     **Unsorted 59**: mostly VST2 builds whose JUCE category is `Effect` and whose name has no keyword (SoundToys
+     ×17, Lexicon ×7: `LexHall`, `LexPlate`, `LexRoom` and others), VST3s that declare only `Fx`, and VST3s with
+     unlisted words (`Fx|Mastering`, `Fx|Vocals`, `Fx|Guitar`, `Fx|Channel Strip|Tools`).
+3. **PASS. Kept use.**
+   - Inserted UniFlange (chain mode, by legacyId) at t=0. At 10 s `plugin-library.json` had no record for it. At 20 s
+     main logged `[PluginLib] kept use echelon::uniflange: uses=1 score=1.000`, and the file then held
+     `"uses": 1, "frecency": { "score": 1, … }`.
+   - **Audition:** FabFilter Micro, inserted at t≈0 and deleted 1.6 s later, has **no record** after 23 s. The
+     renderer logged `[PluginLib] insert chain:1:4 (…) not kept (timer)`.
+   - **Save before 20 s:** Pro-C 2, inserted then saved 1.3 s later through `flushKeptInsertsForSave()` (what
+     `XlethRoot`'s Save calls) + `project.save()`, gave `{flushed: 1}` and `uses: 1` immediately.
+4. **PASS. Insert by `stableId` and by `legacyId`.** TAL-Chorus-LX was inserted with
+   `addEffect(key, "VST3:65b7c2a3:4da53878")` and UniFlange with its legacyId. The engine chain shows both
+   `missing:false, crashed:false`, and the stableId node carries the legacy `pluginId`
+   `VST3-TAL-Chorus-LX-7d6827fd-65b7c2a3`. The stableId insert was also counted as a kept use
+   (`taltoguaudioline::talchoruslx`, uses 1).
+5. **PASS. Project JSON.**
+   - The saved `project.json` has `stableId` + `familyKey` on all three third-party nodes, for example
+     `{"pluginId":"VST3-Pro-C 2-f1a6549f-763029ad","stableId":"VST3:763029ad:ee537cab","familyKey":"fabfilter::proc2"}`.
+   - The engine-written `familyKey` equals the renderer's for all three.
+   - **Old project:** a copy with both fields stripped (`"stableId"` absent from the file) loaded with
+     `project.load → true`. All three nodes came back `missing:false, crashed:false`, `getMissingPlugins` returned
+     `[]`, and the pending-insert list was emptied by the load.
+6. **PASS. Stock menu.** `buildEffectChainMenuItems` (the menu `EffectChainPanel` and `DeviceChain` render) gives
+   `Dynamics (11), EQ & Filter (2), Distortion (3), Modulation (5), Delay (1), Reverb (1), Pitch (1), Utility (2),
+   VST3 Plugins (n)`. The 26 stock effects are identical in membership and order to `EFFECT_CATEGORIES` at
+   `a8496ef`, with Time → Delay + Reverb.
+
+Also run:
+- **`build.bat all` → `[build.bat] all OK (bridge + engine + ui)`.**
+- `bridge/test_rpc_manifest.js`: **357/357**.
+- `generate-rpc-registries.js --check`: clean.
+- Full vitest: **5463 passed, 2 skipped, 1 failed**. The failure is `MangleSection.test.js`, pre-existing; see Found,
+  not fixed.
+- eslint on every touched UI file: clean.
+
+### Deviations
+
+1. **Branch / worktree.** The work is in the P3 worktree on a new branch `feat/plugin-library` (from
+   `feat/vst2-fst`). It is not on `ui-rebuild/phase-0`: P4 builds on P3, which only exists there, and the main
+   checkout carries another session's uncommitted export WIP.
+2. **The family key is implemented in C++ as well as JS.** The engine writes `familyKey` into project files, so it
+   needs the normaliser too. Both sides are pinned by the same vectors. Known gap: characters outside the BMP are
+   separators in C++ but may be letters in JS.
+3. **`AudioGraph::addNode` canonicalises a stableId to the legacy id.** Without that, a stableId insert would put a
+   new id shape on the node and in the FX Chain Library and every `plugin.id === pluginId` lookup. Instantiation is
+   unchanged.
+4. **`verb` added to the reverb keywords.** The required `ValhallaVintageVerb → reverb (name-guess)` cannot match a
+   whole word otherwise. `Springverb`-style compounds still do not match.
+5. **Taxonomy word matching is CamelCase-aware for names** (needed for `EchoBoy`). The ignored-token list applies to
+   declared categories only, so `tools` in a *name* can still reach utility.
+6. **A family's category prefers any variant that declares one** over a name guess on the active variant. This is
+   why a VST2 build inherits its VST3 sibling's category.
+7. **Stock families use `categorySource: 'declared'`.** Their membership is declared by us.
+8. **Kept-use timestamp** = the insert time, not the 20 s check time.
+9. **Autosave is not a flush point.** Only the three explicit save paths in `XlethRoot.jsx` flush. Autosave runs in
+   main every ≥ 1 min, so the 20 s timer almost always fires first.
+10. **`vstStore` now reads through the library**, mapped to the identical legacy payload. `getScannedPlugins` and
+    `getFailedPlugins` stay as fallbacks, so P5 still has one consumer to remove.
+11. **Extra fields on `Family`:** `stockId`, `isInstrument`, `pluginId`, `uses`, `favoritedAt`, plus a debug
+    `report()` and `window.__xlethPluginLibrary`. None is rendered.
+12. **Smoke 2 also ran a full scan of the default folders**, restored afterwards. The user's cache has no VST2, so
+    the cross-format pairs only show up after a scan.
+
+### Found, not fixed
+
+- **Unsorted is large on a real library (59 of 227).** Lexicon (`LexHall`, `LexPlate`, `LexRoom`, `LexChamber`),
+  SoundToys, and VST3 tags such as `Mastering`, `Vocals`, `Guitar` and `Channel Strip` have no keyword. Candidates for
+  P5 or a table revision: `hall`, `plate`, `room`, `chamber` → reverb; `channel strip` → dynamics; also
+  `flange`/`flanger` stems (stock-name `UniFlange` is unsorted as a third-party plugin).
+- **Same-format pairs inside one family:** `alloyaudio::alloysampler` (two VST3 entries) and the FL Studio VSTi
+  wrappers (two VST2 entries). `active` takes the first by format, and `preferredFormat` cannot choose between two
+  variants of the same format.
+- **The legacy `nodeGraphStore.addEffect`** (`NodeEditor.jsx`) inserts without kept-use tracking. It is outside the
+  two named choke points and slated for removal in P5.
+- **`MangleSection.test.js` fails in this worktree only.** `core.autocrlf=true` checks out `mangleModes.js` as CRLF,
+  and the test regex needs `\n\n`. It is unrelated to P4.
+- **VST3-only labels** listed in P3 (`VST3 Plugins (n)`, scan hints) are unchanged (P5).
+
+### Not done (out of scope by instruction)
+
+- No UI, layout or component changes. Nothing reads the new store visibly.
+- Project instantiation is unchanged: `fromJSON` ignores `stableId`/`familyKey`.
+- Families are never auto-merged by name; category lists are never sorted by usage.
+- Favorites and frecency are not in project files or `localStorage`.
+- No new npm dependencies. The engine RPC goes through `ui/rpc-manifest.js`.
+- Chain-mode undo is not touched. The audio thread / `processBlock` is not touched.
+- Nothing merged or pushed.
