@@ -28,6 +28,8 @@ import { load as loadShortcutOverrides, resolveCombos } from './windowing/manage
 import { ElectronAdapter } from './windowing/managers/StatePersistence'
 import * as StatePersistence from './windowing/managers/StatePersistence'
 import { DEFAULT_PRESET_ID } from './windowing/managers/PresetManager'
+// P4 frecency: an insert still present when the project is saved is a kept use.
+import { flushKeptInsertsForSave } from './stores/pluginLibraryStore.js'
 
 const EXPORT_AUDIO_LABEL = 'Export Audio…'
 const EXPORT_VIDEO_LABEL = 'Export Video…'
@@ -90,6 +92,7 @@ async function saveCurrentProject(showToast, setProjectName, openFilePicker = op
       const dir = getPickerPath(picked)
       if (!dir) return 'cancelled'
       const name = dir.split(/[\\/]/).pop() || 'Untitled'
+      await flushKeptInsertsForSave()
       const ok = await xl.project.saveAs(dir, name)
       if (ok) {
         setProjectName(name)
@@ -98,6 +101,7 @@ async function saveCurrentProject(showToast, setProjectName, openFilePicker = op
       showToast?.('Save failed - could not write to the chosen folder.', 'error')
       return false
     }
+    await flushKeptInsertsForSave()
     const ok = await xl.project.save()
     if (!ok) {
       showToast?.('Save failed. Check that the project folder is writable.', 'error')
@@ -288,6 +292,7 @@ export async function handleXlethRootMenuAction(label, {
       const dir = getPickerPath(picked)
       if (!dir) return
       const name = dir.split(/[\\/]/).pop() || 'Untitled'
+      await flushKeptInsertsForSave()
       const ok = await xl.project.saveAs(dir, name)
       if (ok) {
         setProjectName?.(name)

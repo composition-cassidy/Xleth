@@ -505,6 +505,20 @@ window.xleth = ({
     openFolder: ()              => invoke('xleth:fxChain:openFolder'),
   },
 
+  // ── Plugin library user metadata (P4) ─────────────────────────────────────
+  // Electron main owns %APPDATA%\Xleth\plugin-library.json (one writer,
+  // debounced atomic writes, flushed on quit). Keys are family keys
+  // (norm(vendor)::norm(name), or xleth::<stockId>). Each setter resolves to
+  // the updated family record. Explicit, so a typo is a TypeError, not silence.
+  pluginLibrary: {
+    getLibraryMeta:      ()                    => invoke('xleth:pluginLibrary:getLibraryMeta'),
+    setFavorite:         (familyKey, on)       => invoke('xleth:pluginLibrary:setFavorite', familyKey, on),
+    setHidden:           (familyKey, on)       => invoke('xleth:pluginLibrary:setHidden', familyKey, on),
+    setCategoryOverride: (familyKey, category) => invoke('xleth:pluginLibrary:setCategoryOverride', familyKey, category),
+    setPreferredFormat:  (familyKey, format)   => invoke('xleth:pluginLibrary:setPreferredFormat', familyKey, format),
+    recordKeptUse:       (familyKey, ts)       => invoke('xleth:pluginLibrary:recordKeptUse', familyKey, ts),
+  },
+
   // ── Stock plugin UI layouts ───────────────────────────────────────────────
   // User-override layouts live in userData/plugin-ui/<pluginId>.json.
   // Shipped defaults are bundled with the renderer and never written here.

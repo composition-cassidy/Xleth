@@ -99,7 +99,6 @@ export function namePhrase(name) {
 // declared matched (typical of VST2, whose JUCE category is "Effect"/"Synth"/…),
 // but a whole word of the name did. 'none': unsorted.
 // `format` is accepted for the P5 call sites; the rules do not depend on it.
-// eslint-disable-next-line no-unused-vars
 export function categorize({ rawCategory, name, format } = {}) {
   const declared = matchPhrases(tokeniseCategory(rawCategory))
   if (declared) return { categoryId: declared, source: 'declared' }

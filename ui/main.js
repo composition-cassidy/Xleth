@@ -80,6 +80,9 @@ const fxChains = require('./electron-main/fx-chains');
 const decals = require('./electron-main/decals');
 const gridLayout = require('./electron-main/grid-layout');
 const recentProjects = require('./electron-main/recent-projects');
+// P4 plugin library user metadata (%APPDATA%\Xleth\plugin-library.json):
+// favorites, hidden, category override, preferred format, frecency.
+const pluginLibrary = require('./electron-main/pluginLibrary');
 settingsStore.init();
 autosave.init({ log, isExportBusy: () => exportHandlers.isExportBusy() });
 themesStore.init();
@@ -90,6 +93,7 @@ fxChains.init();
 decals.init({ getWin: () => win });
 gridLayout.init({ safeHandler });
 recentProjects.init();
+pluginLibrary.init({ log });
 const { loadSettings, saveSettings, getNewProjectGlobalStretchMethodDefault } = settingsStore;
 const { restartAutosaveTimer } = autosave;
 
@@ -2379,6 +2383,8 @@ app.on('activate', () => {
 
 let engineQuitStarted = false;
 app.on('before-quit', (event) => {
+  // Debounced plugin-library writes must reach disk before the process exits.
+  try { pluginLibrary.flushSync(); } catch (e) { log('[PluginLib] flush on quit failed: ' + e.message); }
   if (engineQuitStarted) return;
   event.preventDefault();
   engineQuitStarted = true;

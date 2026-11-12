@@ -11,6 +11,9 @@ import useMixerStore, {
   normalizeSidechainRoutesFromRoutingSnapshot,
   COMPRESSOR_EXTERNAL_SIDECHAIN_PARAM_ID,
 } from './mixerStore.js'
+// P4 frecency: the two user-insert paths below (addEffect, addGraphEffectNodeForTrack)
+// are the ONLY callers, so loads, presets and undo/redo never count as a use.
+import { trackKeptInsert } from './pluginLibraryStore.js'
 import { createGraphStateFromChain } from '../fxgraph/chainToGraphState.js'
 import { buildLinearGraphTopologyPayload } from '../fxgraph/linearGraphTopology.js'
 import {
@@ -2235,6 +2238,18 @@ const useEffectChainStore = create((set, get) => ({
       access.graphState,
       applied.graphState,
     )
+    // P4 kept use: counts once if the node is still in this track's graph after
+    // 20 s or at the next project save (an undo removes it → no use).
+    if (engineNodeId != null) {
+      const graphKey = access.key
+      const effectInstanceId = draft.effectInstanceId
+      trackKeptInsert({
+        pluginId: draft.pluginId,
+        nodeKey: `graph:${graphKey}:${effectInstanceId}`,
+        exists: () => (get().graphStates[graphKey]?.nodes ?? [])
+          .some((n) => n?.data?.effectInstanceId === effectInstanceId),
+      })
+    }
     return { ...applied, effectInstanceId: draft.effectInstanceId, engineNodeId }
   },
 
@@ -3354,17 +3369,28 @@ const useEffectChainStore = create((set, get) => ({
 
     try {
       const raw = await ipc(key, 'addEffect', 'addMasterEffect', pluginId, chain.length)
+      let nodeId = raw
+      if (typeof raw === 'string') { try { nodeId = JSON.parse(raw)?.nodeId } catch { nodeId = -1 } }
+      else if (raw && typeof raw === 'object') nodeId = raw.nodeId
       // GLOSS is a dry-by-default skin over APEX: its AMOUNT (the engine BAND MIX
       // parameter) opens at 0 %, not APEX's 100 %. Set it on the just-created node
       // before the chain refresh so the panel shows 0 % from the first open.
       if (pluginId === 'gloss') {
-        let nodeId = raw
-        if (typeof raw === 'string') { try { nodeId = JSON.parse(raw)?.nodeId } catch { nodeId = -1 } }
-        else if (raw && typeof raw === 'object') nodeId = raw.nodeId
         if (Number.isInteger(nodeId) && nodeId >= 0) {
           const trackId = key === 'master' ? -1 : Number(key)
           globalThis.window?.xleth?.audio?.setEffectParameter?.(trackId, nodeId, 'bandmix', 0)
         }
+      }
+      // P4 kept use: counts once if this node is still in the engine's chain
+      // after 20 s or at the next project save. A stableId insert is stored by
+      // the engine under its legacy id, so only nodeId is compared for those.
+      if (Number.isInteger(nodeId) && nodeId >= 0) {
+        trackKeptInsert({
+          pluginId,
+          nodeKey: `chain:${key}:${nodeId}`,
+          exists: async () => parseChain(await ipc(key, 'getEffectChain', 'getMasterEffectChain'))
+            .some((fx) => fx?.nodeId === nodeId && (fx.pluginId === pluginId || pluginId.includes(':'))),
+        })
       }
     } catch (e) {
       console.warn('[effectChainStore] addEffect failed:', e?.message)

@@ -37,7 +37,7 @@ export function createKeptUseTracker({
       present = false
     }
     if (!present) {
-      log(`[PluginLib] insert ${nodeKey} (${p.familyKey ?? '?'}) not kept (${reason})`)
+      log(`[PluginLib] insert ${nodeKey} (${p.label}) not kept (${reason})`)
       return false
     }
     let familyKey = p.familyKey
@@ -54,13 +54,14 @@ export function createKeptUseTracker({
 
   return {
     // familyKey: string, or () => string | Promise<string> (resolved when kept).
-    // exists: () => boolean | Promise<boolean>.
-    track({ familyKey, nodeKey, exists }) {
+    // exists: () => boolean | Promise<boolean>. label: what to log (pluginId).
+    track({ familyKey, nodeKey, exists, label }) {
       if (typeof nodeKey !== 'string' || nodeKey.length === 0) return false
       if (typeof exists !== 'function') return false
       if (pending.has(nodeKey)) return false
       const t = now()
-      const entry = { familyKey, nodeKey, t, exists, timer: null }
+      const shown = label ?? (typeof familyKey === 'string' ? familyKey : '?')
+      const entry = { familyKey, nodeKey, t, exists, label: shown, timer: null }
       entry.timer = setTimer(() => { void settle(nodeKey, 'timer') }, keptAfterMs)
       pending.set(nodeKey, entry)
       return true
