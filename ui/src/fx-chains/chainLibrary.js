@@ -48,7 +48,7 @@ function failure(error) {
 // ── Plugin availability ───────────────────────────────────────────────────────
 
 // Every pluginId this machine can currently instantiate: the stock catalog plus
-// whatever VST3s have been scanned. Used to warn about a chain BEFORE loading it
+// whatever third-party plugins have been scanned. Used to warn about a chain BEFORE loading it
 // instead of reporting a short chain afterwards.
 export function buildAvailablePluginIds(vstPlugins = []) {
   const ids = new Set()

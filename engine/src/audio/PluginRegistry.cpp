@@ -881,36 +881,6 @@ bool PluginRegistry::loadScanResults(const juce::File& file)
 
 // ── JSON export ───────────────────────────────────────────────────────────────
 
-juce::String PluginRegistry::getPluginListAsJSON() const
-{
-    const auto snapshot = getKnownPluginsSnapshot();
-    juce::String json = "[\n";
-    bool first = true;
-
-    for (const auto& desc : snapshot->getTypes())
-    {
-        if (!first) json << ",\n";
-        first = false;
-
-        json << "  {"
-             << "\"id\":\""       << escapeJsonString(desc.createIdentifierString()) << "\","
-             << "\"name\":\""     << escapeJsonString(desc.name)                     << "\","
-             << "\"vendor\":\""   << escapeJsonString(desc.manufacturerName)         << "\","
-             << "\"category\":\"" << escapeJsonString(desc.category)                 << "\","
-             << "\"format\":\""   << escapeJsonString(desc.pluginFormatName)         << "\","
-             << "\"filePath\":\"" << escapeJsonString(desc.fileOrIdentifier)         << "\","
-             << "\"numInputs\":"  << juce::String(desc.numInputChannels)             << ","
-             << "\"numOutputs\":" << juce::String(desc.numOutputChannels)            << ","
-             // hasEditor is not in PluginDescription; the editor host refines it
-             // on open. Always true, as before.
-             << "\"hasEditor\":true"
-             << "}";
-    }
-
-    json << "\n]";
-    return json;
-}
-
 // ── Scan progress ─────────────────────────────────────────────────────────────
 
 bool PluginRegistry::isScanning() const { return scanning_.load(); }

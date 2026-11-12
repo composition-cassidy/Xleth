@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { reportEngineStopFromError } from '../plugins/engineStopNotice.js'
 
 // Dispatch IPC to the correct track vs. master variant.
 function ipc(key, trackFn, masterFn, ...args) {
@@ -123,6 +124,7 @@ const useNodeGraphStore = create((set, get) => ({
       await get().fetchTopology(key)
     } catch (e) {
       console.warn('[nodeGraphStore] addEffect failed:', e?.message)
+      reportEngineStopFromError(e)
     }
   },
 

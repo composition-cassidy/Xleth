@@ -1,0 +1,401 @@
+/* PluginBrowser (P5): the one "add effect" popover. A FLOATING surface, so it carries the
+ * hard offset shadow and nothing else (DESIGN.md 1). Chrome is the neutral ramp; colour is
+ * earned: the accent only on a starred star and the selection outline, gold only on rows
+ * the user's kept inserts made gold. Search hits are emphasised by weight, never colour.
+ * Rows are 28px (the control height), the rail's 24px. */
+
+@layer kit {
+  .root {
+    position: fixed;
+    z-index: var(--xleth-z-popover, 10000);
+    box-sizing: border-box;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: hidden;
+    border: 1px solid var(--ui-boundary);
+    border-radius: var(--ui-radius-2);
+    background: var(--ui-g1);
+    box-shadow: var(--ui-shadow-float);
+    color: var(--ui-ink);
+    font-family: var(--ui-font);
+    font-size: var(--type-12);
+    font-variant-numeric: tabular-nums;
+    transform-origin: var(--mo-origin, top left);
+  }
+
+  /* ── Header: the field and the result count ─────────────────────────────── */
+  .header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border-bottom: 1px solid var(--ui-g4);
+    background: var(--ui-g2);
+  }
+
+  .searchBox {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    height: var(--ctl-h-md);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--ui-boundary);
+    border-radius: var(--ui-radius-1);
+    background: var(--ui-g0);
+    cursor: text;
+  }
+
+  .searchBox:focus-within {
+    border-color: var(--ui-select);
+  }
+
+  .searchGlyph {
+    flex: none;
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    color: var(--ui-ink-3);
+  }
+
+  .search {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--ui-ink);
+    font: inherit;
+    font-size: var(--type-13);
+  }
+
+  .search::placeholder {
+    color: var(--ui-ink-3);
+  }
+
+  .count {
+    flex: none;
+    min-width: 4ch;
+    color: var(--ui-ink-2);
+    font-family: var(--ui-font-mono);
+    font-size: var(--type-11);
+    text-align: right;
+  }
+
+  /* ── Body: rail | list ───────────────────────────────────────────────────── */
+  .body {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  .rail {
+    overflow-y: auto;
+    padding: var(--space-1) 0;
+    border-right: 1px solid var(--ui-g4);
+    background: var(--ui-g1);
+    outline: none;
+  }
+
+  .railRow {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: var(--row-h);
+    padding: 0 var(--space-2) 0 var(--space-2);
+    border: 1px solid transparent;
+    color: var(--ui-ink-2);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .railRow[data-nested] {
+    padding-left: calc(var(--space-2) + var(--icon-sm) + var(--space-1));
+  }
+
+  .railRow:hover {
+    background: var(--ui-g2);
+    color: var(--ui-ink);
+  }
+
+  .railRow[data-selected] {
+    background: var(--ui-g3);
+    color: var(--ui-ink);
+    font-weight: var(--weight-medium);
+  }
+
+  .railRow[data-cursor] {
+    border-color: var(--ui-select);
+  }
+
+  .railRow[aria-disabled="true"] {
+    opacity: var(--ui-mute-opacity);
+    cursor: default;
+  }
+
+  .railGlyph {
+    display: inline-flex;
+    flex: none;
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    color: var(--ui-ink-3);
+  }
+
+  .railGlyph > svg {
+    width: 100%;
+    height: 100%;
+  }
+
+  .railLabel {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .railCount {
+    flex: none;
+    color: var(--ui-ink-3);
+    font-family: var(--ui-font-mono);
+    font-size: var(--type-11);
+  }
+
+  .railHint {
+    padding: 0 var(--space-2) var(--space-1) calc(var(--space-2) + var(--icon-sm) + var(--space-1));
+    color: var(--ui-ink-3);
+    font-size: var(--type-11);
+    line-height: 1.3;
+  }
+
+  .railHeading {
+    padding: var(--space-1) var(--space-2);
+    color: var(--ui-ink-3);
+    font-size: var(--type-11);
+    font-weight: var(--weight-medium);
+  }
+
+  .divider {
+    height: 1px;
+    margin: var(--space-1) 0;
+    background: var(--ui-g4);
+  }
+
+  .listPane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--ui-g0);
+  }
+
+  .hint {
+    flex: none;
+    padding: var(--space-1) var(--space-3);
+    border-bottom: 1px solid var(--ui-g4);
+    color: var(--ui-ink-3);
+    font-size: var(--type-11);
+  }
+
+  .list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    outline: none;
+  }
+
+  /* ── One family: star · name (◆) · vendor · format chip ─────────────────── */
+  .row {
+    position: relative;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: var(--hit-min) minmax(0, 1fr) minmax(0, 34%) auto;
+    align-items: center;
+    column-gap: var(--space-2);
+    height: var(--ctl-h-md);
+    padding: 0 var(--space-3) 0 var(--space-1);
+    overflow: hidden;
+    border: 1px solid transparent;
+    color: var(--ui-ink);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .row:hover,
+  .row[data-active] {
+    background-color: var(--ui-g2);
+  }
+
+  /* The keyboard row while the list has the keyboard: the selection outline. */
+  .row[data-focus] {
+    border-color: var(--ui-select);
+  }
+
+  /* Gold: earned, automatic. An edge and a glyph mark it; it never moves the row. */
+  .row[data-gold] {
+    box-shadow: inset 2px 0 0 var(--ui-plugin-gold);
+  }
+
+  /* Ranks 1-3: a flat wash (a one-colour gradient, so the hover fill still shows under it). */
+  .row[data-gold-rank] {
+    background-image: linear-gradient(var(--ui-plugin-gold-wash), var(--ui-plugin-gold-wash));
+  }
+
+  /* The shine band. motion.css moves it once per hover ([data-mo-shine]:hover::after) and
+   * parks it past the far edge; at rest it waits off the near edge, clipped by the row. */
+  .row[data-gold]::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    background: linear-gradient(
+      105deg,
+      transparent 35%,
+      color-mix(in srgb, var(--ui-plugin-gold) 22%, transparent) 50%,
+      transparent 65%
+    );
+    pointer-events: none;
+    translate: -100% 0;
+  }
+
+  .star {
+    display: grid;
+    place-items: center;
+    width: var(--hit-min);
+    height: var(--hit-min);
+    padding: 0;
+    border: 0;
+    border-radius: var(--ui-radius-1);
+    background: transparent;
+    color: var(--ui-ink-3);
+    cursor: pointer;
+  }
+
+  .star > svg {
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+  }
+
+  .star:hover {
+    color: var(--ui-ink);
+  }
+
+  /* Favourite: the user's own mark, so the user's own colour. Never gold. */
+  .star[data-on] {
+    color: var(--ui-value);
+  }
+
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .hit {
+    font-weight: var(--weight-semibold);
+  }
+
+  .diamond {
+    margin-left: var(--space-1);
+    color: var(--ui-plugin-gold);
+    font-size: var(--type-10);
+  }
+
+  .vendor {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ui-ink-3);
+    font-size: var(--type-11);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chip {
+    padding: 0 var(--space-1);
+    border: 1px solid var(--ui-g4);
+    border-radius: var(--ui-radius-1);
+    color: var(--ui-ink-2);
+    font-family: var(--ui-font-mono);
+    font-size: var(--type-10);
+    line-height: 16px;
+  }
+
+  .chipSlot {
+    width: 0;
+  }
+
+  /* ── Empty states and footer ─────────────────────────────────────────────── */
+  .empty {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding: var(--space-4) var(--space-3);
+    color: var(--ui-ink-3);
+  }
+
+  .emptyBlock {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--ui-g4);
+    color: var(--ui-ink-2);
+  }
+
+  .link,
+  .problems {
+    min-height: var(--hit-min);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ui-ink);
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+
+  .problems {
+    color: var(--ui-ink-2);
+    font-size: var(--type-11);
+  }
+
+  .link:focus-visible,
+  .problems:focus-visible {
+    outline: 1px solid var(--ui-select);
+    outline-offset: 1px;
+  }
+
+  .footer {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--ctl-h-lg);
+    padding: 0 var(--space-2);
+    border-top: 1px solid var(--ui-g4);
+    background: var(--ui-g2);
+  }
+
+  .keys {
+    margin-left: auto;
+    overflow: hidden;
+    color: var(--ui-ink-3);
+    font-size: var(--type-11);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .srOnly {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

@@ -50,6 +50,7 @@
     --mo-ambient: paused;  /* indeterminate loops (spinners): paused = a static, labelled state */
     --mo-loop: 900ms;      /* one turn of a spinner (only seen while --mo-ambient is running) */
     --mo-loop-slow: 1200ms; /* one pass of the indeterminate progress segment */
+    --mo-shine: 0ms;       /* ONE specular sweep across a gold plugin row, on hover only (P5) */
 
     /* Tier 1, flat. Amounts. */
     --mo-pop-from: 1;        /* start scale of a popover */
@@ -73,6 +74,7 @@
     --mo-page: 150ms;
     --mo-exit: 150ms;
     --mo-ambient: running;
+    --mo-shine: 600ms;
 
     --mo-pop-from: 0.96;
     --mo-dialog-from: 0.98;
@@ -100,6 +102,7 @@
     --mo-item: 220ms;
     --mo-stagger: 22ms;
     --mo-ambient: running;
+    --mo-shine: 600ms;
 
     --mo-pop-from: 0.9;
     --mo-dialog-from: 0.94;
@@ -111,6 +114,15 @@
     --mo-shift: 14px;
     --mo-item-rise: 6px;
     --mo-focus-from: 3px;
+  }
+
+  /* The gold-row shine is decoration, the one channel over the 240 ms budget (the P5 brief asks
+   * for a 600 ms sweep). It runs once per hover, never idle, never looping, and it stops under
+   * Windows' reduced-motion setting even when the user has told the tier not to follow it. */
+  @media (prefers-reduced-motion: reduce) {
+    :root[data-motion-tier] {
+      --mo-shine: 0ms;
+    }
   }
 }
 
@@ -310,4 +322,17 @@
   :is([data-mo="pop"], [data-mo="context"]) > :nth-child(9) { --mo-i: 9; }
   :is([data-mo="pop"], [data-mo="context"]) > :nth-child(10) { --mo-i: 10; }
   :is([data-mo="pop"], [data-mo="context"]) > :nth-child(11) { --mo-i: 11; }
+
+  /* Shine (P5, plugin browser): ONE sweep of the element's ::after across it while hovered, then
+   * nothing (fill `both` parks the sweep past the far edge, where the row's overflow clips it).
+   * The component draws the ::after (a gold gradient band) and clips it; this sheet only moves it.
+   * Flat and reduced motion make --mo-shine 0 ms: no sweep at all. */
+  @keyframes mo-shine-sweep {
+    from { translate: -100% 0; }
+    to { translate: 100% 0; }
+  }
+
+  [data-mo-shine]:hover::after {
+    animation: mo-shine-sweep var(--mo-shine) var(--mo-ease-out) 1 both;
+  }
 }

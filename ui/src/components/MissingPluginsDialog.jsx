@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react'
 import { Button, Dialog, DialogList, DialogListItem, DialogText } from '../ui-kit'
 
 // ── MissingPluginsDialog ─────────────────────────────────────────────────────
-// Shown after project load when one or more VST3 plugins could not be found.
+// Shown after project load when one or more third-party plugins (VST3 / VST2) could not be found.
 // Each row has a Retry button (re-scan + resolve) and a Remove button.
 // Footer has "Ignore All" (close) and "Remove All Missing" actions.
 //

@@ -1064,6 +1064,12 @@ export const TOKENS: ReadonlyArray<TokenDef> = [
   derivedFormula('--theme-ui-band-2', 'solid', 'Foundations', 'ui-band'),
   derivedFormula('--theme-ui-band-3', 'solid', 'Foundations', 'ui-band'),
   derivedFormula('--theme-ui-band-4', 'solid', 'Foundations', 'ui-band'),
+
+  // ─── Plugin browser gold: the earned usage tier (P5) ─────────────────
+  // Fixed hue (~45 deg) per ramp, NOT an accent rotation (neutralRamp.ts explains the exception).
+  derivedFormula('--theme-plugin-gold', 'solid', 'Foundations', 'ui-semantic'),
+  derivedFormula('--theme-plugin-gold-muted', 'solid', 'Foundations', 'ui-semantic'),
+  derivedFormula('--theme-plugin-gold-wash', 'solid', 'Foundations', 'ui-semantic'),
 ];
 
 // ──────────────────────────────────────────────────────────────────────────

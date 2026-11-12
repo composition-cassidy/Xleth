@@ -282,6 +282,12 @@ export function deriveTheme(
   put('--theme-ui-band-3',           sem.band3);
   put('--theme-ui-band-4',           sem.band4);
 
+  // Plugin browser gold (P5). A FIXED hue per ramp, deliberately NOT a rotateHue(accent, ...):
+  // see the pluginGold note in neutralRamp.ts. Only the ramp row picks its lightness.
+  put('--theme-plugin-gold',       sem.pluginGold);
+  put('--theme-plugin-gold-muted', sem.pluginGoldMuted);
+  put('--theme-plugin-gold-wash',  sem.pluginGoldWash);
+
   return out;
 }
 

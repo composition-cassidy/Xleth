@@ -91,7 +91,7 @@ describe('SettingsPanel consolidated shell', () => {
     const expectations = [
       ['clipfx', 'Swirl with Vibrato'],
       ['audio', 'Performance report'],
-      ['plugins', 'Scan plugins'],
+      ['plugins', 'Scan for changes'],
       ['graphics', 'Video encode and decode'],
       ['appearance', 'UI scale'],
       ['shortcuts', 'Panel toggles'],
@@ -109,16 +109,19 @@ describe('SettingsPanel consolidated shell', () => {
     }
   })
 
-  it('renders the VST3 browser inside the Plugins settings category', () => {
+  it('renders the PluginManager inside the Plugins settings category (P5)', () => {
     const html = renderToStaticMarkup(
       <SettingsPanel initialCategory="plugins" onClose={() => {}} />
     )
 
     expect(html).toContain('data-settings-category="plugins"')
-    expect(html).toContain('VST3 plugin library')
-    expect(html).toContain('aria-label="Search plugins"')
-    expect(html).toContain('Scan plugins')
-    expect(html).toContain('Add path')
+    expect(html).toContain('data-testid="plugin-manager"')
+    for (const section of ['Folders', 'Scan', 'Problems', 'Duplicates', 'Hidden', 'Instruments']) {
+      expect(html).toContain(`>${section}</h3>`)
+    }
+    expect(html).toContain('Scan for changes')
+    expect(html).toContain('Full rescan')
+    expect(html).not.toContain('VST3 plugin')
   })
 
   it('exposes accent color and brightness controls in the Appearance category', async () => {

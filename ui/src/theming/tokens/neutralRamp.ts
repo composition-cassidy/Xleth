@@ -64,6 +64,21 @@ export interface RampSpec {
     band2: string;
     band3: string;
     band4: string;
+    /**
+     * Plugin browser "gold": the earned, automatic usage tier (docs/PLUGIN_HOSTING_LOG.md P5).
+     * THE ONE HUE EXCEPTION: every other accent-like colour either IS --theme-accent or is a
+     * hue rotation of it (derivation.ts). Gold must read as gold whatever accent a user picks
+     * (a gold that rotated with a purple accent would be green), so it is a FIXED hue (~45 deg)
+     * and only its lightness and chroma are tuned per ramp. It is never derived from the accent,
+     * and the user-owned favourite star never uses it (the star is the accent).
+     *   pluginGold       2px row edge and the diamond glyph (>= 3:1 on g0..g3, a graphic)
+     *   pluginGoldMuted  the dim end of the hover sweep and the Frequent legend text
+     *   pluginGoldWash   the ranks 1-3 row wash (rgba; 6 % on dark grounds, 10 % on light,
+     *                    where 6 % of a dark gold vanishes into a light ground)
+     */
+    pluginGold: string;
+    pluginGoldMuted: string;
+    pluginGoldWash: string;
   };
 }
 
@@ -95,6 +110,9 @@ export const RAMPS: Readonly<Record<RampName, RampSpec>> = {
       band2: '#B6C963',
       band3: '#53B0DE',
       band4: '#C494E2',
+      pluginGold: '#D3AD3C',       // HSL 45 63 53
+      pluginGoldMuted: '#8A7842',  // HSL 45 35 40
+      pluginGoldWash: 'rgba(211, 173, 60, 0.06)',
     },
   },
   // Light: ground (g0) is the darkest step, controls and headers are raised toward
@@ -124,6 +142,9 @@ export const RAMPS: Readonly<Record<RampName, RampSpec>> = {
       band2: '#596504',
       band3: '#0A668A',
       band4: '#7A4D94',
+      pluginGold: '#84660B',       // HSL 45 85 28: 4.4:1 on g1, so the glyph is still gold, not mustard-grey
+      pluginGoldMuted: '#A68D3F',  // HSL 45 45 45
+      pluginGoldWash: 'rgba(196, 152, 28, 0.10)',
     },
   },
   // High contrast: black ground, white ink, bright boundary, and a g4 divider that
@@ -151,6 +172,9 @@ export const RAMPS: Readonly<Record<RampName, RampSpec>> = {
       band2: '#B6C963',
       band3: '#5BB8E6',
       band4: '#CC9CEA',
+      pluginGold: '#F5C73D',       // HSL 45 90 60
+      pluginGoldMuted: '#B8952E',  // HSL 45 60 45
+      pluginGoldWash: 'rgba(245, 199, 61, 0.08)',
     },
   },
 };

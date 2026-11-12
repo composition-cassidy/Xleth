@@ -5,6 +5,8 @@ import RenderDialog from './components/RenderDialog.jsx'
 import ExportZipDialog from './components/ExportZipDialog.jsx'
 import MidiImportDialog from './components/MidiImport/MidiImportDialog.jsx'
 import SettingsPanel from './components/SettingsPanel.jsx'
+import { setEngineStopNotifier } from './plugins/engineStopNotice.js'
+import { usePluginManagerNav } from './plugins/pluginManagerNav.js'
 import MissingPluginsDialog from './components/MissingPluginsDialog.jsx'
 import MissingMediaDialog from './components/MissingMediaDialog.jsx'
 import DevThemeSwitcher from './components/debug/DevThemeSwitcher.jsx'
@@ -455,6 +457,18 @@ function XlethRootInner() {
   useEffect(() => {
     void reportLastPluginLoadCrash({ xl: window.xleth, showToast })
   }, [showToast])
+
+  // ...and one for a plugin whose load kills the engine NOW (P5): the insert
+  // paths hand their errors to engineStopNotice, which toasts through here.
+  useEffect(() => setEngineStopNotifier(showToast), [showToast])
+
+  // "Manage plugins…" from the PluginBrowser opens Settings > Plugins.
+  const pluginManagerRequest = usePluginManagerNav((s) => s.request)
+  useEffect(() => {
+    if (!pluginManagerRequest) return
+    setSettingsInitialCategory('plugins')
+    setShowSettings(true)
+  }, [pluginManagerRequest])
 
   useEffect(() => {
     const offStart = window.xleth?.audio?.onWorldProcessingStart?.(({ clipId }) =>

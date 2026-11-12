@@ -192,6 +192,21 @@ describe.each(SLUGS)('%s', (slug) => {
     }
   });
 
+  it('plugin gold (P5) reads as gold: fixed hue near 45 deg, 3:1 on every surface', () => {
+    const gold = hex(slug, '--theme-plugin-gold');
+    for (const g of G) expect(contrastRatio(gold, g), `gold on ${g}`).toBeGreaterThanOrEqual(3);
+    // HSL hue of the raw value: a fixed ~45 deg on every ramp, whatever the accent is.
+    const [r, gg, b] = [1, 3, 5].map((i) => parseInt(gold.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, gg, b); const min = Math.min(r, gg, b);
+    const h = max === r ? 60 * (((gg - b) / (max - min)) % 6) : 60 * ((b - r) / (max - min) + 2);
+    expect(h).toBeGreaterThanOrEqual(40);
+    expect(h).toBeLessThanOrEqual(50);
+    expect(gold).toBe(spec.semantic.pluginGold.toUpperCase());
+    // No hue-distance floor against the accent: gold is FIXED and a user may pick any accent (warm's
+    // orange sits 26 deg away). Star and gold are told apart by shape (filled star vs edge + diamond).
+    expect(String(values['--theme-plugin-gold-wash'])).toMatch(/^rgba\(/);
+  });
+
   it('identity palette: every slot gets an automatic label (ink or g1) at 4.5:1', () => {
     const ink = hex(slug, '--theme-ui-ink');
     for (let i = 1; i <= 16; i++) {

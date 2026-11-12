@@ -1,0 +1,227 @@
+/* PluginManager (P5): Settings > Application > Plugins. Built from the Settings sections;
+ * rows are 24px+, text 11-12px, format chips and counts in Plex Mono. No colour beyond the
+ * ramp except the refusal/error line (rec-text, with its role="alert" and words). */
+@layer kit {
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .muted {
+    margin: 0;
+    color: var(--ui-ink-3);
+    font-size: var(--type-11);
+  }
+
+  .refusal {
+    margin: var(--space-1) 0 0;
+    color: var(--ui-rec-text);
+    font-size: var(--type-11);
+  }
+
+  /* ── Folders ──────────────────────────────────────────────────────────── */
+  .format {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--ui-g4);
+  }
+
+  .format:last-of-type {
+    border-bottom: 0;
+  }
+
+  .formatHead {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-height: var(--row-h);
+  }
+
+  .formatName {
+    min-width: 5ch;
+    font-family: var(--ui-font-mono);
+    font-size: var(--type-12);
+    font-weight: var(--weight-medium);
+  }
+
+  .pathList {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .pathRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--row-h);
+    padding: 0 var(--space-2);
+    background: var(--ui-g0);
+  }
+
+  .pathRow + .pathRow {
+    border-top: 1px solid var(--ui-g1);
+  }
+
+  .pathRow[data-off] {
+    opacity: var(--ui-mute-opacity);
+  }
+
+  .pathText {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ui-ink-2);
+    font-size: var(--type-11);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tag {
+    color: var(--ui-ink-3);
+    font-size: var(--type-11);
+  }
+
+  /* ── Scan ─────────────────────────────────────────────────────────────── */
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .summary {
+    margin-left: auto;
+    color: var(--ui-ink-3);
+    font-size: var(--type-11);
+  }
+
+  .progress {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
+  }
+
+  .current {
+    overflow: hidden;
+    color: var(--ui-ink-2);
+    font-family: var(--ui-font-mono);
+    font-size: var(--type-11);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ── Problems, duplicates, hidden ─────────────────────────────────────── */
+  .group + .group {
+    margin-top: var(--space-3);
+  }
+
+  .groupHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--ctl-h-md);
+  }
+
+  .groupTitle {
+    font-size: var(--type-12);
+    font-weight: var(--weight-semibold);
+  }
+
+  .groupHead > :last-child:not(.muted, .groupTitle) {
+    margin-left: auto;
+  }
+
+  .items {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "main act"
+      "why act";
+    align-items: center;
+    column-gap: var(--space-3);
+    min-height: var(--ctl-h-md);
+    padding: var(--space-1) var(--space-2);
+    background: var(--ui-g0);
+  }
+
+  .item + .item {
+    border-top: 1px solid var(--ui-g1);
+  }
+
+  .itemMain {
+    display: flex;
+    grid-area: main;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .itemName {
+    flex: none;
+    max-width: 40%;
+    overflow: hidden;
+    font-size: var(--type-12);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .itemWhy {
+    grid-area: why;
+    color: var(--ui-ink-2);
+    font-size: var(--type-11);
+  }
+
+  .itemWhy:empty {
+    display: none;
+  }
+
+  .itemAct {
+    display: flex;
+    grid-area: act;
+    gap: var(--space-2);
+  }
+
+  .path {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ui-ink-3);
+    font-size: var(--type-11);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chip {
+    flex: none;
+    padding: 0 var(--space-1);
+    border: 1px solid var(--ui-g4);
+    border-radius: var(--ui-radius-1);
+    color: var(--ui-ink-2);
+    font-family: var(--ui-font-mono);
+    font-size: var(--type-10);
+    line-height: 16px;
+  }
+
+  .count {
+    color: var(--ui-ink);
+    font-family: var(--ui-font-mono);
+  }
+}

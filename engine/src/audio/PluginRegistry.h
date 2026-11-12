@@ -142,11 +142,6 @@ public:
     // re-saves the cache if anything collapsed. False if missing / not XML.
     bool loadScanResults(const juce::File& cacheFile);
 
-    // ── JSON export (N-API / React) ───────────────────────────────────────────
-    // [{ id, name, vendor, category, format, filePath,
-    //    numInputs, numOutputs, hasEditor }, ...]   (fully escaped)
-    juce::String getPluginListAsJSON() const;
-
     // ── Failure list ─────────────────────────────────────────────────────────
     std::vector<FailureEntry> getFailures() const;
     // JSON array string of the failure list; each entry also carries the legacy

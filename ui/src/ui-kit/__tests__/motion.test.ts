@@ -37,8 +37,11 @@ const FLAT = tokensOf(':root');
 const SMOOTH = { ...FLAT, ...tokensOf(':root[data-motion-tier="smooth"]') };
 const LIVELY = { ...FLAT, ...tokensOf(':root[data-motion-tier="lively"]') };
 
-/** Duration channels: every token whose flat value is a time, except the loop periods. */
-const CHANNELS = Object.keys(FLAT).filter((k) => /^\d+ms$/.test(FLAT[k]) && !k.startsWith('--mo-loop'));
+/**
+ * Duration channels: every token whose flat value is a time, except the loop periods and the
+ * gold-row shine (a hover-only decorative sweep the P5 brief sets at 600 ms; checked on its own below).
+ */
+const CHANNELS = Object.keys(FLAT).filter((k) => /^\d+ms$/.test(FLAT[k]) && !k.startsWith('--mo-loop') && k !== '--mo-shine');
 
 describe('motion tier table (ui-kit/motion.css)', () => {
   it('defines the channels the app uses', () => {
@@ -89,6 +92,15 @@ describe('motion tier table (ui-kit/motion.css)', () => {
     expect(pop).not.toBeNull();
     const [, y1, , y2] = pop![1].split(',').map(Number);
     expect(Math.max(y1, y2)).toBeLessThanOrEqual(1.6);
+  });
+
+  it('the gold-row shine is off in flat, one 600 ms pass otherwise, and stops under reduced motion', () => {
+    expect(FLAT['--mo-shine']).toBe('0ms');
+    for (const tier of [SMOOTH, LIVELY]) expect(parseCssTime(tier['--mo-shine'])).toBeLessThanOrEqual(600);
+    const css = stripComments(MOTION_CSS);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*:root\[data-motion-tier\]\s*\{\s*--mo-shine:\s*0ms;/);
+    // Hover only, one iteration: never an idle or looping animation.
+    expect(css).toMatch(/\[data-mo-shine\]:hover::after\s*\{\s*animation:\s*mo-shine-sweep var\(--mo-shine\) var\(--mo-ease-out\) 1 both;/);
   });
 
   it('every exit is shorter than the enters it follows', () => {

@@ -344,8 +344,8 @@ window.xleth = ({
       ipcRenderer.on('stretch:worldProcessingComplete', h);
       return () => ipcRenderer.removeListener('stretch:worldProcessingComplete', h);
     },
-    // ── VST3 plugin scanner ──────────────────────────────────────────────
-    // getScanProgress / getScannedPlugins / getFailedPlugins, the plugin-editor
+    // ── Plugin scanner (VST3 + VST2) ──────────────────────────────────────────────
+    // getScanProgress / getFailedPlugins, the plugin-editor
     // window methods (openPluginEditor / closePluginEditor / closeAllPluginEditors /
     // isPluginEditorOpen), the missing-plugin helpers (getMissingPlugins /
     // retryMissingPlugin / removeAllMissing), and resetCrashedPlugin all come

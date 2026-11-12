@@ -4,7 +4,8 @@ import {
   sanitizeGlobalStretchMethod,
 } from '../constants/globalStretchMethods.js'
 import AudioPerformanceDiagnosticsPanel from './debug/AudioPerformanceDiagnosticsPanel.jsx'
-import VstBrowser from './mixer/VstBrowser.jsx'
+import PluginManager from './plugins/PluginManager.jsx'
+import { usePluginManagerNav } from '../plugins/pluginManagerNav.js'
 import {
   SettingsHint,
   SettingsRow,
@@ -92,7 +93,7 @@ export const SETTINGS_CATEGORIES = [
   { id: 'project', tab: 'project', label: 'General', summary: 'Clip handling, playback and safety defaults' },
   { id: 'clipfx', tab: 'project', label: 'Clip FX', summary: 'Default Vibrato and Scratch video companion FX' },
   { id: 'audio', tab: 'application', label: 'Audio', summary: 'Output device, buffer size, and realtime diagnostics' },
-  { id: 'plugins', tab: 'application', label: 'Plugins', summary: 'Scan and manage VST3 plugins' },
+  { id: 'plugins', tab: 'application', label: 'Plugins', summary: 'Plugin folders, scanning, problems and duplicates' },
   { id: 'graphics', tab: 'application', label: 'Graphics', summary: 'GPU and preview diagnostics' },
   { id: 'appearance', tab: 'application', label: 'Appearance', summary: 'Theme, accent color, brightness, UI scale, and motion' },
   { id: 'shortcuts', tab: 'application', label: 'Shortcuts', summary: 'View and customise keyboard shortcuts' },
@@ -304,6 +305,12 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
   useEffect(() => {
     setActiveCategory(normalizeCategory(initialCategory))
   }, [initialCategory])
+
+  // "Manage plugins…" (PluginBrowser) while Settings is already open: go to Plugins.
+  const pluginManagerRequest = usePluginManagerNav((s) => s.request)
+  useEffect(() => {
+    if (pluginManagerRequest) setActiveCategory('plugins')
+  }, [pluginManagerRequest])
 
   useEffect(() => {
     const handler = (event) => {
@@ -1224,9 +1231,7 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
   )
 
   const renderPlugins = () => (
-    <SettingsSection title="VST3 plugin library" wide>
-      <VstBrowser embedded />
-    </SettingsSection>
+    <PluginManager />
   )
 
   const renderGraphics = () => (

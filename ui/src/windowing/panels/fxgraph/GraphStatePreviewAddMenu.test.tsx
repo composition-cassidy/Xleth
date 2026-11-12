@@ -9,14 +9,14 @@
  * this panel's window layers take away). A render-only test passes happily against a menu nobody
  * can click.
  *
- * Round 2 step 18.3: the menu is the Devices chain's own effect picker (the same list, built by
- * the same function), followed by the modulators, so there is ONE picker with two entry points.
+ * P5: the surface is the one PluginBrowser popover (the same component the Devices chain and the
+ * Mixer chain open), with the modulators listed under its rail as actions. Effects are found by
+ * typing; the modulators are rail rows.
  */
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import GraphStatePreview, { type GraphStateDocument } from './GraphStatePreview';
-import { buildEffectChainMenuItems } from '../../../components/mixer/EffectChainPanel.jsx';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -59,28 +59,44 @@ async function mountPreview(props: Record<string, unknown>, doc: GraphStateDocum
   return container;
 }
 
+const SURFACE = '[data-testid="plugin-browser"], .xleth-graph-state-preview__add-menu';
+const surface = () => document.querySelector(SURFACE);
+
 async function openCanvasMenu(container: HTMLElement, at = { clientX: 300, clientY: 200 }) {
   const viewport = container.querySelector('.xleth-graph-state-preview__viewport')!;
   await act(async () => {
     viewport.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ...at }));
   });
-  return document.querySelector('.xleth-graph-state-preview__add-menu');
+  return surface();
 }
 
-function items(scope = '.xleth-graph-state-preview__add-menu') {
-  return Array.from(document.querySelectorAll<HTMLElement>(`${scope} [role="menuitem"]`));
+/** A modulator: a rail action row in the browser, or a menu item when no effect can be added. */
+function railItem(label: string) {
+  const rows = Array.from(document.querySelectorAll<HTMLElement>(
+    '[aria-label="Plugin lists"] [role="option"], .xleth-graph-state-preview__add-menu [role="menuitem"]',
+  ));
+  return rows.find((row) => row.textContent?.trim() === label);
 }
 
-function menuItem(label: string, scope?: string) {
-  return items(scope).find((item) => item.textContent?.trim().startsWith(label));
+/** An effect row in the browser's list. */
+function effectOption(label: string) {
+  return Array.from(document.querySelectorAll<HTMLElement>('#plugin-browser-list [role="option"]'))
+    .find((row) => row.textContent?.includes(label));
 }
 
-async function clickMenuItem(label: string, scope?: string) {
-  const item = menuItem(label, scope);
-  expect(item, `expected a "${label}" menu item`).toBeTruthy();
+async function typeQuery(text: string) {
+  const input = document.querySelector<HTMLInputElement>('[data-testid="plugin-browser"] input')!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
   await act(async () => {
-    item!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    item!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    setter.call(input, text);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+async function click(el: HTMLElement) {
+  await act(async () => {
+    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   });
 }
 
@@ -93,41 +109,27 @@ const ALL_ADD_HANDLERS = () => ({
 });
 
 describe('FX Graph canvas add menu', () => {
-  it('opens on empty-canvas right-click with the effect picker and the modulator group', async () => {
+  it('opens the PluginBrowser on empty-canvas right-click, with the modulators under its rail', async () => {
     const container = await mountPreview(ALL_ADD_HANDLERS());
     const menu = await openCanvasMenu(container);
 
     expect(menu).toBeTruthy();
-    expect(menu!.getAttribute('role')).toBe('menu');
+    expect(menu!.getAttribute('data-testid')).toBe('plugin-browser');
     expect(menu!.textContent).toContain('Modulators');
     for (const label of ['Macro', 'Envelope', 'LFO', 'Sidechain input']) {
-      expect(menuItem(label), `missing "${label}"`).toBeTruthy();
+      expect(railItem(label), `missing "${label}"`).toBeTruthy();
     }
   });
 
-  it('is the Devices chain picker: the same categories, in the same order, from the same builder', async () => {
-    const container = await mountPreview(ALL_ADD_HANDLERS());
-    await openCanvasMenu(container);
-
-    const expected = (buildEffectChainMenuItems({
-      addEffect: () => {},
-      storeKey: null,
-      vstPlugins: [],
-    }) as { label: string }[]).map((item) => item.label);
-    const shown = items().map((item) => item.textContent!.trim());
-    expect(expected.length).toBeGreaterThan(3);
-    expect(shown.slice(0, expected.length)).toEqual(expected);
-  });
-
-  it('adds the chosen plugin at the right-click graph position, named from the shared catalog', async () => {
+  it('adds the chosen effect at the right-click graph position, named from the library', async () => {
     const handlers = ALL_ADD_HANDLERS();
     const container = await mountPreview(handlers);
     await openCanvasMenu(container, { clientX: 300, clientY: 200 });
 
-    const category = menuItem('Dynamics')!;
-    expect(category).toBeTruthy();
-    await act(async () => { category.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
-    await clickMenuItem('Compressor', '.effect-chain-add-submenu');
+    await typeQuery('compressor');
+    const row = effectOption('Compressor')!;
+    expect(row).toBeTruthy();
+    await click(row);
 
     expect(handlers.onAddEffectNode).toHaveBeenCalledTimes(1);
     // Canvas point minus the preview padding (24, 24); the canvas rect is 0,0 in jsdom.
@@ -135,7 +137,7 @@ describe('FX Graph canvas add menu', () => {
       { pluginId: 'compressor', displayName: 'Compressor' },
       { x: 276, y: 176 },
     );
-    expect(document.querySelector('.xleth-graph-state-preview__add-menu')).toBeNull();
+    expect(surface()).toBeNull();
   });
 
   it.each([
@@ -148,42 +150,40 @@ describe('FX Graph canvas add menu', () => {
     const container = await mountPreview(handlers);
     await openCanvasMenu(container, { clientX: 300, clientY: 200 });
 
-    await clickMenuItem(label);
+    await click(railItem(label)!);
 
     const handler = handlers[handlerKey as keyof typeof handlers];
     expect(handler).toHaveBeenCalledTimes(1);
     expect(handler).toHaveBeenCalledWith({ x: 276, y: 176 });
-    expect(document.querySelector('.xleth-graph-state-preview__add-menu')).toBeNull();
+    expect(surface()).toBeNull();
   });
 
-  // The menu is portaled to document.body but is a React CHILD of the canvas viewport, and React
-  // events bubble through portals along the React tree. A press on a menu item therefore reached
-  // the viewport's pan handler, which preventDefault()s and pointer-captures the viewport: in a
-  // real browser the item's click was retargeted to the canvas, so no item ever fired and the
-  // menu never closed. jsdom has no pointer capture, so lock the cause: the press must not start a pan.
-  it('a press on a menu item never reaches the canvas pan handler', async () => {
+  // The surface is portaled to document.body but is a React CHILD of the canvas viewport, and React
+  // events bubble through portals along the React tree. A press inside it therefore reached the
+  // viewport's pan handler, which preventDefault()s and pointer-captures the viewport: in a real
+  // browser the click was retargeted to the canvas. jsdom has no pointer capture, so lock the cause.
+  it('a press inside the surface never reaches the canvas pan handler', async () => {
     const container = await mountPreview(ALL_ADD_HANDLERS());
     await openCanvasMenu(container);
     const viewport = container.querySelector('.xleth-graph-state-preview__viewport')!;
 
-    for (const label of ['Dynamics', 'Macro']) {
-      const item = menuItem(label)!;
+    for (const el of [railItem('Macro')!, document.querySelector<HTMLElement>('#plugin-browser-list [role="option"]')!]) {
       await act(async () => {
-        item.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }));
+        el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }));
       });
-      expect(viewport.getAttribute('data-panning'), `pressing "${label}" started a pan`).not.toBe('true');
+      expect(viewport.getAttribute('data-panning')).not.toBe('true');
     }
   });
 
-  it('omits actions the panel did not wire (read-only / partially wired graphs)', async () => {
+  it('offers only the modulators when the panel cannot add an effect node', async () => {
     const container = await mountPreview({ onAddMacroNode: vi.fn() });
     const menu = await openCanvasMenu(container);
 
     expect(menu).toBeTruthy();
-    expect(menuItem('Macro')).toBeTruthy();
-    expect(menuItem('Dynamics')).toBeUndefined();
-    expect(menuItem('Envelope')).toBeUndefined();
-    expect(menuItem('LFO')).toBeUndefined();
+    expect(menu!.getAttribute('role')).toBe('menu');
+    expect(railItem('Macro')).toBeTruthy();
+    expect(railItem('Envelope')).toBeUndefined();
+    expect(railItem('LFO')).toBeUndefined();
   });
 
   it('does not open when no add action is wired at all', async () => {
@@ -197,7 +197,7 @@ describe('FX Graph canvas add menu', () => {
     await act(async () => {
       node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
     });
-    expect(document.querySelector('.xleth-graph-state-preview__add-menu')).toBeNull();
+    expect(surface()).toBeNull();
   });
 
   it('disables Sidechain input when the graph already has one', async () => {
@@ -208,29 +208,29 @@ describe('FX Graph canvas add menu', () => {
     );
     await openCanvasMenu(activeContainer!);
 
-    const item = menuItem('Sidechain input')!;
-    expect(item.getAttribute('aria-disabled') === 'true' || (item as HTMLButtonElement).disabled).toBe(true);
-
+    const item = railItem('Sidechain input')!;
+    expect(item.getAttribute('aria-disabled')).toBe('true');
     await act(async () => { item.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     expect(handlers.onAddSidechainInput).not.toHaveBeenCalled();
   });
 
-  it('closes on Escape and on an outside click without firing an action', async () => {
+  it('closes on Escape and on an outside press without firing an action', async () => {
     const handlers = ALL_ADD_HANDLERS();
     const container = await mountPreview(handlers);
 
     await openCanvasMenu(container);
+    const input = document.querySelector<HTMLInputElement>('[data-testid="plugin-browser"] input')!;
+    expect(document.activeElement).toBe(input);
     await act(async () => {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
-    expect(document.querySelector('.xleth-graph-state-preview__add-menu')).toBeNull();
+    expect(surface()).toBeNull();
 
     await openCanvasMenu(container);
     await act(async () => {
-      // The kit menu closes on an outside mousedown.
       document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     });
-    expect(document.querySelector('.xleth-graph-state-preview__add-menu')).toBeNull();
+    expect(surface()).toBeNull();
 
     for (const handler of Object.values(handlers)) expect(handler).not.toHaveBeenCalled();
   });
@@ -244,8 +244,8 @@ describe('FX Graph empty state', () => {
     expect(button).toBeTruthy();
 
     await act(async () => { button.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    expect(document.querySelector('.xleth-graph-state-preview__add-menu')).toBeTruthy();
-    expect(menuItem('Macro')).toBeTruthy();
+    expect(surface()).toBeTruthy();
+    expect(railItem('Macro')).toBeTruthy();
   });
 
   it('is gone once a node is in the graph, and absent when nothing can be added', async () => {

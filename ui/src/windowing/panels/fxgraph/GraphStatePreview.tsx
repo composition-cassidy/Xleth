@@ -51,7 +51,7 @@ import menuStyles from './GraphMenus.module.css';
 import GraphMinimap from './GraphMinimap';
 import { SheetFrame, clampSheetPoint } from './ModulatorSheet';
 import modStyles from './ModulatorEditors.module.css';
-import GraphAddMenu, { buildGraphAddMenuItems, type GraphEffectSelection } from './GraphAddMenu';
+import GraphAddMenu, { type GraphEffectSelection } from './GraphAddMenu';
 import canvasStyles from './GraphCanvas.module.css';
 import { iconComponent } from '../../../ui-kit/icons';
 
@@ -3614,10 +3614,8 @@ export default function GraphStatePreview({
               x={addMenu.x}
               y={addMenu.y}
               onClose={closeAddMenu}
-              items={buildGraphAddMenuItems({
-                vstPlugins,
-                onAddEffect: canAddNode ? addEffectFromMenu : null,
-                modulators: [
+              onAddEffect={canAddNode ? addEffectFromMenu : null}
+              modulators={[
                   ...(canAddMacro ? [{
                     key: 'macro',
                     label: 'Macro',
@@ -3639,8 +3637,7 @@ export default function GraphStatePreview({
                     disabled: hasSidechainInputNode,
                     onSelect: () => runAddMenuAction(onAddSidechainInput),
                   }] : []),
-                ],
-              })}
+              ]}
             />,
             document.body,
           )}

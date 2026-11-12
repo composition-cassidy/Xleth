@@ -14,6 +14,7 @@ import useMixerStore, {
 // P4 frecency: the two user-insert paths below (addEffect, addGraphEffectNodeForTrack)
 // are the ONLY callers, so loads, presets and undo/redo never count as a use.
 import { trackKeptInsert } from './pluginLibraryStore.js'
+import { reportEngineStopFromError } from '../plugins/engineStopNotice.js'
 import { createGraphStateFromChain } from '../fxgraph/chainToGraphState.js'
 import { buildLinearGraphTopologyPayload } from '../fxgraph/linearGraphTopology.js'
 import {
@@ -2205,6 +2206,7 @@ const useEffectChainStore = create((set, get) => ({
           await instantiate(Number(access.key), draft.effectInstanceId, draft.pluginId),
         )
       } catch (e) {
+        reportEngineStopFromError(e)
         ;(options.warn ?? console.warn)?.('[FXG] graph-owned engine instantiation failed', {
           trackId: access.key,
           effectInstanceId: draft.effectInstanceId,
@@ -3394,6 +3396,7 @@ const useEffectChainStore = create((set, get) => ({
       }
     } catch (e) {
       console.warn('[effectChainStore] addEffect failed:', e?.message)
+      reportEngineStopFromError(e)
     }
     await get().fetchChain(key)
     return true

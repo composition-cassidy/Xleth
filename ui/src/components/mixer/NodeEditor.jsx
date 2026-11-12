@@ -11,7 +11,8 @@ import {
 import '../../styles/vendor-xyflow.css'
 import useNodeGraphStore from '../../stores/nodeGraphStore.js'
 import { tokenValue } from '../../theming/tokenValue.ts'
-import TrackContextMenu from '../timeline/TrackContextMenu.jsx'
+import PluginBrowser from '../plugins/PluginBrowser.jsx'
+import { pluginIdForPick } from '../../plugins/pickInsert.js'
 import ContextMenu from '../ContextMenu.jsx'
 import Fader from '../controls/Fader.jsx'
 import { quantizedFromNorm } from '../../utils/sliderHelpers.js'
@@ -32,39 +33,6 @@ const PLUGIN_NAMES = {
   varimu: 'Vari-Mu Comp',
   fedda: 'Fedda',
 }
-
-// TODO(P5): remove — stale third copy of the stock categories (still has "Time");
-// the single source is components/mixer/effectCatalog.js on plugins/pluginTaxonomy.js.
-const EFFECT_CATEGORIES = [
-  { label: 'Dynamics', submenu: [
-    { label: 'Compressor', id: 'compressor' }, { label: 'Glue Comp', id: 'glue' },
-    { label: 'Opto Comp', id: 'opto' },
-    { label: 'FET Comp', id: 'fet' },
-    { label: 'Vari-Mu Comp', id: 'varimu' },
-    { label: 'Limiter', id: 'limiter' },
-    { label: 'Overdone', id: 'overdone' }, { label: 'Transient Proc', id: 'transientproc' },
-    { label: 'Resonance Suppressor', id: 'resonancesuppressor' },
-  ]},
-  { label: 'EQ & Filter', submenu: [
-    { label: 'Xleth EQ', id: 'xletheq' }, { label: 'Xleth Filter', id: 'xlethfilter' },
-  ]},
-  { label: 'Distortion', submenu: [
-    { label: 'Distortion', id: 'distortion' }, { label: 'Waveshaper', id: 'waveshaper' },
-    { label: 'Amp Stack', id: 'amp' },
-  ]},
-  { label: 'Modulation', submenu: [
-    { label: 'UniFlange', id: 'uniflange' }, { label: 'Chorus', id: 'chorus' },
-    { label: 'Flanger', id: 'flanger' }, { label: 'Phaser', id: 'phaser' },
-    { label: 'Phanjer', id: 'phanjer' },
-  ]},
-  { label: 'Time', submenu: [
-    { label: 'Delay', id: 'delay' }, { label: 'Reverb', id: 'reverb' },
-  ]},
-  { label: 'Utility', submenu: [
-    { label: 'Smart Balance', id: 'smartbalance' },
-    { label: 'Fedda', id: 'fedda' },
-  ]},
-]
 
 // ── Custom Nodes ────────────────────────────────────────────────────────────
 
@@ -245,15 +213,10 @@ export default function NodeEditor({ storeKey }) {
     })
   }, [])
 
-  // Build "Add Effect" menu items
-  const addMenuItems = useMemo(() => {
-    return EFFECT_CATEGORIES.map(cat => ({
-      label: cat.label,
-      submenu: cat.submenu.map(fx => ({
-        label: fx.label,
-        onClick: () => addEffect(storeKey, fx.id),
-      })),
-    }))
+  // "Add effect": the one PluginBrowser popover (P5), stock and third-party.
+  const handlePick = useCallback((family, variant) => {
+    const pluginId = pluginIdForPick(family, variant)
+    if (pluginId) addEffect(storeKey, pluginId)
   }, [storeKey, addEffect])
 
   // Edge context menu items
@@ -331,12 +294,11 @@ export default function NodeEditor({ storeKey }) {
         </div>
       )}
 
-      {/* Canvas context menu (Add Effect) */}
+      {/* Canvas right-click: add an effect */}
       {canvasMenu && (
-        <TrackContextMenu
-          x={canvasMenu.x}
-          y={canvasMenu.y}
-          items={addMenuItems}
+        <PluginBrowser
+          anchor={canvasMenu}
+          onPick={handlePick}
           onClose={() => setCanvasMenu(null)}
         />
       )}

@@ -103,7 +103,7 @@ export function buildChainDocument({ name, effects, author, strip, created } = {
 }
 
 // The pluginIds in a chain that this machine cannot instantiate. `available` is
-// the set of ids the app can currently create (stock effects plus scanned VST3s).
+// the set of ids the app can currently create (stock effects plus scanned third-party plugins).
 // Used to warn BEFORE a load rather than reporting a short chain after one.
 export function findUnavailablePluginIds(pluginIds, available) {
   const ids = Array.isArray(pluginIds) ? pluginIds : []

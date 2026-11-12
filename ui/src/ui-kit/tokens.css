@@ -50,6 +50,13 @@
     --ui-band-3: var(--theme-ui-band-3, #53B0DE);   /* high-mid */
     --ui-band-4: var(--theme-ui-band-4, #C494E2);   /* high */
 
+    /* ── Plugin browser gold: the earned usage tier (P5) ──────────────────── */
+    /* A FIXED hue (~45 deg) tuned per ramp, never a rotation of the accent (neutralRamp.ts),
+     * so gold reads as gold under any accent. The favourite star is the accent, never gold. */
+    --ui-plugin-gold: var(--theme-plugin-gold, #D3AD3C);
+    --ui-plugin-gold-muted: var(--theme-plugin-gold-muted, #8A7842);
+    --ui-plugin-gold-wash: var(--theme-plugin-gold-wash, rgba(211, 173, 60, 0.06));
+
     /* ── Typography (DESIGN.md 4) ────────────────────────────────────────── */
     --ui-font: var(--xleth-global-font-family);
     --ui-font-mono: "IBM Plex Mono", Consolas, "Courier New", monospace;     /* timecode, bars|beats */

@@ -19938,21 +19938,8 @@ JsonApi::Value Audio_RetryFailedPlugins(const JsonApi::CallbackInfo& info)
     return obj;
 }
 
-// audio_getScannedPlugins() → JSON string (array of plugin descriptors)
-// DEPRECATED (P4): use audio_getPluginLibrary, which returns a structured object
-// with stable ids, version, isInstrument and fileTime. Kept until P5 removes the
-// last consumer (vstStore.fetchPlugins).
-JsonApi::Value Audio_GetScannedPlugins(const JsonApi::CallbackInfo& info)
-{
-    JsonApi::Env env = info.Env();
-    if (!isInitialised() || !audioEngine) {
-        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-    const juce::String json =
-        audioEngine->getMixEngine().getPluginRegistry().getPluginListAsJSON();
-    return JsonApi::String::New(env, json.toStdString());
-}
+// audio_getScannedPlugins was removed in P5 (docs/PLUGIN_HOSTING_LOG.md):
+// audio_getPluginLibrary is the plugin list, and nothing called the old one.
 
 // audio_getFailedPlugins() → JSON string: the PERSISTED failure list
 // (%APPDATA%\Xleth\plugin-scan-failures.json), each entry

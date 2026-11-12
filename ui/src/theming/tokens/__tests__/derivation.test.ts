@@ -267,6 +267,10 @@ describe('deriveTheme — structural contracts', () => {
       '--theme-ui-band-2',
       '--theme-ui-band-3',
       '--theme-ui-band-4',
+      // Plugin browser gold, fixed hue per ramp (P5)
+      '--theme-plugin-gold',
+      '--theme-plugin-gold-muted',
+      '--theme-plugin-gold-wash',
     ];
     for (const k of expected) expect(d[k]).toBeTruthy();
     expect(Object.keys(d).length).toBe(expected.length);

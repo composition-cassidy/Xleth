@@ -1,20 +1,16 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import useEffectChainStore, { resolveFxMode, resolveFxPanelView } from '../../stores/effectChainStore.js'
 import useVstStore from '../../stores/vstStore.js'
 import { usePanelRegistry } from '../../windowing/registry/PanelRegistry'
 import EffectModule from './EffectModule.jsx'
 import { PLUGIN_NAMES } from './effectEditorOpeners.js'
-import TrackContextMenu from '../timeline/TrackContextMenu.jsx'
-import {
-  EFFECT_CATEGORIES,
-  NO_SCANNED_PLUGINS_LABEL,
-  formatVstPluginLabel,
-  sortRackVstPlugins,
-} from './effectCatalog.js'
+import PluginBrowser from '../plugins/PluginBrowser.jsx'
+import { pluginIdForPick } from '../../plugins/pickInsert.js'
+import { EFFECT_CATEGORIES } from './effectCatalog.js'
 
-// Re-exported so existing importers keep their path. The catalog itself now
-// lives in effectCatalog.js, shared with the FX Graph add-effect picker.
-export { EFFECT_CATEGORIES, sortRackVstPlugins }
+// Re-exported so existing importers keep their path. The stock catalog lives in
+// effectCatalog.js; adding an effect goes through the PluginBrowser popover (P5).
+export { EFFECT_CATEGORIES }
 
 const EMPTY_CHAIN = []
 export const VISIBLE_LIMIT = 4
@@ -116,27 +112,6 @@ export function EffectChainPreviewList({
       )}
     </div>
   )
-}
-
-export function buildEffectChainMenuItems({ addEffect, storeKey, vstPlugins }) {
-  const sortedVstPlugins = sortRackVstPlugins(vstPlugins)
-  const vstSubmenu = sortedVstPlugins.length === 0
-    ? [{ label: NO_SCANNED_PLUGINS_LABEL, disabled: true }]
-    : sortedVstPlugins.map((plugin) => ({
-        label: formatVstPluginLabel(plugin),
-        onClick: () => addEffect(storeKey, plugin.id),
-      }))
-
-  return [
-    ...EFFECT_CATEGORIES.map((category) => ({
-      label: `${category.label} (${category.submenu.length})`,
-      submenu: category.submenu.map((effect) => ({
-        label: effect.label,
-        onClick: () => addEffect(storeKey, effect.id),
-      })),
-    })),
-    { label: `VST3 Plugins (${sortedVstPlugins.length})`, submenu: vstSubmenu },
-  ]
 }
 
 export function showEffectChainRack({ setFxPanelView, storeKey }) {
@@ -298,17 +273,15 @@ export default function EffectChainPanel({ trackId, master, mode = 'editable' })
 
   const handleAddClick = useCallback((event) => {
     if (!editable) return
-    const rect = event.currentTarget.getBoundingClientRect()
-    setAddMenuPos((currentPos) => (currentPos ? null : { x: rect.left, y: rect.top }))
+    const el = event.currentTarget
+    const rect = el.getBoundingClientRect()
+    setAddMenuPos((currentPos) => (currentPos ? null : { anchor: rect, el }))
   }, [editable])
 
-  const menuItems = useMemo(() => (
-    buildEffectChainMenuItems({
-      addEffect,
-      storeKey: key,
-      vstPlugins,
-    })
-  ), [key, addEffect, vstPlugins])
+  const handlePick = useCallback((family, variant) => {
+    const pluginId = pluginIdForPick(family, variant)
+    if (pluginId) addEffect(key, pluginId)
+  }, [addEffect, key])
 
   const clearFloatingState = useCallback(() => {
     dragRef.current = null
@@ -418,13 +391,11 @@ export default function EffectChainPanel({ trackId, master, mode = 'editable' })
       )}
 
       {addMenuPos && (
-        <TrackContextMenu
-          x={addMenuPos.x}
-          y={addMenuPos.y}
-          items={menuItems}
+        <PluginBrowser
+          anchor={addMenuPos.anchor}
+          anchorEl={addMenuPos.el}
+          onPick={handlePick}
           onClose={() => setAddMenuPos(null)}
-          menuClassName="effect-chain-add-menu"
-          submenuClassName="effect-chain-add-submenu"
         />
       )}
 

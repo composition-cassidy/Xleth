@@ -4,8 +4,9 @@ import useEffectChainStore, { resolveFxMode } from '../../stores/effectChainStor
 import useMixerStore from '../../stores/mixerStore.js'
 import useVstStore from '../../stores/vstStore.js'
 import { timelineEvents } from '../../timelineEvents.js'
-import { buildEffectChainMenuItems, getEffectChainRowKey, openFxGraphWorkspace } from '../mixer/EffectChainPanel.jsx'
-import TrackContextMenu from '../timeline/TrackContextMenu.jsx'
+import { getEffectChainRowKey, openFxGraphWorkspace } from '../mixer/EffectChainPanel.jsx'
+import PluginBrowser from '../plugins/PluginBrowser.jsx'
+import { pluginIdForPick } from '../../plugins/pickInsert.js'
 import useTrackIdentityColors from '../inspector/useTrackIdentityColors.js'
 import EffectDevice from './EffectDevice.jsx'
 import ChainHead from './ChainHead.jsx'
@@ -48,7 +49,6 @@ export default function DeviceChain() {
   const fetchChain = useEffectChainStore((s) => s.fetchChain)
   const addEffect = useEffectChainStore((s) => s.addEffect)
   const moveEffect = useEffectChainStore((s) => s.moveEffect)
-  const vstPlugins = useVstStore((s) => s.plugins)
   const fetchVst = useVstStore((s) => s.fetchPlugins)
 
   const [dragOrder, setDragOrder] = useState(null)
@@ -148,10 +148,10 @@ export default function DeviceChain() {
     document.addEventListener('pointercancel', endDrag)
   }
 
-  const menuItems = useMemo(
-    () => buildEffectChainMenuItems({ addEffect, storeKey: key, vstPlugins }),
-    [addEffect, key, vstPlugins],
-  )
+  const handlePick = useCallback((family, variant) => {
+    const pluginId = pluginIdForPick(family, variant)
+    if (pluginId) addEffect(key, pluginId)
+  }, [addEffect, key])
 
   if (fxMode === 'graph') {
     return (
@@ -208,21 +208,20 @@ export default function DeviceChain() {
           disabled={chain.length >= MAX_CHAIN}
           data-hint={`Add an effect to ${chainName}`}
           onClick={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect()
-            setMenuPos((p) => (p ? null : { x: rect.left + 8, y: rect.top + 8 }))
+            const el = e.currentTarget
+            const rect = el.getBoundingClientRect()
+            setMenuPos((p) => (p ? null : { anchor: rect, el }))
           }}
         >
           Drop effects here
         </button>
       </div>
       {menuPos ? (
-        <TrackContextMenu
-          x={menuPos.x}
-          y={menuPos.y}
-          items={menuItems}
+        <PluginBrowser
+          anchor={menuPos.anchor}
+          anchorEl={menuPos.el}
+          onPick={handlePick}
           onClose={() => setMenuPos(null)}
-          menuClassName="effect-chain-add-menu"
-          submenuClassName="effect-chain-add-submenu"
         />
       ) : null}
     </div>

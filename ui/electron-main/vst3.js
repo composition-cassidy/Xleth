@@ -13,10 +13,10 @@ let getWin = () => null;
 function init(deps) {
   if (deps && typeof deps.getWin === 'function') getWin = deps.getWin;
 
-  // ── VST3 plugin scanner ───────────────────────────────────────────────────────
+  // ── Plugin scanner (VST3 + VST2) ───────────────────────────────────────────────────────
 
   // The whole scan surface (scanPlugins / cancelPluginScan / getScanProgress /
-  // getScannedPlugins / getFailedPlugins / retryFailedPlugins /
+  // getFailedPlugins / retryFailedPlugins /
   // get+setPluginSearchPaths), the plugin-editor window methods, the
   // missing-plugin helpers, and crash recovery are RPC-manifest pass-throughs
   // (ui/rpc-manifest.js). Search paths are engine-owned since P1.

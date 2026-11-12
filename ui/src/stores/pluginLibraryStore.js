@@ -22,7 +22,8 @@ import { EFFECT_CATEGORIES, STOCK_EFFECT_IDS, STOCK_EFFECT_VENDOR } from '../com
 //
 // Rules: instruments are excluded from every FX selector (third-party
 // instrument hosting does not exist). Category lists are alphabetical and are
-// never sorted by usage. No UI reads this yet — P5 builds the browser on it.
+// never sorted by usage. P5: the PluginBrowser popover and the PluginManager
+// (components/plugins/) read everything from here.
 
 const LOG = '[PluginLib]'
 
@@ -216,7 +217,7 @@ export function searchFamilies(index, query, limit = Infinity) {
   return (Number.isFinite(limit) ? out.slice(0, limit) : out).map((r) => r.family)
 }
 
-// ── Legacy shape for vstStore (until P5) ─────────────────────────────────────
+// ── Legacy shape for vstStore (name / vendor lookups by node pluginId) ────────
 export function toLegacyPluginList(entries) {
   return (entries ?? []).map((e) => ({
     id: e.legacyId,
@@ -271,6 +272,7 @@ const usePluginLibraryStore = create((set, get) => ({
   quarantined: [],         // load-crash quarantine (P2)
   meta: null,              // plugin-library.json contents (main process)
   nearMisses: [],          // same normalised name, different vendors — never merged
+  plugins: [],             // entries in the old getScannedPlugins shape (vstStore reads this)
   ...derive({ entries: [], meta: null }),
 
   // Loads engine entries + library meta. Concurrent callers share one load.
@@ -278,8 +280,8 @@ const usePluginLibraryStore = create((set, get) => ({
     if (loadPromise) return loadPromise
     const audio = globalThis.window?.xleth?.audio
     if (typeof audio?.getPluginLibrary !== 'function') {
-      // An old preload/addon (or a unit test that only mocks the legacy RPC):
-      // vstStore falls back to getScannedPlugins. Not an error.
+      // An old preload/addon, or a unit test that does not mock the library.
+      // Not an error: the browser shows the stock effects only.
       set({ status: 'unavailable', error: null })
       return false
     }
@@ -305,6 +307,7 @@ const usePluginLibraryStore = create((set, get) => ({
           quarantined: Array.isArray(lib.quarantined) ? lib.quarantined : [],
           meta,
           nearMisses,
+          plugins: toLegacyPluginList(lib.entries),
         }
         set({ ...next, ...derive({ ...get(), ...next }) })
         return true
@@ -317,6 +320,14 @@ const usePluginLibraryStore = create((set, get) => ({
       }
     })()
     return loadPromise
+  },
+
+  // Load once if nothing has been loaded (the browser and the chain views call
+  // this on mount; a scan's completion calls load() itself).
+  ensureLoaded: () => {
+    const st = get().status
+    if (st === 'ready' || st === 'loading' || st === 'unavailable') return loadPromise ?? Promise.resolve(st === 'ready')
+    return get().load()
   },
 
   // Re-derive (e.g. so "now" moves the decay forward).
