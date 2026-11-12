@@ -108,6 +108,8 @@ endfunction()
 
 xleth_add_test_clap(XlethTestClapCrash src/XlethTestClapCrash.cpp)
 xleth_add_test_clap(XlethTestClapGain  src/XlethTestClapGain.cpp)
+# P7: the GUI (ext/gui.h) draws with GDI.
+target_link_libraries(XlethTestClapGain PRIVATE user32 gdi32)
 
 # The engine's CLAP host test runs against the gain fixture (root build only).
 if(TARGET test_clap_host)

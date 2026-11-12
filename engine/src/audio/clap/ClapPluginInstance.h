@@ -2,7 +2,8 @@
 
 // ─── ClapPluginInstance (P6) ─────────────────────────────────────────────────
 // juce::AudioPluginInstance over one clap_plugin_t. Effects only: no note
-// ports, no MIDI, no GUI (P7). Wrapped in GuardedPluginWrapper like VST3/VST2.
+// ports, no MIDI. Wrapped in GuardedPluginWrapper like VST3/VST2. The GUI
+// (ext/gui.h) is ClapEditor (P7), created only in xleth-editor-host.exe.
 //
 // ── Thread model ────────────────────────────────────────────────────────────
 // main thread  (JUCE message thread): create/init/destroy, activate/deactivate,
@@ -161,8 +162,12 @@ public:
     bool   acceptsMidi() const override  { return false; }
     bool   producesMidi() const override { return false; }
     bool   isMidiEffect() const override { return false; }
-    bool   hasEditor() const override    { return false; }   // P7
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+    // P7: true when the plugin has CLAP_EXT_GUI and supports win32 (embedded or
+    // floating); decided once, on the main thread, at construction.
+    bool   hasEditor() const override    { return guiMode_ != GuiMode::none; }
+    // A ClapEditor (ClapEditor.h), or nullptr. Refused in the engine worker:
+    // CLAP editors only ever run in xleth-editor-host.exe.
+    juce::AudioProcessorEditor* createEditor() override;
     int    getNumPrograms() override { return 1; }
     int    getCurrentProgram() override { return 0; }
     void   setCurrentProgram(int) override {}
@@ -186,6 +191,19 @@ public:
     // Main thread. Told after a request_restart re-activation changed the
     // reported latency (GuardedPluginWrapper → refreshReportedLatency + PDC).
     void setLatencyObserver(LatencyObserver* observer) noexcept { latencyObserver_ = observer; }
+
+    // ── For ClapEditor (P7, main thread) ──
+    enum class GuiMode { none, embedded, floating };
+    GuiMode                  getGuiMode() const noexcept { return guiMode_; }
+    const clap_plugin_gui_t* getGuiExtension() const noexcept { return guiExt_; }
+    ClapHost&                getClapHost() noexcept { return *host_; }
+    // Compatibility fallback for plugins that never call params.request_flush:
+    // called at 30 Hz while the editor is open. Flushes only while nothing is
+    // processing and only until the plugin is seen calling request_flush.
+    void editorPollFlush();
+    // Diagnostics for the editor's close log line.
+    struct EditorPollStats { std::uint64_t polls, deliveries; bool requestFlushSeen; };
+    EditorPollStats getEditorPollStats() const noexcept;
 
     // ── For ClapParameter ──
     void markParamDirty(int index) noexcept;
@@ -230,7 +248,7 @@ private:
     void refreshParamInfos();                   // main thread
     void refreshParamValues();                  // main thread
     void flushOnThisThread();                   // main thread (inactive) or role holder
-    void flushIfIdle();                         // main thread, non-blocking
+    void flushIfIdle(bool countAsIdleFlush = true);   // main thread, non-blocking
     void flushPendingBlocking();                // main thread, before a state save
 
     // Audio helpers (role holder)
@@ -254,7 +272,11 @@ private:
     const clap_plugin_state_t*         stateExt_   = nullptr;
     const clap_plugin_latency_t*       latencyExt_ = nullptr;
     const clap_plugin_tail_t*          tailExt_    = nullptr;
+    const clap_plugin_gui_t*           guiExt_     = nullptr;
+    GuiMode                            guiMode_    = GuiMode::none;
     LatencyObserver*                   latencyObserver_ = nullptr;   // main thread
+    std::uint64_t                      editorPolls_ = 0, editorPollDeliveries_ = 0;   // main thread
+    bool                               loggedPollFallback_ = false;                   // main thread
 
     // ── Parameters (fixed after construction) ──
     std::vector<ClapParameter*>                 params_;      // owned by AudioProcessor

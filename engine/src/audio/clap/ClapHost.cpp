@@ -231,6 +231,9 @@ const void* CLAP_ABI ClapHost::cbGetExtension(const clap_host_t* h, const char* 
         &ClapHost::cbAudioPortsIsRescanFlagSupported, &ClapHost::cbAudioPortsRescan };
     static const clap_host_timer_support_t kTimers {
         &ClapHost::cbRegisterTimer, &ClapHost::cbUnregisterTimer };
+    static const clap_host_gui_t kGui {
+        &ClapHost::cbGuiResizeHintsChanged, &ClapHost::cbGuiRequestResize, &ClapHost::cbGuiRequestShow,
+        &ClapHost::cbGuiRequestHide, &ClapHost::cbGuiClosed };
 
     if (from(h) == nullptr || id == nullptr)
         return nullptr;
@@ -242,8 +245,11 @@ const void* CLAP_ABI ClapHost::cbGetExtension(const clap_host_t* h, const char* 
     if (std::strcmp(id, CLAP_EXT_TAIL) == 0)          return &kTail;
     if (std::strcmp(id, CLAP_EXT_AUDIO_PORTS) == 0)   return &kAudioPorts;
     if (std::strcmp(id, CLAP_EXT_TIMER_SUPPORT) == 0) return &kTimers;
+    // gui (P7): always offered - plugins query host extensions in init(), long
+    // before an editor exists. Without an open editor the calls answer false.
+    if (std::strcmp(id, CLAP_EXT_GUI) == 0)           return &kGui;
     // Deliberately absent: thread-pool (optional), posix-fd-support (not on
-    // Windows), gui (P7), note-ports / voice-info / remote-controls /
+    // Windows), note-ports / voice-info / remote-controls /
     // preset-load / param-indication (effects only, out of scope).
     return nullptr;
 }
@@ -324,7 +330,10 @@ void CLAP_ABI ClapHost::cbParamsClear(const clap_host_t*, clap_id, clap_param_cl
 void CLAP_ABI ClapHost::cbParamsRequestFlush(const clap_host_t* h)
 {
     if (auto* self = from(h))
+    {
+        self->everRequestedFlush_.store(true, std::memory_order_release);
         self->flushRequested_.store(true, std::memory_order_release);
+    }
 }
 
 void CLAP_ABI ClapHost::cbStateMarkDirty(const clap_host_t*)
@@ -409,6 +418,92 @@ bool CLAP_ABI ClapHost::cbUnregisterTimer(const clap_host_t* h, clap_id timerId)
         return false;
     self->timers_.erase(it);
     return true;
+}
+
+// ── gui (P7) ────────────────────────────────────────────────────────────────
+
+void ClapHost::setGuiHandler(ClapGuiHandler* handler) noexcept
+{
+    XLETH_CLAP_EXPECT_MAIN("ClapHost::setGuiHandler");
+    guiHandler_.store(handler, std::memory_order_release);
+    (void) takeGuiRequests();   // nothing carries over between editors
+}
+
+ClapGuiRequests ClapHost::takeGuiRequests() noexcept
+{
+    ClapGuiRequests r;
+    if (guiResizePending_.exchange(false, std::memory_order_acq_rel))
+    {
+        const auto packed = guiResizeSize_.load(std::memory_order_acquire);
+        r.resize = true;
+        r.width  = static_cast<std::uint32_t>(packed >> 32);
+        r.height = static_cast<std::uint32_t>(packed & 0xffffffffu);
+    }
+    r.hintsChanged = guiHintsChanged_.exchange(false, std::memory_order_acq_rel);
+    r.show         = guiShow_.exchange(false, std::memory_order_acq_rel);
+    r.hide         = guiHide_.exchange(false, std::memory_order_acq_rel);
+    r.closed       = guiClosed_.exchange(false, std::memory_order_acq_rel);
+    r.closedDestroyed = guiClosedDestroyed_.exchange(false, std::memory_order_acq_rel);
+    return r;
+}
+
+void CLAP_ABI ClapHost::cbGuiResizeHintsChanged(const clap_host_t* h)
+{
+    if (auto* self = from(h))
+        self->guiHintsChanged_.store(true, std::memory_order_release);
+}
+
+bool CLAP_ABI ClapHost::cbGuiRequestResize(const clap_host_t* h, uint32_t width, uint32_t height)
+{
+    auto* self = from(h);
+    if (self == nullptr || width == 0 || height == 0)
+        return false;
+
+    // On the main thread the answer must mean "applied": resize now.
+    if (!t_isClapAudioThread && isMainThread())
+    {
+        auto* handler = self->guiHandler_.load(std::memory_order_acquire);
+        return handler != nullptr && handler->clapGuiResizeNow(width, height);
+    }
+
+    // Any other thread: acknowledge, apply on the next main-thread tick
+    // (gui.h: "a return value simply means that the host acknowledged the
+    // request and will process it asynchronously"). Last request wins.
+    if (self->guiHandler_.load(std::memory_order_acquire) == nullptr)
+        return false;
+    self->guiResizeSize_.store((static_cast<std::uint64_t>(width) << 32) | height, std::memory_order_release);
+    self->guiResizePending_.store(true, std::memory_order_release);
+    return true;
+}
+
+bool CLAP_ABI ClapHost::cbGuiRequestShow(const clap_host_t* h)
+{
+    auto* self = from(h);
+    if (self == nullptr || self->guiHandler_.load(std::memory_order_acquire) == nullptr)
+        return false;
+    self->guiHide_.store(false, std::memory_order_release);
+    self->guiShow_.store(true, std::memory_order_release);
+    return true;
+}
+
+bool CLAP_ABI ClapHost::cbGuiRequestHide(const clap_host_t* h)
+{
+    auto* self = from(h);
+    if (self == nullptr || self->guiHandler_.load(std::memory_order_acquire) == nullptr)
+        return false;
+    self->guiShow_.store(false, std::memory_order_release);
+    self->guiHide_.store(true, std::memory_order_release);
+    return true;
+}
+
+void CLAP_ABI ClapHost::cbGuiClosed(const clap_host_t* h, bool wasDestroyed)
+{
+    auto* self = from(h);
+    if (self == nullptr)
+        return;
+    if (wasDestroyed)
+        self->guiClosedDestroyed_.store(true, std::memory_order_release);
+    self->guiClosed_.store(true, std::memory_order_release);
 }
 
 } // namespace xleth::clap

@@ -516,6 +516,7 @@ add_library(xleth_clap_host STATIC
     src/audio/clap/ClapHost.cpp
     src/audio/clap/ClapPluginInstance.cpp
     src/audio/clap/ClapPluginFormat.cpp
+    src/audio/clap/ClapEditor.cpp          # P7: ext/gui.h editor (juce_gui_extra HWNDComponent)
 )
 target_include_directories(xleth_clap_host PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src

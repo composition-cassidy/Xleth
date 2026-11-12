@@ -1,5 +1,6 @@
-// xleth-editor-host — out-of-process plugin editor host (VST3 and VST2; CLAP is
-// registered since P6 but has no editor until P7)
+// xleth-editor-host — out-of-process plugin editor host (VST3, VST2 and CLAP;
+// a CLAP editor is a plain AudioProcessorEditor (ClapEditor, P7), so nothing
+// below is format-specific)
 //
 // Two launch modes:
 //
@@ -467,6 +468,12 @@ public:
         setUsingNativeTitleBar(true);
         setResizable(editor->isResizable(), false);
         setContentOwned(editor, true);
+        // P7: a native frame drag is checked by the WINDOW's constrainer, not the
+        // editor's. Wrap the editor's constrainer (minus the frame) so a plugin's
+        // size rules apply while dragging - the same decorator JUCE's
+        // AudioPluginHost uses. Format-agnostic: VST3 editors constrain through
+        // checkSizeConstraint, CLAP through resize hints + adjust_size.
+        setConstrainer(&decoratorConstrainer_);
         centreWithSize(editor->getWidth(), editor->getHeight());
     }
 
@@ -475,6 +482,31 @@ public:
         ELOG("window closed");
         if (onClose) onClose();
     }
+
+private:
+    struct DecoratorConstrainer final : public juce::BorderedComponentBoundsConstrainer
+    {
+        explicit DecoratorConstrainer(EditorWindow& w) : window(w) {}
+
+        juce::ComponentBoundsConstrainer* getWrappedConstrainer() const override
+        {
+            auto* editor = dynamic_cast<juce::AudioProcessorEditor*>(window.getContentComponent());
+            return editor != nullptr ? editor->getConstrainer() : nullptr;
+        }
+
+        juce::BorderSize<int> getAdditionalBorder() const override
+        {
+            juce::BorderSize<int> frame;
+            if (auto* peer = window.getPeer())
+                if (const auto size = peer->getFrameSizeIfPresent())
+                    frame = *size;
+            return frame.addedTo(window.getContentComponentBorder());
+        }
+
+        EditorWindow& window;
+    };
+
+    DecoratorConstrainer decoratorConstrainer_ { *this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(EditorWindow)
 };
@@ -579,7 +611,7 @@ public:
         ELOG("creating plugin format manager");
         juce::AudioPluginFormatManager formatManager;
         formatManager.addDefaultFormats();
-        formatManager.addFormat(new xleth::clap::ClapPluginFormat());   // P6 (no editor until P7)
+        formatManager.addFormat(new xleth::clap::ClapPluginFormat());   // P6; editor since P7
 
         ELOG("format manager has %d format(s)", (int)formatManager.getNumFormats());
         for (auto* fmt : formatManager.getFormats())

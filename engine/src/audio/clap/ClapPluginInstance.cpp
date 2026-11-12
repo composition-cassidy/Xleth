@@ -1,4 +1,5 @@
 #include "audio/clap/ClapPluginInstance.h"
+#include "audio/clap/ClapEditor.h"
 
 #include <algorithm>
 #include <chrono>
@@ -322,6 +323,21 @@ ClapPluginInstance::ClapPluginInstance(std::shared_ptr<ClapModule> module, std::
     latencyExt_ = static_cast<const clap_plugin_latency_t*>(ext(CLAP_EXT_LATENCY));
     tailExt_    = static_cast<const clap_plugin_tail_t*>(ext(CLAP_EXT_TAIL));
 
+    // P7: GUI support is decided once here ([main-thread] is_api_supported).
+    // Embedded win32 is preferred; floating win32 is the fallback.
+    guiExt_ = static_cast<const clap_plugin_gui_t*>(ext(CLAP_EXT_GUI));
+    if (guiExt_ != nullptr && guiExt_->is_api_supported != nullptr && guiExt_->create != nullptr
+        && guiExt_->destroy != nullptr && guiExt_->get_size != nullptr && guiExt_->show != nullptr)
+    {
+        if (guiExt_->is_api_supported(plugin_, CLAP_WINDOW_API_WIN32, false) && guiExt_->set_parent != nullptr)
+            guiMode_ = GuiMode::embedded;
+        else if (guiExt_->is_api_supported(plugin_, CLAP_WINDOW_API_WIN32, true))
+            guiMode_ = GuiMode::floating;
+    }
+    hostLog("[ClapGui] %s: gui extension %s, win32 %s", name_.toRawUTF8(), guiExt_ ? "yes" : "no",
+            guiMode_ == GuiMode::embedded ? "embedded" : guiMode_ == GuiMode::floating ? "floating only"
+                                                                                     : "unsupported - no editor");
+
     // Effects that declare note inputs are still effects: no note ports are
     // created and no note events are sent.
     if (auto* notes = static_cast<const clap_plugin_note_ports_t*>(ext(CLAP_EXT_NOTE_PORTS)))
@@ -354,6 +370,13 @@ ClapPluginInstance::ClapPluginInstance(std::shared_ptr<ClapModule> module, std::
 ClapPluginInstance::~ClapPluginInstance()
 {
     XLETH_CLAP_EXPECT_MAIN("ClapPluginInstance::~ClapPluginInstance");
+
+    // P7 teardown rule: the plugin's GUI is hidden and destroyed before the
+    // plugin. Normally the editor is already gone (the editor host destroys its
+    // window first); this covers any owner that deletes the instance first.
+    if (auto* editor = dynamic_cast<ClapEditor*>(getActiveEditor()))
+        editor->destroyPluginGui("instance destroyed while its editor was open");
+    host_->setGuiHandler(nullptr);
 
     for (auto* p : params_)
         p->removeListener(this);
@@ -696,14 +719,15 @@ void ClapPluginInstance::flushOnThisThread()
     inEvents_.clear();
 }
 
-void ClapPluginInstance::flushIfIdle()
+void ClapPluginInstance::flushIfIdle(bool countAsIdleFlush)
 {
     if (paramsExt_ == nullptr || paramsExt_->flush == nullptr || wedged_)
         return;
     if (!activated_)
     {
         flushOnThisThread();          // [!active → main-thread]
-        flushesMain_.fetch_add(1, std::memory_order_relaxed);
+        if (countAsIdleFlush)
+            flushesMain_.fetch_add(1, std::memory_order_relaxed);
         return;
     }
     if (audioRanRecently())
@@ -716,7 +740,8 @@ void ClapPluginInstance::flushIfIdle()
         flushOnThisThread();
     }
     releaseAudioRole();
-    flushesAudioRole_.fetch_add(1, std::memory_order_relaxed);
+    if (countAsIdleFlush)
+        flushesAudioRole_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void ClapPluginInstance::flushPendingBlocking()
@@ -749,6 +774,56 @@ void ClapPluginInstance::flushPendingBlocking()
 // ═════════════════════════════════════════════════════════════════════════════
 // Main-thread service (tick)
 // ═════════════════════════════════════════════════════════════════════════════
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Editor (P7)
+// ═════════════════════════════════════════════════════════════════════════════
+
+juce::AudioProcessorEditor* ClapPluginInstance::createEditor()
+{
+    XLETH_CLAP_EXPECT_MAIN("ClapPluginInstance::createEditor");
+    if (guiMode_ == GuiMode::none)
+        return nullptr;
+    // The engine worker drives the CLAP tick from libuv (it never pumps JUCE's
+    // message queue) - that is exactly the process that must never show a
+    // plugin window. Editors run in xleth-editor-host.exe only.
+    if (isUsingExternalMainThreadPump())
+    {
+        hostLog("[ClapGui] %s: createEditor refused in the engine process - CLAP editors run in "
+                "xleth-editor-host.exe", name_.toRawUTF8());
+        return nullptr;
+    }
+    return ClapEditor::create(*this).release();
+}
+
+void ClapPluginInstance::editorPollFlush()
+{
+    XLETH_CLAP_EXPECT_MAIN("ClapPluginInstance::editorPollFlush");
+    if (paramsExt_ == nullptr || paramsExt_->flush == nullptr || wedged_)
+        return;
+    if (host_->hasEverRequestedFlush())
+        return;                       // the plugin asks for flushes itself
+    if (activated_ && audioRanRecently())
+        return;                       // processing: process() carries its events
+    const auto before = notificationsOut_.load(std::memory_order_relaxed);
+    flushIfIdle(false);
+    ++editorPolls_;
+    if (notificationsOut_.load(std::memory_order_relaxed) == before)
+        return;
+    ++editorPollDeliveries_;
+    drainParamNotes();
+    if (!loggedPollFallback_)
+    {
+        loggedPollFallback_ = true;
+        hostLog("[ClapGui] %s: a parameter change arrived through the 30 Hz poll flush - the plugin has not "
+                "called params.request_flush (compatibility fallback in use)", name_.toRawUTF8());
+    }
+}
+
+ClapPluginInstance::EditorPollStats ClapPluginInstance::getEditorPollStats() const noexcept
+{
+    return { editorPolls_, editorPollDeliveries_, host_->hasEverRequestedFlush() };
+}
 
 void ClapPluginInstance::clapServiceMainThread(bool restartRequested, bool flushRequested)
 {

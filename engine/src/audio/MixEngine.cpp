@@ -1535,7 +1535,7 @@ bool MixEngine::openPluginEditor(int trackId, int nodeId)
     auto* wrapper = dynamic_cast<GuardedPluginWrapper*>(proc);
     if (wrapper && pluginFilePath.isNotEmpty())
     {
-        // P6: a plugin without an editor (CLAP until P7) never spawns the editor
+        // P6: a plugin without an editor (a CLAP plugin without win32 GUI) never spawns the editor
         // host - it would only load a second instance to report "no editor".
         if (!wrapper->hasEditor())
         {

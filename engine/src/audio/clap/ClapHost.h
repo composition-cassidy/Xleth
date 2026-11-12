@@ -77,6 +77,29 @@ public:
     virtual void clapServiceMainThread(bool restartRequested, bool flushRequested) = 0;
 };
 
+// ── GUI (P7) ────────────────────────────────────────────────────────────────
+// clap_host_gui_t calls are [thread-safe]: the host side only records them.
+// The open ClapEditor (editor host process only) takes them on its main-thread
+// tick. The one synchronous path is request_resize ON the main thread: CLAP says
+// its return value must then mean "applied", so the handler resizes inline.
+class ClapGuiHandler
+{
+public:
+    virtual ~ClapGuiHandler() = default;
+    // Main thread, inside host_gui.request_resize. Physical pixels (win32).
+    virtual bool clapGuiResizeNow(std::uint32_t width, std::uint32_t height) = 0;
+};
+
+struct ClapGuiRequests
+{
+    bool          resize = false;
+    std::uint32_t width = 0, height = 0;    // physical pixels, valid if resize
+    bool          hintsChanged = false;
+    bool          show = false, hide = false;
+    bool          closed = false, closedDestroyed = false;
+    bool any() const noexcept { return resize || hintsChanged || show || hide || closed; }
+};
+
 // ── ClapHost ────────────────────────────────────────────────────────────────
 class ClapHost final : private MainThreadClient
 {
@@ -112,6 +135,15 @@ public:
 
     std::uint64_t getDroppedLogCount() const noexcept { return droppedLogs_.load(std::memory_order_relaxed); }
 
+    // ── GUI (P7) ──
+    // Main thread. The open editor attaches itself; nullptr when it closes.
+    // Pending requests are discarded on attach and detach.
+    void setGuiHandler(ClapGuiHandler* handler) noexcept;
+    // Main thread: everything the plugin asked for since the last call.
+    ClapGuiRequests takeGuiRequests() noexcept;
+    // True once the plugin has called params.request_flush (any thread).
+    bool hasEverRequestedFlush() const noexcept { return everRequestedFlush_.load(std::memory_order_acquire); }
+
 private:
     void onMainThreadTick() override;
     void drainLogRing();
@@ -145,6 +177,12 @@ private:
     // timer-support
     static bool CLAP_ABI cbRegisterTimer(const clap_host_t*, uint32_t, clap_id*);
     static bool CLAP_ABI cbUnregisterTimer(const clap_host_t*, clap_id);
+    // gui (P7)
+    static void CLAP_ABI cbGuiResizeHintsChanged(const clap_host_t*);
+    static bool CLAP_ABI cbGuiRequestResize(const clap_host_t*, uint32_t, uint32_t);
+    static bool CLAP_ABI cbGuiRequestShow(const clap_host_t*);
+    static bool CLAP_ABI cbGuiRequestHide(const clap_host_t*);
+    static void CLAP_ABI cbGuiClosed(const clap_host_t*, bool);
 
     clap_host_t  host_{};
     juce::String pluginName_;
@@ -161,6 +199,16 @@ private:
     std::atomic<bool> latencyChanged_{false};
     std::atomic<bool> tailChanged_{false};
     std::atomic<bool> beingActivated_{false};
+    std::atomic<bool> everRequestedFlush_{false};
+
+    // GUI (P7). The handler pointer is written on the main thread; other
+    // threads only test it for null (to answer "acknowledged").
+    std::atomic<ClapGuiHandler*> guiHandler_{nullptr};
+    std::atomic<std::uint64_t>   guiResizeSize_{0};     // (width << 32) | height
+    std::atomic<bool>            guiResizePending_{false};
+    std::atomic<bool>            guiHintsChanged_{false};
+    std::atomic<bool>            guiShow_{false}, guiHide_{false};
+    std::atomic<bool>            guiClosed_{false}, guiClosedDestroyed_{false};
 
     bool loggedStructuralPortsRescan_ = false;   // main thread
     bool loggedLatencyOutsideActivate_ = false;  // main thread
