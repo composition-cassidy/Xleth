@@ -3,6 +3,7 @@
 #include "audio/PluginCrashGuard.h"
 #include "audio/NamedAudioRing.h"
 #include "audio/XlethEffectBase.h"
+#include "audio/clap/ClapPluginInstance.h"
 
 #include <algorithm>
 #include <chrono>
@@ -149,29 +150,23 @@ GuardedPluginWrapper::GuardedPluginWrapper(std::unique_ptr<juce::AudioProcessor>
 
         cachedName_ = inner_->getName();
         refreshReportedLatency();
-        inner_->addListener(this);   // P6: latency changes outside the owner paths
+        // P6: a CLAP inner reports restart-time latency changes here.
+        if (auto* clap = dynamic_cast<xleth::clap::ClapPluginInstance*>(inner_.get()))
+            clap->setLatencyObserver(this);
     }
 }
 
 GuardedPluginWrapper::~GuardedPluginWrapper()
 {
-    if (inner_)
-        inner_->removeListener(this);
+    if (auto* clap = dynamic_cast<xleth::clap::ClapPluginInstance*>(inner_.get()))
+        clap->setLatencyObserver(nullptr);
 }
 
-void GuardedPluginWrapper::audioProcessorChanged(juce::AudioProcessor*,
-                                                 const juce::AudioProcessorListener::ChangeDetails& details)
+void GuardedPluginWrapper::clapLatencyChangedOutsideOwnerPaths()
 {
-    if (!details.latencyChanged)
-        return;
-    pendingLatencyMayHaveChanged_.store(true, std::memory_order_release);
-    pendingLatencyChangeFlagCount_.fetch_add(1, std::memory_order_acq_rel);
-
-    // Only the message thread may call back into the plugin (and this can be
-    // reached from inside the inner's activate, e.g. a CLAP restart). Off that
-    // thread the flag above is all: the next owner-path refresh publishes it.
-    if (!juce::MessageManager::existsAndIsCurrentThread())
-        return;
+    // Main thread, after a CLAP request_restart re-activation (never from
+    // processBlock). Same non-RT refresh the owner paths use, then tell the
+    // graph so the applier thread recomputes PDC.
     if (refreshReportedLatency())
         if (auto signal = latencyChangeSignal_.load(std::memory_order_acquire))
             signal->raise();

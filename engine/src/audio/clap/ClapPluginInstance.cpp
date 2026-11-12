@@ -775,6 +775,9 @@ void ClapPluginInstance::serviceRestart()
     restarts_.fetch_add(1, std::memory_order_relaxed);
     hostLog("[ClapHost] %s: restart %s (latency %d -> %d samples)", name_.toRawUTF8(),
             ok ? "done" : "FAILED - plugin stays deactivated, audio bypassed", before, getLatencySamples());
+    // Outside every owner path: tell the wrapper so PDC follows.
+    if (latencyObserver_ != nullptr && getLatencySamples() != before)
+        latencyObserver_->clapLatencyChangedOutsideOwnerPaths();
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -880,8 +883,8 @@ bool ClapPluginInstance::activatePlugin()
     if (latencyExt_ != nullptr && latencyExt_->get != nullptr)
         latency = latencyExt_->get(plugin_);   // [main-thread & active]
     refreshTail();
-    // Reported to the owner through JUCE's latency change notification;
-    // GuardedPluginWrapper listens and runs its non-RT refreshReportedLatency().
+    // Published by the owner: GuardedPluginWrapper's prepareToPlay refreshes,
+    // and a restart tells the latency observer (serviceRestart).
     setLatencySamples(static_cast<int>(std::min<std::uint32_t>(latency, INT_MAX)));
     return true;
 }

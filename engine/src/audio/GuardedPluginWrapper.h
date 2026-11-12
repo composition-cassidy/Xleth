@@ -4,6 +4,7 @@
 
 #include "audio/LatencyChangeSignal.h"
 #include "audio/SidechainCapability.h"
+#include "audio/clap/ClapLatencyObserver.h"
 
 #include <atomic>
 #include <memory>
@@ -35,16 +36,16 @@ class NamedAudioRing;
 //   Non-realtime owner paths call refreshReportedLatency() after prepare,
 //   state restore, parameter/program changes, or crash recovery. processBlock()
 //   never publishes host-visible latency or marks graph/PDC state dirty.
-//   P6: the wrapper also listens to the inner's own latency-changed
-//   notification (AudioProcessor::setLatencySamples → updateHostDisplay). When
-//   that arrives ON THE MESSAGE THREAD - e.g. a CLAP plugin re-activated by
-//   request_restart outside every owner path - it runs the same
+//   P6: one exception for CLAP. A CLAP plugin changes latency through
+//   host->request_restart(), which the CLAP host services on the main-thread
+//   tick - outside every owner path. The CLAP instance then calls
+//   clapLatencyChangedOutsideOwnerPaths() (main thread, after the restart,
+//   never from processBlock/prepareToPlay), which runs the same
 //   refreshReportedLatency() and raises the owning graph's LatencyChangeSignal
-//   so MixEngine's applier thread recomputes PDC. Off the message thread it
-//   only flags the change (no plugin call, no allocation).
+//   so MixEngine's applier thread recomputes PDC.
 
 class GuardedPluginWrapper : public juce::AudioProcessor,
-                             private juce::AudioProcessorListener
+                             private xleth::clap::LatencyObserver
 {
 public:
     explicit GuardedPluginWrapper(std::unique_ptr<juce::AudioProcessor> inner);
@@ -257,10 +258,8 @@ private:
 
     bool syncBypassStateFromInner();
 
-    // juce::AudioProcessorListener on inner_ (P6 latency notification).
-    void audioProcessorParameterChanged(juce::AudioProcessor*, int, float) override {}
-    void audioProcessorChanged(juce::AudioProcessor*,
-                               const juce::AudioProcessorListener::ChangeDetails& details) override;
+    // xleth::clap::LatencyObserver (P6), main thread.
+    void clapLatencyChangedOutsideOwnerPaths() override;
 
     std::atomic<std::shared_ptr<xleth::audio::LatencyChangeSignal>> latencyChangeSignal_;
 };

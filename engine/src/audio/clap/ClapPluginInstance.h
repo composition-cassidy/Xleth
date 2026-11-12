@@ -44,6 +44,7 @@
 
 #include "audio/clap/ClapEventLists.h"
 #include "audio/clap/ClapHost.h"
+#include "audio/clap/ClapLatencyObserver.h"
 #include "audio/clap/ClapModule.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -182,6 +183,10 @@ public:
     bool  isActive() const noexcept { return activeForAudio_.load(std::memory_order_acquire); }
     const clap_plugin_t* getClapPlugin() const noexcept { return plugin_; }
 
+    // Main thread. Told after a request_restart re-activation changed the
+    // reported latency (GuardedPluginWrapper → refreshReportedLatency + PDC).
+    void setLatencyObserver(LatencyObserver* observer) noexcept { latencyObserver_ = observer; }
+
     // ── For ClapParameter ──
     void markParamDirty(int index) noexcept;
     bool valueToText(clap_id id, double plain, juce::String& out) const;     // main thread
@@ -249,6 +254,7 @@ private:
     const clap_plugin_state_t*         stateExt_   = nullptr;
     const clap_plugin_latency_t*       latencyExt_ = nullptr;
     const clap_plugin_tail_t*          tailExt_    = nullptr;
+    LatencyObserver*                   latencyObserver_ = nullptr;   // main thread
 
     // ── Parameters (fixed after construction) ──
     std::vector<ClapParameter*>                 params_;      // owned by AudioProcessor
