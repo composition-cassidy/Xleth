@@ -61,6 +61,8 @@
 
 // compile-only type completion (see the DEFINE phase): FST's flexible-array MidiKeyName is kept under this name.
 #define MidiKeyName                             xleth_fstFlexible_MidiKeyName
+// host-buffer completion (see the DEFINE phase): FST's flexible-array VstSpeakerArrangement kept under this name.
+#define VstSpeakerArrangement                   xleth_fstFlexible_VstSpeakerArrangement
 
 #elif defined(XLETH_VST2_PHASE_DEFINE)
 
@@ -190,6 +192,32 @@ struct MidiKeyName
 #ifdef offsetof
 static_assert (offsetof (MidiKeyName, thisKeyNumber) == offsetof (xleth_fstFlexible_MidiKeyName, thisKeyNumber), "layout");
 static_assert (offsetof (MidiKeyName, keyName)       == offsetof (xleth_fstFlexible_MidiKeyName, keyName),       "layout");
+#endif
+
+// ── VstSpeakerArrangement: host-side buffer capacity (plugin-visible layout unchanged) ───────────────────────
+// FST 0.177.0 declares `speakers[]` as a flexible array (fst.h:548-552), so sizeof(VstSpeakerArrangement) is 8.
+// JUCE 8.0.6 sizes every arrangement it builds as
+//     sizeof (VstSpeakerArrangement) + (max (8, numChannels) - 8) * sizeof (VstSpeakerProperties)
+// (juce_VSTCommon.h:226-233, VstSpeakerConfigurationHolder::allocate) and then writes numChannels speakers, i.e.
+// JUCE assumes the struct already embeds 8 speakers. With FST's flexible array that under-allocates by
+// 8 * sizeof (VstSpeakerProperties) and JUCE writes past the end of its own heap block on every VST2 load
+// (queryBusIO -> effSetSpeakerArrangement, juce_VSTPluginFormat.cpp:2218-2223; again at :1362). Observed: several
+// x64 plugins killed the process during the scan while a plain loader opened them fine.
+// The struct below has EXACTLY FST's members and offsets (static_asserted); the only change is that the array
+// carries the capacity JUCE's allocator already assumes (the 8 is JUCE's, juce_VSTCommon.h:228). The pointer a
+// plugin receives, and every field it reads (type, numChannels, numChannels x VstSpeakerProperties), is the same.
+// No value is invented and no field is added.
+#undef VstSpeakerArrangement
+struct VstSpeakerArrangement
+{
+    int                  type;
+    int                  numChannels;
+    VstSpeakerProperties speakers[8];   // capacity only - see above (juce_VSTCommon.h:228)
+};
+#ifdef offsetof
+static_assert (offsetof (VstSpeakerArrangement, type)        == offsetof (xleth_fstFlexible_VstSpeakerArrangement, type),        "layout");
+static_assert (offsetof (VstSpeakerArrangement, numChannels) == offsetof (xleth_fstFlexible_VstSpeakerArrangement, numChannels), "layout");
+static_assert (offsetof (VstSpeakerArrangement, speakers)    == offsetof (xleth_fstFlexible_VstSpeakerArrangement, speakers),    "layout");
 #endif
 
 #else

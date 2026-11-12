@@ -9,4 +9,7 @@ FST 0.177.0 needs no MSVC patch, unlike the 0.115.0 attempt:
   `namespace Vst2 { struct AEffect; ... }` forward declaration matches.
 
 Placeholder values are NOT patched here. They are replaced from cited sources in
-`third_party/fst-compat/xleth_vst2_sourced_values.h`, without editing FST.
+`third_party/fst-compat/xleth_vst2_sourced_values.h`, without editing FST. The same file also completes two
+FST flexible-array structs for MSVC/JUCE without changing their plugin-visible layout (static_asserted):
+`MidiKeyName` (compile-only; JUCE value-initialises it) and `VstSpeakerArrangement` (capacity of 8 speakers,
+which JUCE's allocator in juce_VSTCommon.h:226-233 assumes; without it JUCE overruns its own heap block).
