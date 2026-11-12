@@ -17,7 +17,7 @@ import {
 } from './pluginManagerModel.js'
 import styles from './PluginManager.module.css'
 
-// Settings > Application > Plugins (P5; replaces the VST3-only VstBrowser).
+// Settings > Application > Plugins (P5; replaces the old VST3-only scan panel).
 // Six sections: Folders, Scan, Problems, Duplicates, Hidden, Instruments.
 // Every list reads pluginLibraryStore; the engine is called only for what the
 // user asks (folders, scan, retry, allow again) and for scan progress while
@@ -28,7 +28,7 @@ const IcX = iconComponent('x')
 const IcFolderPlus = iconComponent('folder-plus')
 
 // Pre-P1 renderer copy of the VST3 user folders: pushed into the engine once,
-// then deleted (moved here from VstBrowser).
+// then deleted (moved here from the old scan panel).
 const LEGACY_PATHS_KEY = 'xleth.vstSearchPaths'
 
 async function migrateLegacyPaths(audio, all) {
@@ -93,7 +93,9 @@ export default function PluginManager() {
   const status = usePluginLibraryStore((s) => s.status)
   const failures = usePluginLibraryStore((s) => s.failures)
   const quarantined = usePluginLibraryStore((s) => s.quarantined)
-  const duplicates = usePluginLibraryStore((s) => s.duplicates)
+  // Instruments cannot be hosted yet, so which of their formats is "active" changes nothing.
+  const allDuplicates = usePluginLibraryStore((s) => s.duplicates)
+  const duplicates = useMemo(() => allDuplicates.filter((f) => !f.isInstrument), [allDuplicates])
   const hiddenFamilies = usePluginLibraryStore((s) => s.hiddenFamilies)
   const instruments = usePluginLibraryStore((s) => s.instruments)
   const entryCount = usePluginLibraryStore((s) => s.entries.length)
@@ -152,6 +154,8 @@ export default function PluginManager() {
       title: `Add ${formatLabel(format)} folder`,
       subtitle: `Choose a folder to scan for ${formatLabel(format)} plugins.`,
       actionLabel: 'Add folder',
+      // The native folder dialog, where the app's own picker is unavailable.
+      legacyPicker: () => window.xleth?.audio?.addVstSearchPath?.(),
     })
     const dir = getPickerPath(picked)
     const cur = paths?.[format]

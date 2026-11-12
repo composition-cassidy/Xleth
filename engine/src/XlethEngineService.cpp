@@ -19938,7 +19938,7 @@ JsonApi::Value Audio_RetryFailedPlugins(const JsonApi::CallbackInfo& info)
     return obj;
 }
 
-// audio_getScannedPlugins was removed in P5 (docs/PLUGIN_HOSTING_LOG.md):
+// The JSON-string plugin-list RPC was removed in P5 (docs/PLUGIN_HOSTING_LOG.md):
 // audio_getPluginLibrary is the plugin list, and nothing called the old one.
 
 // audio_getFailedPlugins() → JSON string: the PERSISTED failure list

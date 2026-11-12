@@ -1370,10 +1370,11 @@ disabled). Macro: a kit NumberBox in percent through `formatValue`, committed on
 48px tall, and a parameter row is 18px with a 4px gap; cable ends are arithmetic over those numbers, so the CSS rows
 have exact heights. Measured in the harness: every cable end lands within 0.4px of its port mark.
 
-**One picker.** `FxGraphEffectPicker` is deleted. The add menu (canvas right-click, or the empty state's Add node) is
-the Devices chain's category list built by the same `buildEffectChainMenuItems`, then a Modulators group (Macro,
-Envelope, LFO, Sidechain input). Choosing a plugin calls the same `addGraphEffectNodeForTrack`, the name resolved from
-`effectCatalog`. A graph with only its two terminals shows a structural empty state with an Add node action.
+**One picker.** `FxGraphEffectPicker` is deleted. The add surface (canvas right-click, or the empty state's Add node) is
+the PluginBrowser popover every add-effect entry point opens (P5, `components/plugins/PluginBrowser.jsx`; see
+`docs/PLUGIN_HOSTING_LOG.md`), with the modulators (Macro, Envelope, LFO, Sidechain input) at the top of its rail.
+Choosing a plugin calls the same `addGraphEffectNodeForTrack`, named from the plugin library. A graph with only its
+two terminals shows a structural empty state with an Add node action.
 
 **Modulators.** The envelope and LFO nodes show a recessed display (the stored AHDSR curve; the stored waveform) with a
 one-line summary and an Edit button. Edit opens a floating sheet beside the node (title bar, draggable, Escape

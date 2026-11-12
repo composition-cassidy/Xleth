@@ -100,7 +100,14 @@ export function PanelFrame({
   // Canvas clip handles and portaled menus intentionally stop mousedown;
   // leaving this in bubble phase makes panel-scoped shortcuts depend on
   // whichever panel happened to be focused previously.
-  const claimFocus = () => { focusPanel(id); panelRef.current?.focus(); };
+  // A press that only reaches this frame through the REACT tree (a popover or menu portaled
+  // to <body>, such as the PluginBrowser) still claims the panel, but must not pull DOM
+  // focus onto the section: that would take the keyboard away from the popover's own field.
+  const claimFocus = (e: React.MouseEvent) => {
+    focusPanel(id);
+    const frame = panelRef.current;
+    if (frame && (!(e.target instanceof Node) || frame.contains(e.target))) frame.focus();
+  };
 
   const accessibility = {
     role: 'region' as const,

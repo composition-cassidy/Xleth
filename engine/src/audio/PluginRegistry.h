@@ -145,7 +145,7 @@ public:
     // ── Failure list ─────────────────────────────────────────────────────────
     std::vector<FailureEntry> getFailures() const;
     // JSON array string of the failure list; each entry also carries the legacy
-    // `filePath` field (== path) the VstBrowser reads.
+    // `filePath` field (== path) kept for older readers.
     juce::String getFailuresAsJSON() const;
 
     // ── Scan orchestration ────────────────────────────────────────────────────

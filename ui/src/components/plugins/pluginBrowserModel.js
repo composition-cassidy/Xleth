@@ -76,10 +76,19 @@ export function categoryGroups(families) {
 }
 
 // The rail, in order. Kinds: 'item' (selectable), 'divider', 'group' (the
-// collapsible Vendors header), 'hint' (Favorites' empty line), 'heading'.
-// Empty sections are hidden, except Favorites.
+// collapsible Vendors header), 'hint' (Favorites' empty line), 'heading',
+// 'action' (an FX Graph modulator: not an effect, never searched). Empty
+// sections are hidden, except Favorites. Actions go FIRST: below eleven
+// categories they would sit under the fold of a 460px popover.
 export function buildRail({ families = [], favorites = [], frequent = [], recent = [], vendorsOpen = false, actions = [] } = {}) {
   const rail = []
+  if (actions.length > 0) {
+    rail.push({ kind: 'heading', id: 'heading:actions', label: 'Modulators' })
+    for (const a of actions) {
+      rail.push({ kind: 'action', id: `${RAIL_ACTION_PREFIX}${a.key}`, label: a.label, disabled: a.disabled === true, action: a })
+    }
+    rail.push({ kind: 'divider', id: 'div:actions' })
+  }
   rail.push({ kind: 'item', id: RAIL_FAVORITES, label: 'Favorites', count: favorites.length, star: true })
   if (favorites.length === 0) rail.push({ kind: 'hint', id: 'hint:favorites', label: 'Star a plugin to pin it here' })
   if (frequent.length > 0) rail.push({ kind: 'item', id: RAIL_FREQUENT, label: 'Frequent', count: null })
@@ -98,13 +107,6 @@ export function buildRail({ families = [], favorites = [], frequent = [], recent
     }
   }
   rail.push({ kind: 'item', id: RAIL_ALL, label: 'All', count: families.length })
-  if (actions.length > 0) {
-    rail.push({ kind: 'divider', id: 'div:actions' })
-    rail.push({ kind: 'heading', id: 'heading:actions', label: 'Modulators' })
-    for (const a of actions) {
-      rail.push({ kind: 'action', id: `${RAIL_ACTION_PREFIX}${a.key}`, label: a.label, disabled: a.disabled === true, action: a })
-    }
-  }
   return rail
 }
 

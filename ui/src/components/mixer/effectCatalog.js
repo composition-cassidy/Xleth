@@ -2,8 +2,8 @@
 // sits in. Third-party plugins and the add-effect UI are elsewhere: the
 // PluginBrowser popover (components/plugins/) reads stock and third-party
 // families from pluginLibraryStore, which builds the stock ones from
-// EFFECT_CATEGORIES below (P5; the menu builders that used to live here,
-// buildEffectPickerGroups and friends, are gone).
+// EFFECT_CATEGORIES below (P5; the add-menu builders that used to live here
+// are gone).
 //
 // This module only describes WHAT ships (pluginId + label + category). It is
 // storage- and routing-agnostic.

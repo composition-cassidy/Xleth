@@ -272,7 +272,7 @@ const usePluginLibraryStore = create((set, get) => ({
   quarantined: [],         // load-crash quarantine (P2)
   meta: null,              // plugin-library.json contents (main process)
   nearMisses: [],          // same normalised name, different vendors — never merged
-  plugins: [],             // entries in the old getScannedPlugins shape (vstStore reads this)
+  plugins: [],             // entries in the legacy plugin-list shape (vstStore reads this)
   ...derive({ entries: [], meta: null }),
 
   // Loads engine entries + library meta. Concurrent callers share one load.

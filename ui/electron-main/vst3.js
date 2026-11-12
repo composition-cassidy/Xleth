@@ -25,7 +25,7 @@ function init(deps) {
   // call, so it stays hand-written (the established xleth:dialog:* pattern).
   ipcMain.handle('xleth:dialog:addVstSearchPath', async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog(getWin(), {
-      title: 'Add VST3 Search Path',
+      title: 'Add plugin folder',
       properties: ['openDirectory'],
     });
     if (canceled || !filePaths.length) return null;

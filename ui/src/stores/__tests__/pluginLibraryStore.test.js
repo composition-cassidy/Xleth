@@ -214,7 +214,7 @@ describe('search', () => {
 })
 
 describe('legacy vstStore shape', () => {
-  it('maps entries to the getScannedPlugins payload', () => {
+  it('maps entries to the legacy plugin-list payload', () => {
     expect(toLegacyPluginList([ENTRIES[0]])).toEqual([{
       id: ENTRIES[0].legacyId, name: 'Carve EQ', vendor: 'Kilohearts', category: 'Fx|EQ', format: 'VST3',
       filePath: 'C:\\Carve EQ', numInputs: 2, numOutputs: 2, hasEditor: true,

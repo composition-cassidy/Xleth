@@ -142,7 +142,7 @@ function pathToSubsystem(rel) {
   if (/^ui\/src\/stores\/nodeGraphStore\.js$/.test(p)) return 'node-editor';
 
   // §3.4.6 mixer (after effects + node editor routed)
-  if (/^ui\/src\/components\/mixer\/(MixerPanel|MixerStrip|MasterStrip|VolumeFader|PeakMeter|EffectChainPanel|EffectModule|ScanProgressBar|VstBrowser)\.jsx$/.test(p)) return 'mixer';
+  if (/^ui\/src\/components\/mixer\/(MixerPanel|MixerStrip|MasterStrip|VolumeFader|PeakMeter|EffectChainPanel|EffectModule)\.jsx$/.test(p)) return 'mixer';
   if (/^ui\/src\/stores\/(mixerStore|effectChainStore|vstStore)\.js$/.test(p)) return 'mixer';
 
   // §3.4.14 piano roll

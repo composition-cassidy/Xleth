@@ -102,7 +102,10 @@ export default function PluginBrowser({ anchor, anchorEl = null, onPick, onClose
   const [box, setBox] = useState(() => placePopover(normaliseAnchor(anchor), SIZE, viewport()))
 
   const enter = useMotionEnter('pop')
-  useGhostExit(rootRef)
+  // A close from the keyboard (Enter inserts, Esc dismisses) is instant: no exit fade
+  // (anti-daw-ui-slop 6.2). useGhostExit reads this object at unmount.
+  const exitOptions = useRef({ disabled: false }).current
+  useGhostExit(rootRef, exitOptions)
 
   // Load once if the app has not yet (no IPC if it has).
   useEffect(() => {
@@ -346,6 +349,7 @@ export default function PluginBrowser({ anchor, anchorEl = null, onPick, onClose
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
+      exitOptions.disabled = true
       onClose?.()
       return
     }
@@ -373,6 +377,7 @@ export default function PluginBrowser({ anchor, anchorEl = null, onPick, onClose
       if (e.key === 'PageUp') { e.preventDefault(); setActiveIdx((i) => Math.max(0, i - 10)); return }
       if (e.key === 'Enter') {
         e.preventDefault()
+        exitOptions.disabled = true
         pick(rows[activeIdx] ?? rows[0])
         return
       }
@@ -432,8 +437,26 @@ export default function PluginBrowser({ anchor, anchorEl = null, onPick, onClose
       data-testid="plugin-browser"
       {...enter}
       style={{ left: box.left, top: box.top, width: box.width, height: box.height, '--mo-origin': origin }}
-      onKeyDown={onKeyDown}
-      onContextMenu={(e) => e.preventDefault()}
+      // The popover is portaled to <body> but stays a React child of whatever opened it, so
+      // its events bubble up THAT tree: a dock panel would take focus on pointerdown (the
+      // field loses the keyboard, and Space starts the transport) and a panel's own key
+      // handler would see Backspace. Nothing inside the popover belongs to its opener.
+      onKeyDown={(e) => {
+        if (ctx) return // the row menu owns the keys (its Escape listens on window)
+        onKeyDown(e)
+        e.stopPropagation()
+      }}
+      onMouseDown={(e) => {
+        if (ctx && rootRef.current?.contains(e.target)) setCtx(null)
+        e.stopPropagation()
+      }}
+      onPointerDown={stopEvent}
+      onPointerUp={stopEvent}
+      onMouseUp={stopEvent}
+      onClick={stopEvent}
+      onDoubleClick={stopEvent}
+      onWheel={stopEvent}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation() }}
     >
       <div className={styles.header}>
         <label className={styles.searchBox}>
@@ -544,6 +567,10 @@ export default function PluginBrowser({ anchor, anchorEl = null, onPick, onClose
     </div>,
     document.body,
   )
+}
+
+function stopEvent(e) {
+  e.stopPropagation()
 }
 
 function optionId(i) {

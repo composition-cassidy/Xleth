@@ -4,7 +4,7 @@
  * PluginManager (P5, Settings > Plugins). Mounts the REAL component against a
  * stubbed window.xleth and asserts on the IPC payloads:
  *   - search folders are engine-owned per format (the P1 localStorage migration
- *     moved here from the deleted VstBrowser), and a refusal shows inline;
+ *     moved here from the old scan panel), and a refusal shows inline;
  *   - scans carry a mode and no paths;
  *   - Problems groups by meaning: Misbehaved (retry), Can't load (no retry
  *     except unreadable, 32-bit says so), Quarantined (Allow again).

@@ -2378,8 +2378,8 @@ const METHODS = [
     returns: 'value',
     binary: null,
   },
-  // audio_getScannedPlugins (the JSON-string plugin list) was removed in P5: its
-  // last consumer (vstStore's fallback) is gone; audio_getPluginLibrary replaces it.
+  // The JSON-string plugin-list RPC was removed in P5: its last consumer (a
+  // fallback in vstStore) is gone; audio_getPluginLibrary is the plugin list.
   {
     method: 'audio_getFailedPlugins',
     channels: ['xleth:audio:getFailedPlugins'],
