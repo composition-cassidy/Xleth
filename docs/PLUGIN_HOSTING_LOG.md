@@ -650,3 +650,237 @@ Also run:
 - The project file format is unchanged.
 - Nothing was hand-dispatched: both RPCs are in `ui/rpc-manifest.js`.
 - Nothing was pushed.
+
+---
+
+## P3 — VST2 via FST 0.177.0
+
+Branch `feat/vst2-fst` in the isolated worktree `C:\Users\Krasen\Desktop\XLETH-vst2`, from `6029eab` (license
+adoption). Commits: `44531f1` (evaluation doc), `a65f29f` (implementation), `b4f866d` (speaker-arrangement capacity
+fix), then the commit that adds this section. Not merged into `ui-rebuild/phase-0`, not pushed.
+
+**License found:** `LICENSE` = GNU AGPL v3 text; `ui/package.json` and `README.md` declare **AGPL-3.0-or-later**.
+FST is GPL-3.0-or-later, Carla's VeSTige header GPL-2.0-or-later, vst-rs MIT — all usable under it.
+
+### What changed, in one paragraph
+
+JUCE 8.0.6 can host VST2 again. Its `pluginterfaces/vst2.x/aeffect{,x}.h` includes resolve to a forwarding shim
+over **FST 0.177.0** (vendored unmodified). The 31 values FST leaves as placeholders (`100000+__LINE__` or flag
+`0`) that JUCE uses are filled, one cited line each, from **Carla** (28) and **vst-rs** (the 3 pin flags); a
+`static_assert` per value proves FST had only a placeholder, so a real FST value can never be overridden. Two FST
+flexible-array structs are completed without changing their plugin-visible layout: `MidiKeyName` (compile-only,
+unreachable) and `VstSpeakerArrangement` (the 8-speaker capacity JUCE's allocator assumes — without it JUCE
+overran its own heap block on every VST2 load). `JUCE_PLUGINHOST_VST=1` at all four sites; all three processes log
+their formats; VST2 has its own default folders; preflight now runs over the whole work list before any load, so
+the progress total counts only files that will really be loaded.
+
+### FST
+
+| | |
+|---|---|
+| Version | 0.177.0 (upstream tag v0.177.0, April 2025) |
+| Tarball | http://deb.debian.org/debian/pool/main/f/fst/fst_0.177.0.orig.tar.bz2 (Debian orig = unmodified upstream; git.iem.at refuses automated clients) |
+| MD5 | `ee2456253226c78e8ffc37288d46e89e` — matches |
+| SHA-256 | `580fdfb93789a3842c913ab6ec63b0539271758e1b05470a116ba36fdfd5a300` |
+| Vendored | `third_party/fst/{LICENSE, README.md, VERSION, PATCHES.md, fst/fst.h, fst/aeffect.h, fst/aeffectx.h}` — **no local patch** (0.177.0 handles MSVC itself: `FST_WARNING` → `__pragma(message)`, auto `FST_DONT_DEPRECATE_UNKNOWN`, and `_fstEffect → AEffect` under `FST2VST`, so no shim alias is needed either) |
+| Symbol diff vs JUCE | 206 `Vst2::` names used; **0 missing** (0.115.0: 5); **40 placeholders** (0.115.0: 92). Full table: `docs/VST2_FST_EVALUATION.md` |
+
+### Shim files
+
+- `third_party/fst-compat/pluginterfaces/vst2.x/aeffect.h` — includes `xleth_vst2_sourced_values.h` in phase
+  RENAME, then FST's `fst/aeffect.h`, then the values header in phase DEFINE. Include-guarded.
+- `third_party/fst-compat/pluginterfaces/vst2.x/aeffectx.h` — forwards to the shim `aeffect.h`.
+- `third_party/fst-compat/xleth_vst2_sourced_values.h` — the values and the two struct completions below.
+- Include path: `third_party/fst-compat` is added `BEFORE` to `XlethEngineCore` (PRIVATE), `XlethEngineHeaders`
+  (INTERFACE), `xleth-plugin-scanner` and `xleth-editor-host`. JUCE's bundled `VST3_SDK/pluginterfaces` has no
+  `vst2.x` directory, so nothing can shadow it.
+
+### Value sources
+
+Carla = `falkTX/Carla@97a9e0740baf6df2df942495c02532a624c44682`; vst-rs = `RustAudio/vst-rs@ab74a5682df4fc08e1f78a28fac12aad1ff5fe0b`
+(repo archived; LICENSE = MIT, © 2015 Marko Mijalkovic). CRITICAL/PERIPHERAL as defined in the evaluation.
+
+| Name | Tag | Value | Source |
+|---|---|---|---|
+| `kVstPinIsStereo` | CRITICAL (bus layout, JUCE 2253/2305) | `1 << 1` | vst-rs `src/api.rs:747` `ChannelFlags::STEREO` (owner-approved source) |
+| `kVstPinUseSpeaker` | CRITICAL (bus layout, JUCE 2244/2302) | `1 << 2` | vst-rs `src/api.rs:749` `ChannelFlags::SPEAKER` |
+| `kVstPinIsActive` | (not used by JUCE; used by the probe) | `1` | vst-rs `src/api.rs:745` `ChannelFlags::ACTIVE` |
+| `effSetBypass` | CRITICAL | 44 | Carla `source/utils/CarlaVst2Utils.hpp:61` |
+| `audioMasterIdle` / `PinConnected` / `IOChanged` / `GetAutomationState` | CRITICAL | 3 / 4 / 13 / 24 | Carla `vestige.h:54 / 55 / 64 / 75` |
+| `audioMasterGetNumAutomatableParameters` / `SetOutputSampleRate` | CRITICAL (conservative) | 11 / 30 | Carla `vestige.h:62 / 81` |
+| `kVstAutomationWriting` / `Reading` | CRITICAL | `1<<6` / `1<<7` | Carla `vestige.h:156 / 157` |
+| `audioMasterSetTime`, `GetParameterQuantization`, `GetInputLatency`, `GetOutputLatency`, `GetPreviousPlug`, `GetNextPlug`, `WillReplaceOrAccumulate`, `OfflineStart`, `OfflineRead`, `OfflineWrite`, `OfflineGetCurrentPass`, `OfflineGetCurrentMetaPass`, `VendorSpecific`, `SetIcon`, `GetLanguage`, `OpenWindow`, `CloseWindow` | PERIPHERAL (JUCE's "none of these are handled (yet)" list) | 9, 12, 18, 19, 20, 21, 22, 25, 26, 27, 28, 29, 35, 36, 38, 39, 40 | Carla `vestige.h:60, 63, 69, 70, 71, 72, 73, 76, 77, 78, 79, 80, 87, 88, 90, 91, 92` |
+| `audioMasterGetOutputSpeakerArrangement` | PERIPHERAL | 31 | Carla `CarlaVst2Utils.hpp:31` aliases it to `audioMasterGetSpeakerArrangement` = 31, `vestige.h:83` |
+| `effEditTop` | PERIPHERAL (`#if JUCE_MAC` only) | 20 | Carla `vestige.h:120` |
+| `kVstSmpte*fps` (10 names) | PERIPHERAL | FST's own placeholder kept | **No stub added**: unreachable, see SMPTE decision |
+| `MidiKeyName` | PERIPHERAL | compile-only struct completion | FST's own layout + FST's `kVstMaxNameLen` (fst.h:432, 637-641); unreachable, see below |
+| `VstSpeakerArrangement` | CRITICAL (every VST2 load) | capacity `speakers[8]` | FST's members/offsets (fst.h:548-552, static_asserted) + the 8 JUCE's allocator assumes (`juce_VSTCommon.h:228`) |
+
+Conflict check: of the JUCE-used names with a real value in both FST and Carla, **80 agree, 0 conflict**.
+
+### Pin-flag validation
+
+`xleth-plugin-scanner.exe --vst2-pins <dll>` (debug probe, not used by the IPC scan) loads each type, dispatches
+`effGetInput/OutputProperties` per pin and prints `[VST2Pins]` lines plus the bus layout JUCE derived. Where the
+JUCE-hosted probe could not run (see "Found, not fixed"), a bare loader (no JUCE, same shim) was used and is
+marked *raw*.
+
+| Plugin (vendor) | in pins: flags / arrangementType | out pins | JUCE buses | Verdict |
+|---|---|---|---|---|
+| kHs Gain (Kilohearts) | 7, 5 / 1 | 7, 5 / 1 | in [Stereo] out [Stereo] | ACTIVE on all, STEREO on first of pair, SPEAKER + kSpeakerArrStereo(1) |
+| Disperser (Kilohearts) | 7, 5 / 1 | 7, 5 / 1 | Stereo / Stereo | same |
+| LexPlate (Lexicon) | 7, 7 / 1 | 7, 7 / 1 | Stereo / Stereo | sets STEREO on both pins; harmless (JUCE steps by the stereo layout) |
+| MComb (MeldaProduction) | 3, 3, 3, 3 / 1 (In 1, In 2, Sidechain 1, Sidechain 2) | 3, 3 / 1 | in [Stereo, Stereo] out [Stereo] | ACTIVE+STEREO, no SPEAKER; main + sidechain bus correct |
+| CamelCrusher (Camel Audio) | ret 0 (not implemented) | 3, 3 / 0 | Stereo / Stereo | ACTIVE+STEREO |
+| Goyo (Supertone) *raw* | 7, 5 / 1 | — | — | same pattern as Kilohearts |
+| TH-U (Overloud) *raw* | 7, 5 / 1 | — | — | same pattern |
+| Vinyl, Vocal Doubler (iZotope), Decapitator (SoundToys) | ret 0 | ret 0 | Stereo / Stereo (canonical fallback) | do not answer pin queries |
+
+**Result: PASS.** 5 vendors through JUCE (7 with *raw*), no bit outside {1, 2, 4}, bit value 2 always on the first
+pin of a stereo pair, value 4 always together with `arrangementType` 1 (`kSpeakerArrStereo`, FST fst.h:352). FST's
+own `notes/realworld.org:160-169` guesses "probably kVstPinIsActive=1; kVstPinUseSpeaker=2" from seeing `flags=3`;
+the data contradicts that guess (Kilohearts/Supertone/Overloud put value 4 on every pin and value 2 only on the
+first of each pair) and matches vst-rs.
+
+In XLETH (engine insert log): `[PluginHost] insert "CamelCrusher" (VST): plugin reports in ["Input" Stereo] out
+["CP 1" Stereo]` → `wrapper uses in ["Input" Stereo] out ["Output" Stereo]` — **one stereo in / out bus**.
+
+### SMPTE decision (no stub)
+
+JUCE writes the SMPTE fields only inside `if (auto* currentPlayHead = getPlayHead())`
+(`juce_VSTPluginFormat.cpp:2380`; SMPTE at `:2422-2435`). XLETH never installs an `AudioPlayHead`: there is no
+`setPlayHead`/`getPlayHead`/`AudioPlayHead` anywhere in `engine/`, `editor-host/`, `scanner/` or `bridge/src`, and
+`AudioProcessorGraph` hands every node the graph's own (null) playhead (`juce_AudioProcessorGraph.cpp:864`, `:1972`).
+So the whole block is unreachable and FST's own placeholders for `kVstSmpte*fps` are kept; nothing is stubbed.
+
+### MidiKeyName (compile-only)
+
+FST declares `char keyName[]` (flexible), which MSVC cannot value-initialise (`Vst2::MidiKeyName keyName{};`,
+juce_VSTPluginFormat.cpp:1340 → C2466). The shim gives the same two leading fields and `char keyName[kVstMaxNameLen]`
+(FST's documented length). Unreachable: it is used only in `getNameForMidiNoteNumber`, which nothing in XLETH calls
+and `GuardedPluginWrapper` does not forward.
+
+### Files changed
+
+| file | change |
+|---|---|
+| `third_party/fst/*` | new: FST 0.177.0 (5 files) + `VERSION` + `PATCHES.md` |
+| `third_party/fst-compat/pluginterfaces/vst2.x/aeffect{,x}.h`, `third_party/fst-compat/xleth_vst2_sourced_values.h` | new: shim + cited values + struct completions |
+| `engine/CMakeLists.txt`, `scanner/CMakeLists.txt`, `editor-host/CMakeLists.txt` | `JUCE_PLUGINHOST_VST=1` at the four sites; shim include `BEFORE` |
+| `engine/src/audio/PluginRegistry.{cpp,h}` | `[PluginHost] engine: registered plugin formats`; `defaultLocationsFor` (VST2 folders); `[VST2] default folders`; preflight over the whole work list before loading, total excludes rejects, `[PluginPreflight] rejected N of M (…)` |
+| `engine/src/audio/AudioGraph.cpp` | `[PluginHost] insert … plugin reports / wrapper uses` bus layouts (XLETH_DEBUG, message thread); comments |
+| `engine/src/audio/GuardedPluginWrapper.h`, `MixEngine.h` | comments: every third-party format is wrapped/edited the same way |
+| `scanner/src/ScannerMain.cpp` | `[PluginHost] scanner: registered plugin formats`; `--vst2-pins` probe; comments |
+| `editor-host/src/EditorHostMain.cpp` | `[PluginHost] editor-host: registered plugin formats`; comments/usage |
+| `tools/test-plugins/CMakeLists.txt`, `src/XlethTestVst2Crash.cpp`, `src/XlethTestNotAPlugin.cpp` | VST2 fixtures (`<out>/vst2/`), behind `XLETH_BUILD_TEST_PLUGINS` (default OFF) |
+| `docs/VST2_FST_EVALUATION.md` | the evaluation (commit `44531f1`) |
+
+VST3-only assumptions in the engine: there were none in logic. `GuardedPluginWrapper`, crash badges
+(`crashed` from the wrapper), snapshot retirement, missing-plugin resolution and `MixEngine::openPluginEditor` all
+key on the `PluginDescription`/wrapper, never on the format name; only comments said "VST3".
+
+### Default VST2 search folders
+
+`VSTPluginFormat::getDefaultLocationsToSearch()` (registry `HKLM\Software\VST\VSTPluginsPath` — absent here,
+`%ProgramFiles%\Steinberg\VstPlugins`, `%ProgramFiles%\VstPlugins`), then, if they exist,
+`C:\Program Files\VSTPlugins`, `C:\Program Files\Steinberg\VSTPlugins`, `C:\Program Files\Common Files\VST2`,
+`C:\Program Files\Common Files\Steinberg\VST2`, de-duplicated case-insensitively. On this machine:
+`C:\Program Files\Steinberg\VstPlugins; C:\Program Files\VstPlugins; C:\Program Files\Common Files\VST2`.
+
+### Smoke results
+
+Standalone Node harness loading the worktree's `bridge/build/Release/xleth_native.node`, one process per "app
+start", `XLETH_STRICT_IPC=1`, real `%APPDATA%\Xleth` backed up first and restored afterwards (SHA-256 identical).
+Fixtures built standalone (`cmake -S tools/test-plugins`) into a scratch folder added as a VST user path.
+
+1. **PASS (order noted).** All three processes log both formats:
+   `[PluginHost] engine: registered plugin formats: VST, VST3`; scanner-log `[PluginHost] scanner: registered plugin
+   formats: VST, VST3`; editor-host.log `[PluginHost] editor-host: registered plugin formats: VST, VST3`. The order is
+   JUCE's `addDefaultFormats` order (VST before VST3), not "VST3, VST".
+2. **PASS.** Incremental scan: `VST: 4 folder(s) searched, 102 item(s) found` (3 defaults + fixture folder),
+   `VST3: 221`. `incremental scan: 323 item(s), 304 to scan, 19 unchanged`. Preflight: `rejected 5 of 304 (VST
+   no-entry-point=3, VST not-64bit=1, VST3 not-a-binary=1); progress total now 318` — progress `total` went 323 → 318
+   and ended `done 318 / total 318`. **80 VST2 plugins** found (Kilohearts 42, SoundToys 18, Lexicon 7, Image-Line 4,
+   iZotope 2, Spectrasonics 2, MeldaProduction, Camel Audio, KORG, Roland Cloud, osoumen). VST2 failures:
+   `no-entry-point` 3 (iZotope `iZVinyl.dll`/`iZVocalDoubler.dll` helper DLLs, the NotAPlugin fixture),
+   `not-64bit` 1 (`OTT.dll`, x86), `crash` 17 (the crash fixture + 16 real plugins, see "Found, not fixed"),
+   `timeout` 1 (UJAM VB-MELLOW). **Zero engine crashes**: the engine answered RPCs throughout and after.
+3. **PASS.** CamelCrusher (VST2) on a track: inserted (one stereo in/out bus, above), 2.5 s of playback →
+   `crashed:false`; `audio_openPluginEditor` → `{hasEditor:true}` in 574 ms, editor-host.log `init v2 received
+   plugin="CamelCrusher" format=VST uid=43614372 … sr=48000.0 bs=480 stateLen=2572` → `loading exact description
+   "CamelCrusher" (VST uid=43614372)` → `REDY 345x373`; knob moved (`audio_setEffectParameter(#0 = 0.73)` → true);
+   editor closed; saved. The saved state blob changed with the knob (A ≠ B). In a fresh process `project_load` →
+   saved again → **state byte-identical to the post-knob save** (B == C, 2572 chars), `missing plugins []`.
+4. **PASS.** `XlethTestNotAPlugin.dll` → `[PluginPreflight] VST …XlethTestNotAPlugin.dll: no-entry-point
+   (machine=AMD64, 1 export(s)) - not sent to the scanner`; it appears **0 times** in `scanner-log.txt`.
+   `XlethTestVst2Crash.dll` → scanner-log `FATAL: unhandled exception 0xC0000005 while scanning …` →
+   `crash (detected after 2035 ms)` in the failure list; the engine stayed alive.
+5. **PASS.** UniFlange (VST3): `plugin reports in ["Input" Stereo] out ["Output" Stereo]`, playback `crashed:false`,
+   editor `{hasEditor:true}` in 578 ms (`loading exact description "UniFlange" (VST3 uid=ad82305)`, `REDY 900x390`),
+   knob → state changed, reload → state byte-identical (3684 chars).
+6. **None installed.** No WaveShell-style shell plugin is installed; the scan found no VST2 file with more than one
+   type. JUCE's shell path (one `PluginDescription` per `effShellGetNextPlugin` uid, `hasSharedContainer`) and the
+   P2 editor-host-by-description path are unchanged, and P1's cache dedupe only collapses entries whose PATHS differ,
+   so same-file shell sub-plugins would be kept as separate entries — but this was not exercised.
+
+Also: `build.bat all` passed twice (after `a65f29f` and after `b4f866d`), 0 compile/link errors;
+`ctest -R test_plugin_binary_inspector` passed. No Electron instance was running at either build.
+
+### VST3-only UI strings left for P5 (not changed)
+
+- `ui/src/components/mixer/effectCatalog.js:98` `'No plugins scanned - scan VST3 plugins in Settings'`, `:99`
+  `VST_GROUP_LABEL = 'VST3 Plugins'`, comment `:128`.
+- `ui/src/components/mixer/EffectChainPanel.jsx:138` `` `VST3 Plugins (${n})` ``.
+- `ui/src/components/SettingsPanel.jsx:95` `'Scan and manage VST3 plugins'`, `:1227` `"VST3 plugin library"`.
+- `ui/src/components/mixer/VstBrowser.jsx:20` **`const FORMAT = 'VST3'`** (the folder UI only edits VST3 folders —
+  VST2 folders are defaults-only until P5), `:105-106` `'Add VST3 Search Folder'` / `'…scan for VST3 plugins.'`,
+  `:144` `"Add a VST3 search folder"`, `:167` `aria-label="VST3 plugins"`.
+- Comments: `MissingPluginsDialog.jsx:5`, `fx-chains/chainDocument.js:106`, `fx-chains/chainLibrary.js:51`,
+  `windowing/panels/fxgraph/GraphAddMenu.tsx:7`, `stores/vstStore.js:3`.
+
+### Deviations
+
+1. **Two FST structs completed in the shim** (not in the prompt): `VstSpeakerArrangement` gets capacity
+   `speakers[8]` because JUCE's allocator assumes it — a real host-side heap overrun otherwise (CamelCrusher and
+   MComb died during the scan before the fix and load after it); `MidiKeyName` gets FST's documented length because
+   MSVC cannot value-initialise a flexible array. Plugin-visible members and offsets are FST's, `static_assert`ed.
+   The 8 comes from JUCE's code (`juce_VSTCommon.h:228`), not from Carla or vst-rs.
+2. **31 sourced values, not 30.** `kVstPinIsActive` (vst-rs `api.rs:745`) was added for the probe; JUCE does not
+   use it.
+3. **Format log order** is `VST, VST3` (JUCE's registration order).
+4. **"Move a knob"** was done through the engine (`audio_setEffectParameter`, index 0) with the editor open, not
+   by dragging the plugin GUI; and the restore was verified by comparing saved state blobs, because no RPC reads a
+   third-party parameter value on a chain (`audio_get/setGraphEffectParameter*` only serve FX-graph instances).
+   The editor host received no `PARM` for that change (engine→editor push was not exercised).
+5. **Harness**: a direct addon harness (P1 style), not the real `worker.js` (P2 style); the app UI was not
+   launched. `XLETH_STRICT_IPC=1` was set but only matters for the Electron IPC layer.
+6. **Pin-flag table** includes two *raw* rows (Goyo, TH-U) from a JUCE-free loader, because those plugins die
+   inside the JUCE-hosted probe.
+
+### Found, not fixed
+
+- **16 real VST2 plugins die inside the JUCE-hosted scanner** (`crash` in the failure list): Ample Guitar SC,
+  KORG TRITON Extreme, KSHMR Essentials (+Kick), Spitfire LABS, Overloud TH-U, Scaler 3 (+Audio), XLN Addictive
+  Drums 2, Supertone Clear and Goyo, reFX Vanguard, and the four FL Studio VSTi wrappers (FL 11/20). The process
+  exits with code **127** and no SEH fault (our filter logs nothing). The same files load, open, answer every
+  call JUCE makes (identify, rate, block, open, speaker arrangement, pins, names, category, version, re-open,
+  close) and unload cleanly in a bare loader using the same shim, with or without `SetErrorMode`, per-monitor DPI v2
+  and `OleInitialize`; they call only `audioMasterVersion` (a real FST value) during that sequence, so neither a
+  sourced value nor the headers are implicated. Cause not found; most are instruments whose VST3 builds scan fine.
+  The engine is never affected (scan-time only; nothing that failed the scan is offered for insert).
+- **No engine→editor parameter push for this path**: a parameter changed through `audio_setEffectParameter` while
+  the editor is open produced no `PARM` in `editor-host.log` (VST3 behaves the same; pre-existing).
+- **No RPC reads a third-party parameter value on a normal chain**; `audio_getEffectParameters` returns `[]` for
+  wrapped plugins and the graph-parameter RPCs reject chain instances (`unknown_effect_instance` / `master_track`).
+- **VST2 duplicates VST3 copies of the same plugin** in the list (e.g. Kilohearts, LABS) — expected until P4/P5.
+- **Restricted retry picks the first matching format.** `audio_retryFailedPlugins` for a path that is no longer
+  under any search folder falls back to the first format whose `fileMightContainThisPluginType` is true; for a
+  `.dll` that is now `VST` (correct), but any non-plugin `.dll` retried that way would be tried as VST2.
+- Pre-existing warnings seen: `EditorHostMain.cpp(113)` C4996 `fopen`; FST's own C4200 (zero-sized arrays) ×3 and
+  its `FST_WARNING` messages ("document origin of …").
+
+### Not done
+
+- No Steinberg VST2 SDK, no `juce_VSTInterface.h`, no JUCE source edits, no 32-bit bridge, no VST2/VST3 dedupe,
+  no UI layout or label changes, no SPDX headers.
+- Not merged into `ui-rebuild/phase-0`, not pushed; the worktree is kept.

@@ -1,5 +1,9 @@
 # VST2 via FST 0.177.0 — evaluation (P3 retry)
 
+> **Superseded (2026-11-12, later the same day):** the owner approved vst-rs as an additional cited source for the
+> two pin flags, and VST2 hosting was implemented on this branch. See `docs/PLUGIN_HOSTING_LOG.md`, "P3 — VST2 via
+> FST 0.177.0". The analysis below is unchanged.
+
 **Result: VST2 NOT VIABLE under the stated sourcing rules.** Two CRITICAL names that JUCE 8.0.6 uses on every
 VST2 plugin's bus-layout query, `kVstPinIsStereo` and `kVstPinUseSpeaker`, have no real value in FST 0.177.0
 (FST leaves them as `FST_FLAG_UNKNOWN`, i.e. `0`) and are not defined anywhere in Carla. Nothing was changed in
