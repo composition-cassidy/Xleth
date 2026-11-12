@@ -1570,3 +1570,332 @@ Also run:
 - No new npm dependency (the list windowing is ~20 lines of fixed-row arithmetic).
 - No IPC while typing, scrolling or dragging in the browser: it reads `pluginLibraryStore`.
 - Nothing merged or pushed.
+
+---
+
+## P6 — CLAP core
+
+Branch `feat/plugin-library` in the worktree `C:\Users\Krasen\Desktop\XLETH-vst2` (P6 builds on P3–P5, which only exist
+there). Commits: `930786f` (CLAP host core), `082d35b` (latency observer, after `test_pdc_stage1` caught the first
+version), then this section. Not merged, not pushed. **No GUI (P7), effects only.**
+
+### What changed, in one paragraph
+
+XLETH now hosts CLAP effects through its own JUCE `AudioPluginFormat` / `AudioPluginInstance` adapter, the static library
+`xleth_clap_host`, linked by the engine, the scanner and the editor host and registered in all three format managers
+(`VST, VST3, CLAP`). A CLAP effect is scanned out of process (the scanner also creates, `init()`s and destroys each
+descriptor once, so a plugin that crashes on create is caught there), gets a path-free P4 `stableId`
+(`CLAP:<fnv>:<fnv>`), merges into the same family as its VST3/VST2 builds (CLAP active by `formatOrder`), and is inserted,
+processed, automated, saved and restored inside `GuardedPluginWrapper` like VST3. Host → plugin parameter changes from any
+number of threads go through atomics and a dirty bitset into preallocated CLAP events; plugin → host changes come back
+through an SPSC ring drained on the main thread. `stop_processing()` always runs as the audio thread before
+`deactivate()`. A plugin's `request_restart` (e.g. a latency change) is serviced on the main thread and reported to PDC
+through the wrapper. A CLAP plugin has no editor yet: the chain payload says `hasEditor:false`, the device shows a disabled
+"Open editor", and `audio_openPluginEditor` answers `error:'no-editor'` without spawning the editor host.
+
+### CLAP headers
+
+| | |
+|---|---|
+| Upstream | `free-audio/clap`, latest tag **1.2.10** (no GitHub "releases" exist; tags are the releases) |
+| Commit | `195b42a004144fab0b3cf95e9c067187d15365b7` (2026-07-13, "CLAP 1.2.10") |
+| Vendored | `third_party/clap/{include/, LICENSE (MIT), VERSION}` — header-only, unmodified, no build step |
+| Notices | one row in `THIRD_PARTY_NOTICES.md` |
+
+### Files
+
+**Added**
+
+| file | role |
+|---|---|
+| `engine/src/audio/clap/ClapModule.{h,cpp}` | `LoadLibraryExW` + `clap_entry` version check + `init(path)`; ref-counted per path (case-insensitive); `deinit()` + `FreeLibrary` after the last owner, on the main thread (an off-thread last owner queues it for the next main tick) |
+| `engine/src/audio/clap/ClapPluginFormat.{h,cpp}` | `juce::AudioPluginFormat` "CLAP": descriptors → `PluginDescription`, FNV-1a-32 ids, collision refusal, default folders, `*.clap` search, instance creation |
+| `engine/src/audio/clap/ClapPluginInstance.{h,cpp}` | `juce::AudioPluginInstance` + `ClapParameter` (`HostedParameter`): lifecycle, audio role, buffers, params, state, sleep/tail, transport |
+| `engine/src/audio/clap/ClapHost.{h,cpp}` | one `clap_host_t` per instance + thread-check, log, params, state, latency, tail, audio-ports, timer-support vtables; thread identity; violation counter |
+| `engine/src/audio/clap/ClapEventLists.{h,cpp}` | fixed-capacity input/output event lists (param value + gesture) |
+| `engine/src/audio/clap/ClapMainThread.{h,cpp}` | the CLAP main-thread tick (see deviations 2–3) and the log sink; JUCE-free header for the bridge |
+| `engine/src/audio/clap/ClapLatencyObserver.h` | JUCE-free hook: a restart changed the latency outside the owner paths |
+| `engine/test/test_clap_host.cpp` | conformance + threaded soak against the gain fixture, with an audio-thread `operator new` hook |
+| `tools/test-plugins/src/XlethTestClapCrash.cpp` | `clap_entry.init` writes through null |
+| `tools/test-plugins/src/XlethTestClapGain.cpp` | the conformance target (299 lines, clap headers only) |
+| `third_party/clap/*` | the headers |
+
+**Changed**
+
+| file | change |
+|---|---|
+| `engine/CMakeLists.txt` | `xleth_clap_host` (JUCE **headers only**, same module defines as the consumers — linking a `juce::` module target would compile JUCE into it and duplicate it at link time), PUBLIC into `XlethEngineCore`; `test_clap_host` |
+| `scanner/CMakeLists.txt`, `editor-host/CMakeLists.txt` | link `xleth_clap_host` (neither links `XlethEngineCore`) |
+| `engine/src/audio/PluginRegistry.{cpp,h}` | `addFormat(new ClapPluginFormat())`; `[ClapHost] default folders` line; comments |
+| `scanner/src/ScannerMain.cpp` | CLAP in both format managers; CLAP log lines → `scanner-log.txt` |
+| `editor-host/src/EditorHostMain.cpp` | CLAP in both format managers; CLAP log lines → `editor-host.log` |
+| `bridge/src/XlethAddon.cpp` | the libuv timer that drives the CLAP main-thread tick in the engine worker |
+| `engine/src/audio/GuardedPluginWrapper.{h,cpp}` | implements `ClapLatencyObserver` (restart → `refreshReportedLatency()` → graph `LatencyChangeSignal`); `attach/detachLatencyChangeSignal` |
+| `engine/src/audio/AudioGraph.cpp` | `computePDC` subscribes wrappers to the signal (and detaches them like stock nodes); chain payload `hasEditor` |
+| `engine/src/audio/MixEngine.cpp` | `openPluginEditor`: no editor → `no-editor`, no editor host spawned |
+| `engine/src/audio/GraphEffectParameters.cpp` | hidden CLAP params left out of the FX Graph listing; CLAP `readOnly` reported |
+| `engine/src/XlethEngineService.cpp` | comment on `audio_openPluginEditor`'s `no-editor` |
+| `ui/src/components/devices/EffectDevice.jsx` | `hasEditor:false` → status line + disabled "Open editor", no pop-out |
+| `ui/src/components/mixer/EffectModule.jsx` | no Edit action when `hasEditor:false` |
+| `ui/src/components/devices/__tests__/everyStockEffectIsADevice.test.jsx` | +1 test for the disabled button |
+| `tools/test-plugins/CMakeLists.txt` | the two `.clap` fixtures in `<out>/clap/`; `test_clap_host` registered with ctest when they are built |
+| `THIRD_PARTY_NOTICES.md` | CLAP row |
+
+No RPC was added, removed or hand-dispatched; the manifest is unchanged.
+
+### Identity and scanning
+
+- One `PluginDescription` per descriptor: `pluginFormatName "CLAP"`, `fileOrIdentifier` = the `.clap` path, `name`,
+  `manufacturerName = vendor`, `version`, `descriptiveName = description`, `category` = features joined with `|`
+  (`audio-effect|utility|stereo`), `isInstrument` = feature `instrument`, `hasSharedContainer` = more than one descriptor,
+  `uniqueId = deprecatedUid = FNV-1a-32(id)` (`com.xleth.test.clap-gain` → `f418616b`). The full id is logged:
+  `[ClapHost] found "XlethTestClapGain" by Xleth Test, id "com.xleth.test.clap-gain" -> uid f418616b, …`.
+- Two descriptors of one file with the same hash: both are skipped at scan time and `createPluginInstance` refuses
+  (`uid … is ambiguous in this file`). Never a guess.
+- `findAllTypesForFile` runs on the main thread; the scanner calls it on its IPC thread, so it is marshalled with
+  `callFunctionOnMessageThread` (the scanner's main loop pumps). A crash there still kills the scanner → `crash`.
+- `searchPathsForPlugins`: `*.clap` files, recursive. `fileMightContainThisPluginType`: the extension.
+  `doesPluginStillExist`: the file. PE preflight (P2) already had `CLAP → clap_entry`.
+- P4 identity needed no change: `stableId = CLAP:f418616b:f418616b`, `familyKey = xlethtest::xlethtestclapgain`, written
+  into `project.json` by `toJSON`.
+
+### Default folders
+
+`ClapPluginFormat::getDefaultLocationsToSearch()`, from the comments in `clap/entry.h`:
+`%COMMONPROGRAMFILES%\CLAP`, `%LOCALAPPDATA%\Programs\Common\CLAP`, then every directory in `CLAP_PATH`
+(`;`-separated). They are the `"CLAP"` defaults of `plugin-settings.json` (P1 schema: computed, not stored; the user list and
+`useDefaults` are stored). On this machine: `C:\Program Files\Common Files\CLAP; C:\Users\…\AppData\Local\Programs\Common\CLAP`
+(neither exists), `CLAP_PATH` unset.
+
+### Thread model
+
+| CLAP annotation | runs on |
+|---|---|
+| `[main-thread]`: `init`, `destroy`, `activate`, `deactivate`, `on_main_thread`, params `count/get_info/get_value/value_to_text/text_to_value`, state, `latency.get`, audio-ports, timers | the JUCE message thread (= the worker's Node main thread in the engine) |
+| `[audio-thread]`: `start/stop_processing`, `reset`, `process`, `tail.get`, `params.flush` while active | whichever thread calls `processBlock` (live callback or export), marked by `ScopedAudioThread`; or the main thread while it holds the instance's **audio role** (below) |
+| `[thread-safe]` host calls: `request_restart`, `request_callback`, `request_process`, `request_flush`, `log`, `tail.changed` | only set an atomic flag or write a preallocated ring |
+
+- `is_main_thread` = `MessageManager::existsAndIsCurrentThread()`; `is_audio_thread` = a `thread_local` flag.
+- **Audio role**: an atomic per instance. `processBlock` takes it with one CAS and outputs bypass if the main thread holds
+  it. The main thread takes it to stop processing with the callback idle and to flush parameters while active and idle.
+  CLAP allows any thread to be the audio thread while exclusivity holds.
+- **Main-thread tick** (10 ms): services every request flag, timers, the log ring and the param ring. In the scanner and
+  editor host one `juce::Timer` drives it. **In the engine worker JUCE's message queue is never pumped** (libuv does not
+  dispatch Win32 messages — see the PARM comment in `EditorProcessCoordinator.cpp`), so `callAsync` and `juce::Timer`
+  never fire there; the addon drives the tick from a `uv_timer` on the Node main thread instead. Only CLAP clients are
+  serviced; JUCE's own queue is left alone.
+- **Log**: `[ClapPlugin:<name>] <severity>: …` through the engine log, the scanner log or the editor-host log. On the audio
+  thread a message goes into a 32-slot preallocated SPSC ring that the tick prints (`first process() (logged from the
+  audio thread)` arrives that way); full ring → dropped and counted.
+- **Assertions**: `XLETH_CLAP_EXPECT_MAIN/AUDIO` jassert in Debug and count in every build
+  (`xleth::clap::threadViolationCount()`), logging each site once (never on the audio thread).
+- Not provided: `thread-pool` (optional), `posix-fd-support` (Windows), `gui` (P7), note ports and the other
+  instrument-only extensions.
+
+### Parameter change mechanism
+
+- JUCE parameters are built after `init()` in the plugin's `get_info` order; a sorted `(clap_id, index)` table maps the
+  non-contiguous ids. `getParameterID()` = the decimal CLAP id.
+- **Host → plugin** (UI, the envelope/LFO applier thread, the editor-host PARM mirror — concurrently):
+  `ClapParameter::setValue` stores the plain value in an `atomic<double>` and sets a bit in an `atomic<uint64_t>`
+  bitset. Gesture begin/end (JUCE `parameterGestureChanged`) set bits in two more bitsets. `processBlock` exchanges each
+  word with 0 and emits `GESTURE_BEGIN`, `PARAM_VALUE`, `GESTURE_END` at time 0 into the preallocated input list
+  (capacity 3 × params + 8; anything that does not fit stays dirty for the next block). Cookies are always `nullptr`.
+- **Plugin → host**: `PARAM_VALUE` / gestures in the output list update the cached plain value on the audio thread and go
+  into a 1024-entry SPSC ring; the main tick calls `sendValueChangedMessageToListeners` / `begin/endChangeGesture` (with an
+  echo guard and per-parameter gesture de-duplication). JUCE listeners never run on the audio thread.
+- **Idle flush**: `request_flush`, or anything still dirty while nothing processed for 2 × block + 50 ms, is delivered with
+  `params.flush` — on the main thread when inactive, under the audio role when active. `getStateInformation` flushes first,
+  so a change made with the transport stopped is in the saved state.
+- Plain ↔ normalised conversion lives in exactly one place (`ClapParameter::toPlain/toNormalised`); stepped values are
+  rounded, `numSteps = max − min + 1`. `IS_HIDDEN` and `IS_READONLY` are not automatable; a read-only parameter ignores
+  host writes. Hidden parameters stay in JUCE's list (stable indices, still settable by id) and are left out of the FX Graph
+  parameter listing. `value_to_text` / `text_to_value` run on the main thread; other callers get the last text or a number.
+- `rescan(VALUES)` re-reads values; `INFO`/`TEXT` refresh names, flags and ranges for existing ids; **`ALL` (structural)
+  is ignored** beyond refreshing what still exists — logged once as `[ClapHost] structural param rescan ignored`.
+
+### Lifecycle and teardown rules
+
+- `prepareToPlay(sr, maxBlock)` (main): quiesce → `deactivate()` if active → (re)allocate every buffer → `activate(sr, 1,
+  maxBlock)` → `latency.get()` → `setLatencySamples`. Not on the main thread → bypass (never activated off-thread).
+- First `processBlock` after activate calls `start_processing()` (audio thread).
+- **Stop before deactivate** (`quiesceAudio`, used by `releaseResources`, restart and destruction):
+  1. set `bypassAudio_`; the next `processBlock` calls `stop_processing()` and clears `processingStarted_` (the ack);
+  2. the main thread waits for it, bounded by 2 × block + 50 ms, but only if the callback ran recently;
+  3. then it takes the audio role; if processing is still started the callback is idle, so it calls `stop_processing()`
+     itself inside `ScopedAudioThread` (no other thread can be processing).
+  A `processBlock` that never returns within 3 s marks the instance wedged: no `deactivate/destroy` is called under a
+  running `process()` (the instance is leaked instead, logged).
+- `request_restart` (main tick): quiesce → deactivate → activate (same rate and block) → resume; `processBlock` outputs
+  bypass meanwhile. If the latency changed, the instance tells `GuardedPluginWrapper` (`ClapLatencyObserver`), which runs
+  the existing non-RT `refreshReportedLatency()` and raises the graph's `LatencyChangeSignal`; MixEngine's applier thread
+  recomputes PDC (`[PDCNotify] recomputed PDC for 1 chain(s) after a latency change outside the owner paths`).
+  `latency.changed` during `activate` is read right after it; outside `activate` it schedules a restart.
+- Destruction (main): stop → deactivate → `destroy()` → `clap_host_t` freed → module released.
+- `reset()` is deferred to the next `processBlock` (CLAP `reset` is `[audio-thread & active]`; JUCE calls it from the
+  audio thread or from a chain-claim worker).
+
+### Audio
+
+- Main ports only: JUCE buses take the main port's channel count. A 1- or 2-channel port accepts a mono or stereo bus
+  (`isBusesLayoutSupported`); anything else is rejected. Mono plugin on the wrapper's stereo bus: input `(L+R)/2`, output to
+  both channels. Extra ports (sidechain, aux) get preallocated silence / scratch outputs; logged once per instance.
+- `clap_process_t` from preallocated `clap_audio_buffer_t`s: outputs point into the JUCE buffer, inputs into a preallocated
+  dry copy of it (no in/out aliasing, and `CLAP_PROCESS_ERROR` restores the dry block). `constant_mask = 0`,
+  `steady_time` = running sample count, `transport` from `getPlayHead()->getPosition()` (null: XLETH installs no playhead,
+  P3), blocks longer than `maxBlock` are processed in chunks.
+- Sleep: `SLEEP` with silent input, `CONTINUE_IF_NOT_QUIET` with silent input and output under −120 dBFS, `TAIL` after
+  `tail.get()` samples of silent input → `stop_processing()`; an event or any non-zero input sample wakes it with
+  `start_processing()`. `getTailLengthSeconds` from `tail.get()` (≥ `INT32_MAX` → infinity).
+
+### State
+
+`getStateInformation` → `state.save` into a `MemoryOutputStream` (the write callback returns the byte count, −1 on
+error; chunks ≤ 1 GiB); `setStateInformation` → `state.load` from a `MemoryInputStream` (the read callback returns what
+it read, 0 at end of stream), then values are re-read with `get_value`. Both are main-thread only and refused (counted as
+violations) elsewhere. No parameter-value fallback when a plugin has no state extension (params.h).
+
+### Smoke results
+
+**How they were run.** Fixtures built standalone (`cmake -S tools/test-plugins`) into the session scratchpad.
+`%APPDATA%\Xleth` was backed up first (it held only `plugin-cache.xml`, SHA-256 `3a216195…`, and
+`plugin-cache.pre-p1-backup.xml`) and restored afterwards: both SHA-256 identical, and the smoke's `plugin-settings.json`,
+`plugin-scan-failures.json` and `plugin-library.json` moved out to the session scratchpad. Phase A: a direct addon harness (P3 style) loading the freshly built
+`bridge/build/Release/xleth_native.node`, one process per app start, real audio device (Focusrite, WASAPI shared,
+48 kHz / 480). Phase B: the real Electron app from the worktree in dev mode (Vite on :5173), launched through Playwright
+`_electron` with an isolated `--user-data-dir` and `XLETH_STRICT_IPC=1`, driving the app's own stores.
+
+1. **PASS. All three processes register CLAP.**
+   engine `[PluginHost] engine: registered plugin formats: VST, VST3, CLAP`;
+   scanner-log `[PluginHost] scanner: registered plugin formats: VST, VST3, CLAP`;
+   editor-host.log `[PluginHost] editor-host: registered plugin formats: VST, VST3, CLAP`
+   (manual launch on the gain fixture: `plugin returned null editor (no UI)` → clean shutdown, no process left).
+2. **PASS. Scan.** Search paths CLAP = the fixture folder, VST3 = the lookalike folder (smoke 5), VST2 none.
+   `XlethTestClapCrash.clap` → scanner-log `FATAL: unhandled exception 0xC0000005 while scanning …` →
+   `[PluginScan] FAILED …XlethTestClapCrash.clap: crash (detected after 3363 ms …)`, failure list `reason:"crash",
+   format:"CLAP"`; the engine answered the next RPC. `XlethTestClapGain` →
+   `{"stableId":"CLAP:f418616b:f418616b","legacyId":"CLAP-XlethTestClapGain-4159a281-f418616b","rawCategory":"audio-effect|utility|stereo","isInstrument":false,"numInputs":2,"numOutputs":2}`;
+   the P4 taxonomy files it under Utility (`source: declared`).
+3. **PASS. Insert / process / automate / save / reload / latency / restart.**
+   - Inserted by `stableId` (`audio_addEffect`, and in the app through `effectChainStore.addEffect`): `missing:false,
+     crashed:false, hasEditor:false`; `audio_openPluginEditor` → `{"hasEditor":false,"error":"no-editor"}`.
+   - Audio: dry −5.68 dBFS → through the plugin at 0 dB −5.87 (64-sample delay, same level) → Gain −12 dB −17.74 dBFS
+     (Δ −12.06 dB).
+   - Automation, engine side: Gain alternated −24/−6 dB every 120 ms from outside the audio thread → mean peaks −37.1 /
+     −20.8 dBFS (16.3 dB apart). **Timeline automation clips cannot target any third-party parameter** (by design, see
+     Found, not fixed), so the timeline-driven test used the FX Graph: in the app, `convertChainToGraphMode` → expose Gain →
+     `addGraphLfoNodeForTrack` → `connectLfoToParameterForTrack` (base 0.5, depth 1). During playback the LFO (evaluated on
+     the audio thread from the transport, applied by MixEngine's applier thread through `setGraphEffectParameterNormalized`)
+     moved Gain 0.500 ↔ 1.000 (−24 ↔ +12 dB); mean track peak −7.4 dBFS where Gain > 0.9 vs −38.5 dBFS where < 0.65.
+     The graph parameter list showed Gain and Peak (read-only) and **not** the hidden Latency switch.
+   - Latency 64: `audio_getGraphTopology` → node and output `cumulativeLatency` 64.
+   - Hidden Latency switch (`audio_setEffectParameter(…, '1', 1)`): playing → `activate 48000 Hz, latency 256 samples`,
+     `[ClapHost] XlethTestClapGain: restart done (latency 64 -> 256 samples)`, `[PDCNotify] recomputed PDC for 1 chain(s)
+     after a latency change outside the owner paths`, topology 256; back → 64. Stopped → the idle flush delivered it
+     (audio role) and the same restart ran. Audio still −17.74 dBFS afterwards, not crashed. Engine teardown stats:
+     `4 restart(s), 2 stop(s) on the audio thread, 2 on the main thread, 19 idle flush(es)`; fixture `thread-check
+     violations: 0`.
+   - Save: `project.json` node `stableId "CLAP:f418616b:f418616b"`, `familyKey "xlethtest::xlethtestclapgain"`, state
+     20 bytes `XCG1` + Gain −12.0000 dB. Fresh process `project_load` → node live, latency 64, track plays at −17.87 dBFS
+     (−17.74 before), re-save → **state byte-identical**.
+4. **None installed.** No CLAP plugin exists in either default folder and `CLAP_PATH` is unset, so no real plugin was
+   tested. Nothing was downloaded.
+5. **PASS (with a stand-in VST3).** No plugin is installed as both CLAP and VST3, so P2's moduleinfo fixture was copied
+   and renamed `XlethTestClapGain` / vendor `Xleth Test` (scanned through JUCE's fast path, never loaded or inserted).
+   In the app: one family `xlethtest::xlethtestclapgain` with variants `CLAP:f418616b:f418616b` and
+   `VST3:e783521b:5923c136`; `formatOrder ["CLAP","VST3","VST"]` → active CLAP, pick
+   `CLAP-XlethTestClapGain-4159a281-f418616b`; `setPreferredFormat(…, 'VST3')` → pick
+   `VST3-XlethTestClapGain-de7d0359-e783521b`; cleared → CLAP again.
+6. **PASS (Debug harness; engine counted in Release).** `test_clap_host` built in **Debug** (every jassert live) ran a
+   **300 s** soak: real-time audio thread (480 samples / 10 ms), two producer threads hammering Gain (one with gestures),
+   two latency restarts under load, state round trip, idle flush, both teardown branches. 30136 blocks, 33267 parameter
+   events in, 18589 plugin → host notifications (all on the main thread). **0 `JUCE Assertion failure`, 0 leak reports,
+   0 host thread-check violations, 0 fixture violations, 0 allocations on the CLAP audio thread** (the repo's
+   `operator new` hook pattern from `test_effect_audio_thread_reset`, counting while the CLAP audio-thread flag is set).
+   This was repeated on the final code (`082d35b`): 30136 blocks, 33273 events in, 18695 notifications out, again 0
+   assertion failures, 0 leaks, 0 violations, 0 audio-thread allocations. The engine itself was not built in Debug (its Debug build needs debug vcpkg FFmpeg/Rubber Band); in the
+   Release engine the fixture's own thread checks (OS thread id + host thread-check) reported 0 violations in every run
+   and the app log has no `THREAD-CHECK VIOLATION` line.
+
+Also run:
+- `build.bat all` → `[build.bat] all OK (bridge + engine + ui)`, after each commit.
+- `test_clap_host` Release (6 s): ALL TESTS PASSED.
+- Full `ctest --test-dir build -C Release`: **98/102 pass**; the 4 failures are the known-failing baseline
+  (`test_flip_orientation_golden`, `test_xlethfilter_analog`, `test_frame_collector`, `test_real_render`).
+  `test_pdc_stage1` passes (it failed 11 checks on the first latency approach, see deviation 4).
+- `bridge/test_rpc_manifest.js` 356/356; `generate-rpc-registries.js --check` clean.
+- Full vitest: **5486 passed, 2 skipped, 1 failed** — `MangleSection.test.js`, pre-existing (CRLF checkout, P4/P5); +1 new
+  test for the disabled editor button. eslint clean on touched files.
+
+### Deviations
+
+1. **Branch / worktree**: `feat/plugin-library` in `XLETH-vst2`, as for P4/P5.
+2. **No `callAsync` and no `juce::Timer` per CLAP timer in the engine.** The engine worker never pumps JUCE's message queue,
+   so both would never fire. Every CLAP request is an atomic flag serviced by one main-thread tick (`ClapMainThread`),
+   driven by a `uv_timer` in the addon (engine) or one `juce::Timer` (scanner, editor host). Timer-support timers are fired
+   from that tick (10 ms resolution; shorter periods are clamped, which timer-support.h allows).
+3. **`request_callback` / `request_restart` / `request_flush` set flags** instead of calling `callAsync`: they may be
+   called from the audio thread, where `callAsync` would allocate. The tick is the "weak/alive token": instances
+   unregister on the main thread before they die.
+4. **Latency reporting needed engine changes outside the CLAP library.** `computePDC` only subscribed stock effects to
+   `LatencyChangeSignal`, so a restart outside the owner paths left PDC stale. `GuardedPluginWrapper` now implements a
+   CLAP-only `ClapLatencyObserver` and is subscribed like stock nodes. A first version listened to every inner latency
+   notification (`AudioProcessorListener`); a ctest run caught it (`test_pdc_stage1`, 11 failures: the wrapper must never
+   publish from `processBlock` or ahead of an owner refresh) and it was replaced (`082d35b`) before the final build. VST3/VST2 behaviour is
+   unchanged.
+5. **The scanner also instantiates each descriptor** (create → `init` → audio ports → destroy) after reading the factory,
+   to fill the channel counts and to catch a plugin that crashes on create out of process.
+6. **Inputs point into a dry copy, outputs into the JUCE buffer** (the brief said `data32` points into the JUCE buffer):
+   avoids in-place aliasing that CLAP does not promise plugins handle, and lets `CLAP_PROCESS_ERROR` restore the dry block.
+7. **Mono plugins accept a stereo bus** (fold L+R, duplicate the output): `GuardedPluginWrapper` always asks stereo; rejecting
+   it would leave a mono plugin unusable. Anything above two channels is still rejected.
+8. **`reset()` is deferred** to the next `processBlock` (audio thread).
+9. **Hidden parameters stay in JUCE's list** (non-automatable, left out of the FX Graph listing) so ids/indices are stable
+   when `IS_HIDDEN` flips at run time and the fixture's hidden switch can be set.
+10. **State is main-thread only**: `get/setStateInformation` off the main thread return empty / do nothing (and count a
+    violation). Today every caller is on the main thread; P7's editor-host STAT path is not (see Found, not fixed).
+11. **Automation smoke** used the FX Graph LFO (and RPC producers) because timeline automation clips are stock-only.
+12. **Smoke 5 used a renamed VST3 fixture**; smoke 6's Debug run is the `test_clap_host` harness, not the whole app.
+13. **Additive**: chain payload `hasEditor`, `openPluginEditor` error `no-editor`, CLAP `readOnly` in the FX Graph
+    descriptor list, a read-only "Peak" parameter on the gain fixture (exercises plugin → host), `test_clap_host`.
+14. Format log order is `VST, VST3, CLAP` (CLAP is added after JUCE's defaults).
+
+### Limitations
+
+- **Structural parameter rescan** (`CLAP_PARAM_RESCAN_ALL`): parameters cannot be added or removed on a live JUCE
+  processor; existing ids are refreshed, new ones are invisible until the plugin is re-inserted.
+- **Sidechain and extra ports** are not routed (silence in, outputs discarded); main ports only, mono/stereo only.
+- **Notes**: an effect that declares note inputs is hosted as an effect; no note ports, no note events (logged once).
+- No GUI (P7), no instruments, no MIDI, no `param_mod`, voice-info, remote controls, preset discovery, thread pool.
+- Audio-port changes (`audio-ports.rescan` beyond names) are ignored and logged once.
+- `getText` off the main thread returns the last text or a number.
+
+### Found, not fixed
+
+- **Timeline automation clips cannot target any third-party parameter** (VST3, VST2 or CLAP):
+  `EffectChainManager::resolveAutomationParameter` is "Stock effects only … the v1 scope boundary", so such clips stay dead.
+  Third-party parameters move only through FX Graph modulators (LFO, envelope, macro) or RPCs.
+- **JUCE's message queue is never pumped in the engine worker** (pre-existing; documented in
+  `EditorProcessCoordinator.cpp`). `AudioGraph::markDirty`'s debounce `juce::Timer` and `MixEngine`'s
+  `SourceTransformSettleTimer` therefore never fire there either. The CLAP tick deliberately does not change that.
+- **P7 must route editor-host STAT/PARM to the main thread for CLAP**: `EditorProcessCoordinator` applies them on its IPC
+  poll thread, and a CLAP instance refuses state off the main thread.
+- **`audio_getEffectLatency` serves stock effects only**; a third-party node's latency is readable only through
+  `audio_getGraphTopology`'s `cumulativeLatency`.
+- **FST (P3) has no row in `THIRD_PARTY_NOTICES.md`** (only CLAP was added here).
+- **JUCE parameter listeners run on the producer's thread** for host-side `setValueNotifyingHost` (pre-existing JUCE
+  behaviour for every format).
+- A bare addon harness's `project_load` does not re-map regions to decoded samples (the renderer does); the reload smoke
+  re-maps it itself.
+- Pre-existing warnings: `EditorHostMain.cpp(116)` C4996 `fopen`; FST's C4200 ×3; JUCE `juce_VSTPluginFormat.cpp(1372)`
+  C5054.
+
+### Not done (out of scope by instruction)
+
+- No GUI (`ext/gui.h`); `hasEditor()` is false.
+- No instruments, note ports, MIDI, per-note modulation, `param_mod`, voice-info, remote-controls or preset-discovery.
+- No allocation, lock, logging, `std::function` or `callAsync` on the audio thread (measured: 0 allocations).
+- No `clap-host` or `juce_clap_hosting` code vendored or copied.
+- No RPC added or hand-dispatched; no UI beyond the disabled editor button.
+- No real CLAP plugin downloaded or installed.
+- Nothing merged or pushed.
