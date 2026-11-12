@@ -145,8 +145,11 @@ function ExternalPluginDevice({
   const removeEffect = useEffectChainStore((s) => s.removeEffect)
   const trackId = resolveTrackId(storeKey)
 
+  // The engine reports hasEditor:false for a plugin with no editor window at all
+  // (CLAP until P7); older payloads omit the field, which means "has one".
+  const hasEditor = effect.hasEditor !== false
   const open = () => {
-    if (!common.live) return
+    if (!common.live || !hasEditor) return
     window.xleth?.audio?.openPluginEditor?.(trackId, effect.nodeId)
   }
 
@@ -168,6 +171,13 @@ function ExternalPluginDevice({
         Reset
       </Button>
     )
+  } else if (!hasEditor) {
+    status = 'This plugin has no editor window in XLETH yet.'
+    action = (
+      <Button size="sm" disabled hint="This plugin's editor is not supported yet">
+        Open editor
+      </Button>
+    )
   } else {
     status = 'Plugin editor opens in its own window.'
     action = <Button size="sm" onClick={open}>Open editor</Button>
@@ -185,7 +195,7 @@ function ExternalPluginDevice({
       onFoldChange={common.onFoldChange}
       presentation={presentation}
       moreItems={common.tailItems}
-      onPopOut={common.live && !effect.missing ? open : undefined}
+      onPopOut={common.live && !effect.missing && hasEditor ? open : undefined}
       onClose={onClose}
       dragHandleProps={dragHandleProps}
       data-device-plugin={effect.pluginId}

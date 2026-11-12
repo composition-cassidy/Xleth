@@ -3,7 +3,7 @@
 // Protocol (MemoryBlock payloads, UTF-8):
 //   Coordinator → Worker:  "SCAN:<formatName>|<absolute_path>"
 //                          formatName is a JUCE AudioPluginFormat name ("VST3",
-//                          "VST"; later "CLAP").
+//                          "VST", or "CLAP" since P6).
 //   Worker      → Coordinator:
 //       "OK:<xml1>\n<xml2>\n..."   one PluginDescription XML per line
 //       "FAIL:<reason>"            reason is one of:
@@ -24,6 +24,9 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
+
+#include "audio/clap/ClapMainThread.h"
+#include "audio/clap/ClapPluginFormat.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -113,8 +116,11 @@ class PluginScanner : public juce::ChildProcessWorker
 public:
     PluginScanner()
     {
-        // Registers the formats enabled by JUCE_PLUGINHOST_* (VST3 and VST since P3).
+        // Registers the formats enabled by JUCE_PLUGINHOST_* (VST3 and VST since P3),
+        // then CLAP (P6). The CLAP format loads the .clap on the main thread (it
+        // marshals there from this IPC thread), so a crash still kills this process.
         fmt_.addDefaultFormats();
+        fmt_.addFormat(new xleth::clap::ClapPluginFormat());
         SLOG("Format manager initialised: %d format(s)\n", (int)fmt_.getNumFormats());
         juce::StringArray names;
         for (auto* f : fmt_.getFormats())
@@ -340,6 +346,7 @@ int main(int argc, char* argv[])
 
         juce::AudioPluginFormatManager fmt;
         fmt.addDefaultFormats();
+        fmt.addFormat(new xleth::clap::ClapPluginFormat());
         juce::OwnedArray<juce::PluginDescription> found;
         for (auto* f : fmt.getFormats())
         {
@@ -362,6 +369,9 @@ int main(int argc, char* argv[])
 
     // ── IPC mode ─────────────────────────────────────────────────────────────
     logOpen();
+    // [ClapHost] / [ClapPlugin:<name>] lines go to scanner-log.txt too (stderr
+    // is not captured for this process).
+    xleth::clap::setLogSink([](const char* line) { SLOG("%s\n", line); });
     SLOG("Process started (IPC mode), JUCE %s\n", juce::SystemStats::getJUCEVersion().toRawUTF8());
 
     PluginScanner scanner;

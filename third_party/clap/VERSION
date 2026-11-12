@@ -1,0 +1,5 @@
+free-audio/clap 1.2.10
+tag:    1.2.10
+commit: 195b42a004144fab0b3cf95e9c067187d15365b7 (2026-07-13, "CLAP 1.2.10")
+source: https://github.com/free-audio/clap.git (shallow clone of the tag)
+vendored: include/ (header-only, unmodified) + LICENSE (MIT)

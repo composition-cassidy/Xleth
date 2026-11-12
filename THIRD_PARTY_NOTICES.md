@@ -25,6 +25,7 @@ Source code for XLETH: https://github.com/composition-cassidy/Xleth
 | nlohmann/json | 3.11.x | MIT | Copyright (c) 2013-2022 Niels Lohmann, https://github.com/nlohmann/json |
 | stb_image_write | 1.16 | Public domain (or MIT) | Sean Barrett, https://github.com/nothings/stb |
 | node-addon-api | 8.x | MIT | Node.js contributors, https://github.com/nodejs/node-addon-api |
+| CLAP headers (`third_party/clap`, header-only, unmodified) | 1.2.10 (`195b42a0`) | MIT | Copyright (c) 2021 Alexandre BIQUE, https://github.com/free-audio/clap |
 | `pkgconf` runtime DLL (vcpkg build tool) | 7 | ISC | pkgconf contributors |
 | Microsoft Visual C++ runtime (`vcruntime140*`, `msvcp140*`) | VS 2022 | Microsoft redistributable terms | Microsoft Corporation |
 

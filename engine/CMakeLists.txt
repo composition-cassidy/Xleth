@@ -500,6 +500,67 @@ target_link_libraries(XlethEngineCore PUBLIC
     XlethPluginIdentity
 )
 
+# -- xleth_clap_host ------------------------------------------------------------
+# CLAP plugin hosting (P6, docs/PLUGIN_HOSTING_LOG.md): a JUCE AudioPluginFormat /
+# AudioPluginInstance adapter over the vendored CLAP 1.2.10 headers
+# (third_party/clap, MIT). Linked by the engine, the scanner and the editor host.
+#
+# JUCE is compiled privately into each of those three binaries, so this library
+# must NOT link a juce:: module target (that would add JUCE's module sources here
+# and duplicate them at link time). It compiles against JUCE's headers with the
+# same module defines the consumers use - the XlethEngineHeaders pattern below.
+add_library(xleth_clap_host STATIC
+    src/audio/clap/ClapMainThread.cpp
+    src/audio/clap/ClapModule.cpp
+    src/audio/clap/ClapEventLists.cpp
+    src/audio/clap/ClapHost.cpp
+    src/audio/clap/ClapPluginInstance.cpp
+    src/audio/clap/ClapPluginFormat.cpp
+)
+target_include_directories(xleth_clap_host PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/clap/include
+)
+target_include_directories(xleth_clap_host PRIVATE
+    $<TARGET_PROPERTY:juce::juce_core,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:juce::juce_events,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:juce::juce_data_structures,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:juce::juce_graphics,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:juce::juce_gui_basics,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:juce::juce_gui_extra,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:juce::juce_audio_basics,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:juce::juce_audio_processors,INTERFACE_INCLUDE_DIRECTORIES>
+)
+target_compile_definitions(xleth_clap_host PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_MODULE_AVAILABLE_juce_core=1
+    JUCE_MODULE_AVAILABLE_juce_events=1
+    JUCE_MODULE_AVAILABLE_juce_data_structures=1
+    JUCE_MODULE_AVAILABLE_juce_graphics=1
+    JUCE_MODULE_AVAILABLE_juce_gui_basics=1
+    JUCE_MODULE_AVAILABLE_juce_gui_extra=1
+    JUCE_MODULE_AVAILABLE_juce_audio_basics=1
+    JUCE_MODULE_AVAILABLE_juce_audio_processors=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_PLUGINHOST_VST=1
+    # What JUCE's module targets give their consumers (_juce_add_standard_defs):
+    # JUCE_DEBUG and the leak detectors change class layouts, so they must match.
+    $<$<CONFIG:Debug>:DEBUG=1>
+    $<$<CONFIG:Debug>:_DEBUG=1>
+    $<$<NOT:$<CONFIG:Debug>>:NDEBUG=1>
+    $<$<NOT:$<CONFIG:Debug>>:_NDEBUG=1>
+)
+# Compile options only (no sources).
+target_link_libraries(xleth_clap_host PRIVATE
+    juce::juce_recommended_config_flags
+)
+target_link_libraries(XlethEngineCore PUBLIC
+    xleth_clap_host
+)
+
 # ── XlethEngineHeaders ────────────────────────────────────────────────────────
 # INTERFACE library: propagates only include directories and compile definitions
 # to consumers (e.g. the Node.js addon) without adding any compiled sources.
@@ -2283,6 +2344,41 @@ target_link_libraries(test_plugin_identity PRIVATE
     XlethPluginIdentity
 )
 add_test(NAME test_plugin_identity COMMAND test_plugin_identity)
+
+# -- test_clap_host ----------------------------------------------------------------
+# CLAP host conformance + threaded soak against tools/test-plugins' XlethTestClapGain
+# (P6). Takes the fixture path as argv[1], so it is only registered with ctest when
+# the fixtures are built (XLETH_BUILD_TEST_PLUGINS=ON, see tools/test-plugins).
+# Build it in Debug too: every jassert is then live.
+add_executable(test_clap_host
+    test/test_clap_host.cpp
+)
+target_link_libraries(test_clap_host PRIVATE
+    xleth_clap_host
+    juce::juce_core
+    juce::juce_events
+    juce::juce_audio_basics
+    juce::juce_audio_processors
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+target_compile_definitions(test_clap_host PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_PLUGINHOST_VST=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+# VST2 hosting is on in the format manager headers here too (same defines as the
+# scanner), so the FST shim must be first on the include path.
+target_include_directories(test_clap_host BEFORE PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/fst-compat
+)
 add_test(NAME test_metronome COMMAND test_metronome)
 
 # ── test_effect_audio_thread_reset ──────────────────────────────────────────

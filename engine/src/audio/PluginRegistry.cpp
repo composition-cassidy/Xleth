@@ -1,6 +1,7 @@
 #include "audio/PluginRegistry.h"
 #include "audio/PluginBinaryInspector.h"
 #include "audio/PluginLoadBreadcrumb.h"
+#include "audio/clap/ClapPluginFormat.h"
 
 #include <juce_core/juce_core.h>
 
@@ -188,8 +189,9 @@ void PluginRegistry::initialise(const juce::File& dataDir)
 {
     dataDir_ = dataDir;
     // Registers the built-in formats enabled by the JUCE_PLUGINHOST_* defines
-    // (VST3 and VST since P3).
+    // (VST3 and VST since P3), then CLAP (P6), which JUCE does not host itself.
     formatManager_.addDefaultFormats();
+    formatManager_.addFormat(new xleth::clap::ClapPluginFormat());
     PHOST_LOG("engine: registered plugin formats: %s\n",
               getFormatNames().joinIntoString(", ").toRawUTF8());
     knownPlugins_ = std::make_shared<juce::KnownPluginList>();
@@ -1027,6 +1029,9 @@ std::vector<PluginRegistry::ScanItem> PluginRegistry::enumerate(
             if (name == "VST")
                 VST2_LOG("default folders: %s\n",
                          defaults.isEmpty() ? "(none)" : defaults.joinIntoString("; ").toRawUTF8());
+            else if (name == xleth::clap::ClapPluginFormat::kFormatName)
+                std::fprintf(stderr, "[ClapHost] default folders (clap/entry.h + CLAP_PATH): %s\n",
+                             defaults.isEmpty() ? "(none)" : defaults.joinIntoString("; ").toRawUTF8());
         }
         for (const auto& u : fp.user)
             sp.addIfNotAlreadyThere(juce::File(u));

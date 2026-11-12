@@ -28,7 +28,14 @@
 #                            passes, the scanner dies → `crash`
 #   XlethTestNotAPlugin.dll  x64 DLL with no VSTPluginMain / main export → preflight
 #                            records `no-entry-point`, scanner never spawned
-# Later phases add CLAP variants here.
+#
+# P6 (CLAP) adds .clap files in <out>/clap/ (a folder to add as a CLAP user path), built
+# against the vendored headers in third_party/clap only:
+#   XlethTestClapCrash.clap  clap_entry.init writes through null → preflight passes
+#                            (x64, exports clap_entry), the scanner dies → `crash`
+#   XlethTestClapGain.clap   the host's conformance target: stereo gain, params (+ a hidden
+#                            "Latency" switch that calls request_restart), state, latency
+#                            64/256, audio-ports, timer-support; checks CLAP thread rules
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -84,3 +91,25 @@ endfunction()
 
 xleth_add_test_vst2_dll(XlethTestVst2Crash  src/XlethTestVst2Crash.cpp)
 xleth_add_test_vst2_dll(XlethTestNotAPlugin src/XlethTestNotAPlugin.cpp)
+
+# ── CLAP fixtures (P6): plain .clap DLLs, headers only ───────────────────────
+function(xleth_add_test_clap name source)
+    add_library(${name} MODULE ${source})
+    target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/clap/include")
+    set(binDir "${XLETH_TEST_PLUGINS_OUT}/clap$<0:>")
+    set_target_properties(${name} PROPERTIES
+        PREFIX ""
+        SUFFIX ".clap"
+        LIBRARY_OUTPUT_DIRECTORY "${binDir}"
+        RUNTIME_OUTPUT_DIRECTORY "${binDir}"
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+    )
+endfunction()
+
+xleth_add_test_clap(XlethTestClapCrash src/XlethTestClapCrash.cpp)
+xleth_add_test_clap(XlethTestClapGain  src/XlethTestClapGain.cpp)
+
+# The engine's CLAP host test runs against the gain fixture (root build only).
+if(TARGET test_clap_host)
+    add_test(NAME test_clap_host COMMAND test_clap_host $<TARGET_FILE:XlethTestClapGain> 6)
+endif()

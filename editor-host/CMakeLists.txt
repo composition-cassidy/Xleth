@@ -58,6 +58,7 @@ target_include_directories(xleth-editor-host BEFORE PRIVATE
 # worker's audio graph. It only needs JUCE audio-processor infrastructure for
 # loading and editing plugins.
 target_link_libraries(xleth-editor-host PRIVATE
+    xleth_clap_host      # CLAP format (P6): JUCE headers only, no engine code
     juce::juce_core
     juce::juce_events
     juce::juce_audio_basics

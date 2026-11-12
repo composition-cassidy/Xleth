@@ -20082,6 +20082,8 @@ JsonApi::Value Audio_SetMainWindowHandle(const JsonApi::CallbackInfo& info)
 // trackId = -1 for master chain.
 // hasEditor = true if the editor window was opened (or was already open),
 //             false if the plugin has no GUI.
+// On failure an additive `error` names why; 'no-editor' (P6) = the plugin
+// has no editor at all (CLAP until P7), so no editor host was spawned.
 JsonApi::Value Audio_OpenPluginEditor(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();

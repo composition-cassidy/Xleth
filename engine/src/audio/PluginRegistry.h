@@ -122,11 +122,11 @@ public:
 
     // P4 stable identity: "<format>:<uniqueIdHex>:<deprecatedUidHex>", lower-case
     // hex as PluginLoadBreadcrumb::uidHex writes it (e.g. "VST3:ad82305:961d138").
-    // Contains no path, so it survives a plugin moving. CLAP will reuse the shape.
+    // Contains no path, so it survives a plugin moving. CLAP uses the same shape (P6).
     static juce::String stableIdFor(const juce::PluginDescription& desc);
 
     // ── Search paths (persisted in plugin-settings.json) ─────────────────────
-    // Names of the registered formats ("VST3", "VST"; later "CLAP").
+    // Names of the registered formats ("VST", "VST3", "CLAP").
     juce::StringArray getFormatNames() const;
     // The format's default locations (empty for an unknown format).
     juce::StringArray getDefaultSearchPaths(const juce::String& formatName) const;

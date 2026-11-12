@@ -149,10 +149,33 @@ GuardedPluginWrapper::GuardedPluginWrapper(std::unique_ptr<juce::AudioProcessor>
 
         cachedName_ = inner_->getName();
         refreshReportedLatency();
+        inner_->addListener(this);   // P6: latency changes outside the owner paths
     }
 }
 
-GuardedPluginWrapper::~GuardedPluginWrapper() = default;
+GuardedPluginWrapper::~GuardedPluginWrapper()
+{
+    if (inner_)
+        inner_->removeListener(this);
+}
+
+void GuardedPluginWrapper::audioProcessorChanged(juce::AudioProcessor*,
+                                                 const juce::AudioProcessorListener::ChangeDetails& details)
+{
+    if (!details.latencyChanged)
+        return;
+    pendingLatencyMayHaveChanged_.store(true, std::memory_order_release);
+    pendingLatencyChangeFlagCount_.fetch_add(1, std::memory_order_acq_rel);
+
+    // Only the message thread may call back into the plugin (and this can be
+    // reached from inside the inner's activate, e.g. a CLAP restart). Off that
+    // thread the flag above is all: the next owner-path refresh publishes it.
+    if (!juce::MessageManager::existsAndIsCurrentThread())
+        return;
+    if (refreshReportedLatency())
+        if (auto signal = latencyChangeSignal_.load(std::memory_order_acquire))
+            signal->raise();
+}
 
 // ─── Bus-layout negotiation (forwarded to inner, SEH-guarded) ───────────────
 

@@ -162,8 +162,12 @@ void AudioGraph::destroy()
         {
             juce::ignoreUnused(uid);
             if (auto* node = graph_->getNodeForId(gn.apgNodeId))
+            {
                 if (auto* fx = dynamic_cast<XlethEffectBase*>(node->getProcessor()))
                     fx->detachLatencyChangeSignal();
+                else if (auto* guarded = dynamic_cast<GuardedPluginWrapper*>(node->getProcessor()))
+                    guarded->detachLatencyChangeSignal();
+            }
         }
     }
     latencyChangeSignal_->clear();
@@ -381,8 +385,12 @@ bool AudioGraph::removeNode(int nodeId)
 #endif
     // [PDCNotify] A removed node no longer counts toward this graph's PDC.
     if (auto* node = graph_->getNodeForId(it->second.apgNodeId))
+    {
         if (auto* fx = dynamic_cast<XlethEffectBase*>(node->getProcessor()))
             fx->detachLatencyChangeSignal();
+        else if (auto* guarded = dynamic_cast<GuardedPluginWrapper*>(node->getProcessor()))
+            guarded->detachLatencyChangeSignal();
+    }
     graph_->removeNode(it->second.apgNodeId);
     nodes_.erase(it);
     adjForward_.erase(nodeId);
@@ -854,8 +862,12 @@ bool AudioGraph::removeEffect(int nodeId)
     // Remove the node itself
     // [PDCNotify] A removed node no longer counts toward this graph's PDC.
     if (auto* node = graph_->getNodeForId(it->second.apgNodeId))
+    {
         if (auto* fx = dynamic_cast<XlethEffectBase*>(node->getProcessor()))
             fx->detachLatencyChangeSignal();
+        else if (auto* guarded = dynamic_cast<GuardedPluginWrapper*>(node->getProcessor()))
+            guarded->detachLatencyChangeSignal();
+    }
     graph_->removeNode(it->second.apgNodeId);
     nodes_.erase(it);
     adjForward_.erase(nodeId);
@@ -1022,6 +1034,9 @@ nlohmann::json AudioGraph::getChainState() const
                         if (auto* bp = proc->getBypassParameter())
                             obj["bypassed"] = (bp->getValue() >= 0.5f);
                         obj["crashed"] = guarded->isCrashed();
+                        // Additive (P6): false for a plugin without an editor
+                        // (CLAP until P7), so the UI disables "Open editor".
+                        obj["hasEditor"] = guarded->hasEditor();
                     }
                     else if (!dynamic_cast<PassthroughProcessor*>(proc))
                     {
@@ -2159,6 +2174,10 @@ void AudioGraph::computePDC()
                     // Subscribe before reading, so a change after the read raises.
                     if (auto* fx = dynamic_cast<XlethEffectBase*>(node->getProcessor()))
                         fx->attachLatencyChangeSignal(latencyChangeSignal_);
+                    // P6: a third-party inner (a CLAP restart) reports latency
+                    // changes through its wrapper the same way.
+                    else if (auto* guarded = dynamic_cast<GuardedPluginWrapper*>(node->getProcessor()))
+                        guarded->attachLatencyChangeSignal(latencyChangeSignal_);
                     nodeLat = node->getProcessor()->getLatencySamples();
                 }
             }

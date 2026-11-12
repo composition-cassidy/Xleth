@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "audio/LatencyChangeSignal.h"
 #include "audio/SidechainCapability.h"
 
 #include <atomic>
@@ -34,8 +35,16 @@ class NamedAudioRing;
 //   Non-realtime owner paths call refreshReportedLatency() after prepare,
 //   state restore, parameter/program changes, or crash recovery. processBlock()
 //   never publishes host-visible latency or marks graph/PDC state dirty.
+//   P6: the wrapper also listens to the inner's own latency-changed
+//   notification (AudioProcessor::setLatencySamples → updateHostDisplay). When
+//   that arrives ON THE MESSAGE THREAD - e.g. a CLAP plugin re-activated by
+//   request_restart outside every owner path - it runs the same
+//   refreshReportedLatency() and raises the owning graph's LatencyChangeSignal
+//   so MixEngine's applier thread recomputes PDC. Off the message thread it
+//   only flags the change (no plugin call, no allocation).
 
-class GuardedPluginWrapper : public juce::AudioProcessor
+class GuardedPluginWrapper : public juce::AudioProcessor,
+                             private juce::AudioProcessorListener
 {
 public:
     explicit GuardedPluginWrapper(std::unique_ptr<juce::AudioProcessor> inner);
@@ -169,6 +178,18 @@ public:
         hostNodeId_.store(nodeId, std::memory_order_relaxed);
     }
 
+    // [PDCNotify] (P6) The owning graph's signal, subscribed from computePDC the
+    // same way stock effects are. Raised after a latency change the inner
+    // reported outside the owner paths (see "Latency" above).
+    void attachLatencyChangeSignal(const std::shared_ptr<xleth::audio::LatencyChangeSignal>& signal)
+    {
+        latencyChangeSignal_.store(signal, std::memory_order_release);
+    }
+    void detachLatencyChangeSignal()
+    {
+        latencyChangeSignal_.store(nullptr, std::memory_order_release);
+    }
+
     // ── Audio streaming to editor-host (message thread only) ───────────────
     // When an out-of-process editor is open, a copy of the post-processBlock
     // audio is pushed into a named shared-memory ring so the editor-process
@@ -235,4 +256,11 @@ private:
     int                               streamBlockSize_  = 512;
 
     bool syncBypassStateFromInner();
+
+    // juce::AudioProcessorListener on inner_ (P6 latency notification).
+    void audioProcessorParameterChanged(juce::AudioProcessor*, int, float) override {}
+    void audioProcessorChanged(juce::AudioProcessor*,
+                               const juce::AudioProcessorListener::ChangeDetails& details) override;
+
+    std::atomic<std::shared_ptr<xleth::audio::LatencyChangeSignal>> latencyChangeSignal_;
 };

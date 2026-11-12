@@ -1,4 +1,5 @@
-// xleth-editor-host — out-of-process plugin editor host (VST3 and VST2)
+// xleth-editor-host — out-of-process plugin editor host (VST3 and VST2; CLAP is
+// registered since P6 but has no editor until P7)
 //
 // Two launch modes:
 //
@@ -69,6 +70,8 @@ static const std::chrono::high_resolution_clock::time_point g_t0 =
 
 #include "AudioPumpThread.h"
 #include "audio/NamedAudioRing.h"
+#include "audio/clap/ClapMainThread.h"
+#include "audio/clap/ClapPluginFormat.h"
 
 // UID token — must match kEditorHostUID in EditorProcessCoordinator.h.
 static constexpr const char* kEditorHostUID = "XlethEditorHost";
@@ -489,6 +492,8 @@ public:
     {
         PLOG("main_entry");      // earliest user code — process CRT init already done
         logOpen();
+        // [ClapHost] / [ClapPlugin:<name>] lines from the CLAP format (P6).
+        xleth::clap::setLogSink([](const char* line) { ELOG("%s", line); });
         PLOG("juce_init_done");  // ScopedJuceInitialiser_GUI completed before initialise() fires
         ELOG("starting");
         ELOG("JUCE: %s", juce::SystemStats::getJUCEVersion().toRawUTF8());
@@ -496,6 +501,7 @@ public:
             // P3: which formats this exe can host (no DLL is loaded here).
             juce::AudioPluginFormatManager probe;
             probe.addDefaultFormats();
+            probe.addFormat(new xleth::clap::ClapPluginFormat());   // P6
             juce::StringArray names;
             for (auto* f : probe.getFormats())
                 names.add(f->getName());
@@ -573,6 +579,7 @@ public:
         ELOG("creating plugin format manager");
         juce::AudioPluginFormatManager formatManager;
         formatManager.addDefaultFormats();
+        formatManager.addFormat(new xleth::clap::ClapPluginFormat());   // P6 (no editor until P7)
 
         ELOG("format manager has %d format(s)", (int)formatManager.getNumFormats());
         for (auto* fmt : formatManager.getFormats())

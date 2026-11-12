@@ -44,7 +44,8 @@ export function getEffectModuleInlineAction(effect, isVst) {
     }
   }
 
-  if (isVst) {
+  // hasEditor:false = the plugin has no editor window (CLAP until P7).
+  if (isVst && effect?.hasEditor !== false) {
     return {
       action: 'edit',
       label: 'Edit',

@@ -37,7 +37,9 @@ target_include_directories(xleth-plugin-scanner BEFORE PRIVATE
 )
 
 # Does NOT link XlethEngineCore — scanner must be fully isolated.
+# xleth_clap_host (P6) is the CLAP format only: JUCE headers, no engine code.
 target_link_libraries(xleth-plugin-scanner PRIVATE
+    xleth_clap_host
     juce::juce_core
     juce::juce_events
     juce::juce_audio_basics

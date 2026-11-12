@@ -1535,6 +1535,17 @@ bool MixEngine::openPluginEditor(int trackId, int nodeId)
     auto* wrapper = dynamic_cast<GuardedPluginWrapper*>(proc);
     if (wrapper && pluginFilePath.isNotEmpty())
     {
+        // P6: a plugin without an editor (CLAP until P7) never spawns the editor
+        // host - it would only load a second instance to report "no editor".
+        if (!wrapper->hasEditor())
+        {
+            std::fprintf(stderr,
+                "[EditorFlow] \"%s\" (%s) has no editor - not opening track=%d node=%d\n",
+                pluginDesc.name.toRawUTF8(), pluginDesc.pluginFormatName.toRawUTF8(), trackId, nodeId);
+            lastEditorOpenError_ = "no-editor";
+            return false;
+        }
+
         const auto key = std::make_pair(trackId, nodeId);
 
         // Already open and alive — nothing to do.

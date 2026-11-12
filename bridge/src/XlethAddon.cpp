@@ -2,8 +2,10 @@
 #include <napi.h>
 
 #include "XlethEngineService.h"
+#include "audio/clap/ClapMainThread.h"
 
 #include <nlohmann/json.hpp>
+#include <uv.h>
 
 #include <cstdint>
 #include <cstring>
@@ -12,6 +14,35 @@
 #include <vector>
 
 namespace {
+
+// ── CLAP main-thread tick (P6) ───────────────────────────────────────────────
+// CLAP plugins ask for main-thread work (request_callback, request_restart,
+// request_flush, timers) and the CLAP host drains its audio-thread rings on the
+// main thread. JUCE's message queue is never pumped in this worker process, so
+// a libuv timer on the Node main thread (= the JUCE message thread) drives the
+// CLAP host's own tick instead. Only CLAP clients are serviced; JUCE's queue is
+// left alone. unref'd, so it never keeps the process alive.
+uv_timer_t g_clapMainThreadTimer;
+bool       g_clapMainThreadTimerStarted = false;
+
+void onClapMainThreadTimer(uv_timer_t*)
+{
+    xleth::clap::pumpMainThread();
+}
+
+void startClapMainThreadTick(napi_env env)
+{
+    if (g_clapMainThreadTimerStarted)
+        return;
+    uv_loop_t* loop = nullptr;
+    if (napi_get_uv_event_loop(env, &loop) != napi_ok || loop == nullptr)
+        return;
+    xleth::clap::useExternalMainThreadPump();
+    uv_timer_init(loop, &g_clapMainThreadTimer);
+    uv_timer_start(&g_clapMainThreadTimer, &onClapMainThreadTimer, 10, 10);
+    uv_unref(reinterpret_cast<uv_handle_t*>(&g_clapMainThreadTimer));
+    g_clapMainThreadTimerStarted = true;
+}
 
 constexpr const char* kType = "$xlethType";
 constexpr const char* kData = "data";
@@ -694,6 +725,8 @@ Napi::Value Midi_GetReimportTargets(const Napi::CallbackInfo& info)
 
 Napi::Object Init(Napi::Env env, Napi::Object exports)
 {
+    startClapMainThreadTick(env);   // P6, see startClapMainThreadTick
+
     // ── Manifest-generated exports (AUDIT.md S1) ─────────────────────────────
     // One export per line of XlethRpcExports.inc, generated from
     // ui/rpc-manifest.js (regenerate: node scripts/generate-rpc-registries.js).

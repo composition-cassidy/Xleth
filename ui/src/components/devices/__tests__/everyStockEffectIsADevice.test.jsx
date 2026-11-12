@@ -63,6 +63,16 @@ describe('a chain entry that is not a stock effect', () => {
     expect(openPluginEditor).toHaveBeenCalledWith(3, 5)
   })
 
+  it('a live plugin without an editor (CLAP until P7) shows a disabled button and never opens one', () => {
+    render({ nodeId: 6, pluginId: 'CLAP-XlethTestClapGain-4159a281-f418616b', bypassed: false, hasEditor: false })
+    expect(container.textContent).toContain('This plugin has no editor window in XLETH yet.')
+    const open = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Open editor')
+    expect(open).toBeTruthy()
+    expect(open.disabled).toBe(true)
+    act(() => open.click())
+    expect(openPluginEditor).not.toHaveBeenCalled()
+  })
+
   it('a missing plugin says so and offers no editor', () => {
     render({ nodeId: 5, pluginId: 'vst3:example', bypassed: false, missing: true })
     expect(container.textContent).toContain('Plugin missing')

@@ -1,4 +1,5 @@
 #include "audio/GraphEffectParameters.h"
+#include "audio/clap/ClapPluginInstance.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -59,6 +60,13 @@ nlohmann::json buildGraphEffectParameterDescriptors(juce::AudioProcessor& paramO
         if (param == nullptr)
             continue;
 
+        // P6: CLAP_PARAM_IS_HIDDEN ("should not be shown to the user") is left
+        // out of the listing. It stays in the processor's parameter list (ids
+        // and indices are stable) and still resolves below by id or index.
+        const auto* clapParam = isStock ? nullptr : dynamic_cast<const xleth::clap::ClapParameter*>(param);
+        if (clapParam != nullptr && clapParam->isHidden())
+            continue;
+
         nlohmann::json d;
 
         const std::string stableId = stableParameterId(*param, isStock);
@@ -77,8 +85,8 @@ nlohmann::json buildGraphEffectParameterDescriptors(juce::AudioProcessor& paramO
         d["automatable"] = param->isAutomatable();
         // JUCE's generic parameter API does not expose a reliable read-only flag
         // for hosted plugins, so read-only is reported only when we positively
-        // know it (none today). Non-automatable params surface via automatable.
-        d["readOnly"]    = false;
+        // know it (CLAP since P6). Non-automatable params surface via automatable.
+        d["readOnly"]    = clapParam != nullptr && clapParam->isReadOnly();   // CLAP knows
         d["discrete"]    = param->isDiscrete();
         d["boolean"]     = param->isBoolean();
         d["numSteps"]    = param->getNumSteps();
