@@ -410,6 +410,14 @@ target_include_directories(XlethEngineCore PRIVATE
     ${FFMPEG_INCLUDE_DIRS}
 )
 
+# VST2 hosting: JUCE 8 no longer ships pluginterfaces/vst2.x/aeffect.h. It comes from FST 0.177.0
+# (third_party/fst, GPL-3.0-or-later) through a forwarding shim that also fills FST's placeholder values from
+# cited sources (third_party/fst-compat/xleth_vst2_sourced_values.h). BEFORE = first on the include path, so
+# nothing else can provide pluginterfaces/vst2.x (JUCE's bundled VST3_SDK has no vst2.x directory).
+target_include_directories(XlethEngineCore BEFORE PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/fst-compat
+)
+
 target_link_directories(XlethEngineCore PRIVATE
     ${FFMPEG_LIBRARY_DIRS}
 )
@@ -426,6 +434,7 @@ target_compile_definitions(XlethEngineCore PRIVATE
     JUCE_DIRECTSOUND=0                # removes dsound.dll from import table
     JUCE_USE_WINDOWS_MEDIA_FORMAT=0   # removes wmvcore.dll from import table
     JUCE_PLUGINHOST_VST3=1            # enable VST3 plugin hosting
+    JUCE_PLUGINHOST_VST=1             # enable VST2 (.dll) plugin hosting (FST headers, see third_party/)
     $<$<BOOL:${XLETH_ASIO}>:JUCE_ASIO=1>
 )
 
@@ -484,6 +493,10 @@ target_link_libraries(XlethEngineCore PUBLIC
 # headers into consumers.
 add_library(XlethEngineHeaders INTERFACE)
 
+target_include_directories(XlethEngineHeaders BEFORE INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/fst-compat
+)
+
 target_include_directories(XlethEngineHeaders INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${FFMPEG_INCLUDE_DIRS}
@@ -510,6 +523,7 @@ target_compile_definitions(XlethEngineHeaders INTERFACE
     JUCE_WEB_BROWSER=0
     JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_PLUGINHOST_VST3=1
+    JUCE_PLUGINHOST_VST=1
     $<$<BOOL:${XLETH_ASIO}>:JUCE_ASIO=1>
 )
 

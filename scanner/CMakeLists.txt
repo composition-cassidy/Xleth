@@ -23,8 +23,17 @@ target_compile_definitions(xleth-plugin-scanner PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_PLUGINHOST_VST3=1
+    JUCE_PLUGINHOST_VST=1
     JUCE_USE_WINDOWS_MEDIA_FORMAT=0
     JUCE_DIRECTSOUND=0
+)
+
+# VST2 hosting: JUCE 8 no longer ships pluginterfaces/vst2.x/aeffect.h. It comes from FST 0.177.0
+# (third_party/fst, GPL-3.0-or-later) through a forwarding shim that also fills FST's placeholder values from
+# cited sources (third_party/fst-compat/xleth_vst2_sourced_values.h). BEFORE = first on the include path, so
+# nothing else can provide pluginterfaces/vst2.x (JUCE's bundled VST3_SDK has no vst2.x directory).
+target_include_directories(xleth-plugin-scanner BEFORE PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/fst-compat
 )
 
 # Does NOT link XlethEngineCore — scanner must be fully isolated.

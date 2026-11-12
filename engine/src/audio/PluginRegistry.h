@@ -102,9 +102,9 @@ public:
     PluginRegistry& operator=(PluginRegistry&&)      = delete;
 
     // ── Format manager ────────────────────────────────────────────────────────
-    // The engine-side manager (VST3 only while JUCE_PLUGINHOST_VST3 is the sole
-    // host define). Used for instantiation; the scan thread only calls the
-    // DLL-free enumeration functions on it.
+    // The engine-side manager (VST3 + VST, from the JUCE_PLUGINHOST_VST3 / _VST
+    // defines). Used for instantiation; the scan thread only calls the DLL-free
+    // enumeration functions on it.
     juce::AudioPluginFormatManager& getFormatManager();
 
     // ── Known plugins ─────────────────────────────────────────────────────────
@@ -118,7 +118,7 @@ public:
     juce::PluginDescription findPluginByIdentifier(const juce::String& identifierString) const;
 
     // ── Search paths (persisted in plugin-settings.json) ─────────────────────
-    // Names of the registered formats ("VST3", later "VST", "CLAP").
+    // Names of the registered formats ("VST3", "VST"; later "CLAP").
     juce::StringArray getFormatNames() const;
     // The format's default locations (empty for an unknown format).
     juce::StringArray getDefaultSearchPaths(const juce::String& formatName) const;

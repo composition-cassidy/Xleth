@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <filesystem>
+#include <map>
 #include <set>
 #include <system_error>
 
@@ -16,12 +17,14 @@
 //   [PluginScan]  coordinator + scan loop (scan thread)
 //   [PluginReg]   registry, cache, settings, failure list, dedupe
 //   [PluginPreflight]  PE preflight in the scan loop (P2)
-//   [PluginHost]  load-crash recovery + quarantine (P2)
+//   [PluginHost]  load-crash recovery + quarantine (P2); registered formats at startup (P3)
+//   [VST2]        VST2-specific scan facts: default folders (P3)
 // Never called on the audio thread.
 #define PSCAN_LOG(...) do { std::fprintf(stderr, "[PluginScan] " __VA_ARGS__); std::fflush(stderr); } while (0)
 #define PREG_LOG(...)  do { std::fprintf(stderr, "[PluginReg] "  __VA_ARGS__); std::fflush(stderr); } while (0)
 #define PFLIGHT_LOG(...) do { std::fprintf(stderr, "[PluginPreflight] " __VA_ARGS__); std::fflush(stderr); } while (0)
 #define PHOST_LOG(...)   do { std::fprintf(stderr, "[PluginHost] " __VA_ARGS__); std::fflush(stderr); } while (0)
+#define VST2_LOG(...)    do { std::fprintf(stderr, "[VST2] " __VA_ARGS__); std::fflush(stderr); } while (0)
 
 namespace {
 
@@ -60,6 +63,40 @@ juce::String failureKey(const juce::String& format, const juce::String& path)
     return format + "|" + pathKey(path);
 }
 
+
+// Default search folders for one format (P3): JUCE's own defaults, then for "VST" (VST2) the conventional
+// Windows install folders that exist on this machine. De-duplicated case-insensitively, JUCE's first.
+// DLL-free: only path strings and directory existence.
+juce::StringArray defaultLocationsFor(juce::AudioPluginFormat& format)
+{
+    juce::StringArray out;
+    auto add = [&out](const juce::File& dir) {
+        const auto p = dir.getFullPathName();
+        if (p.isNotEmpty() && !out.contains(p, /*ignoreCase=*/true))
+            out.add(p);
+    };
+
+    const auto sp = format.getDefaultLocationsToSearch();
+    for (int i = 0; i < sp.getNumPaths(); ++i)
+        add(sp[i]);
+
+    if (format.getName() == "VST")
+    {
+        static const char* const kVst2Folders[] = {
+            "C:\\Program Files\\VSTPlugins",
+            "C:\\Program Files\\Steinberg\\VSTPlugins",
+            "C:\\Program Files\\Common Files\\VST2",
+            "C:\\Program Files\\Common Files\\Steinberg\\VST2",
+        };
+        for (const char* folder : kVst2Folders)
+        {
+            const juce::File dir(folder);
+            if (dir.isDirectory())
+                add(dir);
+        }
+    }
+    return out;
+}
 } // namespace
 
 // ─── ScanCoordinator ─────────────────────────────────────────────────────────
@@ -151,8 +188,10 @@ void PluginRegistry::initialise(const juce::File& dataDir)
 {
     dataDir_ = dataDir;
     // Registers the built-in formats enabled by the JUCE_PLUGINHOST_* defines
-    // (VST3 only today).
+    // (VST3 and VST since P3).
     formatManager_.addDefaultFormats();
+    PHOST_LOG("engine: registered plugin formats: %s\n",
+              getFormatNames().joinIntoString(", ").toRawUTF8());
     knownPlugins_ = std::make_shared<juce::KnownPluginList>();
     loadSettings();
     loadFailures();
@@ -406,16 +445,10 @@ juce::StringArray PluginRegistry::getFormatNames() const
 
 juce::StringArray PluginRegistry::getDefaultSearchPaths(const juce::String& formatName) const
 {
-    juce::StringArray out;
     for (auto* f : formatManager_.getFormats())
-    {
-        if (f->getName() != formatName)
-            continue;
-        const auto sp = f->getDefaultLocationsToSearch();
-        for (int i = 0; i < sp.getNumPaths(); ++i)
-            out.add(sp[i].getFullPathName());
-    }
-    return out;
+        if (f->getName() == formatName)
+            return defaultLocationsFor(*f);
+    return {};
 }
 
 PluginRegistry::FormatPaths PluginRegistry::getSearchPaths(const juce::String& formatName) const
@@ -985,9 +1018,12 @@ std::vector<PluginRegistry::ScanItem> PluginRegistry::enumerate(
         juce::FileSearchPath sp;
         if (fp.useDefaults)
         {
-            const auto defaults = format->getDefaultLocationsToSearch();
-            for (int i = 0; i < defaults.getNumPaths(); ++i)
-                sp.addIfNotAlreadyThere(defaults[i]);
+            const auto defaults = defaultLocationsFor(*format);
+            for (const auto& d : defaults)
+                sp.addIfNotAlreadyThere(juce::File(d));
+            if (name == "VST")
+                VST2_LOG("default folders: %s\n",
+                         defaults.isEmpty() ? "(none)" : defaults.joinIntoString("; ").toRawUTF8());
         }
         for (const auto& u : fp.user)
             sp.addIfNotAlreadyThere(juce::File(u));
@@ -1151,8 +1187,52 @@ void PluginRegistry::runScan(juce::File exeFile, ScanOptions options,
             }), failures_.end());
     };
 
+    // ── Preflight (P2), run over the whole work list BEFORE any load (P3) ───
+    // Parse the PE file, never load it. A binary we could never load (32-bit,
+    // ARM64, no entry point, not a PE, unreadable) is recorded straight into the
+    // failure list and the scanner is never spawned for it. These reasons stay
+    // distinct from crash/timeout: "can't load" vs "misbehaved". Running it up
+    // front lets the progress total count only files that will really be
+    // loaded: a VST2 folder is mostly helper DLLs with no entry point.
     int preflightFailed = 0;
+    std::map<juce::String, int> preflightByReason;
+    std::vector<const ScanItem*> toLoad;
+    toLoad.reserve(work.size());
     for (const ScanItem* item : work)
+    {
+        if (cancelFlag_.load())
+            break;
+
+        const auto pre = PluginBinaryInspector::inspect(
+            std::wstring(item->path.toWideCharPointer()), item->formatName.toStdString());
+        if (pre.status != PluginBinaryInfo::Status::Ok)
+        {
+            const juce::String reason(PluginBinaryInspector::failureReason(pre.status));
+            PFLIGHT_LOG("%s %s: %s (machine=%s, %d export(s), binary %s) - not sent to the scanner\n",
+                        item->formatName.toRawUTF8(), item->path.toRawUTF8(),
+                        reason.toRawUTF8(), pre.machine.empty() ? "?" : pre.machine.c_str(),
+                        (int)pre.exports.size(), pre.binaryPath.c_str());
+            attempted.push_back(item);
+            recordFailure(*item, reason);
+            ++preflightFailed;
+            ++preflightByReason[item->formatName + " " + reason];
+            continue;
+        }
+        toLoad.push_back(item);
+    }
+    // Rejected files leave the total; done_ was never advanced for them.
+    total_.store((int)items.size() - preflightFailed);
+    if (preflightFailed > 0)
+    {
+        juce::StringArray parts;
+        for (const auto& [key, count] : preflightByReason)
+            parts.add(key + "=" + juce::String(count));
+        PFLIGHT_LOG("rejected %d of %d file(s) to scan (%s); progress total now %d\n",
+                    preflightFailed, (int)work.size(), parts.joinIntoString(", ").toRawUTF8(),
+                    total_.load());
+    }
+
+    for (const ScanItem* item : toLoad)
     {
         if (cancelFlag_.load())
             break;
@@ -1160,29 +1240,6 @@ void PluginRegistry::runScan(juce::File exeFile, ScanOptions options,
         {
             std::lock_guard<std::mutex> pl(progressMutex_);
             current_ = item->path;
-        }
-
-        // ── Preflight (P2): parse the PE file, never load it ────────────────
-        // A binary we could never load (32-bit, ARM64, no entry point, not a
-        // PE, unreadable) is recorded straight into the failure list and the
-        // scanner is never spawned for it. These reasons stay distinct from
-        // crash/timeout: "can't load" vs "misbehaved".
-        {
-            const auto pre = PluginBinaryInspector::inspect(
-                std::wstring(item->path.toWideCharPointer()), item->formatName.toStdString());
-            if (pre.status != PluginBinaryInfo::Status::Ok)
-            {
-                const juce::String reason(PluginBinaryInspector::failureReason(pre.status));
-                PFLIGHT_LOG("%s %s: %s (machine=%s, %d export(s), binary %s) - not sent to the scanner\n",
-                            item->formatName.toRawUTF8(), item->path.toRawUTF8(),
-                            reason.toRawUTF8(), pre.machine.empty() ? "?" : pre.machine.c_str(),
-                            (int)pre.exports.size(), pre.binaryPath.c_str());
-                attempted.push_back(item);
-                recordFailure(*item, reason);
-                ++preflightFailed;
-                done_.store(++done);
-                continue;
-            }
         }
 
         // Launch lazily: a scan with nothing to load never spawns the scanner.

@@ -45,7 +45,7 @@
 
 // ─── PassthroughProcessor ───────────────────────────────────────────────────
 //
-// Lightweight stand-in used when a VST3 plugin cannot be loaded at project open.
+// Lightweight stand-in used when a third-party plugin (VST3 or VST2) cannot be loaded at project open.
 // Audio passes through unchanged (stereo in → stereo out).
 // Stores the original PluginDescription and state blob so tryResolvePlugin can
 // swap in the real plugin once it becomes available.
@@ -3160,7 +3160,7 @@ std::unique_ptr<juce::AudioProcessor> AudioGraph::createEffect(const std::string
     if (pluginId == "varimu")        return std::make_unique<XlethVariMuCompressorEffect>();
     if (pluginId == "fedda")         return std::make_unique<XlethFeddaEffect>();   // mono-safe widener (StereoizeCore)
 
-    // VST3 fallback — look up in the plugin registry and instantiate.
+    // Third-party fallback (VST3 or VST2) — look up in the plugin registry and instantiate.
     // The createPluginInstance call itself is guarded (some plugins fault on load).
     if (pluginRegistry_)
     {
@@ -3215,7 +3215,40 @@ std::unique_ptr<juce::AudioProcessor> AudioGraph::createEffect(const std::string
                 // sidechain aux bus, and leaves that bus DISABLED. The wrapper's
                 // prepareToPlay then applies the negotiated layout — no (2,2) force
                 // here, and none on every graph rebuild.
+#ifdef XLETH_DEBUG
+                // P3: the bus layout JUCE derived from the plugin (for VST2: from
+                // effGetInput/OutputProperties pin flags), before the wrapper
+                // negotiates. Message thread; never the audio thread.
+                auto describeBuses = [](const juce::AudioProcessor& p)
+                {
+                    juce::String s;
+                    for (int dir = 0; dir < 2; ++dir)
+                    {
+                        const bool isInput = dir == 0;
+                        s << (isInput ? "in [" : " out [");
+                        for (int b = 0; b < p.getBusCount(isInput); ++b)
+                        {
+                            const auto* bus = p.getBus(isInput, b);
+                            if (b > 0) s << ", ";
+                            s << "\"" << bus->getName() << "\" "
+                              << bus->getCurrentLayout().getDescription()
+                              << (bus->isEnabled() ? "" : " (off)");
+                        }
+                        s << "]";
+                    }
+                    return s;
+                };
+                std::fprintf(stderr, "[PluginHost] insert \"%s\" (%s): plugin reports %s\n",
+                             desc.name.toRawUTF8(), desc.pluginFormatName.toRawUTF8(),
+                             describeBuses(*instance).toRawUTF8());
+                auto wrapped = std::make_unique<GuardedPluginWrapper>(std::move(instance));
+                std::fprintf(stderr, "[PluginHost] insert \"%s\" (%s): wrapper uses %s\n",
+                             desc.name.toRawUTF8(), desc.pluginFormatName.toRawUTF8(),
+                             describeBuses(*wrapped).toRawUTF8());
+                return wrapped;
+#else
                 return std::make_unique<GuardedPluginWrapper>(std::move(instance));
+#endif
             }
 #ifdef XLETH_DEBUG
             std::fprintf(stderr, "[PluginHost] Load failed: \"%s\" — %s\n",

@@ -1,0 +1,23 @@
+FST (Free Studio Technology) - reverse-engineered VST2 header, by IOhannes m zmoelnig (IEM)
+Version:  0.177.0 (fst/fst.h FST_MAJOR/MINOR/MICRO_VERSION = 0 / 177 / 0), upstream tag v0.177.0
+Upstream: https://git.iem.at/zmoelnig/FST (not fetched directly: it refuses automated clients)
+Source:   http://deb.debian.org/debian/pool/main/f/fst/fst_0.177.0.orig.tar.bz2
+          (Debian's orig tarball = the unmodified upstream release; top directory FST-v0.177.0/)
+MD5:      ee2456253226c78e8ffc37288d46e89e   (verified, matches the required value)
+SHA-256:  580fdfb93789a3842c913ab6ec63b0539271758e1b05470a116ba36fdfd5a300
+License:  GPL-3.0-or-later (LICENSE = GPLv3 text; README "LICENSING" and the fst.h header: "version 3 ... or
+          (at your option) any later version"). Used under this project's AGPL-3.0-or-later.
+Fetched:  2026-11-12
+
+Vendored (unmodified): LICENSE, README.md, fst/fst.h, fst/aeffect.h, fst/aeffectx.h.
+Left out: CMakeLists.txt, docs/, extra/, notes/, src/, tests/, tools/.
+
+SHA-256 of the vendored files (LF, as extracted):
+815a52d83c22a1d2c41920d29f33254c7300b4c90877295cafdb2c722cb1cb6b  LICENSE
+4ea0bccfb2eac567e97fce79d04a578da3a1260e59e5df0061dad0576cec1b60  README.md
+a4ae63febdb8da0a96d3400b978be3c26453f6e1204ca124fae3abdb2362f963  fst/fst.h
+059d40211d46c66eea35424c919e4b475a6fce0618b6be2097bd9f2ea2f9af85  fst/aeffect.h
+059d40211d46c66eea35424c919e4b475a6fce0618b6be2097bd9f2ea2f9af85  fst/aeffectx.h
+
+Values FST 0.177.0 leaves as placeholders are supplied by
+third_party/fst-compat/xleth_vst2_sourced_values.h (each cited); see docs/PLUGIN_HOSTING_LOG.md, P3.

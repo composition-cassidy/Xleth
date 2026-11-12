@@ -2,8 +2,8 @@
 //
 // Protocol (MemoryBlock payloads, UTF-8):
 //   Coordinator → Worker:  "SCAN:<formatName>|<absolute_path>"
-//                          formatName is a JUCE AudioPluginFormat name ("VST3";
-//                          later "VST", "CLAP").
+//                          formatName is a JUCE AudioPluginFormat name ("VST3",
+//                          "VST"; later "CLAP").
 //   Worker      → Coordinator:
 //       "OK:<xml1>\n<xml2>\n..."   one PluginDescription XML per line
 //       "FAIL:<reason>"            reason is one of:
@@ -113,11 +113,17 @@ class PluginScanner : public juce::ChildProcessWorker
 public:
     PluginScanner()
     {
-        // Registers the formats enabled by JUCE_PLUGINHOST_* (VST3 today).
+        // Registers the formats enabled by JUCE_PLUGINHOST_* (VST3 and VST since P3).
         fmt_.addDefaultFormats();
         SLOG("Format manager initialised: %d format(s)\n", (int)fmt_.getNumFormats());
+        juce::StringArray names;
         for (auto* f : fmt_.getFormats())
+        {
             SLOG("  - %s\n", f->getName().toRawUTF8());
+            names.add(f->getName());
+        }
+        SLOG("[PluginHost] scanner: registered plugin formats: %s\n",
+             names.joinIntoString(", ").toRawUTF8());
     }
 
     bool shouldQuit() const { return shouldQuit_.load(); }
@@ -221,6 +227,86 @@ private:
     }
 };
 
+// ─── VST2 pin-flag probe (P3) ────────────────────────────────────────────────
+// The VST2 types come from the same FST shim JUCE's host uses
+// (third_party/fst-compat, put first on this target's include path).
+namespace XlethVst2Probe
+{
+struct AEffect;
+#include <pluginterfaces/vst2.x/aeffect.h>
+#include <pluginterfaces/vst2.x/aeffectx.h>
+}
+
+static int probeVst2Pins(const juce::String& path)
+{
+    namespace V = XlethVst2Probe;
+    std::fprintf(stderr, "[VST2Pins] probe %s\n", path.toRawUTF8());
+    std::fprintf(stderr, "[VST2Pins] using kVstPinIsActive=%d kVstPinIsStereo=%d kVstPinUseSpeaker=%d\n",
+                 (int) V::kVstPinIsActive, (int) V::kVstPinIsStereo, (int) V::kVstPinUseSpeaker);
+
+    juce::AudioPluginFormatManager fmt;
+    fmt.addDefaultFormats();
+    juce::AudioPluginFormat* vst = nullptr;
+    for (auto* f : fmt.getFormats())
+        if (f->getName() == "VST")
+            vst = f;
+    if (vst == nullptr) { std::fprintf(stderr, "[VST2Pins] VST format not registered\n"); return 2; }
+
+    juce::OwnedArray<juce::PluginDescription> found;
+    vst->findAllTypesForFile(found, path);
+    if (found.isEmpty()) { std::fprintf(stderr, "[VST2Pins] no VST2 types in file\n"); return 1; }
+
+    const int known = (int) (V::kVstPinIsActive | V::kVstPinIsStereo | V::kVstPinUseSpeaker);
+    for (const auto* d : found)
+    {
+        juce::String err;
+        auto inst = fmt.createPluginInstance(*d, 48000.0, 512, err);
+        if (!inst) { std::fprintf(stderr, "[VST2Pins] %s: create failed: %s\n", d->name.toRawUTF8(), err.toRawUTF8()); continue; }
+
+        struct Visitor : juce::ExtensionsVisitor
+        {
+            void* effect = nullptr;
+            void visitVSTClient(const VSTClient& c) override { effect = c.getAEffectPtr(); }
+        } visitor;
+        inst->getExtensions(visitor);
+        auto* effect = static_cast<V::AEffect*>(visitor.effect);
+        if (effect == nullptr) { std::fprintf(stderr, "[VST2Pins] %s: no AEffect\n", d->name.toRawUTF8()); continue; }
+
+        std::fprintf(stderr, "[VST2Pins] %s by %s (uid %08x): numInputs=%d numOutputs=%d\n",
+                     d->name.toRawUTF8(), d->manufacturerName.toRawUTF8(), (unsigned) d->uniqueId,
+                     effect->numInputs, effect->numOutputs);
+        for (int dir = 0; dir < 2; ++dir)
+        {
+            const bool isInput = dir == 0;
+            const int n = isInput ? effect->numInputs : effect->numOutputs;
+            for (int pin = 0; pin < n; ++pin)
+            {
+                V::VstPinProperties props {};
+                const auto ret = effect->dispatcher(effect, isInput ? V::effGetInputProperties : V::effGetOutputProperties,
+                                                    pin, 0, &props, 0.0f);
+                const int flags = (int) props.flags;
+                std::fprintf(stderr, "[VST2Pins]   %s pin %d: ret=%lld flags=%d (0x%x)%s%s%s%s arrangementType=%d label=\"%.*s\"\n",
+                             isInput ? "in " : "out", pin, (long long) ret, flags, (unsigned) flags,
+                             (flags & V::kVstPinIsActive)   ? " ACTIVE"  : "",
+                             (flags & V::kVstPinIsStereo)   ? " STEREO"  : "",
+                             (flags & V::kVstPinUseSpeaker) ? " SPEAKER" : "",
+                             (flags & ~known)               ? " UNKNOWN-BITS" : "",
+                             (int) props.arrangementType, (int) sizeof(props.label), props.label);
+            }
+        }
+
+        for (int dir = 0; dir < 2; ++dir)
+        {
+            const bool isInput = dir == 0;
+            juce::String s;
+            for (int b = 0; b < inst->getBusCount(isInput); ++b)
+                s << (b ? ", " : "") << inst->getBus(isInput, b)->getCurrentLayout().getDescription();
+            std::fprintf(stderr, "[VST2Pins]   JUCE %s buses: [%s]\n", isInput ? "input " : "output", s.toRawUTF8());
+        }
+    }
+    return 0;
+}
+
 // ─── main ─────────────────────────────────────────────────────────────────────
 
 int main(int argc, char* argv[])
@@ -235,6 +321,14 @@ int main(int argc, char* argv[])
     // ScopedJuceInitialiser_GUI initialises COM (needed by some VST3s) and
     // the JUCE message manager on this thread.
     juce::ScopedJuceInitialiser_GUI juceInit;
+
+    // ── VST2 pin-flag probe (debug tool, P3) ─────────────────────────────────
+    // Usage:  xleth-plugin-scanner.exe --vst2-pins "C:\path\to\Plugin.dll"
+    // Loads every type in the file IN THIS PROCESS, prints the raw
+    // VstPinProperties of each input/output pin ([VST2Pins]) and the bus layout
+    // JUCE derived from them. Never used by the IPC scan.
+    if (argc == 3 && juce::String(argv[1]) == "--vst2-pins")
+        return probeVst2Pins(juce::String(juce::CharPointer_UTF8(argv[2])));
 
     // ── Manual test mode ─────────────────────────────────────────────────────
     // Usage:  xleth-plugin-scanner.exe "C:\path\to\Plugin.vst3"

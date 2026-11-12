@@ -22,7 +22,13 @@
 #   cmake -S tools/test-plugins -B build-test-plugins
 #   cmake --build build-test-plugins --config Release
 # Bundles land in <build dir>/test-plugins/ (override XLETH_TEST_PLUGINS_OUT).
-# Later phases add VST2 / CLAP variants here.
+#
+# P3 (VST2) adds plain .dll files in <out>/vst2/ (a folder to add as a VST user path):
+#   XlethTestVst2Crash.dll   exports VSTPluginMain, which writes through null → preflight
+#                            passes, the scanner dies → `crash`
+#   XlethTestNotAPlugin.dll  x64 DLL with no VSTPluginMain / main export → preflight
+#                            records `no-entry-point`, scanner never spawned
+# Later phases add CLAP variants here.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -62,3 +68,19 @@ configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/src/XlethTestCrashOnCreate.moduleinfo.json"
     "${XLETH_TEST_PLUGINS_OUT}/XlethTestCrashOnCreate.vst3/Contents/Resources/moduleinfo.json"
     COPYONLY)
+
+# ── VST2 fixtures (P3): plain .dll, no bundle ────────────────────────────────
+function(xleth_add_test_vst2_dll name source)
+    add_library(${name} MODULE ${source})
+    set(binDir "${XLETH_TEST_PLUGINS_OUT}/vst2$<0:>")
+    set_target_properties(${name} PROPERTIES
+        PREFIX ""
+        SUFFIX ".dll"
+        LIBRARY_OUTPUT_DIRECTORY "${binDir}"
+        RUNTIME_OUTPUT_DIRECTORY "${binDir}"
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+    )
+endfunction()
+
+xleth_add_test_vst2_dll(XlethTestVst2Crash  src/XlethTestVst2Crash.cpp)
+xleth_add_test_vst2_dll(XlethTestNotAPlugin src/XlethTestNotAPlugin.cpp)

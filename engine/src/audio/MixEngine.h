@@ -791,12 +791,13 @@ public:
     std::string getMasterEffectChainState() const;
 
     // ── Plugin registry ──────────────────────────────────────────────────────
-    // Owns the AudioPluginFormatManager (VST3 registered) and KnownPluginList.
-    // AudioGraph uses this to instantiate VST3 plugins by identifier.
+    // Owns the AudioPluginFormatManager (VST3 and VST2 registered) and KnownPluginList.
+    // AudioGraph uses this to instantiate third-party plugins by identifier.
     PluginRegistry& getPluginRegistry();
 
     // ── Plugin editor windows (main thread only) ─────────────────────────────
-    // Opens a floating native window hosting the VST3 plugin's GUI editor.
+    // Opens a floating native window hosting the third-party plugin's GUI editor
+    // (any format; the editor host instantiates the exact PluginDescription).
     // trackId = -1 selects the master chain.
     // Returns true if the editor window was opened, false if:
     //   • the node is not found, or

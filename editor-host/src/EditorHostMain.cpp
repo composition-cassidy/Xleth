@@ -1,4 +1,4 @@
-// xleth-editor-host — out-of-process VST3 editor host
+// xleth-editor-host — out-of-process plugin editor host (VST3 and VST2)
 //
 // Two launch modes:
 //
@@ -11,7 +11,7 @@
 //     window is up.
 //
 //   Fallback mode (manual testing):
-//     Launched directly from a terminal with argv[1] = .vst3 path.
+//     Launched directly from a terminal with argv[1] = plugin path (.vst3 or VST2 .dll).
 //     e.g.  xleth-editor-host.exe "C:\path\to\Plugin.vst3"
 //     No IPC — just loads and shows the editor window.
 //
@@ -492,6 +492,16 @@ public:
         PLOG("juce_init_done");  // ScopedJuceInitialiser_GUI completed before initialise() fires
         ELOG("starting");
         ELOG("JUCE: %s", juce::SystemStats::getJUCEVersion().toRawUTF8());
+        {
+            // P3: which formats this exe can host (no DLL is loaded here).
+            juce::AudioPluginFormatManager probe;
+            probe.addDefaultFormats();
+            juce::StringArray names;
+            for (auto* f : probe.getFormats())
+                names.add(f->getName());
+            ELOG("[PluginHost] editor-host: registered plugin formats: %s",
+                 names.joinIntoString(", ").toRawUTF8());
+        }
 
         // ── Attempt IPC mode ─────────────────────────────────────────────────
         // commandLine = argv[1..n] joined with spaces (argv[0] stripped by JUCE).
@@ -540,7 +550,7 @@ public:
 
         if (pluginPath.isEmpty())
         {
-            ELOG("no plugin path — usage: xleth-editor-host.exe <path.vst3>");
+            ELOG("no plugin path — usage: xleth-editor-host.exe <path.vst3 | path.dll>");
             quit();
             return;
         }

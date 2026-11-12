@@ -13,8 +13,10 @@ class NamedAudioRing;
 // ─── GuardedPluginWrapper ───────────────────────────────────────────────────
 // Transparent juce::AudioProcessor wrapper that intercepts processBlock (and
 // reset/release/prepare during recovery) behind a Structured Exception Handler.
-// Used ONLY for VST3 (third-party) nodes in AudioGraph.  Stock XlethEffectBase
-// processors are NOT wrapped — we want their crashes to surface immediately.
+// Used for EVERY third-party plugin node in AudioGraph, whatever its format
+// (VST3, and VST2 since P3): AudioGraph::createEffect wraps any instance the
+// registry's format manager creates. Stock XlethEffectBase processors are NOT
+// wrapped — we want their crashes to surface immediately.
 //
 // On first SEH exception inside processBlock:
 //   • crashed_ is set (atomic, single-writer = audio thread)
