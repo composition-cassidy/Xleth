@@ -1899,3 +1899,369 @@ Also run:
 - No RPC added or hand-dispatched; no UI beyond the disabled editor button.
 - No real CLAP plugin downloaded or installed.
 - Nothing merged or pushed.
+
+---
+
+## P7 — CLAP GUI
+
+Branch `feat/plugin-library` in the worktree `C:\Users\Krasen\Desktop\XLETH-vst2`, on top of P6 (`3077732`).
+Commits: `e907458` (CLAP GUI), `b7a51ef` (worker → editor PARM sender), then this section. Not merged, not pushed.
+
+### What changed, in one paragraph
+
+A CLAP plugin that exposes `CLAP_EXT_GUI` with win32 support now has an editor. `ClapPluginInstance::createEditor()` returns
+a `ClapEditor` (`juce::AudioProcessorEditor`), and `xleth-editor-host.exe` shows it exactly like a VST3/VST2 editor: a
+`DocumentWindow`, an owned popup of Electron's main window, with PARM/STAT mirroring and the existing CLSD close path.
+The plugin is embedded into a dedicated plain Win32 container window hosted by `juce::HWNDComponent`, never into the
+frame. If it only supports floating windows, it gets its own window, made transient for the editor window, and the JUCE
+editor shows a placeholder. Sizes, resize hints, `adjust_size`, plugin-requested resizes, `set_scale` and DPI changes,
+`request_show/hide` and `closed` are all handled. The plugin GUI is torn down before its container and its instance. While
+testing, the engine → editor half of the PARM mirror turned out never to send anything, for any format. It is fixed with
+a coalescing sender thread in `EditorProcessCoordinator`, so automation now moves plugin GUIs.
+
+### Files
+
+**Added**
+
+| file | role |
+|---|---|
+| `engine/src/audio/clap/ClapEditor.{h,cpp}` | the editor: embedding (container window class `XlethClapEditorContainer` + `HWNDComponent`), floating fallback, sizes/hints/`adjust_size`, DPI, host_gui requests, teardown, 30 Hz flush-poll timer. In `xleth_clap_host` (JUCE headers only; `juce_gui_extra` is already compiled into every consumer through `juce_audio_processors`) |
+
+**Changed**
+
+| file | change |
+|---|---|
+| `engine/src/audio/clap/ClapHost.{h,cpp}` | `clap_host_gui_t` (always offered: plugins query host extensions in `init()`); every call only sets a flag, except `request_resize` **on the main thread**, which calls the open editor's `ClapGuiHandler` inline; `ClapGuiRequests takeGuiRequests()`; `hasEverRequestedFlush()` |
+| `engine/src/audio/clap/ClapPluginInstance.{h,cpp}` | GUI mode decided once at construction (`is_api_supported(win32, false)` → embedded, else `(win32, true)` → floating, else none; logged `[ClapGui] … win32 embedded`); `hasEditor()` = mode ≠ none (P6's always-false stub removed); `createEditor()` (refused in the engine worker); `editorPollFlush()`; teardown: an editor still open when the instance dies is told to destroy the plugin GUI first |
+| `engine/src/audio/EditorProcessCoordinator.{h,cpp}` | worker → editor PARM: coalesced per parameter index, sent from a coordinator thread (see "Engine → editor PARM"); the coordinator's own IPC writes are serialised by a mutex |
+| `editor-host/src/EditorHostMain.cpp` | **format-agnostic** `DecoratorConstrainer` on `EditorWindow` (see deviation 3); comments |
+| `engine/src/audio/MixEngine.cpp` | comment only (`no-editor` is now "a CLAP plugin without win32 GUI") |
+| `engine/CMakeLists.txt` | `ClapEditor.cpp` in `xleth_clap_host` |
+| `engine/test/test_clap_host.cpp` | P6's "no editor" check → "P7: hasEditor, win32 embedded" |
+| `tools/test-plugins/src/XlethTestClapGain.cpp`, `tools/test-plugins/CMakeLists.txt` | the GUI below; `user32`/`gdi32` |
+
+No RPC, no IPC message, no INIT protocol change (still v2), no UI change.
+
+### Embedding approach
+
+- **Container**: `ClapEditor` registers a window class (`XlethClapEditorContainer`, black background, `WM_DESTROY` hook) in
+  the module that contains the code, and creates the container hidden, unparented, as `WS_POPUP | WS_CLIPCHILDREN |
+  WS_CLIPSIBLINGS`. `juce::HWNDComponent::setHWND(container)` fills the editor. When the editor window is shown,
+  `HWNDComponent` flips the style to `WS_CHILD`, calls `SetParent(container, peer)` and keeps it sized in physical pixels.
+  The JUCE peer is `WS_CLIPCHILDREN`, so JUCE never paints over it.
+- **Order** (gui.h): constructor: `create(win32, false)` → `set_scale(display scale)` → `can_resize` →
+  (`get_resize_hints`) → `get_size` → `setSize` on the editor and the container. Then, on the first CLAP main-thread tick
+  where the container really is a child of the editor's peer (`GetParent(container) == peer HWND`): `set_parent(container)`
+  → `show()`. The container is the plugin's parent for its whole life; only the container is re-parented.
+- Reading `Desktop::getDisplays()` before creating the container makes JUCE set the process DPI awareness (per-monitor v2)
+  first, so the container and the editor window match.
+- **Floating** (`is_api_supported(win32, false)` false, `(win32, true)` true): `create(win32, true)`; on the first tick with
+  a peer: `set_transient(<DocumentWindow HWND>)` → `suggest_title(<plugin name>)` → `show()`. The editor is a 380×84
+  placeholder ("<name> / Plugin window opened separately"), not resizable.
+- **Engine process**: `createEditor()` returns `nullptr` (logged `createEditor refused in the engine process`) when the
+  CLAP tick is externally pumped, which is true only in the engine worker. The engine never calls it anyway (third-party
+  editors always go to `xleth-editor-host.exe`); this is a guard.
+- **The editor host needed no CLAP-specific code.** Its only change is the generic constrainer (deviation 3). `closed`
+  and `set_parent` failure close the window through `DocumentWindow::closeButtonPressed()`, which is the existing
+  `EditorWindow::onClose` → stop the audio pump → `CLSD` → quit path. `request_show/hide` use the top-level component.
+
+### Sizing rules
+
+- CLAP win32 sizes are **physical** pixels; JUCE sizes are logical. `logical = round(physical / scale)`,
+  `physical = round(logical × scale)`. Here `scale` is the scale handed to `set_scale`: the primary display's scale
+  before the window exists, then the peer's platform scale. Rounding at fractional scales is tolerated to ±1 logical px
+  (no ping-pong).
+- **Initial size**: `get_size()` after `set_scale`. The editor and the container get it, and the `DocumentWindow`
+  centres on it.
+- **Resizable** (`can_resize()`): `setResizable(true, false)` and a `HintConstrainer` on the editor, built from
+  `get_resize_hints()`:
+  - `!can_resize_horizontally` / `!vertically` lock that axis;
+  - `preserve_aspect_ratio` (with both axes free) → `setFixedAspectRatio(w / h)`;
+  - minimum 32×32;
+  - after the JUCE checks, `adjust_size()` on the physical size (the granularity comes from the plugin).
+  Not resizable: the window is not resizable, and any host-side size change snaps back to the plugin's size.
+- **User drag**: the native frame drag is checked by the window's `DecoratorConstrainer` → the editor's
+  `HintConstrainer`, so the frame only ever offers sizes the plugin accepts. In `resized()`: physical size →
+  `adjust_size(&w, &h)` → `set_size(w, h)` → adopt the result. On `false`, the plugin's `get_size()` is adopted. A
+  `request_resize` arriving inside `set_size` is recorded and wins.
+- **Plugin-initiated** `request_resize(w, h)`:
+  - on the main thread: applied inline, so `true` means "applied" (gui.h);
+  - on any other thread: acknowledged (`true`) and applied on the next main tick (≤ 10 ms);
+  - `set_size` is not called back (gui.h: "the host doesn't have to").
+  The editor's `setSize` resizes the `DocumentWindow` (`setContentOwned(…, resizeToFit)`).
+- `resize_hints_changed` → `can_resize` and `get_resize_hints` re-read; the constrainer and both resizable flags are
+  updated.
+
+### DPI rules
+
+- `set_scale(<display scale>)` before `get_size`.
+- `juce::NativeScaleFactorNotifier` reports the peer's platform scale: when the peer appears, and on every per-monitor
+  DPI change (moved to another monitor, or the Windows scale changed). The next main tick compares it with the scale in
+  use. If it differs: `set_scale(new)` → `get_size()` → apply as a plugin-chosen size. `[ClapGui] … display scale a -> b:
+  set_scale -> …, get_size -> …` is logged.
+- `set_scale` returning **false** means the plugin handles DPI itself. Its sizes are still physical, so nothing is scaled
+  on top; the host only converts physical ↔ logical with the real display scale. Both TAL plugins return false.
+- Floating windows: no `set_scale` (the plugin owns its window); a scale change is only logged.
+
+### Show / hide / close
+
+- `request_show` → the `DocumentWindow` is shown and brought to front, then `show()`.
+- `request_hide` → `hide()`, then the window is hidden. The engine still counts the editor as open.
+- `closed(was_destroyed)` → `true`: `destroy()` only (acknowledgement, no `hide()` on a dead window); then (either value)
+  the window is closed through the CLSD path.
+
+### Teardown rules (main thread)
+
+1. Normal close (title bar X, `CLOS` from the engine, `closed`): `quit()` → `EditorHostApp::shutdown` deletes the window
+   → `ResizableWindow` deletes its content **before** its peer → `~ClapEditor`:
+   - `hide()` (if shown) → `destroy()`;
+   - then the container (`HWNDComponent::setHWND(nullptr)` → `DestroyWindow`);
+   - then `editorBeingDeleted`.
+   The instance is destroyed after its window (`plugin_` is reset after `window_`).
+2. A parent destroyed first: the container's `WM_DESTROY` runs `hide()` → `destroy()` while the plugin's child windows
+   still exist (children get `WM_DESTROY` after their parent).
+3. An instance destroyed with its editor still open: `~ClapPluginInstance` calls `destroyPluginGui` before
+   `stop → deactivate → destroy`.
+4. Teardown also unregisters the host_gui handler and the main-tick client and stops the poll timer, so nothing reaches
+   the plugin's GUI afterwards. The fixture counts "plugin destroyed while its gui exists" as a violation; it never fired.
+
+### Parameter round trip
+
+- **GUI → engine**:
+  1. A plugin GUI change becomes output events.
+  2. They are delivered by `process()` if the editor-host instance is processing (it does while the engine streams audio
+     to it for metering, `STRM`), otherwise by `params.flush` (`request_flush` → P6 main-tick flush).
+  3. The plugin → host ring → `sendValueChangedMessageToListeners` → the editor host's `ParamSyncListener` → `PARM` →
+     `EditorProcessCoordinator` → `setWrappedParameterValue` → `ClapParameter::setValue` → the next block.
+- **Engine → GUI**: an engine-side change (FX Graph LFO/envelope applier, RPC) → `setValueNotifyingHost` → the
+  coordinator's listener → **sender thread** → `PARM` → editor host `setValueNotifyingHost` → `ClapParameter::setValue`
+  → P6 idle flush (or `process()`) → the plugin's GUI.
+- **Flush-poll fallback**: `ClapEditor` runs a 30 Hz `juce::Timer` → `editorPollFlush()`. It flushes only while the
+  editor is open, nothing is processing (`process()` carries the events otherwise), and the plugin has **never** called
+  `request_flush`. The first change delivered this way is logged (`… arrived through the 30 Hz poll flush … compatibility
+  fallback in use`); the close line reports `request_flush seen: …, flush-poll fallback: N poll(s), M delivered change(s)`.
+  **Needed by no tested plugin**: the fixture (default), TAL-Reverb-4 and TAL-Chorus-LX all call `request_flush`
+  (`… request_flush seen: yes, … 0 delivered change(s)`). It was proven with the fixture's `XLETH_TEST_CLAP_NO_FLUSH=1`:
+  13 changes delivered, the drag still audible.
+
+### Engine → editor PARM (found during smoke 1, fixed)
+
+`EditorProcessCoordinator::ParamSyncListener` sent worker → editor `PARM` via `MessageManager::callAsync`. That never runs
+in the engine worker: libuv does not pump JUCE's queue, which is P6's documented reason for the CLAP tick. So no engine-side
+change ever reached any editor (P3 had recorded it as "no engine→editor parameter push … VST3 behaves the same"). Evidence
+before the fix:
+
+- engine log: `[EditorCoord] [ParamSync] worker→editor paramIdx=…` lines;
+- 0 `Sending PARM worker→editor` lines;
+- the editor host received nothing.
+
+Now the listener stores `index → latest value` under a mutex and notifies a coordinator thread. That thread sends one
+`PARM` per index per batch, then sleeps 10 ms (≤ ~100 batches/s, bursts collapse). It is joined in the destructor before
+the pipe is closed, and sends are skipped once the editor is closed. All of this coordinator's `sendMessageToWorker`
+calls (INIT, CLOS, PARM, STAT, STRM, STOP) go through one mutex, because JUCE's pipe write only takes a read lock.
+`onWorkerPluginMutated_` is not called for these changes: the engine-side setter that made them already refreshed latency.
+This one queued callback never ran before either. Format-agnostic: VST3 and VST2 editors now follow automation too
+(smoke 5).
+
+### The fixture GUI (`XlethTestClapGain.clap`)
+
+- A GDI window: a title line (gain, size in px, scale), a Gain slider and two buttons.
+  - The slider drag emits `GESTURE_BEGIN`, `PARAM_VALUE`, `GESTURE_END` from `flush`/`process` and calls `request_flush`.
+  - **Resize** toggles 400×160 ↔ 600×240 logical through `request_resize`.
+  - **Aspect** toggles the 5:2 hint and calls `resize_hints_changed`.
+- Resizable: width 300..1000 logical in 10-physical-px steps; height 5:2 while the aspect lock is on, otherwise
+  120..400. Host → plugin values repaint it (30 ms repaint timer). `set_scale` is honoured (all sizes are
+  `round(logical × scale)`).
+- Test switches (environment, inherited by the editor host from the engine):
+  - `XLETH_TEST_CLAP_FLOATING=1`: floating only;
+  - `XLETH_TEST_CLAP_NO_SCALE=1`: `set_scale` returns false and the GUI follows `WM_DPICHANGED_AFTERPARENT` itself;
+  - `XLETH_TEST_CLAP_NO_FLUSH=1`: never calls `request_flush`.
+- The window class is unregistered in `clap_entry.deinit` (its procedure lives in the DLL). Every GUI call is
+  thread-checked like the rest of the fixture.
+
+### Smoke results
+
+**How they were run.**
+
+- Engine side: a direct addon harness (P6 Phase A style) on the freshly built `bridge/build/Release/xleth_native.node`,
+  one process per run, `XLETH_STRICT_IPC=1`, real audio device (Focusrite, WASAPI shared, 48 kHz / 480). It inserts the
+  plugin, then opens its editor with `audio_openPluginEditor`, which spawns the real `xleth-editor-host.exe`.
+- The editor window was driven by a PowerShell/Win32 helper, because computer use could not target the editor-host
+  process (it is not an installed application):
+  - mouse messages posted to the plugin's own HWND (slider drags, buttons, a 4×3 grid of vertical drags for real
+    plugins);
+  - the native frame-sizing path for corner drags (`WM_ENTERSIZEMOVE`, `WM_SIZING(WMSZ_BOTTOMRIGHT)` → the window's
+    constrainer rewrites the rect → `SetWindowPos`, `WM_EXITSIZEMOVE`);
+  - `WM_CLOSE` for the title-bar X;
+  - `PrintWindow` captures.
+- Real app: Electron from the worktree in dev mode (Vite :5173), Playwright `_electron`, isolated `--user-data-dir`,
+  `XLETH_STRICT_IPC=1`.
+- `%APPDATA%\Xleth` was backed up first and restored afterwards. Both files are SHA-256 identical (`3a216195…`,
+  `29b530aa…`), and the runs' `plugin-settings.json` / `plugin-scan-failures.json` were moved aside.
+- One display: 1920×1080 at 100 %.
+
+1. **PASS (25/25) — `XlethTestClapGain`, embedded.**
+   - **Open**: `{hasEditor:true}` in ~1.29 s. `create(win32) ok, set_scale(1.00) -> true, can_resize yes, get_size
+     400x160 physical -> editor 400x160 logical` → `set_parent(container 0x…, child of 0x…) ok, show() -> ok`. Window
+     client, container and plugin window are all 400×160; the plugin window's parent is the container, and the
+     container's parent is the editor window.
+   - **Slider drag** 0 → −24 dB: 13 × `Sending PARM editor→worker idx=0`, last `value=0.500000`. Track peak −5.87 →
+     −29.87 dBFS, **−24.00 dB** (also −23.83 / −23.94 in reruns).
+   - **Engine → GUI**: `audio_setEffectParameter(Gain = +6 dB)` → editor host `applied from worker paramIdx=0
+     value=0.916667`. The capture shows the slider at "Gain 6.0 dB". The engine instance stayed at +6.00 dB after the
+     editor closed.
+   - **Resize button**: `request_resize 600x240 physical -> editor 600x240 logical` (inline, main thread); window client,
+     container and plugin are 600×240.
+   - **Corner drag, aspect on** (diagonal, 6 steps): constrained per step to 596×271 … 456×215 window; final client and
+     plugin 440×176 = 5:2 on 10 px steps; `user resize 440x176 -> adjust_size 440x176 -> set_size ok`.
+   - **Aspect button** → `resize hints: horizontal yes, vertical yes, aspect free`. Corner drag to a 65 px tall window →
+     client and plugin 570×120 (height clamped by `adjust_size`, width on 10 px steps).
+   - **Title-bar close** → the engine reports the editor closed. `hide() -> destroy() (editor closed)` before the
+     instance is destroyed; fixture `thread-check violations: 0`; no host violation; the engine node is not crashed.
+2. **Partly run — no second monitor, Windows scale not changed.**
+   - The DPI-change path (`NativeScaleFactorNotifier` → `set_scale(new)` → `get_size`) was **not exercised**. This
+     machine has one display at 100 %, and changing the Windows display scale is a system setting I did not change.
+   - Exercised at 100 %: `set_scale(1.00) -> true` (fixture), and the refused branch — the fixture with
+     `XLETH_TEST_CLAP_NO_SCALE=1` (`set_scale(1.00) -> false (plugin handles DPI itself; sizes stay physical)`), all
+     other smoke-1 checks passing — and both TAL plugins (`-> false`).
+   - **To run it**: open the fixture's editor, change Windows scale to 125 % (or drag the window to a monitor with
+     another scale), and look in `bridge/editor-host.log` for `display scale 1.00 -> 1.25: set_scale -> true, get_size ->
+     ok 500x200 physical` and a crisp 500×200 window.
+3. **PASS — real CLAP plugins with GUIs** (TAL, JUCE + clap-juce-extensions, found as downloads in
+   `E:\Downloads_Moved\…`, copied into the session scratchpad and scanned from there; nothing installed).
+   - **TAL-Chorus-LX 1.6.3** (`CLAP:3969b232:3969b232`), 14/14:
+     - embedded 400×240; `set_scale(1.00) -> false`, `can_resize no`; a forced corner resize snaps back to 400×240;
+     - engine → editor `PARM idx 0` applied;
+     - 12 grid drags → 10 `PARM editor→worker` (idx 0, 1);
+     - the capture shows the full TAL GUI inside the frame;
+     - clean close (rerun to record it: `request_flush seen: yes, flush-poll fallback: 0 poll(s)`).
+   - **TAL Reverb 4 Plugin 4.0.4** (`CLAP:b8346c:b8346c`), **10 open/tweak/resize/close cycles**, 50/50:
+     - `can_resize yes`, no hints (`adjust_size` only), 612×604; `user resize 652x644 -> adjust_size 652x644 -> set_size
+       ok`, and the GUI re-laid-out at the new size;
+     - the first cycle's drags produced 46 `PARM editor→worker`;
+     - every cycle: engine reports closed, the editor host logged `exit`, no violation/FATAL/exception, **0 editor-host
+       processes left**, engine node not crashed;
+     - **editor-host memory** (one process per open): first open 72.6 MB working set / 67.5 MB private, tenth open
+       70.4 / 67.2 MB (range 69.0–72.6 WS, 66.6–67.9 private) — no growth;
+     - `hide()` returns false for both TAL plugins (logged, harmless).
+4. **PASS (19/19) — floating-only, with the fixture** (`XLETH_TEST_CLAP_FLOATING=1`; no floating-only CLAP plugin is
+   installed).
+   - `create(win32, floating) ok` → `set_transient(editor window 0x…) -> ok, suggest_title, show() -> ok`. The plugin's
+     top-level window is titled "XlethTestClapGain", owned by the editor window, and visible; the editor shows the
+     placeholder.
+   - (A) WM_CLOSE on the plugin's window → `host_gui.closed(was_destroyed=true)` → `destroy()` only → `the plugin closed
+     its window - closing the editor window` → `CLSD` → the engine reports closed.
+   - (B) Closing the placeholder → `hide() -> destroy()` (`gui: destroyed`).
+   - 0 fixture violations.
+5. **PASS — VST3/VST2 editor regression.**
+   - **UniFlange** (VST3, `VST3:ad82305:961d138`), 2 cycles:
+     - opens;
+     - engine → editor `PARM idx 0` applied (it was never delivered before this phase);
+     - GUI drags → 15 `PARM editor→worker` (idx 8, 18);
+     - corner drags constrained by its own `checkSizeConstraint` (stays 900×390);
+     - clean closes;
+     - 92.8 → 88.8 MB WS.
+   - **CamelCrusher** (VST2, `VST:43614372:43614372`), 2 cycles:
+     - opens;
+     - engine → editor applied;
+     - GUI drag → `PARM editor→worker idx=3`;
+     - fixed size kept;
+     - clean closes;
+     - 60.5 → 60.8 MB WS.
+6. **PASS (11/11 on the evidence) — the real app.**
+   - CLAP gain inserted through `effectChainStore.addEffect` (`hasEditor:true`), chain → graph mode, Gain port exposed,
+     FX Graph LFO (1.5 s) connected. Timeline automation clips are stock-only (P6), so the LFO is the transport-driven
+     automation path for third-party parameters.
+   - `openPluginEditor` from the app → `{hasEditor:true}`. The editor window's owner is the Electron main window
+     (`parented to 0xF50A2E`, `GetWindow(GW_OWNER)` = 0xF50A2E), with the plugin embedded in the container.
+   - **During 1.8 s of playback the editor host applied 126 Gain values from the engine, range 0.501..1.000.** Captures
+     show the slider moving (+10.5 dB, then −9.1 dB).
+   - Transport stopped, GUI drag → engine `getGraphEffectParameterValue` = 0.100 ("−52.8 dB").
+   - Title-bar close → the app's engine reports closed.
+   - The last assertion (`hide() -> destroy()`, 0 violations) read the log before the editor host had written its
+     teardown lines, so it reported FAIL. The finished log has `hide() -> destroy() (editor closed)`, `thread-check
+     violations: 0` and `exit`.
+
+Also run:
+
+- `build.bat all` → `[build.bat] all OK (bridge + engine + ui)` after `e907458`; `b7a51ef` was built with `cmake --build bridge/build`, then `build.bat all` again (below).
+- `test_clap_host` (Release, 6 s, the GUI-enabled fixture): **ALL TESTS PASSED**, including **0 allocations on the CLAP
+  audio thread**, 0 host and 0 fixture thread-check violations.
+- Full `ctest --test-dir build -C Release`: **98/102 pass**; the 4 failures are the known-failing baseline
+  (`test_flip_orientation_golden`, `test_xlethfilter_analog`, `test_frame_collector`, `test_real_render`), as in P6.
+- `bridge/test_rpc_manifest.js` 356/356; `generate-rpc-registries.js --check` clean.
+- Final `build.bat all` on `b7a51ef` → `[build.bat] all OK (bridge + engine + ui)`.
+
+### Deviations
+
+1. **Branch / worktree**: `feat/plugin-library` in `XLETH-vst2`, as for P4–P6 (P6 exists only there).
+2. **The container is created as a hidden, unparented `WS_POPUP`** rather than `WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN`.
+   - A `WS_CHILD` needs its parent at creation, and the editor's window does not exist yet when `createEditor()` runs
+     (the editor host needs the size first).
+   - `juce::HWNDComponent` turns it into `WS_CHILD` of the editor's peer and owns its `DestroyWindow`.
+   - It has its own window class and `WS_CLIPCHILDREN`.
+   - `set_parent` waits until it really is a child.
+3. **The editor host got one generic change**: a `DecoratorConstrainer` on `EditorWindow`, the same pattern as JUCE's
+   AudioPluginHost.
+   - Why: with a native frame, a corner drag is checked by the **window's** constrainer; the editor's own constrainer is
+     never consulted. Without it, the plugin's hints and `adjust_size` could only be applied after the fact, with the
+     window fighting the drag.
+   - It is format-agnostic: VST3 editors are now constrained during the drag by their `checkSizeConstraint`. JUCE's
+     `VST3PluginWindow` is its own constrainer, so this is what JUCE's own host does. VST2 editors keep JUCE's default
+     constrainer (no limits).
+   - No CLAP code is in the editor host.
+4. **An engine fix outside the CLAP library**: the `EditorProcessCoordinator` PARM sender (above). The brief assumed
+   the PARM mirror worked in both directions; worker → editor never did, for any format. Without the fix, "automate gain
+   → the slider follows" cannot pass.
+5. **host_gui requests are flags serviced by the CLAP main tick** (P6's mechanism), not `callAsync`. The one exception:
+   `request_resize` on the main thread is applied inline, because gui.h says the answer then means "applied".
+6. **The flush poll stops for good once the plugin has called `request_flush`**: it is a per-plugin compatibility
+   fallback, not a per-change one.
+7. **`request_hide` hides the editor window, but the engine still counts the editor as open** (no new IPC message).
+8. **Smoke tooling**: posted Win32 mouse messages and the native `WM_SIZING`/`SetWindowPos` sizing path instead of real
+   mouse input. Computer use could not be granted the editor-host process. The plugin and the JUCE window cannot tell a
+   posted message from a real one, but OS-level drag details (capture across windows, the modal sizing loop itself) were
+   not exercised.
+9. **Smoke 1's "automate gain on the timeline"**: in the engine harness, by an engine-side `setValueNotifyingHost`
+   (RPC); in the real app, by the FX Graph LFO during playback. Timeline automation clips are stock-only (P6).
+10. **Smoke 4 used the fixture** with `XLETH_TEST_CLAP_FLOATING=1`. **Smoke 2** used the `set_scale`-refused variant at
+    100 %; the DPI-change half was not run.
+11. **Fixture extras**: the three environment switches; a C++14-safe `clampd` (the standalone fixture build is C++14);
+    `destroy()` with a live GUI counts as a violation.
+12. **`test_clap_host`**: P6's "no editor" assertion now expects a win32 embedded editor.
+13. **Commits**: the code went in as one commit after the first `build.bat all`, and the coordinator fix (found by smoke
+    1) as a second commit after its bridge build.
+
+### Found, not fixed
+
+- **Engine → editor STAT has the same dead `callAsync`.** `ParamSyncListener::audioProcessorChanged` (a preset or
+  program change in the engine instance) still queues its `STAT` send on JUCE's never-pumped queue, so it never reaches
+  the editor host. It needs the same sender-thread treatment.
+- **CLAP `state.mark_dirty` is still a no-op**, so the editor host never sends `STAT` for CLAP. GUI-only state (anything
+  not a parameter, e.g. a plugin's internal preset name or an A/B slot) changed in a CLAP editor does not reach the engine
+  instance until the project is reloaded from it. Wiring it needs two things:
+  - the engine to apply `STAT` on the main thread (CLAP refuses state off it; the coordinator applies `STAT` on its IPC
+    poll thread — P6's open item);
+  - a loop guard (a `mark_dirty` caused by the `STAT` load must not bounce back).
+- **Read-only output parameters are mirrored both ways.** While `STRM` metering runs, the editor-host instance processes
+  audio too, and its read-only "Peak" is sent editor → worker. The engine's own Peak now really is sent worker → editor
+  (coalesced). It is harmless — read-only writes are ignored and echoes are suppressed — but it is IPC and log traffic at
+  meter rate. A format-agnostic filter would need a "read-only" notion JUCE does not have.
+- **`ParamSyncListener` logs with `fprintf` on whatever thread changed the value** (for VST3 output parameters, the audio
+  thread). Pre-existing; the new code only replaces the `callAsync` with a mutex + notify.
+- **Fixed aspect ratio + a one-axis frame drag**: JUCE's `ComponentBoundsConstrainer` keeps the unchanged axis, so
+  dragging only the right edge of a 5:2 window does nothing; diagonal drags work. This is JUCE behaviour (AudioPluginHost
+  behaves the same).
+- **Keyboard input into embedded CLAP GUIs was not tested.** Text fields, and plugins that rely on host key forwarding,
+  were not covered: JUCE's window and the plugin's child window share focus.
+- **No per-monitor DPI change was exercised** (smoke 2).
+
+### Not done (out of scope by instruction)
+
+- No in-process CLAP editor in the engine process (`createEditor` refuses there).
+- No reparenting into Electron as a true child; the owned-popup model is unchanged (`parented to 0x…`).
+- No change to stock-effect editors (`PluginEditorHost`).
+- No new IPC message and no INIT protocol change (still v2).
+- No audio-thread work: the only audio-thread-reachable additions are three atomic flags in the fixture's
+  `process()`/`flush()`. The host's audio path is unchanged and still measures 0 allocations.
+- No real plugin installed or downloaded; nothing merged or pushed.
