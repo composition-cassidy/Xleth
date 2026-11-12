@@ -159,7 +159,11 @@ int main(int argc, char** argv)
         return 1;
     auto* clap = dynamic_cast<xleth::clap::ClapPluginInstance*>(instance.get());
     CHECK(clap != nullptr, "instance is a ClapPluginInstance");
-    CHECK(!instance->hasEditor() && instance->createEditor() == nullptr, "no editor in P6");
+    // P7: the fixture has a win32 embedded GUI. The editor itself is exercised in
+    // xleth-editor-host (docs/PLUGIN_HOSTING_LOG.md P7), not in this console test.
+    CHECK(instance->hasEditor() && clap != nullptr
+              && clap->getGuiMode() == xleth::clap::ClapPluginInstance::GuiMode::embedded,
+          "P7: hasEditor, win32 embedded");
 
     auto& params = instance->getParameters();
     CHECK(params.size() == 3, "3 parameters (got %d)", params.size());

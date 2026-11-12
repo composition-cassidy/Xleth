@@ -66,22 +66,15 @@ public:
         }
 
         // This is a genuine local change (automation, other UI) → forward to editor.
-        // Use callAsync so string building and IPC send happen on the message thread,
-        // which is safe even if this callback fired from the RT audio thread.
+        // P7: queued for the coordinator's sender thread (coalesced per index).
+        // callAsync never ran here: the engine worker does not pump JUCE's
+        // message queue. onWorkerPluginMutated_ is not called for these - the
+        // engine-side setter that made the change already refreshed latency.
         std::fprintf(stderr,
             "[EditorCoord] [ParamSync] worker→editor paramIdx=%d value=%.6f\n",
             parameterIndex, newValue);
 
-        auto* c = coord_;
-        juce::MessageManager::callAsync([c, parameterIndex, newValue]
-        {
-            c->sendParamChange(parameterIndex, newValue);
-            if (c->onWorkerPluginMutated_)
-                c->onWorkerPluginMutated_(
-                    c->workerWrapper_
-                        ? c->workerWrapper_->getLatencyChangePublishCount()
-                        : 0);
-        });
+        coord_->queueParamToEditor(parameterIndex, newValue);
     }
 
     void audioProcessorChanged(juce::AudioProcessor* processor,
@@ -130,6 +123,7 @@ EditorProcessCoordinator::EditorProcessCoordinator(juce::AudioPluginInstance* wo
         workerPlugin_->addListener(paramListener_.get());
         std::fprintf(stderr, "[EditorCoord] ParamSyncListener attached to worker plugin\n");
     }
+    outThread_ = std::thread([this] { paramSenderLoop(); });
 }
 
 EditorProcessCoordinator::~EditorProcessCoordinator()
@@ -146,6 +140,15 @@ EditorProcessCoordinator::~EditorProcessCoordinator()
             std::fprintf(stderr, "[EditorCoord] ParamSyncListener detached\n");
         }
     }
+
+    // Stop the PARM sender before the pipe goes away (nothing queues any more).
+    {
+        std::lock_guard<std::mutex> lock(outMutex_);
+        outStop_ = true;
+    }
+    outCv_.notify_all();
+    if (outThread_.joinable())
+        outThread_.join();
 
     // Call killWorkerProcess() explicitly so we can bracket it with timing.
     // What it does (juce_ConnectedChildProcess.cpp):
@@ -177,6 +180,45 @@ EditorProcessCoordinator::~EditorProcessCoordinator()
 
     CPLOG("dtor_exit");
     // ~ChildProcessCoordinator() runs implicitly: calls killWorkerProcess() (no-op).
+}
+
+// ─── Worker → editor PARM sender (P7) ────────────────────────────────────────
+
+void EditorProcessCoordinator::queueParamToEditor(int paramIndex, float normalizedValue)
+{
+    {
+        std::lock_guard<std::mutex> lock(outMutex_);
+        outPending_[paramIndex] = normalizedValue;
+    }
+    outCv_.notify_one();
+}
+
+void EditorProcessCoordinator::paramSenderLoop()
+{
+    std::map<int, float> batch;
+    for (;;)
+    {
+        {
+            std::unique_lock<std::mutex> lock(outMutex_);
+            outCv_.wait(lock, [this] { return outStop_ || !outPending_.empty(); });
+            if (outStop_)
+                return;
+            batch.swap(outPending_);
+        }
+        if (!editorClosed_.load())
+            for (const auto& [index, value] : batch)
+                sendParamChange(index, value);
+        batch.clear();
+        // Coalescing window: a burst (an LFO, a meter parameter) becomes at
+        // most ~100 batches/s, each with one value per parameter.
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+
+bool EditorProcessCoordinator::sendSerialised(const juce::MemoryBlock& mb)
+{
+    std::lock_guard<std::mutex> lock(sendMutex_);
+    return sendMessageToWorker(mb);
 }
 
 // ─── setWorkerPlugin ─────────────────────────────────────────────────────────
@@ -261,7 +303,7 @@ bool EditorProcessCoordinator::start(const juce::File&              editorHostEx
     std::fprintf(stderr, "[EditorCoord] [EditorHost IPC] Sending INIT (%d bytes)\n",
                  (int)msgBlock.getSize());
 
-    if (!sendMessageToWorker(msgBlock))
+    if (!sendSerialised(msgBlock))
     {
         std::fprintf(stderr, "[EditorCoord] sendMessageToWorker(INIT) failed\n");
         return false;
@@ -294,7 +336,7 @@ void EditorProcessCoordinator::close()
                                       (size_t)closStr.getNumBytesAsUTF8());
     std::fprintf(stderr, "[EditorCoord] [EditorHost IPC] Sending CLOS (%d bytes)\n",
                  (int)closBlock.getSize());
-    sendMessageToWorker(closBlock);
+    sendSerialised(closBlock);
 }
 
 // ─── sendParamChange ─────────────────────────────────────────────────────────
@@ -311,7 +353,7 @@ void EditorProcessCoordinator::sendParamChange(int paramIndex, float normalizedV
         " idx=%d value=%.6f (%d bytes)\n",
         paramIndex, normalizedValue, (int)mb.getSize());
 
-    sendMessageToWorker(mb);
+    sendSerialised(mb);
 }
 
 // ─── sendStateChange ─────────────────────────────────────────────────────────
@@ -330,7 +372,7 @@ void EditorProcessCoordinator::sendStateChange(const juce::MemoryBlock& stateBlo
         " (%d state bytes → %d bytes IPC)\n",
         (int)stateBlock.getSize(), (int)mb.getSize());
 
-    sendMessageToWorker(mb);
+    sendSerialised(mb);
 }
 
 // ─── sendStreamStart / sendStreamStop ────────────────────────────────────────
@@ -350,7 +392,7 @@ void EditorProcessCoordinator::sendStreamStart(const std::string& shmName,
         shmName.c_str(), sampleRate, blockSize, (int)mb.getSize());
     std::fflush(stderr);
 
-    sendMessageToWorker(mb);
+    sendSerialised(mb);
 }
 
 void EditorProcessCoordinator::sendStreamStop()
@@ -363,7 +405,7 @@ void EditorProcessCoordinator::sendStreamStop()
         (int)mb.getSize());
     std::fflush(stderr);
 
-    sendMessageToWorker(mb);
+    sendSerialised(mb);
 }
 
 // ─── handleMessageFromWorker ─────────────────────────────────────────────────

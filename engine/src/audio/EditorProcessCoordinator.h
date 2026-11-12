@@ -26,10 +26,13 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_set>
 
 class GuardedPluginWrapper;
@@ -195,6 +198,27 @@ private:
     // fires listeners synchronously, and a listener (including ParamSyncListener itself)
     // may re-enter an apply path on the same thread.
     std::recursive_mutex applyMutex_;
+
+    // ── Worker → editor PARM sender (P7) ─────────────────────────────────────
+    // The worker plugin's listener fires on whatever thread changed the value
+    // (RPC, envelope/LFO applier, the CLAP main tick, a VST3 audio callback).
+    // It used to hand the send to MessageManager::callAsync, which never runs
+    // in the engine worker (libuv does not pump JUCE's queue), so automation
+    // never reached the editor. Values are now coalesced per parameter index
+    // (latest wins) and sent from this thread.
+    void queueParamToEditor(int paramIndex, float normalizedValue);
+    void paramSenderLoop();
+    std::mutex              outMutex_;
+    std::condition_variable outCv_;
+    std::map<int, float>    outPending_;
+    bool                    outStop_ {false};
+    std::thread             outThread_;
+
+    // Serialises this coordinator's own IPC writes (sender thread vs the
+    // message thread's INIT/CLOS/STRM/STOP/STAT): JUCE's pipe write only takes
+    // a read lock, so two writers could interleave one message's bytes.
+    bool sendSerialised(const juce::MemoryBlock& mb);
+    std::mutex              sendMutex_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(EditorProcessCoordinator)
 };
