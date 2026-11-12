@@ -1266,3 +1266,307 @@ Also run:
 - No new npm dependencies. The engine RPC goes through `ui/rpc-manifest.js`.
 - Chain-mode undo is not touched. The audio thread / `processBlock` is not touched.
 - Nothing merged or pushed.
+
+---
+
+## P5 — Plugin browser UI
+
+Branch `feat/plugin-library` in the worktree `C:\Users\Krasen\Desktop\XLETH-vst2` (P5 builds on P4, which only exists
+there; the main checkout still carries another session's export WIP). Commits: `71f337c` (code), `674d0e7` (fixes found
+by the smoke), then this section. Not merged, not pushed.
+
+### What changed, in one paragraph
+
+Every audio "add effect" surface now opens one search-first popover, `PluginBrowser`, built on `pluginLibraryStore`
+(P4): the Devices chain's "Drop effects here", `EffectChainPanel`'s "+", the FX Graph's canvas right-click / Add node,
+and the legacy `NodeEditor`'s pane right-click. Stock and third-party effects are one list of families; the search
+field has focus on open; a rail picks what an empty query lists. The VST3-only scan panel in Settings > Plugins is
+replaced by `PluginManager` (folders per format, scan with progress, Problems grouped by meaning, duplicates, hidden,
+instruments). A favourite is the user's star (accent); "gold" is earned by kept use and drawn with its own fixed-hue
+tokens. The old menu builders, the stale `NodeEditor` category list, `VstBrowser`, `ScanProgressBar` and the
+`audio_getScannedPlugins` RPC are gone.
+
+### Components
+
+| file | role |
+|---|---|
+| `ui/src/components/plugins/PluginBrowser.jsx` (+ `.module.css`) | the popover: header (field + count), rail, windowed list, footer, row context menu |
+| `ui/src/components/plugins/pluginBrowserModel.js` | pure view model: rail, lists per rail row, format chip, match ranges, windowing, placement |
+| `ui/src/components/plugins/PluginManager.jsx` (+ `.module.css`) | Settings > Application > Plugins: Folders, Scan, Problems, Duplicates, Hidden, Instruments |
+| `ui/src/components/plugins/pluginManagerModel.js` | failure grouping, reason text, format choices, scan summary, refusal text |
+| `ui/src/plugins/pickInsert.js` | `pluginIdForPick(family, variant)`: stock id, else the variant's legacy id |
+| `ui/src/plugins/pluginManagerNav.js` | "Manage plugins…" → Settings > Plugins (optionally a section); consumed once |
+| `ui/src/plugins/engineStopNotice.js` | the runtime engine-death toast (E) |
+| tests | `components/plugins/__tests__/PluginBrowser.test.jsx` (18), `PluginManager.test.jsx` (5), `plugins/engineStopNotice.test.js` (2), `GraphStatePreviewAddMenu.test.tsx` rewritten (14) |
+
+**Entry points.** All four render `<PluginBrowser anchor anchorEl? onPick(family, variant) onClose actions? />`.
+`onPick` gets the family and its active variant (`null` for stock); the caller inserts `pluginIdForPick(...)` through
+its existing path (`effectChainStore.addEffect`, `addGraphEffectNodeForTrack` via `onAddEffectNode`,
+`nodeGraphStore.addEffect`), so P4's kept-use tracking is unchanged. The FX Graph passes its modulators as `actions`.
+
+**Rail.** In order: (FX Graph only: Modulators heading + Macro / Envelope / LFO / Sidechain input, divider), ★ Favorites
+(count; when empty, the hint "Star a plugin to pin it here"), Frequent, Recent, divider, one row per category with a
+non-zero count (stock + third-party merged, alphabetical, Unsorted last), divider, Vendors (collapsible, alphabetical,
+per-vendor counts, stock = XLETH), All (count). Empty sections are hidden except Favorites. Opens on Favorites if any,
+else Frequent if any, else the first category. A rail row that empties (its last member hidden) falls back to that rule.
+
+**List.** 28px rows: star · name (search hits in semibold) · gold ◆ · vendor (muted; stock = "XLETH") · format chip
+(Plex Mono, `VST3` / `VST2` / `CLAP`, JUCE's `VST` shown as `VST2`; only for a multi-variant family or a non-default
+pick). Single click inserts; the star toggles without inserting. Any non-empty query searches every family with
+`pluginLibraryStore.search` and ignores the rail (unsorted `name-guess` / `none` entries included). Unsorted shows the
+hint row "No category declared — right-click → Move to… to file these." Past 300 rows the list is windowed (fixed
+28px rows, 8 rows overscan, scroll position read once per animation frame); no windowing library was added.
+
+**Row context menu** (kit `TrackContextMenu`): Add to / Remove from Favorites · Move to category ▸ (every category,
+the current one checked, then "Reset to automatic", enabled only for an override) · Use format ▸ (one per variant, only
+with more than one) · Hide · Show in Explorer (third-party only; the existing `shell.showItemInFolder` IPC).
+
+**Empty states.** No third-party plugins at all: "No third-party plugins yet" + "Manage plugins…" button under the
+list. No search results: "No match for “…”" + a "Manage plugins…" link. Footer: "Manage plugins…" and, when there are
+failures or quarantined plugins, "N plugins couldn't load", which opens the Manager at Problems.
+
+**PluginManager.**
+1. **Folders**: every registered format from `audio_getPluginSearchPaths` (VST3 and VST2 today), defaults read-only
+   with "Use default folders", added folders with remove, "Add <format> folder…" (the app's folder picker; the native
+   dialog `xleth:dialog:addVstSearchPath` is its fallback). A refusal (`scan-in-progress`, …) shows inline.
+   The P1 one-shot migration of the pre-P1 `localStorage` VST3 list moved here unchanged.
+2. **Scan**: "Scan for changes" (incremental, primary), "Full rescan", "Cancel" while scanning; progress done / total,
+   the current file, unchanged and new-failure counts; `audio_getScanProgress` is polled every 300 ms during a scan and
+   every 2 s otherwise, only while the page is open; the scanning → idle edge reloads `pluginLibraryStore`.
+3. **Problems**: Misbehaved (`crash`, `timeout`, `exception`, `no-types-found`; Retry each + Retry all →
+   `audio_retryFailedPlugins(paths)`), Can't load (`not-64bit`, `arm64`, `no-entry-point`, `not-a-binary`,
+   `unreadable`, `unknown-format`; explanation only, Retry for `unreadable`; 32-bit reads "32-bit plugin — XLETH is
+   64-bit only."), Quarantined ("Allow again" → `audio_unquarantinePlugin`).
+4. **Duplicates**: each multi-variant effect family (instruments left out) with a format Select (`setPreferredFormat`).
+5. **Hidden**: hidden families with Unhide.
+6. **Instruments**: the count, and "Instrument hosting isn't supported yet — these are hidden from effect lists."
+
+**E. Engine-death notice.** P2 surfaced the crash on the NEXT launch (a toast after the engine quarantined the plugin)
+but the run-time error — every pending and later RPC rejecting with "XLETH's engine stopped while loading <name> by
+<vendor> (…)" — reached only `console.warn`. The three insert paths now hand their errors to `engineStopNotice`, which
+shows one error toast through the existing `ToastProvider` (XlethRoot registers `showToast`): "XLETH's engine stopped
+while loading <name> by <vendor>. Restart XLETH to keep working; the plugin will be quarantined." Shown once per plugin.
+
+### Deleted
+
+| what | where | references before deleting |
+|---|---|---|
+| `buildEffectChainMenuItems` | `components/mixer/EffectChainPanel.jsx` | EffectChainPanel, DeviceChain, GraphAddMenu, one test → all migrated |
+| `buildEffectPickerGroups`, `filterEffectPickerGroups`, `countEffectPickerOptions`, `sortRackVstPlugins`, `formatVstPluginLabel`, `NO_SCANNED_PLUGINS_LABEL`, `VST_GROUP_LABEL` | `components/mixer/effectCatalog.js` | GraphAddMenu + `effectCatalog.test.js` → migrated / rewritten |
+| `buildGraphAddMenuItems`, `resolveEffectSelection` | `windowing/panels/fxgraph/GraphAddMenu.tsx` | GraphStatePreview → new props |
+| the stale category list (still had "Time") | `components/mixer/NodeEditor.jsx` | its own add menu → PluginBrowser |
+| `VstBrowser.jsx`, `VstBrowser.module.css`, `__tests__/VstBrowser.searchPaths.test.jsx` | `components/mixer/` | SettingsPanel → PluginManager; the test → `PluginManager.test.jsx` |
+| `ScanProgressBar.jsx` (`useScanProgress` absorbed into PluginManager) | `components/mixer/` | VstBrowser only |
+| `audio_getScannedPlugins` | `ui/rpc-manifest.js`, generated `XlethRpcExports.inc` / `XlethRpcDispatch.inc`, `Audio_GetScannedPlugins` in `XlethEngineService.cpp`, `PluginRegistry::getPluginListAsJSON` | only `vstStore`'s fallback; no engine test, bridge test or tool called it |
+
+**`vstStore` was NOT deleted.** Five components still read its `plugins` list to name a chain node or tag its vendor
+(EffectDevice, EffectModule, InsertList, FxChainMenuLayer, FxGraphPanel). It is now a read-only adapter that mirrors
+`pluginLibraryStore.plugins` (subscribe); `failedPlugins`, `browserOpen`/`openBrowser`/`closeBrowser` and both RPC
+fallbacks are gone. `audio_getFailedPlugins` stays in the engine and manifest (the brief only named the scanned list).
+
+**Strings.** User-facing: Settings' Plugins summary ("Scan and manage VST3 plugins" → "Plugin folders, scanning,
+problems and duplicates"), the section title "VST3 plugin library" (gone with VstBrowser), "VST3 Plugins (n)" and
+"No plugins scanned - scan VST3 plugins in Settings" (gone with the builders), "Add VST3 Search Folder" / "…scan for
+VST3 plugins." / "Add a VST3 search folder" / `aria-label="VST3 plugins"` (gone with VstBrowser), the native dialog
+title "Add VST3 Search Path" → "Add plugin folder", and the standalone splash fallback "Scanning VST3 plugins…" →
+"Scanning plugins…". Comments listed in P3: MissingPluginsDialog, chainDocument, chainLibrary, GraphAddMenu, vstStore,
+preload, `electron-main/vst3.js`.
+
+### Tokens
+
+Gold is the ONE exception to "derived from `--theme-accent`": a fixed hue (~45°) whose lightness and chroma are tuned per
+ramp, so it reads as gold whatever accent the user picks. Defined in the ramp table (`theming/tokens/neutralRamp.ts`,
+with the explanation), emitted by `deriveTheme` (`derivation.ts`), catalogued (`catalog.ts`, Foundations / ui-semantic),
+aliased for the kit in `ui-kit/tokens.css` (`--ui-plugin-gold*`). Components read them through CSS variables only.
+
+| token | dark (Default, Warm, Cool) | light | high contrast |
+|---|---|---|---|
+| `--theme-plugin-gold` (edge, ◆) | `#D3AD3C` (HSL 45 63 53) | `#84660B` (HSL 45 85 28; 4.4:1 on g1) | `#F5C73D` (HSL 45 90 60) |
+| `--theme-plugin-gold-muted` (sweep tail) | `#8A7842` | `#A68D3F` | `#B8952E` |
+| `--theme-plugin-gold-wash` (ranks 1–3) | `rgba(211, 173, 60, 0.06)` | `rgba(196, 152, 28, 0.10)` | `rgba(245, 199, 61, 0.08)` |
+
+`themes.test.ts` asserts, for all five shipped themes: gold ≥ 3:1 on g0–g3, HSL hue 40–50°, the value equals its ramp
+row, and the wash is an `rgba`. Motion: `--mo-shine` in `ui-kit/motion.css` (Flat 0 ms, Smooth / Lively 600 ms, and 0
+under `prefers-reduced-motion: reduce` even when the user told the tier not to follow the system). The sweep is
+`[data-mo-shine]:hover::after { animation: mo-shine-sweep var(--mo-shine) var(--mo-ease-out) 1 both }`: one pass of
+`translate` per hover, never idle, never looping; Flat's kill switch also zeroes it.
+
+### Keyboard map
+
+| key | where | does |
+|---|---|---|
+| (any printable key) | anywhere in the popover | goes to the search field |
+| ↑ / ↓, PageUp / PageDown | field / list | move the selection (1 / 10) |
+| Enter | field / list | insert the selected row, or the top row |
+| Tab / Shift+Tab | anywhere | toggle the keyboard between the list (driven from the field) and the rail |
+| ↑ / ↓ | rail | move the rail cursor; an item is selected as the cursor reaches it |
+| → / ← | rail, on Vendors | expand / collapse |
+| Enter / Space | rail | an item: back to the list; Vendors: toggle; a modulator: add it |
+| ContextMenu / Shift+F10 | list | the row menu for the selected row |
+| Esc | anywhere (row menu open: closes the menu) | close |
+
+`role="combobox"` field with `aria-activedescendant` into a `role="listbox"` list of `role="option"` rows
+(`aria-selected`); the rail is a second listbox. The keyboard row carries the 1px selection outline. Closing from the
+keyboard (Enter, Esc) skips the exit fade; a mouse pick keeps the tier's exit.
+
+### Smoke results
+
+**How they were run.**
+- The real Electron app from the worktree in **dev mode**, launched through Playwright `_electron` with
+  `main.js --user-data-dir=<scratch>` and `XLETH_STRICT_IPC=1`; Vite on :5173 served the worktree's `ui/`
+  (`launch.json` `vite-vst2-dev`). A fresh project was created through the Welcome window each launch.
+- The bridge was freshly built (`build.bat all`, `.node` newer than every engine edit).
+- `%APPDATA%\Xleth` was backed up first (it held only `plugin-cache.xml`, 22 VST3). Afterwards `plugin-cache.xml` was
+  restored (SHA-256 `3a216195…`, identical to before) and the smoke's `plugin-library.json`,
+  `plugin-scan-failures.json` and `plugin-settings.json` were moved out to the session scratchpad.
+- Timing is measured in the page: `performance.now()` at the Enter keydown (capture phase), then a MutationObserver
+  for the popover's removal and for the new device in the chain, and the next `requestAnimationFrame`.
+- Screenshots are in the session scratchpad (`smoke/shots/`); the ones referenced below were sent with the report.
+
+1. **PASS. Four entry points, "pro q" + Enter.** In every case the field had focus on open, the top result was
+   `Pro-Q 4 | FabFilter` (the installed Pro-Q), Enter inserted it and closed the popover.
+
+   | entry point | inserted (engine) | Enter → popover gone |
+   |---|---|---|
+   | Devices chain, "Drop effects here" (master) | `getMasterEffectChain` → `VST3-Pro-Q 4-a3607a0f-beb1ab47`, `missing:false`, `crashed:false` | **4.2 ms**; the placeholder device painted at 5.5 ms; open took 41–53 ms |
+   | EffectChainPanel "+" (track 1) | `getEffectChain(1)` → `VST3-Pro-Q 4-…` | **3.1–3.4 ms** |
+   | NodeEditor pane right-click (track 1) | `getEffectChain(1)` → a second `VST3-Pro-Q 4-…` | **1.8–1.9 ms** |
+   | FX Graph canvas right-click (track 1, after "Convert chain to FX Graph") | a graph node `Pro-Q 4 · FabFilter` | **2.8 ms** |
+
+   EffectChainPanel and NodeEditor have no mount point in the shipped shell (see Found, not fixed), so the smoke
+   mounted the REAL components inside the running app (`import()` of the module, `createRoot` into a fixed host),
+   against the app's own stores and engine. The FX Graph rail showed `Macro / Envelope / LFO / Sidechain input`.
+   The first run failed: a click on the rail left the field without the keyboard (and Space started the transport);
+   fixed in `674d0e7` (Deviations 8).
+2. **PASS. Category view, chips.** After a full scan (smoke 7): EQ & Filter (35) lists stock `Xleth EQ`, `Xleth Filter`
+   with third-party families alphabetically; `Disperser | Kilohearts | VST3` and `kHs 3-Band EQ … | VST3` carry a chip
+   (VST3 + VST2 families), `Chroma | Xynth Audio`, `DeBoom | Eventide` have none; `Carve EQ` shows `VST2` after
+   Use format. Every vendor cell starts at x = 751 with or without a chip (it did not before `674d0e7`).
+   Screenshot `s2_category_mixed_chip_final.png`.
+3. **PASS. Star.** Starring Pro-C 2 set `aria-pressed="true"`, wrote `"favorite": true, "favoritedAt": 1794470648224`
+   and it appeared under Favorites (1). The filled star's computed colour is `rgb(51, 206, 214)` = `--ui-value`
+   (`#33CED6`), not gold (`rgb(211, 173, 60)`). **After a restart** the browser opened on Favorites with Pro-C 2.
+   Screenshots `s3_favorites_star.png`, `s5_gold_sweep_midway.png` (the filled accent star beside gold rows).
+4. **PASS. Gold.** With the app closed, `plugin-library.json` got scores 5 / 4 / 3 for `fabfilter::proc3`,
+   `fabfilter::prol2`, `fabfilter::prog`. Frequent: Pro-C 3, Pro-L 2, Pro-G, each with `data-gold`, `goldRank` 1 / 2 / 3,
+   `box-shadow: rgb(211, 173, 60) 2px 0 0 0 inset`, the wash `linear-gradient(rgba(211, 173, 60, 0.06) …)` and the ◆.
+   Dynamics (39) stays alphabetical: `… Pro-C 2, ◆ Pro-C 3, Pro-DS, ◆ Pro-G, ◆ Pro-L 2, Pro-MB …`.
+   Screenshots `s4_gold_frequent.png`, `s4_gold_category_dynamics.png`.
+5. **PASS. Shine.** Motion tier Smooth (the default). Hovering a gold row: `getAnimations({subtree:true})` →
+   `mo-shine-sweep` on `::after`, 600 ms, 1 iteration, `running` at 250 ms, `finished` at 950 ms and still `finished`
+   (no new animation) at 2 450 ms. With `prefers-reduced-motion: reduce` emulated: the tier in force became `flat`,
+   `--mo-shine` computed `0ms`, and a hover gave a 0 ms animation.
+6. **PASS. Context menu, persisted.** The menu on Carve EQ read `Add to Favorites, Move to category, Use format, Hide,
+   Show in Explorer`. Use format ▸ VST2 on Carve EQ, Move to category ▸ Modulation on the third-party UniFlange
+   (Echelon, Unsorted), and Hide on FabFilter Micro were written (`preferredFormat: "VST"`,
+   `categoryOverride: "modulation"`, `hidden: true`) and **after a restart**: Carve EQ shows `VST2`, `echelon::uniflange`
+   is `modulation` with source `override`, Micro is gone from search, and Settings > Plugins > Hidden lists
+   `Micro FabFilter [Unhide]`. Screenshot `s6_manager_hidden_after_restart.png`.
+7. **PASS. Plugin Manager.** Reached from the browser's footer ("Manage plugins…" closes the popover and opens
+   Settings > Plugins). Folders lists VST3 and VST2 (JUCE's `VST`) with their defaults. Fixtures in a scratch VST2
+   folder (set through `audio_setPluginSearchPaths`): `Old32Fx.dll` (a 32-bit Windows DLL) and `NotAPlugin.dll` (a
+   64-bit DLL without a plugin entry point).
+   - **Full rescan:** 317 files in 215 s; the page showed `28 / 317`, the current file (`kHs Phase Distortion.dll`)
+     and `28 of 317 · 7 new failures` mid-scan (`s7_manager_scanning.png`); 27 failures at the end.
+   - **Scan for changes** (incremental): 323 of 323 in 4 s, `296 unchanged`, the 27 known failures skipped.
+   - Library afterwards: 298 entries → 274 families, 227 FX, 47 instruments (hidden from effect lists), 50 duplicates,
+     reasons `crash 16, timeout 4, exception 1, no-entry-point 3, not-64bit 2, not-a-binary 1`.
+   - **Problems (27)** grouped: Misbehaved (21, each with Retry, plus Retry all), Can't load (6, no Retry):
+     `Old32Fx.dll` and the user's real `OTT.dll` read "32-bit plugin — XLETH is 64-bit only.", `NotAPlugin.dll`,
+     `iZVinyl.dll`, `iZVocalDoubler.dll` read "Not a VST2 binary: the file has no plugin entry point.", `codec.vst3`
+     reads "Not a Windows plugin binary …". Quarantined: none on this machine (the group is covered by the unit test).
+     `s7_manager_cant_load.png`.
+   - **Retry** on `Ample Guitar SC.dll` (crash): `[PluginUI] retry 1: removed 1`, then a 1-file restricted scan
+     (`1 of 1 · 1 new failure`); it crashed again and is listed again (P1 semantics: the old entry is removed, so
+     `attempts` restarts at 1).
+   - The browser footer read "27 plugins couldn't load"; clicking it opened the Manager scrolled to Problems
+     (`s7_browser_footer_failures.png`).
+8. **PASS. Grep.** `git grep` (excluding `docs/` and `ui/dist/`) for `buildEffectChainMenuItems`,
+   `buildEffectPickerGroups`, `buildGraphAddMenuItems`, `resolveEffectSelection`, `VstBrowser`, `ScanProgressBar`,
+   `getPluginListAsJSON`, `Audio_GetScannedPlugins`, `audio_getScannedPlugins`, `getScannedPlugins`,
+   `NO_SCANNED_PLUGINS_LABEL`, `VST_GROUP_LABEL`, `sortRackVstPlugins`, `formatVstPluginLabel`,
+   `filterEffectPickerGroups`, `countEffectPickerOptions`: **0 lines**. `VST3 Plugins`, `scan VST3`,
+   `VST3 plugin library`, `VST3 Search`, `VST3 search folder`, `Scanning VST3`: **0 lines**; what is left of "VST3
+   plugins" is six engine C++ comments about how VST3 plugins behave.
+9. **PASS. Themes.** Frequent with the three gold rows, captured on Light (`--theme-plugin-gold #84660B`, accent
+   `#006C71`), High contrast (`#F5C73D`, accent `#33CED6`) and Default (`#D3AD3C`). Gold reads as gold on each; the
+   accent is untouched. Screenshots `s9_theme_xleth-light.png`, `s9_theme_xleth-high-contrast.png`,
+   `s9_theme_xleth-default.png`.
+
+Also run:
+- **`build.bat all` → `[build.bat] all OK (bridge + engine + ui)`**, twice (after `71f337c`'s code and after the fixes).
+- `bridge/test_rpc_manifest.js`: **356/356** (357 before; one method removed). `generate-rpc-registries.js --check`: clean.
+- Full vitest: **5485 passed, 2 skipped, 1 failed** — the failure is `MangleSection.test.js`, pre-existing (CRLF, P4).
+- New / rewritten: PluginBrowser 18, PluginManager 5, engineStopNotice 2, GraphStatePreviewAddMenu 14, effectCatalog 3,
+  themes +5 (gold per theme), motion +1 (shine).
+- `eslint` on every touched UI file and `stylelint` on `src/**/*.module.css` + `src/ui-kit/**/*.css`: clean.
+
+### Deviations
+
+1. **Branch / worktree.** P5 is on `feat/plugin-library` in the `XLETH-vst2` worktree (P4 lives only there; the main
+   checkout carries another session's uncommitted export WIP).
+2. **Token names are `--theme-plugin-gold`, `--theme-plugin-gold-muted`, `--theme-plugin-gold-wash`**, not
+   `--plugin-gold*`: the theme schema rejects any token without the `--theme-` prefix (`themeSchema.ts`). Components
+   read the kit aliases `--ui-plugin-gold*` (`ui-kit/tokens.css`), the same pattern as every `--ui-*` colour.
+3. **The UI face is Barlow, not IBM Plex Sans.** The project's face is `--ui-font` (Barlow; DESIGN.md 4) and Plex Sans
+   is not bundled. Numerics, counts and format chips use Plex Mono (`--ui-font-mono`) as asked.
+4. **The 600 ms shine exceeds the motion budget** (DESIGN.md 27: Smooth ≤ 240 ms, Lively ≤ 400 ms). It is a named
+   channel `--mo-shine` (Flat 0, Smooth / Lively 600 ms) that the budget test exempts by name and checks on its own
+   (Flat 0, ≤ 600 ms, one iteration, hover only, the reduced-motion guard). The reduced-motion guard lives in
+   `motion.css` (the one sheet allowed to mention it), so the sweep stops under the OS setting even when the user
+   told the tier not to follow it.
+5. **Unsorted is listed last** among the categories, not in its alphabetical place (it is the leftovers, not a category).
+6. **FX Graph modulators are rail actions.** The four entry points use the same component and props; the FX Graph also
+   passes `actions` (Macro, Envelope, LFO, Sidechain input), drawn at the TOP of the rail (below eleven categories they
+   were under the fold) and never searched. A graph that can take modulators but no effect node keeps the kit menu
+   with the modulators only.
+7. **`vstStore` stays** as a read-only adapter (five components resolve node names / vendors from it); its RPC
+   fallbacks and browser state are gone. `audio_getFailedPlugins` stays in the engine and manifest.
+8. **`PanelFrame.claimFocus` changed** (outside the files the brief named, but required): its capture-phase mousedown
+   focused the panel `<section>` for a press inside a popover portaled from that panel, which took the keyboard from
+   the search field. It still claims the panel, but moves DOM focus only for a press inside the section's own DOM.
+   The popover root also stops pointer / mouse / key propagation up the React tree (a panel's own key handlers never
+   see Backspace typed in the field).
+9. **A keyboard close (Enter, Esc) skips the exit fade**; a mouse pick keeps the tier's exit (anti-daw-ui-slop 6.2:
+   nothing triggered from the keyboard animates).
+10. **Popover corner radius 4px** (DESIGN.md 5: popovers), rows 28px as the brief asks (DESIGN.md's list rows are 24).
+11. **The engine-death notice text** is "XLETH's engine stopped while loading <name> by <vendor>. Restart XLETH to keep
+    working; the plugin will be quarantined." — it adds what to do, since the engine does not respawn.
+12. **Smoke specifics:** folders were set through the RPC (the folder picker is the app's own modal, not driven);
+    EffectChainPanel and NodeEditor were mounted in the running app (no shipped mount point); "pro q" found Pro-Q 4
+    (installed), not Pro-Q 3.
+
+### Found, not fixed
+
+- **A plugin used once never reaches Frequent.** `rankFrecency` requires `score ≥ 1` and a single kept use decays below
+  1 as soon as time passes (Pro-Q 4: `score: 1` written, read back just under 1), so it shows in Recent only. P4
+  constants; a `≥ 1 − ε` or `uses ≥ 1` rule would fix it.
+- **No shipped mount point for `EffectChainPanel` or `NodeEditor`.** `EffectChainPanel`'s default export is only
+  rendered by tests (the app imports its helpers); `NodeEditor` is behind `NodeEditorWindow`, which renders "Legacy Node
+  Editor Disabled". Both were migrated as the brief asks; they are dead UI.
+- **"Convert chain to FX Graph" labels nodes with the raw legacy id** (`VST3-Pro-Q 4-a3607a0f-beb1ab47`), not the plugin
+  name; a node added through the browser is named `Pro-Q 4`. Pre-existing.
+- **`audio_getFailedPlugins` has no UI consumer left** (the library carries failures); a candidate for removal like
+  `audio_getScannedPlugins`.
+- **Video effects keep their own add menu** (`VideoDeviceChain`, kit `TrackContextMenu`); they are not plugins and were
+  out of scope. The legacy `.effect-chain-add-menu` rules in `app.css` remain for it.
+- **Duplicates cannot choose between two variants of the same format** (P4: `alloyaudio::alloysampler`, the FL Studio
+  VSTi wrappers); the format Select offers one choice per format.
+- **Unsorted is still large** on a full library (58 of 227 FX families; P4 listed candidate keywords).
+- **Not exercised live:** "Show in Explorer" (it would open an Explorer window), "Allow again" (no quarantined plugin
+  on this machine; unit-tested), and the run-time engine-death toast (unit-tested against the exact worker message;
+  reproducing it needs the P2 crash fixture build).
+- **The hint bar shows a row's `title`** (name — vendor and the full path) on hover; long paths are cut by the bar.
+- `npm run check:legacy-css` reports `app.css` 62 lines under its baseline in this worktree (unrelated; not updated).
+- `MangleSection.test.js` fails in this worktree (CRLF checkout; pre-existing).
+
+### Not done (out of scope by instruction)
+
+- No plugin thumbnails or screenshots; categories and vendors are never sorted by usage; nothing is auto-pinned.
+- No idle, looping or pulsing animation; the shine runs on hover only.
+- Gold is not an accent rotation; the star never uses gold.
+- No canvas UI was replaced with DOM.
+- No engine or C++ change beyond removing the dead `audio_getScannedPlugins` RPC (and one header comment).
+- No new npm dependency (the list windowing is ~20 lines of fixed-row arithmetic).
+- No IPC while typing, scrolling or dragging in the browser: it reads `pluginLibraryStore`.
+- Nothing merged or pushed.
