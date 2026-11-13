@@ -106,6 +106,9 @@ WorldStretchCache::getOrCompute(const WorldCacheKey& key,
 
     auto produced = std::make_shared<juce::AudioBuffer<float>>(
         dsp::processWORLD(source, params));
+    // Cancelled mid-render (shutdown): there is nothing to cache, and caching
+    // an empty buffer would serve silence for this key from now on.
+    if (dsp::worldWasAborted(*produced)) return nullptr;
     const size_t bytes = bufferBytes(*produced);
 
     std::lock_guard<std::mutex> lk(mu_);

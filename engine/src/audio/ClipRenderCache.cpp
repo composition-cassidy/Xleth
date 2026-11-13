@@ -128,7 +128,8 @@ SegmentRender renderSegment(const CacheKey&                  key,
                             const juce::AudioBuffer<float>&  srcCopy,
                             double                           sampleRate,
                             double                           bufferSampleRate,
-                            xleth::audio::WorldStretchCache* worldCache)
+                            xleth::audio::WorldStretchCache* worldCache,
+                            const std::function<bool()>&     shouldAbort)
 {
     SegmentRender out;
 
@@ -268,6 +269,7 @@ SegmentRender renderSegment(const CacheKey&                  key,
         p.pitchShiftSemitones = eff.pitchSemis + eff.pitchCents / 100.0;
         p.stretchRatio        = key.stretchRatio;
         p.formantPreserve     = eff.formantPreserve;
+        p.shouldAbort         = shouldAbort;   // WORLD is seconds per clip: let shutdown join it
 
         std::shared_ptr<const juce::AudioBuffer<float>> full;
         if (worldCache) {
@@ -279,9 +281,11 @@ SegmentRender renderSegment(const CacheKey&                  key,
             wk.numChannels  = ext.getNumChannels();
             full = worldCache->getOrCompute(wk, ext, p);
         } else {
-            full = std::make_shared<juce::AudioBuffer<float>>(xleth::dsp::processWORLD(ext, p));
+            auto rendered = xleth::dsp::processWORLD(ext, p);
+            if (!xleth::dsp::worldWasAborted(rendered))
+                full = std::make_shared<juce::AudioBuffer<float>>(std::move(rendered));
         }
-        if (!full) return out;
+        if (!full) return out;   // cancelled (or nothing produced)
 
         // processWORLD's time map is exact (output n = input n / ratio), so
         // the clip starts at ctx * ratio in the output.
@@ -465,12 +469,15 @@ public:
         outBuf->clear();
 
         const SegmentRender wet = renderSegment(key, eff, srcCopy_, sampleRate_,
-                                                bufferSampleRate_, owner_->worldCache());
+                                                bufferSampleRate_, owner_->worldCache(),
+                                                shouldAbort_);
+        if (shouldExit()) return abandon();
 
         if (!key.hasFx()) {
             copySegment(wet, 0, *outBuf, durSamp);
         } else {
             alignAndCopy(key, wet, *outBuf);
+            if (shouldExit()) return abandon();
         }
 
         entry_->buffer = std::move(outBuf);
@@ -502,6 +509,25 @@ public:
     }
 
 private:
+    // The pool asked this job to stop (only ClipRenderCache::shutdown does).
+    // Leave the entry un-ready and unpublished — a half-rendered or empty
+    // buffer must never reach a clip — and clear the WORLD spinner bookkeeping.
+    JobStatus abandon()
+    {
+        {
+            std::lock_guard<std::mutex> lk(owner_->cacheMutex_);
+            owner_->worldActiveEntries_.erase(entry_.get());
+        }
+#ifdef XLETH_DEBUG
+        fprintf(stderr, "[ClipCache] cancelled: clip=%d (pool shutting down)\n", clipId_);
+        fflush(stderr);
+#endif
+        return JobStatus::jobHasFinished;
+    }
+
+    // Handed to WORLD so it can stop at its next stage boundary.
+    const std::function<bool()> shouldAbort_ = [this] { return shouldExit(); };
+
     // ── Dry/wet alignment (fx renders only) ─────────────────────────────────
     // The wet is blended against the clip's ORIGINAL render (or its raw PCM,
     // which is what the original render is for an identity clip). Measure the
@@ -537,7 +563,8 @@ private:
         }
         if (!dry.processed)
             dry = renderSegment(dryKey, resolveEffectiveRender(dryKey), srcCopy_,
-                                sampleRate_, bufferSampleRate_, owner_->worldCache());
+                                sampleRate_, bufferSampleRate_, owner_->worldCache(),
+                                shouldAbort_);
 
         const int64_t dryLen = std::min(dry.valid, durSamp);
         const int64_t wetLen = wet.valid;
@@ -629,7 +656,16 @@ int64_t ClipRenderCache::nowMs() noexcept {
 
 void ClipRenderCache::shutdown() {
     if (threadPool_) {
-        threadPool_->removeAllJobs(true, 5000);
+        // Interrupt, then JOIN — never let the pool force-kill a worker.
+        // ~ThreadPool gives running jobs 5 s and then TerminateThread()s them,
+        // which can leave the process heap lock held mid-allocation. Every
+        // WORLD render polls shouldExit() at each stage boundary and every
+        // other renderer is short and finite, so this wait always ends (within
+        // one WORLD stage); the loop only logs while it is long. By the time
+        // the pool is destroyed it has no jobs and its threads exit cleanly.
+        while (!threadPool_->removeAllJobs(true, kShutdownJoinLogIntervalMs))
+            fprintf(stderr, "[ClipCache] shutdown: still waiting for a render job to stop"
+                    " (%d ms)\n", kShutdownJoinLogIntervalMs);
         threadPool_.reset();
     }
     for (int i = 0; i < kMaxClipId; ++i) {

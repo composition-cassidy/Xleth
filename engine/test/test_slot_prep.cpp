@@ -593,6 +593,55 @@ static void testExitLoopOnRelease()
 
 // ─── main ────────────────────────────────────────────────────────────────────
 
+// ─── 6. Destroying the cache mid-WORLD-bake joins, writes nothing ───────────
+// A WORLD bake (PREP algorithm 5) runs for seconds. ~SlotBakeCache used to give
+// it 5 s, after which JUCE force-kills the worker mid-allocation. The bake now
+// polls the job's shouldExit() at every WORLD stage boundary: the destructor
+// returns promptly, and the cancelled bake leaves no disk entry behind (an
+// empty entry would make every later load of the slot play silence).
+
+static void testWorldBakeCancelsOnDestroy()
+{
+    std::cout << "[6] WORLD bake: cache destruction cancels and joins, no disk entry\n";
+
+    ScopedTempDir tmp("world_cancel");
+    const auto src = makeSine(kEngineSR, 196.0, static_cast<int>(kEngineSR * 6.0));
+    const BakeKey key = keyFor(src, /*WORLD*/ 5, 1.0f, 700.0f);
+
+    // Reference: how long the whole bake takes, uncancelled (memory-only cache).
+    double fullMs = 0.0;
+    {
+        SlotBakeCache ref;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        auto b = ref.getOrCompute(key, src);
+        fullMs = juce::Time::getMillisecondCounterHiRes() - t0;
+        CHECK(b != nullptr && b->getNumSamples() > 0, "reference WORLD bake completes");
+    }
+
+    auto cache = std::make_unique<SlotBakeCache>();
+    cache->setCacheDir(tmp.path());
+    const std::string entryPath = cache->filePathForKey(key);
+    CHECK(cache->submit(key, src), "WORLD bake should queue");
+    juce::Thread::sleep(300);                      // let the worker get into Harvest
+    CHECK(cache->isPending(key), "WORLD bake still running when the cache is destroyed");
+
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    cache.reset();
+    const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+    std::cout << "    full bake " << fullMs << " ms; destroy 300 ms in took " << ms << " ms\n";
+    CHECK(ms < fullMs * 0.6, "destroy cancels the bake instead of waiting it out");
+    CHECK(!juce::File(juce::String(entryPath)).existsAsFile(),
+          "a cancelled bake writes no disk entry");
+
+    // The same key bakes normally in a fresh cache: nothing was poisoned.
+    SlotBakeCache fresh;
+    fresh.setCacheDir(tmp.path());
+    const auto shortSrc = makeSine(kEngineSR, 196.0, static_cast<int>(kEngineSR * 0.5));
+    const BakeKey shortKey = keyFor(shortSrc, 5, 1.0f, 700.0f);
+    auto baked = fresh.getOrCompute(shortKey, shortSrc);
+    CHECK(baked != nullptr && baked->getNumSamples() > 0, "WORLD bake still works after a cancel");
+}
+
 int main()
 {
     std::cout << "=== test_slot_prep ===\n";
@@ -602,6 +651,7 @@ int main()
     testDiskCacheAndRebuildOnMissingFile();
     testLoopModeBoundaries();
     testExitLoopOnRelease();
+    testWorldBakeCancelsOnDestroy();
 
     std::cout << "\n";
     if (g_failed == 0) {

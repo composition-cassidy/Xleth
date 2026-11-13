@@ -81,7 +81,9 @@ public:
 
     JobStatus runJob() override {
         juce::ScopedNoDenormals noDenormals;
-        owner_->getOrCompute(key_, source_);
+        // A cancelled bake (destructor) caches nothing; finishJob still clears
+        // the pending mark so nothing waits on it.
+        owner_->getOrCompute(key_, source_, [this] { return shouldExit(); });
         owner_->finishJob(key_);
         return JobStatus::jobHasFinished;
     }
@@ -100,7 +102,15 @@ SlotBakeCache::SlotBakeCache(size_t maxBytes)
 {}
 
 SlotBakeCache::~SlotBakeCache() {
-    if (pool_) pool_->removeAllJobs(true, 5000);
+    if (!pool_) return;
+    // Interrupt, then JOIN before any member goes away — never let the pool
+    // force-kill a worker (see ClipRenderCache::shutdown). WORLD bakes poll
+    // shouldExit() at every stage boundary and the other algorithms are short,
+    // so this always ends within one WORLD stage; the loop only logs.
+    while (!pool_->removeAllJobs(true, kShutdownJoinLogIntervalMs))
+        fprintf(stderr, "[SlotBake] shutdown: still waiting for a bake to stop (%d ms)\n",
+                kShutdownJoinLogIntervalMs);
+    pool_.reset();
 }
 
 // ─── Cache dir ───────────────────────────────────────────────────────────────
@@ -349,7 +359,8 @@ bool SlotBakeCache::writeEntry(const BakeKey& key,
 // same five renderers with the same parameter conventions.
 
 juce::AudioBuffer<float>
-SlotBakeCache::runAlgorithm(const BakeKey& key, const juce::AudioBuffer<float>& source) {
+SlotBakeCache::runAlgorithm(const BakeKey& key, const juce::AudioBuffer<float>& source,
+                            const std::function<bool()>& shouldAbort) {
     const double sr      = static_cast<double>(key.sampleRateHz);
     const double ratio   = static_cast<double>(key.stretchMilli) / 1000.0;
     const double semis   = static_cast<double>(key.shiftCents) / 100.0;
@@ -382,6 +393,7 @@ SlotBakeCache::runAlgorithm(const BakeKey& key, const juce::AudioBuffer<float>& 
             p.sampleRate          = sr;
             p.pitchShiftSemitones = semis;
             p.stretchRatio        = ratio;
+            p.shouldAbort         = shouldAbort;   // the only multi-second algorithm
             return dsp::processWORLD(source, p);
         }
         case StretchMethod::Rubber:
@@ -402,7 +414,8 @@ SlotBakeCache::runAlgorithm(const BakeKey& key, const juce::AudioBuffer<float>& 
 // ─── getOrCompute ────────────────────────────────────────────────────────────
 
 std::shared_ptr<const juce::AudioBuffer<float>>
-SlotBakeCache::getOrCompute(const BakeKey& key, const juce::AudioBuffer<float>& source) {
+SlotBakeCache::getOrCompute(const BakeKey& key, const juce::AudioBuffer<float>& source,
+                            const std::function<bool()>& shouldAbort) {
     if (auto hit = lookup(key)) {
 #ifdef XLETH_DEBUG
         fprintf(stderr, "[SlotBake] MEM HIT  key=%016llx\n",
@@ -436,7 +449,19 @@ SlotBakeCache::getOrCompute(const BakeKey& key, const juce::AudioBuffer<float>& 
     fflush(stderr);
 #endif
 
-    auto produced = std::make_shared<juce::AudioBuffer<float>>(runAlgorithm(key, source));
+    auto produced = std::make_shared<juce::AudioBuffer<float>>(
+        runAlgorithm(key, source, shouldAbort));
+    // A WORLD bake cancelled mid-way (shutdown) comes back empty. Caching or
+    // writing it would make every later load of this slot play silence.
+    if (key.algorithm == static_cast<int32_t>(StretchMethod::WORLD)
+        && dsp::worldWasAborted(*produced)) {
+#ifdef XLETH_DEBUG
+        fprintf(stderr, "[SlotBake] cancelled key=%016llx (pool shutting down)\n",
+                (unsigned long long)key.digest());
+        fflush(stderr);
+#endif
+        return nullptr;
+    }
     writeEntry(key, *produced);
 
     BufferPtr shared = produced;

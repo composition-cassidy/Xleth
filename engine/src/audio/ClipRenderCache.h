@@ -191,6 +191,9 @@ public:
     static constexpr size_t  kDefaultMaxBytes  = 512ull * 1024ull * 1024ull;
     static constexpr int64_t kDefaultHotWindowMs = 2000;
     static constexpr int     kMissRingCapacity = 4096;   // power of two
+    // shutdown() joins interrupted jobs without ever force-killing them; this
+    // is only how often it logs while a long WORLD stage finishes.
+    static constexpr int     kShutdownJoinLogIntervalMs = 10000;
 
     ClipRenderCache();
     ~ClipRenderCache();

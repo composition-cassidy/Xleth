@@ -61,6 +61,7 @@ public:
     // Worker-thread call. On hit returns the cached buffer; on miss runs
     // processWORLD on the calling thread, inserts, evicts LRU as needed,
     // returns the freshly produced buffer. Never call from the audio thread.
+    // Returns nullptr (and caches nothing) when params.shouldAbort cancelled it.
     std::shared_ptr<const juce::AudioBuffer<float>>
     getOrCompute(const WorldCacheKey& key,
                  const juce::AudioBuffer<float>& source,

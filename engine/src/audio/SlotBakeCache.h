@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -74,6 +75,9 @@ class SlotBakeCache {
 public:
     static constexpr size_t kDefaultMaxBytes = 256ull * 1024ull * 1024ull;
     static constexpr int    kThreads         = 2;
+    // The destructor joins interrupted bakes without ever force-killing them;
+    // this is only how often it logs while a long WORLD stage finishes.
+    static constexpr int    kShutdownJoinLogIntervalMs = 10000;
 
     explicit SlotBakeCache(size_t maxBytes = kDefaultMaxBytes);
     ~SlotBakeCache();
@@ -111,8 +115,13 @@ public:
     // Memory hit → return it. Disk hit → load, insert, return. Otherwise run
     // the algorithm, insert, write the disk entry, return. Never call from the
     // audio thread.
+    //
+    // shouldAbort (optional) lets a WORLD bake stop at its next stage boundary;
+    // a cancelled bake returns nullptr and caches/writes nothing. The pool job
+    // passes its shouldExit() so the destructor can join instead of kill.
     std::shared_ptr<const juce::AudioBuffer<float>>
-    getOrCompute(const BakeKey& key, const juce::AudioBuffer<float>& source);
+    getOrCompute(const BakeKey& key, const juce::AudioBuffer<float>& source,
+                 const std::function<bool()>& shouldAbort = {});
 
     // ── Keying ───────────────────────────────────────────────────────────────
     // xxh3_64 over every channel's raw float bytes plus the buffer shape. The
@@ -164,7 +173,8 @@ private:
 
     // Pure dispatch onto the five timeline stretch algorithms. Worker thread.
     static juce::AudioBuffer<float> runAlgorithm(const BakeKey& key,
-                                                 const juce::AudioBuffer<float>& source);
+                                                 const juce::AudioBuffer<float>& source,
+                                                 const std::function<bool()>& shouldAbort);
 
     mutable std::mutex                                  mu_;
     std::list<BakeKey>                                  lruOrder_;   // front = MRU

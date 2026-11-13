@@ -14,8 +14,11 @@
 #include <juce_dsp/juce_dsp.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <atomic>
 #include <cmath>
+#include <cstring>
 #include <iostream>
+#include <thread>
 #include <vector>
 
 static int g_passed = 0;
@@ -120,6 +123,120 @@ static void testProcessorStretchOnly()
     std::cout << "  output RMS = " << rms << " (input RMS ≈ "
               << bufferRMS(in) << ")\n";
     CHECK(rms > 0.005f, "stretched output is not silent (RMS > -46 dB)");
+}
+
+// ─── Cooperative cancel (shouldAbort) ────────────────────────────────────────
+// WORLD is the one renderer slow enough (seconds per clip) to still be running
+// when the app quits, and its stages are monolithic library calls. The engine
+// stops it by polling shouldAbort at every stage boundary; a pool shutdown can
+// then join the worker instead of force-killing it.
+
+static bool buffersIdentical(const juce::AudioBuffer<float>& a,
+                             const juce::AudioBuffer<float>& b)
+{
+    if (a.getNumChannels() != b.getNumChannels() || a.getNumSamples() != b.getNumSamples())
+        return false;
+    for (int ch = 0; ch < a.getNumChannels(); ++ch)
+        if (std::memcmp(a.getReadPointer(ch), b.getReadPointer(ch),
+                        sizeof(float) * static_cast<size_t>(a.getNumSamples())) != 0)
+            return false;
+    return true;
+}
+
+static void testAbortCallback()
+{
+    std::cout << "[test] processWORLD: shouldAbort cancels at a stage boundary, never alters output\n";
+
+    // 1. A callback that never fires must not change a single sample.
+    {
+        auto in = makeVoiceLike(220.0, 0.5, kSR);
+        xleth::dsp::WORLDParams p;
+        p.sampleRate          = kSR;
+        p.pitchShiftSemitones = 3.0;
+        p.stretchRatio        = 1.25;
+        const auto plain = xleth::dsp::processWORLD(in, p);
+        int polls = 0;
+        p.shouldAbort = [&polls] { ++polls; return false; };
+        const auto polled = xleth::dsp::processWORLD(in, p);
+        CHECK(buffersIdentical(plain, polled), "a never-firing shouldAbort leaves output bit-identical");
+        CHECK(polls >= 4, "shouldAbort is polled at every stage boundary");
+        CHECK(!xleth::dsp::worldWasAborted(polled), "a finished render is never reported as aborted");
+    }
+
+    // 2. Already cancelled: returns empty without doing the analysis.
+    {
+        auto in = makeVoiceLike(220.0, 4.0, kSR);
+        xleth::dsp::WORLDParams p;
+        p.sampleRate          = kSR;
+        p.pitchShiftSemitones = 2.0;
+        p.shouldAbort = [] { return true; };
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto out = xleth::dsp::processWORLD(in, p);
+        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        CHECK(xleth::dsp::worldWasAborted(out), "pre-cancelled render returns an empty buffer");
+        CHECK(ms < 50.0, "pre-cancelled render returns immediately");
+    }
+
+    // 3. Cancelled from another thread mid-render: stops long before a full
+    //    render of the same input would finish.
+    {
+        auto in = makeVoiceLike(196.0, 12.0, kSR);
+        xleth::dsp::WORLDParams p;
+        p.sampleRate          = kSR;
+        p.pitchShiftSemitones = 4.0;
+
+        const auto tFull0 = juce::Time::getMillisecondCounterHiRes();
+        const auto full = xleth::dsp::processWORLD(in, p);
+        const double fullMs = juce::Time::getMillisecondCounterHiRes() - tFull0;
+        CHECK(!xleth::dsp::worldWasAborted(full), "uncancelled 12 s render completes");
+
+        std::atomic<bool> cancel{false};
+        p.shouldAbort = [&cancel] { return cancel.load(); };
+        const double cancelAtMs = 50.0;
+        std::thread canceller([&cancel, cancelAtMs] {
+            juce::Thread::sleep(static_cast<int>(cancelAtMs));
+            cancel.store(true);
+        });
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto out = xleth::dsp::processWORLD(in, p);
+        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        canceller.join();
+
+        std::cout << "    full render " << fullMs << " ms; cancelled after "
+                  << cancelAtMs << " ms, returned at " << ms << " ms\n";
+        CHECK(xleth::dsp::worldWasAborted(out), "render cancelled mid-way returns empty");
+        CHECK(ms < fullMs * 0.6, "cancelled render returns well before a full render would");
+    }
+}
+
+static void testCacheAbortCachesNothing()
+{
+    std::cout << "[test] WorldStretchCache: a cancelled compute caches nothing\n";
+
+    xleth::audio::WorldStretchCache cache;
+    auto in = makeVoiceLike(220.0, 0.5, kSR);
+
+    xleth::dsp::WORLDParams p;
+    p.sampleRate          = kSR;
+    p.pitchShiftSemitones = 5.0;
+
+    xleth::audio::WorldCacheKey k;
+    k.sourceHash   = xleth::audio::WorldStretchCache::hashPCM(in);
+    k.pitchMilliSt = 5000;
+    k.ratioMicro   = 1000;
+    k.sampleRateHz = static_cast<int32_t>(std::lround(kSR));
+    k.numChannels  = in.getNumChannels();
+
+    p.shouldAbort = [] { return true; };
+    auto cancelled = cache.getOrCompute(k, in, p);
+    CHECK(cancelled == nullptr, "cancelled compute returns nullptr");
+    CHECK(cache.entryCount() == 0, "cancelled compute leaves no entry");
+
+    p.shouldAbort = nullptr;
+    auto real = cache.getOrCompute(k, in, p);
+    CHECK(real != nullptr && real->getNumSamples() > 0,
+          "the same key computes normally afterwards (no poisoned empty entry)");
+    CHECK(cache.entryCount() == 1, "the real render is cached");
 }
 
 static void testCacheHit()
@@ -362,15 +479,67 @@ static void testTrimmedClipMatchesUntrimmed()
     cache.shutdown();
 }
 
+// ClipRenderCache::shutdown() with a WORLD clip render mid-flight: the job sees
+// shouldExit() at the next WORLD stage and stops, so shutdown joins it quickly
+// instead of waiting the render out (or, before, force-killing it at ~10 s).
+static void testClipCacheShutdownCancelsWorld()
+{
+    std::cout << "[test] ClipRenderCache::shutdown cancels an in-flight WORLD render\n";
+
+    auto src = makeVoiceLike(196.0, 12.0, kSR);
+    const int64_t dur = src.getNumSamples();
+
+    // Reference: the full render of this clip, uncancelled.
+    double fullMs = 0.0;
+    {
+        auto ref = std::make_unique<ClipRenderCache>();
+        xleth::audio::WorldStretchCache world;
+        ref->setWorldCache(&world);
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        auto b = renderWorldClip(*ref, 7000, src, 0, dur, 1.0, 3);
+        fullMs = juce::Time::getMillisecondCounterHiRes() - t0;
+        CHECK(b != nullptr, "reference WORLD clip render completes");
+        ref->shutdown();
+    }
+
+    auto cache = std::make_unique<ClipRenderCache>();
+    xleth::audio::WorldStretchCache world;
+    cache->setWorldCache(&world);
+
+    CacheKey k;
+    k.regionId            = 1;
+    k.durationSamples     = dur;
+    k.sourceLengthSamples = src.getNumSamples();
+    k.pitchOffsetSemis    = 3;
+    k.stretchMethod       = static_cast<int>(StretchMethod::WORLD);
+    cache->submitJob(7001, k, src, kSR, kSR);
+
+    const auto deadline = juce::Time::getMillisecondCounter() + 10000;
+    while (cache->getWorldActiveJobIds().empty() && juce::Time::getMillisecondCounter() < deadline)
+        juce::Thread::sleep(1);
+    CHECK(!cache->getWorldActiveJobIds().empty(), "WORLD job running before shutdown");
+    juce::Thread::sleep(100);
+
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    cache->shutdown();
+    const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+    std::cout << "    full render " << fullMs << " ms; shutdown 100 ms in took " << ms << " ms\n";
+    CHECK(ms < fullMs * 0.6, "shutdown cancels the render instead of waiting it out");
+    CHECK(world.entryCount() == 0, "the cancelled render left nothing in the WORLD cache");
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
 
     testProcessorPitchShift();
     testProcessorStretchOnly();
+    testAbortCallback();
+    testCacheAbortCachesNothing();
     testCacheHit();
     testCacheKeyVariants();
     testTrimmedClipMatchesUntrimmed();
+    testClipCacheShutdownCancelsWorld();
 
     std::cout << "\n" << g_passed << " passed, " << g_failed << " failed.\n";
     if (g_failed == 0) {

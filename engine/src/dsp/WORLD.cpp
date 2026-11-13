@@ -94,18 +94,26 @@ static void resampleAxis2D(const Matrix2D& in, Matrix2D& out, double step)
     }
 }
 
-// Per-channel WORLD pipeline. Returns float vector of length outLen.
-static std::vector<float> processChannel(const float* inFloat,
-                                         int inSamples,
-                                         double sampleRate,
-                                         double pitchShiftSemis,
-                                         double stretchRatio)
+// Per-channel WORLD pipeline. Fills `out` (length outLen) and returns true, or
+// returns false as soon as shouldAbort() fires at a stage boundary.
+static bool processChannel(const float* inFloat,
+                           int inSamples,
+                           double sampleRate,
+                           double pitchShiftSemis,
+                           double stretchRatio,
+                           const std::function<bool()>& shouldAbort,
+                           std::vector<float>& out)
 {
+    const auto aborted = [&shouldAbort] { return shouldAbort && shouldAbort(); };
+
     const int outLen = std::max(1, static_cast<int>(
         std::llround(static_cast<double>(inSamples) * stretchRatio)));
 
-    if (inSamples <= 0)
-        return std::vector<float>(static_cast<size_t>(outLen), 0.0f);
+    if (inSamples <= 0) {
+        out.assign(static_cast<size_t>(outLen), 0.0f);
+        return true;
+    }
+    if (aborted()) return false;
 
     const int fs = static_cast<int>(std::lround(sampleRate));
 
@@ -125,6 +133,7 @@ static std::vector<float> processChannel(const float* inFloat,
 
     if (f0Len > 0)
         Harvest(x.data(), inSamples, fs, &hOpt, tempPos.data(), f0.data());
+    if (aborted()) return false;
 
     // ── CheapTrick ───────────────────────────────────────────────────────────
     CheapTrickOption ctOpt;
@@ -138,6 +147,7 @@ static std::vector<float> processChannel(const float* inFloat,
         CheapTrick(x.data(), inSamples, fs, tempPos.data(), f0.data(),
                    f0Len, &ctOpt, sp.data());
     }
+    if (aborted()) return false;
 
     // ── D4C ──────────────────────────────────────────────────────────────────
     D4COption d4cOpt;
@@ -147,6 +157,7 @@ static std::vector<float> processChannel(const float* inFloat,
         D4C(x.data(), inSamples, fs, tempPos.data(), f0.data(),
             f0Len, fftSize, &d4cOpt, ap.data());
     }
+    if (aborted()) return false;
 
     // ── Pitch shift: multiply f0 by 2^(semis/12) ────────────────────────────
     if (std::abs(pitchShiftSemis) > 1e-6) {
@@ -196,9 +207,9 @@ static std::vector<float> processChannel(const float* inFloat,
     }
 
     // double → float
-    std::vector<float> out(static_cast<size_t>(outLen));
+    out.resize(static_cast<size_t>(outLen));
     for (int i = 0; i < outLen; ++i) out[i] = static_cast<float>(y[i]);
-    return out;
+    return true;
 }
 
 } // namespace
@@ -226,8 +237,15 @@ juce::AudioBuffer<float> processWORLD(const juce::AudioBuffer<float>& input,
 
     for (int ch = 0; ch < numCh; ++ch) {
         const float* src = input.getReadPointer(std::min(ch, input.getNumChannels() - 1));
-        std::vector<float> y = processChannel(src, inSamp, params.sampleRate,
-                                              params.pitchShiftSemitones, ratio);
+        std::vector<float> y;
+        if (!processChannel(src, inSamp, params.sampleRate,
+                            params.pitchShiftSemitones, ratio, params.shouldAbort, y)) {
+#ifdef XLETH_DEBUG
+            fprintf(stderr, "[WORLD] aborted (ch=%d of %d)\n", ch, numCh);
+            fflush(stderr);
+#endif
+            return {};   // empty = aborted; see worldWasAborted()
+        }
         const int n = std::min(outSamp, static_cast<int>(y.size()));
         std::memcpy(out.getWritePointer(ch), y.data(),
                     sizeof(float) * static_cast<size_t>(n));
