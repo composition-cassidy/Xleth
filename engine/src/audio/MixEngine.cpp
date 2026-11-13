@@ -2136,6 +2136,14 @@ bool MixEngine::publishCompletedSlotBakes()
         it = pendingSlotBakes_.erase(it);
         changed = true;
     }
+    if (changed) slotBakesChangedSinceConsume_ = true;
+    return changed;
+}
+
+bool MixEngine::consumeSlotBakeChange()
+{
+    const bool changed = slotBakesChangedSinceConsume_;
+    slotBakesChangedSinceConsume_ = false;
     return changed;
 }
 

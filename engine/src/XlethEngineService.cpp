@@ -1303,15 +1303,31 @@ JsonApi::Value Cache_GetWorldActiveJobIds(const JsonApi::CallbackInfo& info)
 
 // ── Per-slot PREP bake indicator ─────────────────────────────────────────────
 
+// Main-thread pump for the bake pipeline: publish every completed PREP bake into
+// the live samplers. Called from getTransportState (the always-on 4 Hz UI poll)
+// and from timeline_getSlotBakeStatus (the editor's poll). Before the transport
+// poll pumped it, only the editor did, so with the editor closed a bake that
+// landed after Play()'s rebuild played RAW until the next Play. Cheap when idle:
+// drainSlotBakes() returns on an empty pending map or an unchanged epoch.
+//
+// Skipped while an export owns the MixEngine: the export settled every bake
+// before it started, and swapping a buffer in mid-render would make the output
+// depend on when a late bake happened to finish. The post-export restore
+// rebuilds the samplers, which picks up anything that landed meanwhile.
+static void pumpSlotBakes()
+{
+    if (!audioEngine) return;
+    if (g_exportRunning.load() || g_audioSuspendedForExport.load()) return;
+    audioEngine->getMixEngine().drainSlotBakes();
+}
+
 // timeline_getSlotBakeStatus(regionId?: number)
 //   → { pending: [{regionId, slotIndex}], changed: boolean }
 //
-// Doubles as the MAIN-THREAD PUMP for the bake pipeline: it drains completed
-// bakes into the live samplers before reporting. That is deliberate — it is the
-// one place guaranteed to run on the main thread while a bake is outstanding,
-// since the editor polls it exactly while its loading indicator is up. `changed`
-// tells the caller a buffer was just swapped in, so it can refetch the waveform
-// and the (now baked-length) sample bounds.
+// Pumps the bake pipeline (pumpSlotBakes) and reports. `changed` means a baked
+// buffer was swapped in since the previous status call — by this pump or by the
+// transport poll's — so the caller can refetch the waveform and the (now
+// baked-length) sample bounds.
 //
 // Omit regionId to report every pending bake; pass one to filter.
 JsonApi::Value Timeline_GetSlotBakeStatus(const JsonApi::CallbackInfo& info)
@@ -1328,7 +1344,9 @@ JsonApi::Value Timeline_GetSlotBakeStatus(const JsonApi::CallbackInfo& info)
                            ? info[0].As<JsonApi::Number>().Int32Value() : -1;
 
     auto& mix = audioEngine->getMixEngine();
-    const bool changed = mix.drainSlotBakes();
+    pumpSlotBakes();
+    // Sticky: the transport poll may have done the publishing since our last call.
+    const bool changed = mix.consumeSlotBakeChange();
 
     const auto jobs = mix.getPendingSlotBakes();
     JsonApi::Array arr = JsonApi::Array::New(env);
@@ -6276,6 +6294,10 @@ JsonApi::Value GetTransportState(const JsonApi::CallbackInfo& info)
     // poll and runs on the RPC (message) thread, which is exactly the thread
     // checkDeviceHealth() requires. On a healthy device this is two atomic loads.
     audioEngine->checkDeviceHealth();
+
+    // Same reasoning for the PREP bake pump: publish bakes that finished since
+    // the last Play()/rebuild, whether or not the sampler editor is open.
+    pumpSlotBakes();
 
     Transport& t = audioEngine->getTransport();
     const double sampleRate = t.getSampleRate();

@@ -200,6 +200,12 @@ public:
     // whether anything had rebuilt the samplers since the load.
     int settleSlotBakes(int timeoutMs);
 
+    // True when any drain/settle published a bake since the previous call, then
+    // clears. The drain is pumped from more than one place (the transport poll
+    // AND the editor's status poll), so whichever pump happens to publish, the
+    // editor still learns a buffer changed and refetches its waveform.
+    bool consumeSlotBakeChange();
+
     // {regionId, slotIndex} pairs with a bake still in flight. Drives the
     // editor's loading indicator.
     struct SlotBakeJobInfo { int regionId; int slotIndex; };
@@ -2114,6 +2120,9 @@ private:
     // Shared tail of drainSlotBakes() / settleSlotBakes(): publish every pending
     // bake whose buffer is now resident. True when at least one slot changed.
     bool publishCompletedSlotBakes();
+
+    // Sticky "a bake was published" bit behind consumeSlotBakeChange().
+    bool slotBakesChangedSinceConsume_ = false;
 
     // The bake each slot is currently PLAYING, same flat key. A strong
     // reference, deliberately: the cache's LRU may evict an entry at any time,

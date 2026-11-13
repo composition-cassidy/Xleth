@@ -1216,6 +1216,17 @@ static void testSettleSlotBakesMatchesRebuiltSamplers()
         }
     CHECK(diffEnergy > 1.0, "raw and baked PREP renders must differ (test is not vacuous)");
 
+    // Live pump (the transport poll calls drainSlotBakes): the drain publishes,
+    // and the change bit stays set for the editor's status poll to consume
+    // even though a different pump did the publishing — exactly once.
+    CHECK(!undrained->consumeSlotBakeChange(), "no change reported before any drain");
+    CHECK(undrained->drainSlotBakes(), "drain should publish the finished bake");
+    CHECK(undrained->getPreparedSlotBuffer(regionId, 0).buffer != nullptr,
+          "drained PREP slot should play its bake");
+    CHECK(undrained->consumeSlotBakeChange(), "change bit should survive until consumed");
+    CHECK(!undrained->consumeSlotBakeChange(), "change bit is consumed once");
+    CHECK(!undrained->drainSlotBakes(), "idle drain is a no-op");
+
     // The fix: settling right after load yields the rebuilt state exactly.
     auto settled = std::make_unique<MixEngine>();
     setUp(*settled);
