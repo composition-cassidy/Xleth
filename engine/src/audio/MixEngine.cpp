@@ -2107,6 +2107,23 @@ bool MixEngine::drainSlotBakes()
     if (epoch == lastBakeEpoch_) return false;
     lastBakeEpoch_ = epoch;
 
+    return publishCompletedSlotBakes();
+}
+
+int MixEngine::settleSlotBakes(int timeoutMs)
+{
+    if (!slotBakeCache_ || pendingSlotBakes_.empty()) return 0;
+
+    slotBakeCache_->waitForPendingJobs(timeoutMs);
+    // Publish regardless of the epoch gate: this is a one-off settle point,
+    // not a poll, and must not depend on what an earlier drain recorded.
+    lastBakeEpoch_ = slotBakeCache_->completionEpoch();
+    publishCompletedSlotBakes();
+    return static_cast<int>(pendingSlotBakes_.size());
+}
+
+bool MixEngine::publishCompletedSlotBakes()
+{
     bool changed = false;
     for (auto it = pendingSlotBakes_.begin(); it != pendingSlotBakes_.end(); ) {
         const int regionId  = it->first / MAX_SAMPLE_SLOTS;

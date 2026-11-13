@@ -188,6 +188,18 @@ public:
     // safe to call at any rate: it early-outs on an unchanged completion epoch.
     bool drainSlotBakes();
 
+    // Blocking variant for offline renders: wait (up to timeoutMs) for every
+    // queued bake to finish, then publish them all. Returns how many slots are
+    // STILL pending afterwards (0 = every PREP slot now plays its bake).
+    //
+    // An export must call this before rendering. drainSlotBakes() is otherwise
+    // only pumped by the sampler editor's status poll, so after a project load
+    // every PREP slot keeps playing RAW audio until the editor opens or some
+    // edit / Play() rebuilds the samplers (a rebuild finds the bake resident and
+    // loads it directly). Without this, an export's pattern audio depended on
+    // whether anything had rebuilt the samplers since the load.
+    int settleSlotBakes(int timeoutMs);
+
     // {regionId, slotIndex} pairs with a bake still in flight. Drives the
     // editor's loading indicator.
     struct SlotBakeJobInfo { int regionId; int slotIndex; };
@@ -2098,6 +2110,10 @@ private:
     // Completion epoch observed at the last drain. A drain whose epoch is
     // unchanged has nothing to publish and returns immediately.
     uint64_t lastBakeEpoch_ = 0;
+
+    // Shared tail of drainSlotBakes() / settleSlotBakes(): publish every pending
+    // bake whose buffer is now resident. True when at least one slot changed.
+    bool publishCompletedSlotBakes();
 
     // The bake each slot is currently PLAYING, same flat key. A strong
     // reference, deliberately: the cache's LRU may evict an entry at any time,

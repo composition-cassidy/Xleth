@@ -1259,6 +1259,23 @@ static int waitForClipCachesReady(int timeoutMs)
     return static_cast<int>(notReady);
 }
 
+// Sampler PREP bakes are the pattern-track counterpart of the clip render cache
+// above: buildSamplerForRegion loads a PREP slot with its RAW audio and queues
+// the bake, and only MixEngine::drainSlotBakes() swaps the bake in. That drain
+// is pumped solely by the sampler editor's status poll, so after a project load
+// an export would render every PREP slot raw (unshifted, unstretched) unless a
+// rebuildAllSamplers() — undo, Play(), the post-export restore — happened to run
+// first and find the bake resident. Settling here makes export output
+// independent of that history. Message thread, before the render thread spawns.
+static void settleSlotBakesForExport()
+{
+    if (!audioEngine) return;
+    const int stillPending = audioEngine->getMixEngine().settleSlotBakes(15000);
+    if (stillPending > 0)
+        std::fprintf(stderr, "[SlotBake] export: %d PREP slot bake(s) still pending "
+                     "after 15000ms - those slots render RAW\n", stillPending);
+}
+
 // ── WORLD processing indicator ───────────────────────────────────────────────
 
 // cache_getWorldActiveJobs() → number[]
@@ -20535,6 +20552,7 @@ JsonApi::Value Audio_ExportStart(const JsonApi::CallbackInfo& info)
         mixer.prepareSourceTransformsForExport();
         refreshAllClipCaches();
         waitForClipCachesReady(15000);
+        settleSlotBakesForExport();
     }
 
     g_exportThread = std::make_unique<std::thread>([cfg]() {
@@ -20870,6 +20888,7 @@ JsonApi::Value Video_ExportStart(const JsonApi::CallbackInfo& info)
         mixer.prepareSourceTransformsForExport();
         refreshAllClipCaches();
         waitForClipCachesReady(15000);
+        settleSlotBakesForExport();
     }
 
     // Create the renderer (destroys any prior instance — joins its thread via dtor)

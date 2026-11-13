@@ -7,6 +7,7 @@
 #include "audio/MixEngine.h"
 #include "audio/TrackMixer.h"
 #include "audio/XlethEQEffect.h"
+#include "audio/SlotBakeCache.h"
 #include "model/Timeline.h"
 #include "SampleBank.h"
 #include "Transport.h"
@@ -23,6 +24,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -1114,6 +1116,125 @@ static void testPatternStopDoesNotLeakPlaybackSamplers()
         CHECK(block.getMagnitude(0, 0, blockSize) > 1.0e-3f,
               "dedicated note preview should remain audible while stopped");
     }
+
+    tempDir.deleteRecursively();
+}
+
+// ─── Test: export settles PREP slot bakes ────────────────────────────────────
+// Regression for "exports differ depending on whether undo / Play happened
+// first". buildSamplerForRegion loads a PREP slot with its RAW audio and queues
+// the bake; only drainSlotBakes() (pumped by the sampler editor's poll) swaps
+// the bake in. A rebuildAllSamplers() after the bake landed finds it resident
+// and loads it directly. So a freshly loaded project played PREP slots raw in
+// an export, and the same project after any rebuild played them baked.
+// settleSlotBakes() — what both export starts now call — must leave the
+// samplers in exactly the state a post-bake rebuild produces.
+
+static void testSettleSlotBakesMatchesRebuiltSamplers()
+{
+    std::cout << "[slot PREP] settleSlotBakes publishes the bake a rebuild would load\n";
+
+    const double sampleRate = 44100.0;
+    const int renderLen = 22050;
+
+    Timeline timeline(120.0, sampleRate);
+
+    TrackInfo track;
+    track.name = "PREP Pattern";
+    track.type = TrackInfo::Type::Pattern;
+    const int trackId = timeline.addTrack(track);
+
+    SampleRegion region;
+    region.name = "Shifted Slot";
+    region.slot(0).prepAlgorithm  = 2;       // StretchMethod::Rubber
+    region.slot(0).prepStretch    = 1.5f;
+    region.slot(0).prepShiftCents = 700.0f;
+    const int regionId = timeline.addRegion(region);
+
+    Pattern pattern;
+    pattern.name = "PREP";
+    pattern.regionId = regionId;
+    pattern.length = TickTime::fromBeats(4.0);
+    const int patternId = timeline.addPattern(pattern);
+
+    PatternBlock block;
+    block.trackId = trackId;
+    block.patternId = patternId;
+    block.position = TickTime::fromBeats(0.0);
+    block.duration = TickTime::fromBeats(4.0);
+    CHECK(timeline.addPatternBlock(block) >= 0, "PREP pattern block should be created");
+
+    const juce::File tempDir = makeTempTestDir("xleth_slot_prep_settle_test");
+    const int rawLen = static_cast<int>(sampleRate);
+    const juce::File wav = generateWav(tempDir, "prep_tone", sampleRate, rawLen, 220.0f, 0.5f);
+
+    SampleBank bank;
+    const int sampleId = bank.loadSample(wav, sampleRate);
+    CHECK(sampleId >= 0, "PREP sample should load");
+
+    auto render = [&](MixEngine& engine) {
+        juce::AudioBuffer<float> out(2, renderLen);
+        out.clear();
+        Sampler* s = engine.getSamplerPtr(trackId, regionId);
+        CHECK(s != nullptr, "PREP playback sampler should exist");
+        if (s == nullptr) return out;
+        s->noteOn(60, 1.0f, 0);
+        s->processBlock(out, renderLen, sampleRate);
+        return out;
+    };
+    auto setUp = [&](MixEngine& engine) {
+        engine.setTimeline(&timeline);
+        engine.setSampleBank(&bank);
+        engine.mapRegionToSample(regionId, sampleId);
+        engine.rebuildAllSamplers();   // what project load does: queue the bake
+    };
+
+    // Reference: the state undo / Play() / the post-export restore produce —
+    // the bake has landed, then a rebuild loads it straight from the cache.
+    // MixEngine is far too large for the stack three times over (MSVC inlines
+    // this into main and overflowed) - heap-allocate each one.
+    auto rebuilt = std::make_unique<MixEngine>();
+    setUp(*rebuilt);
+    rebuilt->slotBakeCache()->waitForPendingJobs(30000);
+    rebuilt->rebuildAllSamplers();
+    CHECK(rebuilt->getPendingSlotBakes().empty(), "rebuild after bake should leave nothing pending");
+    const auto reference = render(*rebuilt);
+
+    // The bug: bake finished, nobody drained — the slot still plays RAW.
+    auto undrained = std::make_unique<MixEngine>();
+    setUp(*undrained);
+    undrained->slotBakeCache()->waitForPendingJobs(30000);
+    CHECK(undrained->getPendingSlotBakes().size() == 1, "fresh load should leave the bake pending");
+    CHECK(undrained->getPreparedSlotBuffer(regionId, 0).buffer == nullptr,
+          "an undrained PREP slot plays raw audio");
+    const auto rawOut = render(*undrained);
+    double diffEnergy = 0.0;
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < renderLen; ++i) {
+            const double d = rawOut.getSample(ch, i) - reference.getSample(ch, i);
+            diffEnergy += d * d;
+        }
+    CHECK(diffEnergy > 1.0, "raw and baked PREP renders must differ (test is not vacuous)");
+
+    // The fix: settling right after load yields the rebuilt state exactly.
+    auto settled = std::make_unique<MixEngine>();
+    setUp(*settled);
+    CHECK(settled->settleSlotBakes(30000) == 0, "settleSlotBakes should publish every bake");
+    CHECK(settled->getPendingSlotBakes().empty(), "nothing pending after settle");
+    const auto prepared = settled->getPreparedSlotBuffer(regionId, 0);
+    CHECK(prepared.buffer != nullptr, "settled PREP slot should play its bake");
+    if (prepared.buffer != nullptr)
+        CHECK(std::abs(prepared.buffer->getNumSamples() - rawLen * 1.5) < rawLen * 0.05,
+              "bake should be ~1.5x the raw length");
+    const auto settledOut = render(*settled);
+    bool identical = true;
+    for (int ch = 0; ch < 2 && identical; ++ch)
+        for (int i = 0; i < renderLen; ++i)
+            if (settledOut.getSample(ch, i) != reference.getSample(ch, i)) { identical = false; break; }
+    CHECK(identical, "settled samplers must render bit-identical to post-bake rebuilt samplers");
+
+    // Settling with nothing pending is a no-op.
+    CHECK(settled->settleSlotBakes(1000) == 0, "second settle should be a no-op");
 
     tempDir.deleteRecursively();
 }
@@ -2459,6 +2580,7 @@ int main()
     testMute();
     testSolo();
     testPatternStopDoesNotLeakPlaybackSamplers();
+    testSettleSlotBakesMatchesRebuiltSamplers();
     testEQTailNoClick();
     testRealtimeVstReverbTailDrain();
     testTrackPdcTwoTrackImpulseAlignment();
