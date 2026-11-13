@@ -1250,6 +1250,60 @@ static void testSettleSlotBakesMatchesRebuiltSamplers()
     tempDir.deleteRecursively();
 }
 
+// ─── Test: destroying a MixEngine with a WORLD clip render in flight ────────
+// Regression for a shutdown crash (0xC0000005 in "[BridgeShutdown] stopping
+// audio engine" when the app quit within seconds of a project load). The clip
+// render pool lives in clipRenderCache_, which is declared BEFORE
+// worldStretchCache_, so default member destruction freed the WORLD cache first
+// and only then joined the pool. A WORLD job still computing finished into
+// WorldStretchCache::getOrCompute's insert on freed memory. ~MixEngine must
+// stop the pool before any member a job can reach is destroyed.
+
+static void testDestroyWithWorldClipRenderInFlight()
+{
+    std::cout << "[clip cache] MixEngine teardown waits for an in-flight WORLD render\n";
+
+    const double sr = 48000.0;
+    const int len = static_cast<int>(sr * 3.0);      // long enough to still be running
+    juce::AudioBuffer<float> src(1, len);
+    for (int i = 0; i < len; ++i) {
+        const double t = i / sr;
+        src.setSample(0, i, static_cast<float>(
+            0.4 * std::sin(2.0 * juce::MathConstants<double>::pi * 196.0 * t)
+          + 0.2 * std::sin(2.0 * juce::MathConstants<double>::pi * 392.0 * t)));
+    }
+
+    for (int round = 0; round < 3; ++round) {
+        auto engine = std::make_unique<MixEngine>();
+        auto& cache = engine->getClipRenderCache();
+
+        CacheKey k;
+        k.regionId            = 1;
+        k.durationSamples     = len;
+        k.sourceLengthSamples = len;
+        k.pitchOffsetSemis    = 5 + round;            // distinct key per round
+        k.stretchMethod       = 5;                    // StretchMethod::WORLD
+        cache.submitJob(900 + round, k, src, sr, sr);
+
+        // Wait until the job is actually inside the WORLD branch.
+        const auto deadline = juce::Time::getMillisecondCounter() + 10000;
+        while (cache.getWorldActiveJobIds().empty()
+               && juce::Time::getMillisecondCounter() < deadline)
+            juce::Thread::sleep(1);
+        CHECK(!cache.getWorldActiveJobIds().empty(), "WORLD job should be running before teardown");
+
+        engine.reset();   // must join the job before the WORLD cache goes away
+
+        // Churn the heap so a freed WorldStretchCache would be overwritten by
+        // the time a still-running job reached it.
+        std::vector<std::unique_ptr<std::vector<uint8_t>>> churn;
+        for (int i = 0; i < 4000; ++i)
+            churn.push_back(std::make_unique<std::vector<uint8_t>>(64 + (i % 512), uint8_t(0xA5)));
+        juce::Thread::sleep(50);
+    }
+    CHECK(true, "MixEngine teardown with WORLD renders in flight completed");
+}
+
 // ─── Test: EQ tail — no state-injection click at clip B start ────────────────
 // Two clips (2 kHz sine) with a 125 ms silence gap on a single track.
 // Bell EQ +12 dB at 2 kHz, Q=10 is active.
@@ -2592,6 +2646,7 @@ int main()
     testSolo();
     testPatternStopDoesNotLeakPlaybackSamplers();
     testSettleSlotBakesMatchesRebuiltSamplers();
+    testDestroyWithWorldClipRenderInFlight();
     testEQTailNoClick();
     testRealtimeVstReverbTailDrain();
     testTrackPdcTwoTrackImpulseAlignment();

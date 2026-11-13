@@ -426,6 +426,15 @@ MixEngine::~MixEngine()
     // The settle timer calls back into this engine; stop it first.
     fxSettleTimer_.reset();
 
+    // Join the clip-render pool before ANY member is destroyed. Its jobs reach
+    // worldStretchCache_ (via ClipRenderCache::worldCache()), which is declared
+    // after clipRenderCache_ and so is destroyed BEFORE ~ClipRenderCache would
+    // join the pool. A WORLD render still computing at teardown then inserted
+    // into a freed cache (quit within seconds of a project load crashed with
+    // 0xC0000005). shutdown() is idempotent; the member destructor repeats it.
+    clipRenderCache_.shutdown();
+    clipRenderCache_.setWorldCache(nullptr);
+
     // Stop the envelope applier before anything else tears down: it writes to
     // effect chains, so it must not be running while they are destroyed.
     stopEnvelopeApplierThread();
