@@ -1864,6 +1864,16 @@ const METHODS = [
     returns: 'value',
     binary: null,
   },
+
+  // ── Sampler / Auto Loop Optimizer ───────────────────────────────────────
+  {
+    method: 'sampler_analyzeLoop',
+    channels: ['xleth:sampler:analyzeLoop'],
+    api: { 'sampler.analyzeLoop': 'xleth:sampler:analyzeLoop' },
+    handler: 'Sampler_AnalyzeLoop',
+    returns: 'value',
+    binary: null,
+  },
 ];
 
 // Binary kinds addon-worker.js knows how to transport. A manifest entry with

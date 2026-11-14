@@ -151,6 +151,11 @@ export default function SamplerPanelContent({ regionId, onClose }) {
   const [settings, setSettings] = useState(emptySettings)
   const settingsRef = useRef(settings)
   settingsRef.current = settings
+  const [autoLoop, setAutoLoop] = useState({ pending: false, error: null, quality: null })
+
+  useEffect(() => {
+    setAutoLoop({ pending: false, error: null, quality: null })
+  }, [regionId])
 
   const fetchAll = useCallback(async () => {
     try {
@@ -346,6 +351,44 @@ export default function SamplerPanelContent({ regionId, onClose }) {
     commit({ loopStart, loopEnd })
   }, [commit, setFields])
 
+  const handleAutoLoop = useCallback(async () => {
+    if (regionId == null) return
+    setAutoLoop({ pending: true, error: null, quality: null })
+    try {
+      const result = await window.xleth?.sampler?.analyzeLoop(regionId)
+      if (!result?.ok) {
+        setAutoLoop({ pending: false, error: result?.error || 'Loop analysis failed.', quality: null })
+        return
+      }
+      const candidates = Array.isArray(result.candidates) ? result.candidates : []
+      if (candidates.length === 0) {
+        setAutoLoop({ pending: false, error: 'No loop candidates found.', quality: null })
+        return
+      }
+      // The DSP ranks by seam correlation alone, which systematically favors a
+      // single-period loop that's technically seamless but sounds dead — prefer
+      // the longest candidate that still clears a solid match threshold.
+      const strong = candidates.filter((c) => c.seamNcc >= 0.95)
+      const pool = strong.length > 0 ? strong : candidates
+      const best = strong.length > 0
+        ? pool.reduce((a, b) => ((b.loopEnd - b.loopStart) > (a.loopEnd - a.loopStart) ? b : a))
+        : pool.reduce((a, b) => (b.seamNcc > a.seamNcc ? b : a))
+
+      const partial = {
+        loopStart: best.loopStart,
+        loopEnd: best.loopEnd,
+        crossfadeSamples: best.crossfadeSamples,
+        crossfadeEnabled: true,
+        loopEnabled: true,
+      }
+      setFields(partial)
+      await commit(partial)
+      setAutoLoop({ pending: false, error: null, quality: best.seamNcc })
+    } catch (e) {
+      setAutoLoop({ pending: false, error: e.message || 'Loop analysis failed.', quality: null })
+    }
+  }, [regionId, setFields, commit])
+
   const commitSmpPoints = useCallback(({ smpStart, smpLength }) => {
     setFields({ smpStart, smpLength })
     commit({ smpStart, smpLength })
@@ -481,10 +524,24 @@ export default function SamplerPanelContent({ regionId, onClose }) {
         <section className={`sampler-range-card sampler-range-card--loop${settings.loopEnabled ? '' : ' is-disabled'}`}>
           <header>
             <i /><span>Loop</span>
+            <button
+              type="button"
+              className={autoLoop.pending ? 'is-pending' : ''}
+              disabled={autoLoop.pending || regionId == null}
+              title="Analyze the sample and auto-fill the loop points"
+              onClick={handleAutoLoop}
+            >
+              {autoLoop.pending ? '…' : 'Auto'}
+            </button>
             <button type="button" className={settings.loopEnabled ? 'is-active' : ''} onClick={() => commitField('loopEnabled', !settings.loopEnabled)}>
               {settings.loopEnabled ? 'On' : 'Off'}
             </button>
           </header>
+          {(autoLoop.quality != null || autoLoop.error) && (
+            <div className={`sampler-loop-readout${autoLoop.error ? ' is-error' : ''}`}>
+              {autoLoop.error || `match ${(autoLoop.quality * 100).toFixed(1)}%`}
+            </div>
+          )}
           <div className="sampler-range-knobs sampler-range-knobs--loop">
         <SamplerKnob
           label="XFade"

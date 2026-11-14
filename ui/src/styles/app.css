@@ -22861,6 +22861,26 @@ html[data-xleth-backdrop="off"] .xleth-floating-work-area::after {
   color: var(--sampler-loop);
 }
 
+.sampler-range-card > header button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sampler-loop-readout {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--sampler-t2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sampler-loop-readout.is-error {
+  color: var(--theme-danger);
+}
+
 .sampler-range-knobs {
   min-height: 92px;
   display: flex;
