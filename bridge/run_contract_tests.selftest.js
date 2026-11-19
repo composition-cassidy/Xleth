@@ -30,10 +30,11 @@ const FAKES = {
                   'if (fs.existsSync(f)) process.exit(0); fs.writeFileSync(f, "1"); process.exit(1)',
 };
 
-function run(files, known, { env = {}, args = [] } = {}) {
+function run(files, known, { env = {}, args = [], expected } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xleth-runner-selftest-'));
   for (const f of files) fs.writeFileSync(path.join(dir, `${f}.js`), FAKES[f]);
   if (known) fs.writeFileSync(path.join(dir, 'known-failures.json'), JSON.stringify(known));
+  if (expected) fs.writeFileSync(path.join(dir, 'expected-skips.json'), JSON.stringify(expected));
   const r = spawnSync(process.execPath, [RUNNER, `--dir=${dir}`, ...args], {
     encoding: 'utf8',
     env: { ...process.env, CI: '', GITHUB_STEP_SUMMARY: '', GITHUB_ACTIONS: '', XLETH_CI_NO_AUDIO: '', ...env },
@@ -77,5 +78,20 @@ check(/1 no ffmpeg, 1 missing fixture/.test(r.out), 'skip reasons are told apart
 // 5. malformed allowlist entry is a config error
 r = run(['test_ok'], [{ test: 'test_ok', reason: 'no date' }]);
 check(r.code === 2, 'allowlist entry without a date is rejected');
+
+// 6. skip ratchet (no-device CI mode only): up fails, down notes, equal is quiet
+const NODEV = { XLETH_CI_NO_AUDIO: '1' };
+r = run(['test_nodev', 'test_skip_colon'], null, { env: NODEV, expected: { 'no audio device': 1, 'no ffmpeg': 1 } });
+check(r.code === 0 && !/SKIPS (UP|DOWN)/.test(r.out), 'skip counts equal to expected-skips.json pass quietly');
+r = run(['test_nodev', 'test_skip_colon'], null, { env: NODEV, expected: { 'no audio device': 1 } });
+check(r.code === 1 && /SKIPS UP: "no ffmpeg" is 1, expected-skips.json allows 0/.test(r.out), 'a reason absent from the file counts as 0, so a new skip fails');
+r = run(['test_nodev'], null, { env: NODEV, expected: { 'no audio device': 3, 'no ffmpeg': 1 } });
+check(r.code === 0 && /SKIPS DOWN: "no audio device" is 1.*lower it to 1/.test(r.out) && /SKIPS DOWN: "no ffmpeg" is 0/.test(r.out), 'a count that went down exits 0 and says to tighten the file');
+r = run(['test_nodev', 'test_skip_colon'], null, { expected: { 'no audio device': 0 } });
+check(!/SKIPS UP/.test(r.out), 'ratchet is off without XLETH_CI_NO_AUDIO (a dev box measures differently)');
+r = run(['test_nodev', 'test_skip_colon'], null, { env: NODEV, args: ['--only=test_skip'], expected: { 'no audio device': 0 } });
+check(r.code === 0 && !/SKIPS UP/.test(r.out), 'ratchet is off under --only');
+r = run(['test_ok'], null, { env: NODEV, expected: { 'no ffmpeg': -1 } });
+check(r.code === 2, 'a non-integer count in expected-skips.json is rejected');
 
 console.log(`\n${n} runner self-checks passed`);

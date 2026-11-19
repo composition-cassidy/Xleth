@@ -194,6 +194,7 @@ jobs:
   # "N of M bridge tests SKIPPED: no audio device" in the log and the job
   # summary. Real failures still fail the job unless listed, with a reason and
   # a date, in bridge/known-failures.json.
+  # The skip count per reason must not exceed bridge/expected-skips.json.
   bridge-tests:
     name: Bridge contract tests
     needs: native

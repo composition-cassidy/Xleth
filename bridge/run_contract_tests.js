@@ -14,7 +14,10 @@
 //         XLETH_CI_NO_AUDIO=1) it failed with the engine's "no audio device"
 //         error. A skip is never a pass: it is counted and reasoned separately.
 //
-// The exit code is non-zero iff a FAIL is not listed in known-failures.json.
+// The exit code is non-zero iff a FAIL is not listed in known-failures.json, or
+// (XLETH_CI_NO_AUDIO=1 only) the skip count for some reason went UP past
+// expected-skips.json. A count that went down prints a note so the file can be
+// tightened. The ratchet is off under --only/--dir.
 // Listed failures are reported as KNOWN, not hidden. A listed test that now
 // passes is reported so its entry can be deleted. A `flaky` entry is retried
 // once and reported as flaky if the retry passes.
@@ -54,6 +57,21 @@ const NO_DEVICE_RE = /AudioEngine::initialize\(\) failed/;
 if (!Number.isFinite(TIMEOUT_S) || TIMEOUT_S <= 0) {
   console.error(`bad timeout: ${TIMEOUT_S}`);
   process.exit(2);
+}
+
+// ── expected-skips.json: { "<skip reason>": <max count> } ─────────────────────
+// Measured on a no-audio-device checkout. A reason absent from the file is 0.
+function loadExpectedSkips() {
+  const file = path.join(DIR, 'expected-skips.json');
+  if (!fs.existsSync(file)) return null;
+  const map = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const [k, v] of Object.entries(map)) {
+    if (!Number.isInteger(v) || v < 0) {
+      console.error(`expected-skips.json: "${k}" must be a non-negative integer, got ${JSON.stringify(v)}`);
+      process.exit(2);
+    }
+  }
+  return map;
 }
 
 // ── known-failures.json ──────────────────────────────────────────────────────
@@ -184,6 +202,17 @@ function skipReason(out) {
   const skipByReason = {};
   for (const r of skip) skipByReason[r.reason] = (skipByReason[r.reason] || 0) + 1;
 
+  // Skip ratchet: only in the no-device CI mode the file was measured for.
+  const expectedSkips = NO_AUDIO_OK && !ONLY ? loadExpectedSkips() : null;
+  const skipOver = [], skipUnder = [];
+  if (expectedSkips) {
+    for (const k of new Set([...Object.keys(skipByReason), ...Object.keys(expectedSkips)])) {
+      const got = skipByReason[k] || 0, max = expectedSkips[k] || 0;
+      if (got > max) skipOver.push({ reason: k, got, max });
+      else if (got < max) skipUnder.push({ reason: k, got, max });
+    }
+  }
+
   const L = [];
   L.push('', '──────────────────────────────────────────');
   for (const r of results) {
@@ -202,6 +231,12 @@ function skipReason(out) {
   }
   for (const k of orphan) {
     if (!ONLY) L.push(`  ALLOWLIST ORPHAN: ${k} is listed but no such test ran — remove or fix the entry`);
+  }
+  for (const s of skipUnder) {
+    L.push(`  SKIPS DOWN: "${s.reason}" is ${s.got}, expected-skips.json allows ${s.max} — lower it to ${s.got}`);
+  }
+  for (const s of skipOver) {
+    L.push(`  SKIPS UP: "${s.reason}" is ${s.got}, expected-skips.json allows ${s.max} — a test that used to run is being skipped`);
   }
   if (skipByReason['no audio device']) {
     L.push('', `!!! ${skipByReason['no audio device']} of ${results.length} bridge tests SKIPPED: no audio device. They proved NOTHING on this machine. !!!`);
@@ -224,6 +259,8 @@ function skipReason(out) {
     if (skipByReason['no audio device']) {
       md.push(`> **${skipByReason['no audio device']} of ${results.length} bridge tests skipped: no audio device.** They proved nothing on this runner.`, '');
     }
+    if (skipOver.length) md.push(`**Skips went up:** ${skipOver.map((s) => `\`${s.reason}\` ${s.got} (allowed ${s.max})`).join(', ')}`, '');
+    if (skipUnder.length) md.push(`**Skips went down (tighten expected-skips.json):** ${skipUnder.map((s) => `\`${s.reason}\` ${s.got} (allowed ${s.max})`).join(', ')}`, '');
     if (newFail.length) md.push(`**New failures:** ${newFail.map((r) => `\`${r.name}\``).join(', ')}`, '');
     if (stale.length) md.push(`**Allowlist stale (now passing, remove):** ${stale.map((r) => `\`${r.name}\``).join(', ')}`, '');
     if (flaky.length) md.push(`**Flaky:** ${flaky.map((r) => `\`${r.name}\``).join(', ')}`, '');
@@ -232,7 +269,9 @@ function skipReason(out) {
   if (process.env.GITHUB_ACTIONS) {
     for (const r of stale) console.log(`::warning title=known-failures.json::${r.name} now passes; remove its entry`);
     for (const r of newFail) console.log(`::error title=Bridge test failed::${r.name} ${r.note || ''}`);
+    for (const s of skipOver) console.log(`::error title=Bridge skips went up::"${s.reason}" ${s.got} > ${s.max}`);
+    for (const s of skipUnder) console.log(`::notice title=expected-skips.json::"${s.reason}" is ${s.got}, lower the file from ${s.max}`);
   }
 
-  process.exit(newFail.length === 0 ? 0 : 1);
+  process.exit(newFail.length === 0 && skipOver.length === 0 ? 0 : 1);
 })();
