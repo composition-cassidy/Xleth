@@ -16,6 +16,9 @@
 #            after native: the vitest suite forks ui/addon-worker.js, which
 #            requires the addon binary the native job builds.
 #
+#   excluded-report : NON-blocking. Runs the ctest-excluded and bridge-allowlisted
+#            tests and prints which now pass, so they can leave the lists.
+#
 # Local reproduction of each step is documented in CONTRIBUTING.md.
 
 name: CI
@@ -277,3 +280,63 @@ jobs:
       # vitest result now fails the workflow.
       - name: Vitest
         run: npm test
+
+  # NON-BLOCKING report: of the tests we exclude or allowlist, which pass now?
+  # ctest excludes the entries in engine/known-ctest-failures.json and the
+  # bridge runner tolerates the ones in bridge/known-failures.json, so a fixed
+  # test would otherwise stay on the list forever. This job runs both lists and
+  # prints "remove from the list" for each that passes. It never fails: every
+  # step is continue-on-error and ends with exit 0, and so does the job. Nothing
+  # needs it. On this runner (no audio device) most bridge entries SKIP, and a
+  # skip says nothing about the test, so only a PASS is reported.
+  excluded-report:
+    name: Excluded tests report (non-blocking)
+    needs: native
+    runs-on: windows-2022
+    continue-on-error: true
+    timeout-minutes: 30
+    env:
+      XLETH_CI_NO_AUDIO: '1'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download engine test binaries from the native job
+        uses: actions/download-artifact@v4
+        with:
+          name: engine-tests
+          path: build
+
+      - name: Download bridge addon from the native job
+        uses: actions/download-artifact@v4
+        with:
+          name: bridge-addon
+          path: bridge/build/Release
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Excluded ctest tests that now pass
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $known = Get-Content engine/known-ctest-failures.json -Raw | ConvertFrom-Json
+          $passing = @()
+          foreach ($t in $known) {
+            # --no-tests=error: a name that matches nothing must not look like a pass
+            ctest --test-dir build -C Release --timeout 300 --no-tests=error -R ('^' + [regex]::Escape($t.test) + '$') | Out-Host
+            if ($LASTEXITCODE -eq 0) { $passing += $t.test }
+          }
+          $msg = if ($passing) { "now PASS, remove from engine/known-ctest-failures.json: $($passing -join ', ')" } else { 'none of the excluded ctest tests passes' }
+          Write-Host $msg
+          Add-Content $env:GITHUB_STEP_SUMMARY "### Excluded ctest tests`n$msg`n"
+          exit 0
+
+      - name: Allowlisted bridge tests that now pass
+        continue-on-error: true
+        shell: pwsh
+        working-directory: bridge
+        run: |
+          node run_contract_tests.js --known-only --timeout=300
+          exit 0

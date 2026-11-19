@@ -17,12 +17,13 @@
 // The exit code is non-zero iff a FAIL is not listed in known-failures.json, or
 // (XLETH_CI_NO_AUDIO=1 only) the skip count for some reason went UP past
 // expected-skips.json. A count that went down prints a note so the file can be
-// tightened. The ratchet is off under --only/--dir.
+// tightened. The ratchet is off under --only/--known-only/--dir.
 // Listed failures are reported as KNOWN, not hidden. A listed test that now
 // passes is reported so its entry can be deleted. A `flaky` entry is retried
 // once and reported as flaky if the retry passes.
 //
-//   node run_contract_tests.js [--timeout=SECONDS] [--only=SUBSTRING] [--dir=PATH]
+//   node run_contract_tests.js [--timeout=SECONDS] [--only=SUBSTRING] [--known-only] [--dir=PATH]
+//   (--known-only runs just the tests listed in known-failures.json: the CI report of which now pass)
 //   env: XLETH_TEST_TIMEOUT_S (default 120), XLETH_CI_NO_AUDIO, CI
 //   (--dir is for run_contract_tests.selftest.js: scripts + known-failures.json elsewhere)
 //
@@ -39,6 +40,7 @@ const arg = (name) => {
 const DIR        = arg('dir') ? path.resolve(arg('dir')) : __dirname;
 const TIMEOUT_S  = Number(arg('timeout') ?? process.env.XLETH_TEST_TIMEOUT_S ?? 120);
 const ONLY       = arg('only');
+const KNOWN_ONLY = process.argv.includes('--known-only');
 const NO_AUDIO_OK = process.env.XLETH_CI_NO_AUDIO === '1';
 const IN_CI      = !!process.env.CI;
 const OUTPUT_CAP = 1 << 20; // keep the last 1 MB of each test's output for classification
@@ -162,7 +164,7 @@ function skipReason(out) {
   }
 
   const results = [];
-  for (const job of jobs.filter((j) => !ONLY || j.name.includes(ONLY))) {
+  for (const job of jobs.filter((j) => (!ONLY || j.name.includes(ONLY)) && (!KNOWN_ONLY || known.has(j.name)))) {
     console.log(`\n=== ${job.name} ===`);
     let res;
     if (job.missing) {
@@ -203,7 +205,7 @@ function skipReason(out) {
   for (const r of skip) skipByReason[r.reason] = (skipByReason[r.reason] || 0) + 1;
 
   // Skip ratchet: only in the no-device CI mode the file was measured for.
-  const expectedSkips = NO_AUDIO_OK && !ONLY ? loadExpectedSkips() : null;
+  const expectedSkips = NO_AUDIO_OK && !ONLY && !KNOWN_ONLY ? loadExpectedSkips() : null;
   const skipOver = [], skipUnder = [];
   if (expectedSkips) {
     for (const k of new Set([...Object.keys(skipByReason), ...Object.keys(expectedSkips)])) {

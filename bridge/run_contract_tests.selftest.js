@@ -94,4 +94,9 @@ check(r.code === 0 && !/SKIPS UP/.test(r.out), 'ratchet is off under --only');
 r = run(['test_ok'], null, { env: NODEV, expected: { 'no ffmpeg': -1 } });
 check(r.code === 2, 'a non-integer count in expected-skips.json is rejected');
 
+// 7. --known-only runs just the allowlisted tests (the CI "which now pass" report)
+r = run(['test_ok', 'test_known_red', 'test_stale'], [entry('test_known_red'), entry('test_stale')], { args: ['--known-only'] });
+check(r.code === 0 && /2 bridge tests: 1 passed, 1 failed \(0 NEW, 1 known\)/.test(r.out) && !/=== test_ok ===/.test(r.out), '--known-only skips tests that are not on the allowlist');
+check(/ALLOWLIST STALE: test_stale now PASSES/.test(r.out), '--known-only reports the allowlisted test that now passes');
+
 console.log(`\n${n} runner self-checks passed`);
