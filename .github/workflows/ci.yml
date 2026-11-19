@@ -2,9 +2,12 @@
 #
 #   native : CMake engine build (engine + scanner + editor-host + test exes),
 #            then the Node-API bridge addon via cmake-js. Both must succeed.
-#            Uploads the built addon as an artifact for the jobs below, then
-#            runs the engine's ctest suite. ctest fails the job on any red that
-#            is not listed in engine/known-ctest-failures.json.
+#            Uploads the built addon and the ctest binaries as artifacts. Runs
+#            no tests itself, so a red test never blocks the jobs that only
+#            need the build.
+#   ctest  : the engine's ctest suite, from the uploaded binaries. Fails on any
+#            red that is not listed in engine/known-ctest-failures.json. No
+#            other job needs it.
 #   bridge-tests : the bridge contract scripts (bridge/run_contract_tests.js)
 #            against the uploaded addon. Fails on any red not listed in
 #            bridge/known-failures.json. The runner has no audio device, so most
@@ -132,13 +135,43 @@ jobs:
             bridge/build/Release/test_export_naming.exe
             bridge/build/Release/*.dll
 
-      # Runs every test_* executable registered with CTest (engine/CMakeLists
-      # sets WORKING_DIRECTORY and the vcpkg DLL PATH via ENVIRONMENT_MODIFICATION)
-      # except the known failures in engine/known-ctest-failures.json, each of
-      # which carries a reason and a date. They are excluded, not run, so a fix
-      # does not show up here: delete the entry when you fix the test. Any other
-      # red fails the job. Runs after the artifact upload so the addon is
-      # available even when this step is red.
+      # Hand the engine test binaries to the ctest job. CTestTestfile.cmake
+      # files hold ABSOLUTE paths to the exes, so the ctest job must check out
+      # to the same workspace path (both run on windows-2022, same repo) and the
+      # files are restored under build/ exactly where they were built. The
+      # vcpkg DLLs are on the test PATH via ENVIRONMENT_MODIFICATION.
+      - name: Upload engine test binaries for the ctest job
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-tests
+          if-no-files-found: error
+          path: |
+            build/**/CTestTestfile.cmake
+            build/engine/Release/*.exe
+            build/engine/Release/*.dll
+            build/vcpkg_installed/x64-windows/bin/*.dll
+
+  # Runs every test_* executable registered with CTest (engine/CMakeLists sets
+  # WORKING_DIRECTORY and the vcpkg DLL PATH via ENVIRONMENT_MODIFICATION)
+  # except the known failures in engine/known-ctest-failures.json, each of which
+  # carries a reason and a date. They are excluded, not run, so a fix does not
+  # show up here: delete the entry when you fix the test. Any other red fails
+  # this job. ui and bridge-tests do not wait for it.
+  ctest:
+    name: Engine tests (ctest)
+    needs: native
+    runs-on: windows-2022 # same image as native: the artifact's absolute paths must resolve
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download engine test binaries from the native job
+        uses: actions/download-artifact@v4
+        with:
+          name: engine-tests
+          path: build
+
       - name: Engine tests (ctest)
         shell: pwsh
         run: |
