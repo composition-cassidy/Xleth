@@ -8,6 +8,7 @@ import SettingsPanel from './components/SettingsPanel.jsx'
 import { setEngineStopNotifier } from './plugins/engineStopNotice.js'
 import { usePluginManagerNav } from './plugins/pluginManagerNav.js'
 import MissingPluginsDialog from './components/MissingPluginsDialog.jsx'
+import PluginLoadingDialog from './components/PluginLoadingDialog.jsx'
 import MissingMediaDialog from './components/MissingMediaDialog.jsx'
 import DevThemeSwitcher from './components/debug/DevThemeSwitcher.jsx'
 import { ToastProvider, useToast } from './components/Toast.jsx'
@@ -31,7 +32,12 @@ import { ElectronAdapter } from './windowing/managers/StatePersistence'
 import * as StatePersistence from './windowing/managers/StatePersistence'
 import { DEFAULT_PRESET_ID } from './windowing/managers/PresetManager'
 // P4 frecency: an insert still present when the project is saved is a kept use.
-import { flushKeptInsertsForSave } from './stores/pluginLibraryStore.js'
+import usePluginLibraryStore, { flushKeptInsertsForSave } from './stores/pluginLibraryStore.js'
+import {
+  beforeMotionViewProjectSwitch,
+  cancelMotionViewProjectSwitch,
+  flushMotionViewState,
+} from './components/motionView/motionViewSession.js'
 
 const EXPORT_AUDIO_LABEL = 'Export Audio…'
 const EXPORT_VIDEO_LABEL = 'Export Video…'
@@ -41,8 +47,9 @@ const ZOOM_OUT_LABEL = 'Zoom Out'
 const RESET_ZOOM_LABEL = 'Reset Zoom'
 
 const MEDIA_IMPORT_FILTERS = [
-  { name: 'All Supported', extensions: ['mp4', 'avi', 'mov', 'mkv', 'wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'] },
+  { name: 'All Supported', extensions: ['mp4', 'avi', 'mov', 'mkv', 'wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a', 'png', 'jpg', 'jpeg', 'bmp', 'webp', 'gif'] },
   { name: 'Video Files', extensions: ['mp4', 'avi', 'mov', 'mkv'] },
+  { name: 'Images and GIFs', extensions: ['png', 'jpg', 'jpeg', 'bmp', 'webp', 'gif'] },
   { name: 'Audio Files', extensions: ['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'] },
   { name: 'All Files', extensions: ['*'] },
 ]
@@ -95,6 +102,8 @@ async function saveCurrentProject(showToast, setProjectName, openFilePicker = op
       if (!dir) return 'cancelled'
       const name = dir.split(/[\\/]/).pop() || 'Untitled'
       await flushKeptInsertsForSave()
+      // A Motion view change still in its push debounce goes into this save.
+      await flushMotionViewState()
       const ok = await xl.project.saveAs(dir, name)
       if (ok) {
         setProjectName(name)
@@ -104,6 +113,7 @@ async function saveCurrentProject(showToast, setProjectName, openFilePicker = op
       return false
     }
     await flushKeptInsertsForSave()
+    await flushMotionViewState()
     const ok = await xl.project.save()
     if (!ok) {
       showToast?.('Save failed. Check that the project folder is writable.', 'error')
@@ -204,8 +214,18 @@ export async function handleXlethRootMenuAction(label, {
         }
       }
 
-      const res = await xl.project.switchToNew?.()
+      // Motion view: the pending push lands in THIS project, then pushes wait
+      // for the new project's state to load (no old view in the new project).
+      await beforeMotionViewProjectSwitch()
+      let res
+      try {
+        res = await xl.project.switchToNew?.()
+      } catch (e) {
+        cancelMotionViewProjectSwitch()
+        throw e
+      }
       if (!res || !res.ok) {
+        cancelMotionViewProjectSwitch()
         showToast?.(`New Project failed: ${res?.error || 'unknown error'}`, 'error')
         return
       }
@@ -244,7 +264,18 @@ export async function handleXlethRootMenuAction(label, {
       })
       const dir = getPickerPath(picked)
       if (!dir) return
-      await xl.project.switchToLoad(dir)
+      await beforeMotionViewProjectSwitch()
+      let loaded
+      try {
+        loaded = await xl.project.switchToLoad(dir)
+      } catch (e) {
+        cancelMotionViewProjectSwitch()
+        throw e
+      }
+      // switchToLoad resolves false (or { ok: false }) when the project did not open.
+      if (loaded === false || (loaded && typeof loaded === 'object' && loaded.ok === false)) {
+        cancelMotionViewProjectSwitch()
+      }
       // "Delete regenerable files when closing a project": say what it freed.
       await reportPurgeOnClose({ xl, showToast })
       const info = await xl.project.getInfo()
@@ -295,6 +326,7 @@ export async function handleXlethRootMenuAction(label, {
       if (!dir) return
       const name = dir.split(/[\\/]/).pop() || 'Untitled'
       await flushKeptInsertsForSave()
+      await flushMotionViewState()
       const ok = await xl.project.saveAs(dir, name)
       if (ok) {
         setProjectName?.(name)
@@ -308,7 +340,7 @@ export async function handleXlethRootMenuAction(label, {
       const picked = await openFilePicker({
         mode: 'openFiles',
         title: 'Import Sources',
-        subtitle: 'Choose audio or video sources to add to the current project.',
+        subtitle: 'Choose audio, video or image sources to add to the current project.',
         actionLabel: 'Import',
         filters: MEDIA_IMPORT_FILTERS,
         legacyPicker: () => xl.project.openImportDialog(),
@@ -318,7 +350,7 @@ export async function handleXlethRootMenuAction(label, {
       let importedCount = 0
       for (const filePath of files) {
         try {
-          assertImportedSourceId(await xl.project.importSource(filePath))
+          assertImportedSourceId(await xl.project.importSource(await xl.project.prepareImport(filePath)))
           importedCount += 1
         } catch (e) {
           const name = sourceNameFromPath(filePath)
@@ -451,6 +483,12 @@ function XlethRootInner() {
   // Mirror the global UI scale (window zoom) so Settings and the canvases follow it.
   useEffect(() => {
     useUiScaleStore.getState().hydrate()
+  }, [])
+
+  // The scanned plugin list is read at start, so names and menus are right
+  // before Settings or the Devices panel has ever been opened.
+  useEffect(() => {
+    void usePluginLibraryStore.getState().ensureLoaded()
   }, [])
 
   // One notice for a plugin whose load killed the previous engine (P2).
@@ -709,6 +747,7 @@ function XlethRootInner() {
           onClose={() => setMissingPlugins(null)}
         />
       )}
+      <PluginLoadingDialog />
       {missingMedia && missingMedia.length > 0 && (
         <MissingMediaDialog
           media={missingMedia}

@@ -26,6 +26,7 @@ Source code for XLETH: https://github.com/composition-cassidy/Xleth
 | stb_image_write | 1.16 | Public domain (or MIT) | Sean Barrett, https://github.com/nothings/stb |
 | node-addon-api | 8.x | MIT | Node.js contributors, https://github.com/nodejs/node-addon-api |
 | CLAP headers (`third_party/clap`, header-only, unmodified) | 1.2.10 (`195b42a0`) | MIT | Copyright (c) 2021 Alexandre BIQUE, https://github.com/free-audio/clap |
+| FST (Free Studio Technology) headers, reverse-engineered VST2 interface (`third_party/fst`, unmodified; hashes in `third_party/fst/VERSION`) | 0.177.0 | GPL-3.0-or-later (combined into this AGPL-3.0-or-later work under section 13 of the GPLv3 and section 13 of the AGPLv3) | Copyright (C) 2019 IOhannes m zmölnig, IEM, https://git.iem.at/zmoelnig/FST |
 | `pkgconf` runtime DLL (vcpkg build tool) | 7 | ISC | pkgconf contributors |
 | Microsoft Visual C++ runtime (`vcruntime140*`, `msvcp140*`) | VS 2022 | Microsoft redistributable terms | Microsoft Corporation |
 
@@ -149,4 +150,10 @@ accepts the notice shown in the app. Each one remains under its own license.
 ## 7. Not included
 
 - The ASIO SDK is not part of the build (`XLETH_ASIO` is off by default).
-- No VST2 headers are included; plugin hosting in this release covers VST3 only.
+- No Steinberg VST2 SDK files are included. VST2 (`.dll`) hosting is compiled against FST's independent headers (section 1) through the forwarding shim in `third_party/fst-compat/`, which is part of XLETH and supplies the values FST leaves as placeholders, each from a cited source (`xleth_vst2_sourced_values.h`).
+
+## 8. Vendored in the repository, not currently built
+
+Nothing: the FST headers that used to be listed here are compiled in since VST2 hosting landed (section 1).
+
+`vendor/ffmpeg/` (docs, presets, `LICENSE`, `README.txt`) and `vendor/node/node.exe` are the shipped tools already listed in section 2.

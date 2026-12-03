@@ -1,12 +1,12 @@
 import { useMemo, useRef } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { ARC_START_DEG, ARC_SWEEP_DEG, arcPath, knobGeometry, minimalDialGeometry } from './arc';
-import { hintAttrs, VALUE_HINT_MODS } from './hint';
+import { hintAttrs, valueHintMods } from './hint';
 import styles from './Knob.module.css';
 import { MOD_HINT_MODS, modAttrs, modRangeNorm, useModRing, type ControlMod } from './modRing';
 import { useValueDrag } from './useValueDrag';
 import { DEFAULT_KNOB_PX } from './valueDragCore';
-import { ariaNumbers, centreNormOf, resolveValue, type DataAttrs, type ValueControlProps } from './valueProps';
+import { ariaNumbers, centreNormOf, isAtDefault, resolveValue, type DataAttrs, type ValueControlProps } from './valueProps';
 
 export interface KnobProps extends ValueControlProps, DataAttrs {
   /** Fills from the centre (pan, gain trim, detune) instead of from the minimum. */
@@ -53,7 +53,7 @@ export default function Knob(props: KnobProps) {
   const {
     label, value, defaultValue, disabled = false, bipolar = false, centre, size = 32, width = 56, hideLabel = false,
     hideValue = false, minimal = false, pxPerRange = DEFAULT_KNOB_PX, hint, hintMods, className, onChange, onCommit, onCancel,
-    min, max, scale, unit, formatOptions, format, parse, codec, step, stepNorm, quantize, mod = null,
+    min, max, scale, unit, formatOptions, format, parse, codec, step, stepNorm, quantize, mod = null, wheel = true,
     ...rest
   } = props;
   const resolved = useMemo(
@@ -72,6 +72,7 @@ export default function Knob(props: KnobProps) {
     disabled,
     format: resolved.format,
     parse: resolved.parse,
+    wheel,
     onChange,
     onCommit,
     onCancel,
@@ -140,6 +141,7 @@ export default function Knob(props: KnobProps) {
       aria-disabled={disabled || undefined}
       aria-description={routed ? mod?.tooltip : undefined}
       data-dragging={drag.dragging || ring.dragging}
+      data-at-default={(!drag.dragging && !drag.editing && isAtDefault(resolved.format, value, defaultValue)) || undefined}
       data-bipolar={bipolar || undefined}
       data-disabled={disabled || undefined}
       data-no-label={hideLabel || undefined}
@@ -148,7 +150,7 @@ export default function Knob(props: KnobProps) {
       {...modAttrs(mod)}
       {...hintAttrs({
         hint: routed && mod?.tooltip ? mod.tooltip : hint,
-        hintMods: routed ? MOD_HINT_MODS : (hintMods ?? VALUE_HINT_MODS),
+        hintMods: routed ? MOD_HINT_MODS : (hintMods ?? valueHintMods(wheel)),
       })}
       {...handlers}
     >

@@ -3,6 +3,10 @@ import { drawGrid, drawClips, drawHoldZones, drawDropPreview, drawPatternBlocks,
 import { buildResolvedTrackColorMap } from './trackColorResolver.js'
 import useWorldProcessingStore from '../../stores/worldProcessingStore.js'
 import useGhostClipStore from '../../stores/ghostClipStore.js'
+import useNoteSelectionStore from '../../stores/useNoteSelectionStore.js'
+import { drawReelLanes, hitTestReel, reelHoverHint } from './reelLaneDrawing.js'
+import { requestHintRefresh } from '../../ui-kit/hint'
+import { subscribeReelStills } from './reelStills.js'
 import { TRACK_HEIGHT, beatToPixel, beatToPlayheadPixel, tickToPixel } from '../../constants/timeline.js'
 import { clipHasFxIntent } from './clipGeometry.js'
 import {
@@ -53,7 +57,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     onOpenPianoRoll,
     // Tool system props
     activeTool, stickyNoteLength, setStickyNoteLength, activeSampleId, snapGranularity,
-    onCreateClip, onDeleteClip, onMoveClips, onDuplicateClips, onResizeClip, onResizeClipLeft,
+    onCreateClip, onDeleteClip, onDeleteSweep, onMoveClips, onDuplicateClips, onResizeClip, onResizeClipLeft,
     onStretchClip, onStretchClipLeft,
     onSplitClip,
     onRequestClipContextMenu,
@@ -76,6 +80,10 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     scrollOffset,    // state value — used for badge re-positioning on scroll
     pixelsPerBeat,   // state value — used for badge re-positioning on zoom
     trackLayout,     // FXG.4-h-r1: derived row layout (track + macro lane rows)
+    // Reel lane model (reelLaneModel.js buildReelModel): ghost clips derived from the notes.
+    // (The Roam and Sweep key lanes are not drawn here any more: motion keys are edited in
+    // Motion view, docs/XLETH_MOTION_VIEW_DESIGN.md R17. Old `roam` / `sweep` props are ignored.)
+    reel,
     // Automation clips (Phase B)
     automationClips, automationEnvelopesById, automationBindingLabelsById,
     selectedAutomationClipIds, setSelectedAutomationClipIds,
@@ -128,6 +136,14 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
   // path + tools read the current track/lane geometry without re-creating tools.
   const trackLayoutRef = useRef(trackLayout)
   trackLayoutRef.current = trackLayout
+  // Reel lane: the derived clips, and the note selection it shares with the Piano
+  // Roll (stores/useNoteSelectionStore.js). Refs, so the draw path and the pointer
+  // handler read the current value without re-creating anything.
+  const reelRef = useRef(reel)
+  reelRef.current = reel
+  const noteSelection = useNoteSelectionStore((s) => s.byPattern)
+  const noteSelectionRef = useRef(noteSelection)
+  noteSelectionRef.current = noteSelection
   const badgeElsRef = useRef(new Map())   // clip id -> FX badge element
 
   clipsRef.current = clips
@@ -355,6 +371,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
       regions: regionsRef.current,
       selectedBlockIds: selectedBlockIdsRef.current,
     })
+    drawReelLanes(view, { reel: reelRef.current, selection: noteSelectionRef.current })
     if (automationClipsRef.current?.length) {
       const laneRows = trackLayoutRef.current?.getAutomationLaneRows?.() ?? []
       const laneRowsByLaneId = new Map(laneRows.map((r) => [r.laneId, r]))
@@ -495,7 +512,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
       ),
       activeSampleIdRef, stickyNoteLengthRef, pencilTemplateRef,
       snapGranularityRef, trackLayoutRef,
-      onCreateClip, onDeleteClip, onMoveClips, onDuplicateClips, onResizeClip, onResizeClipLeft,
+      onCreateClip, onDeleteClip, onDeleteSweep, onMoveClips, onDuplicateClips, onResizeClip, onResizeClipLeft,
       onStretchClip, onStretchClipLeft,
       onSplitClip,
       onRequestClipContextMenu,
@@ -628,6 +645,16 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     clipControlCancelRef.current?.('unmount')
   }, [])
 
+  // ── Redraw when the Reel lane's clips or the shared note selection change ──
+  useEffect(() => {
+    requestContentRedraw('reel')
+  }, [reel])
+  useEffect(() => {
+    requestContentRedraw('note-selection')
+  }, [noteSelection])
+  // A still finished decoding: the plain block it replaces gets its thumbnail.
+  useEffect(() => subscribeReelStills(() => requestContentRedraw('reel-still')), [])
+
   // ── Redraw when notation ghost clips change ───────────────────────────────
   useEffect(() => {
     requestContentRedraw('ghost-clips')
@@ -716,6 +743,30 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
   const handleMouseDown = useCallback((e) => {
     const pos = getLocalXY(e)
     if (!pos) return
+
+    // ── Reel lane: read-only. A click only SELECTS the note behind the ghost
+    // clip (shared with the Piano Roll); there is no drag, no resize and no
+    // tool dispatch, whatever tool is active, so nothing can be moved from here.
+    // A Clone's row is the same kind of lane: its clips are the SOURCE pattern's
+    // notes, so the selection is keyed by that pattern like the source's lane.
+    if (e.button === 0) {
+      const reelHit = hitTestReel(
+        reelRef.current, trackLayoutRef.current,
+        pos.localX, pos.localY, scrollOffsetRef.current, pixelsPerBeatRef.current,
+      )
+      if (reelHit) {
+        onFocusTrack?.(reelHit.trackId ?? reelHit.row.parentTrackId)
+        const sel = useNoteSelectionStore.getState()
+        const additive = e.ctrlKey || e.metaKey || e.shiftKey
+        if (reelHit.noteId != null) {
+          if (additive) sel.toggle(reelHit.patternId, reelHit.noteId)
+          else sel.selectOnly(reelHit.patternId, reelHit.noteId)
+        } else if (!additive) {
+          sel.clear()
+        }
+        return
+      }
+    }
 
     if (e.button === 0 && activeTool !== 'pencil') {
       const handlers = clipControlHandlersRef.current
@@ -842,6 +893,17 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     redrawContent('clip-control-hover')
   }, [])
 
+  // The hint-bar text for the Reel lane / Clone row under the pointer (an
+  // overflow note says how to fix it). Only dispatched when it changes; null
+  // hands the bar back to the canvas's own data-hint.
+  const reelHintRef = useRef(null)
+  const updateReelHint = useCallback((next) => {
+    const key = next ? `${next.hint}|${next.mods}` : null
+    if (key === reelHintRef.current) return
+    reelHintRef.current = key
+    requestHintRefresh(next)
+  }, [])
+
   const handleMouseMove = useCallback((e) => {
     // Only handle hover (non-dragging) moves here; dragging is captured on window
     if (isDraggingRef.current) return
@@ -851,12 +913,17 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
       ? clipControlHandlersRef.current.hitTest?.(pos.localX, pos.localY)
       : null
     updateHoveredClipControl(hit)
+    updateReelHint(reelHoverHint(hitTestReel(
+      reelRef.current, trackLayoutRef.current,
+      pos.localX, pos.localY, scrollOffsetRef.current, pixelsPerBeatRef.current,
+    ), tracksRef.current))
     toolRef.current?.onMouseMove(pos.localX, pos.localY, e)
-  }, [activeTool, getLocalXY, updateHoveredClipControl])
+  }, [activeTool, getLocalXY, updateHoveredClipControl, updateReelHint])
 
   const handleMouseLeave = useCallback(() => {
     if (!isDraggingRef.current) updateHoveredClipControl(null)
-  }, [updateHoveredClipControl])
+    updateReelHint(null)
+  }, [updateHoveredClipControl, updateReelHint])
 
   const handleDoubleClick = useCallback((e) => {
     const pos = getLocalXY(e)

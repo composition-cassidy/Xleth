@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { isStillSource } from './stillSource.js'
 import { timelineEvents } from '../timelineEvents.js'
 import { DEFAULT_LABELS, loadCustomLabels, labelColor } from '../constants/labels.js'
 import SampleGroup from './SampleGroup.jsx'
@@ -6,6 +7,7 @@ import ContextMenu from './ContextMenu.jsx'
 import useSampleViewModeStore from '../stores/sampleViewModeStore.js'
 import useSandboxPanelStore from '../stores/sandboxPanelStore.js'
 import useBrowserStore from '../stores/browserStore.js'
+import useSampleHoverStore from '../stores/sampleHoverStore.js'
 import { usePanelRegistry } from '../windowing/registry/PanelRegistry.ts'
 import { getPickerPath, openFilePicker } from './filePicker/filePickerService.js'
 import { DrawToolIcon, EmptyState, SamplerIcon, SandboxIcon, SegmentedControl, SplitSyllablesIcon, Toggle } from '../ui-kit'
@@ -13,9 +15,11 @@ import { moveRowFocus } from './browser/browserFormat.js'
 import { getMediaPort, startPreview } from './samplePreview.js'
 import styles from './browser/Browser.module.css'
 import { iconComponent } from '../ui-kit/icons'
+import { openColorGrade } from '../colorGrade/gradeActions.js'
 
 const IcArrowCounterClockwise = iconComponent('arrow-counter-clockwise')
 const IcExport = iconComponent('export')
+const IcPalette = iconComponent('palette')
 const IcList = iconComponent('list')
 const IcPencilSimpleLine = iconComponent('pencil-simple-line')
 const IcSpeakerSimpleHigh = iconComponent('speaker-simple-high')
@@ -50,6 +54,16 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
   const setBrowserTab  = useBrowserStore(s => s.setTab)
   const [rootNotes,       setRootNotes]        = useState({})  // { [sourceId]: midiNote }
   const [renameError,      setRenameError]      = useState(null)
+
+  // The sample under the pointer in the Piano Roll's sample list: scrolled to and marked here.
+  // Instant scroll, and only as far as it takes to show the row. A row in a collapsed group or
+  // filtered out by the search is not there to show, so nothing happens for it.
+  const hoveredSampleId = useSampleHoverStore((s) => s.regionId)
+  const listRef = useRef(null)
+  useEffect(() => {
+    if (hoveredSampleId == null) return
+    listRef.current?.querySelector(`[data-region-id="${hoveredSampleId}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [hoveredSampleId])
 
   // Dedup pass runs once per mount even if regions-changed fires repeatedly.
   const dedupRanRef = useRef(false)
@@ -157,14 +171,21 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
   const customLabels = useMemo(() => loadCustomLabels(), [regions]) // re-check when regions change
   const allLabels = useMemo(() => [...DEFAULT_LABELS, ...customLabels], [customLabels])
 
+  // Stills (images, colours) are placed by dragging the source; their one
+  // region is plumbing, not a sample.
+  const sampleRegions = useMemo(
+    () => regions.filter(r => !isStillSource(sources[r.sourceId])),
+    [regions, sources],
+  )
+
   const grouped = useMemo(() => {
     // Filter by search
     const filtered = searchQuery
-      ? regions.filter(r => {
+      ? sampleRegions.filter(r => {
           const q = searchQuery.toLowerCase()
           return r.name?.toLowerCase().includes(q) || r.label?.toLowerCase().includes(q)
         })
-      : regions
+      : sampleRegions
 
     const map = new Map()
     // Always show default labels; custom labels only if they have samples
@@ -175,7 +196,7 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
       map.get(key).push(r)
     })
     return map
-  }, [regions, searchQuery])
+  }, [sampleRegions, searchQuery])
 
   // ── Collapse toggle ────────────────────────────────────────────────────────
   const toggleCollapse = useCallback((label) => {
@@ -425,6 +446,22 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
       // ── Video (only for regions whose source actually has a video stream) ──
       ...(src?.hasVideo ? [
         { type: 'separator' },
+        // Color Grade: this sample's own grade (its source's grade is one
+        // click away in the window's stack view).
+        {
+          label: 'Color Grade…',
+          icon: IcPalette,
+          onClick: () => {
+            const sourceName = src.fileName ?? src.name ?? 'Source'
+            openColorGrade({ level: 'region', id: region.id }, {
+              name: region.name || 'Sample',
+              stack: {
+                source: { id: src.id, name: sourceName },
+                clip: { level: 'region', id: region.id, name: region.name || 'Sample' },
+              },
+            })
+          },
+        },
         // Export Video
         {
           label: 'Export Video',
@@ -535,7 +572,7 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
       {/* ── List header ────────────────────────────────────────────── */}
       <div className={styles.listHeader}>
         <span className={styles.listTitle}>Samples</span>
-        <span className={styles.count}>{regions.length}</span>
+        <span className={styles.count}>{sampleRegions.length}</span>
         <span className={styles.spacer} />
         <Toggle
           size="sm"
@@ -575,12 +612,13 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
 
       {/* ── Groups or empty state ──────────────────────────────────── */}
       <div
+        ref={listRef}
         className={styles.list}
         role="listbox"
         aria-label="Samples"
         onKeyDown={moveRowFocus}
       >
-        {regions.length === 0 && !searchQuery ? (
+        {sampleRegions.length === 0 && !searchQuery ? (
           <EmptyState
             message="No samples marked. Double-click a source in Media to open the picker."
             actionLabel="Open Media"
@@ -598,6 +636,7 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
                   collapsed={collapsedGroups.has(label)}
                   onToggle={() => toggleCollapse(label)}
                   activeSampleId={activeSampleId}
+                  hoveredSampleId={hoveredSampleId}
                   onSelect={handleSelect}
                   onContextMenu={handleContextMenu}
                   editingNameId={editingNameId}

@@ -63,6 +63,8 @@
 #define MidiKeyName                             xleth_fstFlexible_MidiKeyName
 // host-buffer completion (see the DEFINE phase): FST's flexible-array VstSpeakerArrangement kept under this name.
 #define VstSpeakerArrangement                   xleth_fstFlexible_VstSpeakerArrangement
+// host-buffer completion (see the DEFINE phase): FST's 80-byte VstPinProperties kept under this name.
+#define VstPinProperties                        xleth_fstShort_VstPinProperties
 
 #elif defined(XLETH_VST2_PHASE_DEFINE)
 
@@ -219,6 +221,30 @@ static_assert (offsetof (VstSpeakerArrangement, type)        == offsetof (xleth_
 static_assert (offsetof (VstSpeakerArrangement, numChannels) == offsetof (xleth_fstFlexible_VstSpeakerArrangement, numChannels), "layout");
 static_assert (offsetof (VstSpeakerArrangement, speakers)    == offsetof (xleth_fstFlexible_VstSpeakerArrangement, speakers),    "layout");
 #endif
+
+// -- VstPinProperties: host-side buffer capacity (plugin-visible layout unchanged) --
+// FST 0.177.0 knows four members (fst.h:578-583), 80 bytes. JUCE puts one on the stack and hands it to the plugin
+// (queryBusIO -> effGetInputProperties / effGetOutputProperties, juce_VSTPluginFormat.cpp:2236-2241). Plugins built
+// against the original interface clear and fill a larger struct, so they wrote past JUCE's local: the scanner died
+// with a /GS stack-cookie fastfail (0xC0000409 code 2) in queryBusIO for LABS, Scaler 3, KSHMR Essentials, TH-U
+// and others, measured 2026-12-04. The struct below has EXACTLY FST's members and offsets (static_asserted) plus
+// trailing capacity the host never reads. 48 bytes brings it to 128, which those plugins stay inside (measured:
+// all of them scan clean with it).
+#undef VstPinProperties
+struct VstPinProperties
+{
+    char label[64];
+    int  flags;
+    int  arrangementType;
+    char shortLabel[8];
+    char xlethCapacity[48];   // capacity only - see above
+};
+#ifdef offsetof
+static_assert (offsetof (VstPinProperties, flags)           == offsetof (xleth_fstShort_VstPinProperties, flags),           "layout");
+static_assert (offsetof (VstPinProperties, arrangementType) == offsetof (xleth_fstShort_VstPinProperties, arrangementType), "layout");
+static_assert (offsetof (VstPinProperties, shortLabel)      == offsetof (xleth_fstShort_VstPinProperties, shortLabel),      "layout");
+#endif
+static_assert (sizeof (VstPinProperties) == 128, "capacity");
 
 #else
  #error "xleth_vst2_sourced_values.h: include it through pluginterfaces/vst2.x/aeffect.h only"

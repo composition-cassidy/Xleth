@@ -30,6 +30,9 @@
 namespace {
 
 constexpr int kScanTimeoutMs        = 10000;
+// A plugin that hits kScanTimeoutMs is retried once, after every other plugin,
+// with this limit: licence checks and big sample libraries can need far longer.
+constexpr int kSlowScanTimeoutMs    = 60000;
 // JUCE IPC timeout for the coordinator side. JUCE's default (8000 ms) is both
 // how long it takes to notice a dead scanner and how long tearing the pipe down
 // blocks — measured 8 s + 8 s per crashed plugin. The scanner's ping thread keeps
@@ -750,6 +753,12 @@ void PluginRegistry::recoverLoadCrash()
         PHOST_LOG("failed to write plugin-load-crash.json\n");
 }
 
+std::vector<PluginRegistry::QuarantineEntry> PluginRegistry::getQuarantine() const
+{
+    std::lock_guard<std::mutex> lock(quarantineMutex_);
+    return quarantine_;
+}
+
 bool PluginRegistry::isQuarantined(const juce::String& format, const juce::String& uniqueIdHex,
                                    const juce::String& deprecatedUidHex) const
 {
@@ -783,12 +792,6 @@ bool PluginRegistry::unquarantine(const juce::String& format, const juce::String
         PHOST_LOG("failed to write plugin-quarantine.json\n");
     PHOST_LOG("unquarantined %s\n", key.toRawUTF8());
     return true;
-}
-
-std::vector<PluginRegistry::QuarantineEntry> PluginRegistry::getQuarantine() const
-{
-    std::lock_guard<std::mutex> lock(quarantineMutex_);
-    return quarantine_;
 }
 
 juce::var PluginRegistry::takeLastLoadCrash()
@@ -1240,8 +1243,11 @@ void PluginRegistry::runScan(juce::File exeFile, ScanOptions options,
                     total_.load());
     }
 
-    for (const ScanItem* item : toLoad)
+    const size_t firstPassCount = toLoad.size(); // items after this index are slow retries
+    for (size_t li = 0; li < toLoad.size(); ++li)
     {
+        const ScanItem* item = toLoad[li];
+        const bool slowRetry = li >= firstPassCount;
         if (cancelFlag_.load())
             break;
 
@@ -1284,9 +1290,21 @@ void PluginRegistry::runScan(juce::File exeFile, ScanOptions options,
         juce::MemoryBlock response;
 
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
-        const bool ok = coord->sendAndWait(msgBlock, response, kScanTimeoutMs);
+        const bool ok = coord->sendAndWait(msgBlock, response,
+                                           slowRetry ? kSlowScanTimeoutMs : kScanTimeoutMs);
         const auto waitedMs = juce::Time::getMillisecondCounterHiRes() - t0;
-        attempted.push_back(item);
+        if (!slowRetry)
+            attempted.push_back(item);
+
+        if (!ok && coord->isWorkerConnected() && !slowRetry)
+        {
+            // Hung, not crashed: queue it once more at the end with the long limit.
+            coord.reset();
+            toLoad.push_back(item);
+            PSCAN_LOG("slow %s: no reply in %.0f ms, will retry last with %d ms\n",
+                      item->path.toRawUTF8(), waitedMs, kSlowScanTimeoutMs);
+            continue; // not counted as done yet
+        }
 
         if (!ok || !coord->isWorkerConnected())
         {

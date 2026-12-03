@@ -32,6 +32,12 @@ export interface ValueControlProps extends HintProps {
   disabled?: boolean;
   /** Pixels for the full sweep. Knob 180, number box 200, fader its rail length. */
   pxPerRange?: number;
+  /**
+   * The wheel steps the value (default true). False leaves the wheel to the
+   * container, so a value cell inside a scrolling list (Motion view's property
+   * tree) scrolls the list instead of eating the wheel; drag, keys and typing still work.
+   */
+  wheel?: boolean;
   /** Live, at most once per animation frame. */
   onChange?: (value: number) => void;
   /** Once per gesture: pointerup, reset, wheel step, key nudge, Enter / blur after typing. The undo boundary. */
@@ -68,6 +74,16 @@ export function ariaNumbers(scale: Scale, value: number): { min: number; max: nu
   const max = Number.isFinite(hi) ? hi : 0;
   const now = Number.isFinite(value) ? value : min;
   return { min, max, now };
+}
+
+/**
+ * Whether a control reads as untouched: it was given a default and shows the same
+ * text as that default. Text, not number, so float noise that prints the same
+ * counts as default. No default given means never: the reset fallback (the
+ * minimum) is not a real default, and greying every minimum would mislead.
+ */
+export function isAtDefault(format: (v: number) => string, value: number, defaultValue: number | undefined): boolean {
+  return defaultValue !== undefined && format(value) === format(defaultValue);
 }
 
 /** Bipolar controls fill from their centre: 0 when it is in range, else the middle. */

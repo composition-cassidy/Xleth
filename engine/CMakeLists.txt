@@ -217,6 +217,12 @@ endif()
 # directory prepended to PATH.
 add_library(XlethEngineModel STATIC
     src/model/ParamTrack.cpp
+    src/model/LensRoam.cpp
+    src/model/ParentMath.cpp
+    src/model/Clone.cpp
+    src/model/ColorGrade.cpp
+    src/model/ColorGradeSnapshot.cpp
+    src/model/TimelineSnapshot.cpp
     src/model/AutomationEnvelope.cpp
     src/model/SampleRegion.cpp
     src/model/SamplerModulationConfig.cpp
@@ -236,6 +242,7 @@ add_library(XlethEngineModel STATIC
     src/project/RegenerableFiles.cpp
     src/commands/UndoManager.cpp
     src/commands/TimelineCommands.cpp
+    src/commands/ColorGradeCommands.cpp
     src/commands/QuantizeClipsBatchCommand.cpp
     src/commands/AddNotesBatchCommand.cpp
     src/commands/AddClipsBatchCommand.cpp
@@ -367,8 +374,11 @@ add_library(XlethEngineCore STATIC
     src/dsp/ResonanceCore.cpp
     # Mono-safe pseudo-stereo side generator (xleth-spread-spec.md). Fedda is its stock-effect face.
     src/dsp/stereoize/StereoizeCore.cpp
+    # Transport-locked granular reverse pitch echo (xleth-crystal-shift-research.md). Szkrezh is its stock-effect face.
+    src/dsp/szkrezh/SzkrezhCore.cpp
     src/audio/WorldStretchCache.cpp
     src/audio/SlotBakeCache.cpp
+    src/audio/RealtimeWorkerPool.cpp
     # Sample Sandbox offline renderer. Sits here rather than in the model tier
     # because it owns juce::AudioBuffer and a ThreadPool; the op-stack it
     # evaluates comes from XlethEngineModel.
@@ -377,6 +387,7 @@ add_library(XlethEngineCore STATIC
     src/sandbox/SandboxPitchTrack.cpp
     src/video/FrameOutput.cpp
     src/video/FrameServer.cpp
+    src/video/GradeFrameSampler.cpp
     src/FrameCache.cpp
     src/VideoDecoder.cpp
     src/ProxyTranscoder.cpp
@@ -394,6 +405,7 @@ add_library(XlethEngineCore STATIC
     src/render/Nv12Converter.cpp
     src/render/GridCompositor.cpp
     src/render/SnapshotTransitionRenderer.cpp
+    src/render/LandingRenderer.cpp
     src/render/VisualFrameDiagnostics.cpp
     src/render/HwEncoderDetector.cpp
     src/render/OfflineRenderer.cpp
@@ -621,6 +633,12 @@ target_compile_definitions(XlethEngineService PRIVATE
     XLETH_DEBUG
 )
 
+# One ~28k-line translation unit: the VS 2022 compiler runs out of COFF
+# sections on it (C1128). The VS 2026 one used by the bridge build does not.
+if(MSVC)
+    target_compile_options(XlethEngineService PRIVATE /bigobj)
+endif()
+
 target_link_libraries(XlethEngineService PUBLIC
     XlethEngineCore
     XlethEngineHeaders
@@ -666,6 +684,37 @@ target_link_libraries(test_timeline PRIVATE
     XlethEngineModel
 )
 
+# ── test_landing ──────────────────────────────────────────────────────────────
+# Landing model + resolver (docs/XLETH_LANDING_SPEC.md): normalize, JSON, cue
+# CRUD, landingsAt windows and skips, From rects, the seam, Reflow. Model-only,
+# like test_timeline — the resolver and LandingMath.h need no GPU.
+add_executable(test_landing
+    test/test_landing.cpp
+)
+
+target_link_libraries(test_landing PRIVATE
+    XlethEngineModel
+)
+
+# RenderClock.h pulls in libavutil headers (the seam test converts ticks to
+# samples exactly as the render path does).
+target_include_directories(test_landing PRIVATE
+    ${FFMPEG_INCLUDE_DIRS}
+)
+
+# ── test_grid_rect_math ───────────────────────────────────────────────────────
+# Rect parity for render/GridRectMath.h (Landing spec §6.1): the promoted
+# slot -> canvas rect function against a frozen copy of the compositor's old
+# arithmetic, bit for bit, across every grid size, placement and gap. Header-
+# only maths; links the model tier only for TimelineTypes.h's include path.
+add_executable(test_grid_rect_math
+    test/test_grid_rect_math.cpp
+)
+
+target_link_libraries(test_grid_rect_math PRIVATE
+    XlethEngineModel
+)
+
 # ── test_loop_region ──────────────────────────────────────────────────────────
 # LoopRegion data model + invariants + the pure LoopTrap playback state machine.
 # Model-only (LoopTrap.h is header-only) — no JUCE, no FFmpeg, no GL.
@@ -680,6 +729,24 @@ target_link_libraries(test_loop_region PRIVATE
 # RenderClock.h pulls in libavutil headers (the seam-rounding test asserts the
 # loop bounds and the pattern-note dispatch share one tick->sample domain).
 target_include_directories(test_loop_region PRIVATE
+    ${FFMPEG_INCLUDE_DIRS}
+)
+
+# ── test_transport_race ───────────────────────────────────────────────────────
+# A seek or stop from another thread is never overwritten by the audio thread's
+# Transport::advance(). Two threads; Transport.cpp is compiled in directly so the
+# test needs no JUCE (it lives in XlethEngineCore).
+add_executable(test_transport_race
+    test/test_transport_race.cpp
+    src/Transport.cpp
+)
+
+target_link_libraries(test_transport_race PRIVATE
+    XlethEngineModel
+)
+
+# Transport.cpp includes RenderClock.h, which pulls in libavutil headers.
+target_include_directories(test_transport_race PRIVATE
     ${FFMPEG_INCLUDE_DIRS}
 )
 
@@ -1744,6 +1811,44 @@ target_compile_definitions(test_sampler_legacy_migration PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
+# ── test_sample_bank_batch ───────────────────────────────────────────────────
+# SampleBank::loadSamplesFromSources (the parallel region-audio loader project
+# load uses) against one-at-a-time loadSampleFromSource: same ids, same PCM bit
+# for bit, at every thread count, with failing requests in the mix. Set
+# XLETH_TEST_MEDIA (+ XLETH_TEST_MEDIA_SECONDS) to also run it on a real
+# compressed file. Output prefix: [SampleBankBatch].
+add_executable(test_sample_bank_batch
+    test/test_sample_bank_batch.cpp
+)
+
+target_link_libraries(test_sample_bank_batch PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_include_directories(test_sample_bank_batch PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_definitions(test_sample_bank_batch PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+add_test(NAME test_sample_bank_batch COMMAND test_sample_bank_batch)
+
 # ── test_sampler_modulation ──────────────────────────────────────────────────
 # The modulation system: 6 envelopes, 6 LFOs, VELO/NOTE response curves and the
 # route graph. Exercises the pure evaluators in SamplerModulation.h directly
@@ -2536,6 +2641,49 @@ foreach(_fedda_test test_stereoize_core test_fedda)
     add_test(NAME ${_fedda_test} COMMAND ${_fedda_test})
 endforeach()
 
+# ── test_szkrezh_core / test_szkrezh ────────────────────────────────────────
+# xleth::dsp::szkrezh::Core (src/dsp/szkrezh/SzkrezhCore.*) headless: identity, reverse impulse,
+# recycle staircase, aliasing (Vintage vs Clean), runaway, per-grain latching, transport-locked
+# splice grid (free + sync + bar cut), block-size independence, skipped-block equivalence, Harmony and
+# Keys pitch, gate/duck, freeze, tail hold, zero operator new, CPU. test_szkrezh: the
+# XlethSzkrezhEffect wrapper (parameter contract, state round-trip, zero latency, MIDI channel
+# filter, cross-track Keys lookup, tail-hold flag). Output prefixes: [SzkrezhCore], [Szkrezh].
+foreach(_szkrezh_test test_szkrezh_core test_szkrezh)
+    add_executable(${_szkrezh_test}
+        test/${_szkrezh_test}.cpp
+    )
+
+    target_link_libraries(${_szkrezh_test} PRIVATE
+        XlethEngineCore
+        XlethEngineModel
+        juce::juce_core
+        juce::juce_audio_basics
+        juce::juce_audio_formats
+        juce::juce_audio_processors
+        juce::juce_dsp
+        juce::juce_events
+        juce::juce_gui_basics
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags
+    )
+
+    target_include_directories(${_szkrezh_test} PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+
+    target_compile_definitions(${_szkrezh_test} PRIVATE
+        JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+        JUCE_USE_CURL=0
+        JUCE_WEB_BROWSER=0
+        JUCE_MODAL_LOOPS_PERMITTED=1
+        JUCE_DIRECTSOUND=0
+        JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+        JUCE_STANDALONE_APPLICATION=1
+    )
+
+    add_test(NAME ${_szkrezh_test} COMMAND ${_szkrezh_test})
+endforeach()
+
 # ── test_chain_effect_identity ────────────────────────────────────────────────
 # Prompt 4A: stable chain-mode effectInstanceId — creation, lookup, move, bypass,
 # parameter edit, save/load across APG uid remap, old-project generation,
@@ -2632,6 +2780,301 @@ target_compile_definitions(test_device_watchdog PRIVATE
     JUCE_USE_WINDOWS_MEDIA_FORMAT=0
     JUCE_STANDALONE_APPLICATION=1
 )
+
+# SourcePlayer buffer lifetime: a callback thread reads while the main thread
+# loads/unloads constant-valued WAVs. Needs FFmpeg DLLs (ctest sets PATH).
+add_executable(test_source_player_unload
+    test/test_source_player_unload.cpp
+)
+
+target_link_libraries(test_source_player_unload PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_devices
+    juce::juce_audio_formats
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_compile_definitions(test_source_player_unload PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+# Sampler set snapshot + sampler event queue: a second thread rebuilds, replaces
+# and plays samplers while blocks render. Also the RtPublished / SpscRing units.
+add_executable(test_sampler_set_handoff
+    test/test_sampler_set_handoff.cpp
+)
+
+target_link_libraries(test_sampler_set_handoff PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_compile_definitions(test_sampler_set_handoff PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+target_link_options(test_sampler_set_handoff PRIVATE /STACK:8388608)
+
+# ── test_automation_runtime_lifetime ─────────────────────────────────────────
+# An automation plan resolved against one effect chain must never write into a
+# chain built after it (project load reuses node ids and, often, the freed
+# effect's address). Was a 0xC0000005 in applyAutomationForBlock.
+add_executable(test_automation_runtime_lifetime
+    test/test_automation_runtime_lifetime.cpp
+)
+
+target_link_libraries(test_automation_runtime_lifetime PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_compile_definitions(test_automation_runtime_lifetime PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+target_link_options(test_automation_runtime_lifetime PRIVATE /STACK:8388608)
+
+# ── test_source_transform_stamp_aba ──────────────────────────────────────────
+# A rebuilt chain whose Pitch Shifter reuses the freed one's address and node id
+# must still republish the SourceTransform table (the stamp carries the graph serial).
+add_executable(test_source_transform_stamp_aba
+    test/test_source_transform_stamp_aba.cpp
+)
+
+target_link_libraries(test_source_transform_stamp_aba PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_compile_definitions(test_source_transform_stamp_aba PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+target_link_options(test_source_transform_stamp_aba PRIVATE /STACK:8388608)
+
+# ── test_automation_plan_rebind ──────────────────────────────────────────────
+# After any chain or timeline mutation and its undo, one envelope applier pass
+# leaves automation driving its parameter again (no site has to remember to
+# mark the plan dirty).
+add_executable(test_automation_plan_rebind
+    test/test_automation_plan_rebind.cpp
+)
+
+target_link_libraries(test_automation_plan_rebind PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_compile_definitions(test_automation_plan_rebind PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+target_link_options(test_automation_plan_rebind PRIVATE /STACK:8388608)
+
+# ── test_automation_plan_snapshot ────────────────────────────────────────────
+# The envelope applier builds the automation plan from the published timeline
+# snapshot, never the live Timeline the bridge thread edits, replaces on project
+# load and swaps for an export's frozen copy.
+add_executable(test_automation_plan_snapshot
+    test/test_automation_plan_snapshot.cpp
+)
+
+target_link_libraries(test_automation_plan_snapshot PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_compile_definitions(test_automation_plan_snapshot PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+target_link_options(test_automation_plan_snapshot PRIVATE /STACK:8388608)
+
+# Timeline reads on the audio thread: a second thread adds, removes and moves
+# blocks, clips and notes and undoes/redoes them while blocks render.
+add_executable(test_timeline_read_lifetime
+    test/test_timeline_read_lifetime.cpp
+)
+
+target_link_libraries(test_timeline_read_lifetime PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_compile_definitions(test_timeline_read_lifetime PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+target_link_options(test_timeline_read_lifetime PRIVATE /STACK:8388608)
+
+# SampleBank buffers on the audio thread: a second thread loads, remaps and
+# unloads samples (and replaces the whole bank, as project load does) while
+# blocks render audio clips, samplers and manual voices from them.
+add_executable(test_sample_bank_lifetime
+    test/test_sample_bank_lifetime.cpp
+)
+
+target_link_libraries(test_sample_bank_lifetime PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_compile_definitions(test_sample_bank_lifetime PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+target_link_options(test_sample_bank_lifetime PRIVATE /STACK:8388608)
+
+# A clip whose region is mapped after its timeline was published (project load
+# while playing, a clip added before its region decodes) must still play.
+add_executable(test_load_while_playing
+    test/test_load_while_playing.cpp
+)
+
+target_link_libraries(test_load_while_playing PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_compile_definitions(test_load_while_playing PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+target_link_options(test_load_while_playing PRIVATE /STACK:8388608)
 
 add_executable(test_distortion
     test/test_distortion.cpp
@@ -2960,6 +3403,48 @@ target_link_libraries(test_apex PRIVATE
 )
 
 target_compile_definitions(test_apex PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+# ── test_smart_balance ───────────────────────────────────────────────────────
+# SmartBalanceEffect (the gentle 4-band leveller + Warmth). Verifies: balanced
+# material is left alone, an over-bright / dull band is pulled toward the
+# balanced layout within its lift / cut limits, an absent band and the gaps
+# between notes are never lifted, Preserve keeps a hit's crest and stops the
+# post-hit pump, loudness match holds the K-weighted level, Amount 0 / Mix 0 is
+# magnitude-transparent, Warmth adds low-order harmonics below 800 Hz only and
+# is level-independent, the low band never distorts at the fastest Response,
+# block-size independence, robustness, the parameter contract and state.
+# Header-only effect: links JUCE alone (no engine library, no FFmpeg DLLs), so
+# the exe also runs directly: `test_smart_balance --render in.wav out.wav k=v`.
+add_executable(test_smart_balance
+    test/test_smart_balance.cpp
+)
+
+target_link_libraries(test_smart_balance PRIVATE
+    nlohmann_json::nlohmann_json
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_include_directories(test_smart_balance PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_definitions(test_smart_balance PRIVATE
     JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
     JUCE_USE_CURL=0
     JUCE_WEB_BROWSER=0
@@ -3424,6 +3909,162 @@ target_compile_definitions(test_animation_manager PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
+# ── test_export_snapshot ─────────────────────────────────────────────────────
+# The frozen timeline copy export reads (spec Ruling 7, model/TimelineSnapshot.h):
+# complete, independent of live edits, never calls back into MixEngine, and the
+# shared event builder gives identical events from it. Set
+# XLETH_EXPORT_SNAPSHOT_PROJECT (a project directory) to time the copy on a real
+# project against the 200 ms budget. Output prefix: [ExportSnapshot].
+add_executable(test_export_snapshot
+    test/test_export_snapshot.cpp
+)
+
+target_link_libraries(test_export_snapshot PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_include_directories(test_export_snapshot PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_definitions(test_export_snapshot PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+# ── test_lens_roam ───────────────────────────────────────────────────────────
+# Lens + Roam P1 (model/LensRoam.h): identity defaults, JSON round-trip of
+# clips/tracks/sources incl. stored keys, tolerant loading, the v7 -> v8
+# migration through ProjectManager (old project = Stretch everywhere, new
+# content = Cover), and the immutable snapshot every render request copies
+# from (identity in -> identity snapshot for every track). Pure CPU.
+add_executable(test_lens_roam
+    test/test_lens_roam.cpp
+)
+
+target_link_libraries(test_lens_roam PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_include_directories(test_lens_roam PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_definitions(test_lens_roam PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+# ── test_clones ──────────────────────────────────────────────────────────────
+# Clones (docs/XLETH_CLONE_SPEC.md, model/Clone.h): voice assignment rules,
+# JSON, event routing to Voice clones, Trail snapshot entries, the collector
+# (Voice cells, Idle, Trails at the delayed time, draw order, tint, mute
+# independence) and the edit commands. Pure CPU.
+add_executable(test_clones
+    test/test_clones.cpp
+)
+
+target_link_libraries(test_clones PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_include_directories(test_clones PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_definitions(test_clones PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+# ── test_color_grade ─────────────────────────────────────────────────────────
+# Color Grade (model/ColorGrade.h): neutral = no pass, curve monotonicity, the
+# baked transfer against the direct math, level order, owners and independence,
+# one undo step per action incl. bulk apply, save/load at all four levels through
+# ProjectManager, the snapshot every render request copies from, .cube LUT
+# import, and the Auto helper on synthetic aged footage. Pure CPU.
+add_executable(test_color_grade
+    test/test_color_grade.cpp
+)
+
+target_link_libraries(test_color_grade PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_include_directories(test_color_grade PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_definitions(test_color_grade PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+# ── test_key_curve ───────────────────────────────────────────────────────────
+# The shared keyframe curve engine (model/KeyCurve.h, Lens + Roam P7): empty
+# keys = base, Hold/Linear/EaseOut, Head/Body/Tail anchor mapping for every
+# note length 30..3840 under Squash and Cut, keys on zone boundaries, and no
+# allocation while evaluating. Header-only, pure CPU, no JUCE.
+add_executable(test_key_curve
+    test/test_key_curve.cpp
+)
+
+target_include_directories(test_key_curve PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
 # ── test_param_track ─────────────────────────────────────────────────────────
 # Verifies the ParamTrack keyframe core and the Zoom/Pan/Rot migration onto it:
 # bezier solve accuracy, the identity-in-x fast path, unclamped overshoot, the
@@ -3468,7 +4109,61 @@ target_link_libraries(test_compositor PRIVATE
     dxgi
 )
 
+# main() holds dozens of CellFrameRequests (each carries a mask frame, motion samples
+# and a parent chain): the default 1 MB stack is exhausted by one more test block.
+target_link_options(test_compositor PRIVATE /STACK:8388608)
+
 target_compile_definitions(test_compositor PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+# ── test_color_grade_gpu ─────────────────────────────────────────────────────
+# Color Grade on a real D3D11 device, through GridCompositor: the shader against
+# the CPU reference (applyBakedGrade) to one 8-bit step, neutral = bit-identical,
+# level order incl. Master, Master over empty areas, exact bypass, two
+# compositors (preview / export) byte-identical, LUT, alpha, texture eviction.
+add_executable(test_color_grade_gpu
+    test/test_color_grade_gpu.cpp
+)
+
+target_link_libraries(test_color_grade_gpu PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    d3d11
+    dxgi
+)
+
+target_compile_definitions(test_color_grade_gpu PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+# ── test_lens_roam_verify ─────────────────────────────────────────────────
+# Lens + Roam P12 verification: live vs export parity per feature, zero added
+# render-path allocations, 8x8 / 2,000-note stress timings (reported only).
+add_executable(test_lens_roam_verify
+    test/test_lens_roam_verify.cpp
+)
+
+target_link_libraries(test_lens_roam_verify PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    d3d11
+    dxgi
+)
+
+target_compile_definitions(test_lens_roam_verify PRIVATE
     JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
     JUCE_USE_CURL=0
     JUCE_WEB_BROWSER=0
@@ -3517,6 +4212,58 @@ target_link_libraries(test_snapshot_transition PRIVATE
 )
 
 target_compile_definitions(test_snapshot_transition PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+# ── test_landing_render ──────────────────────────────────────────────────────
+# Landing on a real D3D11 device (docs/XLETH_LANDING_SPEC.md §9): the carry
+# geometry, the pixel-identical seam at the pin, preview==export determinism
+# through LandingRenderer (the helper both seams call), carried tracks across
+# Push / crossfade, hold-last-frame through the extra collects, the perf floor.
+add_executable(test_landing_render
+    test/test_landing_render.cpp
+)
+
+target_link_libraries(test_landing_render PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    d3d11
+    dxgi
+)
+
+target_compile_definitions(test_landing_render PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+# ── test_landing_floor ───────────────────────────────────────────────────────
+# The Landing perf floor as a cross-build probe (spec ruling 9): a fixed
+# project with cues and NO landings, one hash per frame, written against the
+# pre-feature API only so the same file also builds on the commit before
+# Landings. docs/XLETH_LANDING_VERIFY.md records the two digests matching.
+add_executable(test_landing_floor
+    test/test_landing_floor.cpp
+)
+
+target_link_libraries(test_landing_floor PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    d3d11
+    dxgi
+)
+
+target_compile_definitions(test_landing_floor PRIVATE
     JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
     JUCE_USE_CURL=0
     JUCE_WEB_BROWSER=0
@@ -3684,7 +4431,10 @@ endif()
 
 set(XLETH_ENGINE_TESTS
     test_timeline
+    test_landing
+    test_grid_rect_math
     test_loop_region
+    test_transport_race
     test_render_scope
     test_tail_render
     test_video_flip_resolver
@@ -3743,6 +4493,15 @@ set(XLETH_ENGINE_TESTS
     test_chain_effect_identity
     test_pdc_stage1
     test_device_watchdog
+    test_source_player_unload
+    test_sampler_set_handoff
+    test_automation_runtime_lifetime
+    test_source_transform_stamp_aba
+    test_automation_plan_rebind
+    test_automation_plan_snapshot
+    test_timeline_read_lifetime
+    test_sample_bank_lifetime
+    test_load_while_playing
     test_distortion
     test_phanjer
     test_reverb
@@ -3750,6 +4509,7 @@ set(XLETH_ENGINE_TESTS
     test_uniflange
     test_limiter
     test_apex
+    test_smart_balance
     test_glue_compressor
     test_opto_compressor
     test_fet_compressor
@@ -3766,12 +4526,21 @@ set(XLETH_ENGINE_TESTS
     test_render_decoder
     test_animation_manager
     test_param_track
+    test_lens_roam
+    test_clones
+    test_color_grade
+    test_key_curve
+    test_export_snapshot
     test_render_clock
     test_automation_clips
     test_sandbox
     test_compositor
+    test_color_grade_gpu
+    test_lens_roam_verify
     test_visual_echo
     test_snapshot_transition
+    test_landing_render
+    test_landing_floor
     test_muxer
     test_hw_detect
     test_offline_render
@@ -3792,6 +4561,34 @@ foreach(_xleth_test IN LISTS XLETH_ENGINE_TESTS)
         )
     endif()
 endforeach()
+
+# test_mix runs with the audio helper threads off. Its [RT 1] checks read
+# per-plugin telemetry, which MixEngine only records when a track's chain runs
+# on the callback thread; with helpers on, a helper often takes the chain and
+# "pluginCallCount > 0" over 8 blocks failed about 3 runs in 40.
+#
+# test_mix_parallel is the same binary with helpers forced ON, so the routing,
+# send, sidechain, PDC and tail assertions still run through the parallel track
+# scheduler on any machine. There the three per-plugin checks fall back to what
+# is guaranteed on any thread (the chain ran and was never skipped). The two
+# share temp directories, hence the lock.
+set_tests_properties(test_mix PROPERTIES
+    ENVIRONMENT "XLETH_HW_AUDIO_WORKERS=0"
+    RESOURCE_LOCK test_mix_tempdirs
+)
+add_test(NAME test_mix_parallel
+    COMMAND test_mix
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..
+)
+set_tests_properties(test_mix_parallel PROPERTIES
+    ENVIRONMENT "XLETH_HW_AUDIO_WORKERS=4"
+    RESOURCE_LOCK test_mix_tempdirs
+)
+if(EXISTS "${_VCPKG_INSTALLED}/bin")
+    set_tests_properties(test_mix_parallel PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_VCPKG_INSTALLED}/bin"
+    )
+endif()
 
 # Live-vs-export timing repro for Pitch-Shifter tracks under PDC. Tool-only:
 # loads a machine-local project copy, so it is not registered with ctest.

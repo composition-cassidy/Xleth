@@ -79,6 +79,11 @@ struct GraphRealtimeView
 {
     bool initialized = false;
 
+    // Identifies the juce::AudioProcessorGraph this view describes; never reused,
+    // 0 when there is none. Node uids restart at 1 in every new graph, so a
+    // nodeId alone cannot tell one chain's effect from another's.
+    std::uint64_t graphSerial = 0;
+
     // Effect nodes (excludes I/O and the gain/delay helper nodes).
     std::vector<GraphRealtimeNode> effects;
     // nodeId -> index into `effects`.
@@ -271,6 +276,10 @@ public:
     using EffectVisitor = void (*)(void* context, int nodeId, XlethEffectBase* effect);
     void visitEffectsInChainOrder(void* context, EffectVisitor visit) const;
 
+    // Never reused, 0 once released. Node uids restart at 1 in every graph, so
+    // (nodeId, effect*) alone cannot tell this graph's effect from a later one's.
+    std::uint64_t graphSerial() const noexcept { return graphSerial_; }
+
     // Returns the raw AudioProcessor for any node (stock XlethEffectBase OR
     // VST3 AudioPluginInstance).  Returns nullptr if nodeId is not found.
     juce::AudioProcessor* getProcessor(int nodeId);
@@ -461,6 +470,11 @@ public:
     bool applySidechainTargetInstances(const std::set<std::string>& enabledInstanceIds,
                                        bool includeWrappedPlugins = false);
 
+    // Wildcard member of `enabledInstanceIds`: a TRACK-LEVEL sidechain route
+    // (FL "Sidechain to this track") targets the track, not one effect, so every
+    // sidechain-capable node on it gets its key bus. Never a real instance id.
+    static constexpr const char* kAllSidechainTargets = "*";
+
 private:
     // ── Node data ───────────────────────────────────────────────────────
 
@@ -530,6 +544,7 @@ private:
     // ── Storage ─────────────────────────────────────────────────────────
 
     std::unique_ptr<juce::AudioProcessorGraph> graph_;
+    std::uint64_t graphSerial_ = 0;   // see GraphRealtimeView::graphSerial
     juce::AudioProcessorGraph::NodeID inputNode_{};
     juce::AudioProcessorGraph::NodeID outputNode_{};
 

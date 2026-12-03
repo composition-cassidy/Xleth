@@ -10,6 +10,7 @@ import {
 } from './samplePreview.js'
 import styles from './browser/Browser.module.css'
 import { iconComponent } from '../ui-kit/icons'
+import { GradeIndicator } from './colorGrade/GradeStack.jsx'
 
 const IcArrowsLeftRightFill = iconComponent('arrows-left-right', 'fill')
 const IcPlay = iconComponent('play')
@@ -38,6 +39,7 @@ const IcStopFill = iconComponent('stop', 'fill')
 export default function SampleRow({
   region,
   isActive,
+  isHovered = false,
   onSelect,
   onContextMenu,
   isEditing,
@@ -131,6 +133,8 @@ export default function SampleRow({
       className={`${styles.row} sample-row`}
       data-browser-row=""
       data-selected={isActive ? 'true' : 'false'}
+      data-region-id={region.id}
+      data-marked={isHovered ? 'true' : undefined}
       role="option"
       aria-selected={isActive}
       tabIndex={0}
@@ -177,6 +181,9 @@ export default function SampleRow({
           <IcArrowsLeftRightFill size={14} aria-hidden="true" />
         </span>
       )}
+
+      {/* Color Grade indicator: this sample has its own grade */}
+      {!isEditing && <GradeIndicator target={{ level: 'region', id: region.id }} />}
 
       {/* Root note for Pitch */}
       {region.label === 'Pitch' && (

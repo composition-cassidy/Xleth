@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import GridEditorOverlay from './GridEditorOverlay.jsx'
+import RoamOverlayCanvas from './lensRoam/RoamOverlayCanvas.jsx'
 import GridEditorDock from './GridEditorDock.jsx'
 import GridEditToolbar from './grid/GridEditToolbar.jsx'
 import GridEditFlyout from './grid/GridEditFlyout.jsx'
@@ -13,6 +14,7 @@ import { uiCanvasFont } from '../styles/typography.js'
 import { getPickerPath, openFilePicker } from './filePicker/filePickerService.js'
 import { VIDEO_EXTENSIONS } from './filePicker/filePickerHelpers.js'
 import { subscribe, completePick, cancelPick } from './grid/chromaKeyEyedropper.js'
+import { setPreviewFrameReader } from '../colorGrade/frameFeed.js'
 import styles from './VideoPreview.module.css'
 import { iconComponent } from '../ui-kit/icons'
 
@@ -616,6 +618,18 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
         // shm frames are BGRA (see the pixel-diag labelling above).
         return { r: frame[o + 2] / 255, g: frame[o + 1] / 255, b: frame[o] / 255 }
       }
+
+      // ── Color Grade scopes / curves histogram ──────────────────────────
+      // The same frame, whole, for the scopes: the finished picture with
+      // every grade applied. Synced on demand (a few times a second, only
+      // while a scope is open), at the live size the tick loop draws.
+      setPreviewFrameReader(() => {
+        const idx = shm.readIndex()
+        shm.syncFrame(idx)
+        const frame = (idx === 0) ? bufA : bufB
+        if (!frame || sabWidth <= 0 || sabHeight <= 0) return null
+        return { data: frame, width: sabWidth, height: sabHeight }
+      })
     }
 
     // ── Set up WebGL (fallback: Canvas2D) ────────────────────────────────
@@ -862,6 +876,7 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
       tickRef.current = null
       pickPixelRef.current = null
       applyShmResizeRef.current = null
+      setPreviewFrameReader(null)
       window.removeEventListener('xleth-theme-changed', handleThemeChange)
       canvas.removeEventListener('webglcontextlost', onContextLost)
       canvas.removeEventListener('webglcontextrestored', onContextRestored)
@@ -1091,6 +1106,11 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
             <div className={styles.placeholder} role="status">
               {mode === 'no-shm' || mode === 'shm-error' ? 'Preview unavailable' : 'No frame yet'}
             </div>
+          )}
+          {/* Roam handles for the selected track. A canvas of its own over the picture;
+              the grid editor's overlay (DOM) takes over while Edit Grid is on. */}
+          {!gridEditMode && (
+            <RoamOverlayCanvas aspect={outputDims.w > 0 && outputDims.h > 0 ? outputDims.w / outputDims.h : 16 / 9} />
           )}
           {gridEditMode && <GridEditorOverlay />}
 

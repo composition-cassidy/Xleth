@@ -8,6 +8,7 @@ import useMixerStore, {
 import useVstStore from '../../stores/vstStore.js'
 import ContextMenu from '../ContextMenu.jsx'
 import { EFFECT_EDITORS, PLUGIN_NAMES, resolveTrackId } from './effectEditorOpeners.js'
+import { openPluginEditorWithLoading } from './pluginEditorLoader.js'
 import { iconComponent } from '../../ui-kit/icons'
 
 const IcDotsSixVertical = iconComponent('dots-six-vertical')
@@ -101,11 +102,14 @@ export function getSidechainStatusText({
   route,
   routeError,
   sourceTrack,
+  mixerSourceNames = '',
 }) {
   if (routeError) return routeError
   if (route?.status && route.status !== 'ok') return mapSidechainRouteStatus(route.status) ?? 'Route stale'
   if (!externalEnabled) return 'Sidechain: Off'
-  if (!route) return 'Sidechain: Off'
+  // No route of its own: the key from the mixer's sidechain routes into this
+  // track (right-click on a route arrow) still reaches it.
+  if (!route) return mixerSourceNames ? `Sidechain: ${mixerSourceNames} (mixer)` : 'Sidechain: Off'
   if (!sourceTrack) return 'Route stale'
   if (route.enabled === false) return 'Sidechain: Off'
   return `Sidechain: ${sourceTrack.name || `Track ${route.sourceTrackId}`}`
@@ -119,6 +123,7 @@ export async function runEffectModuleInlineAction(action, {
   removeEffect,
   storeKey,
   nodeId,
+  pluginId,
 }) {
   const trackId = resolveTrackId(storeKey)
 
@@ -131,7 +136,7 @@ export async function runEffectModuleInlineAction(action, {
       return fetchChain?.(storeKey)
 
     case 'edit':
-      return audio?.openPluginEditor?.(trackId, nodeId)
+      return openPluginEditorWithLoading({ trackId, nodeId, pluginId, audio })
 
     default:
       return undefined
@@ -192,6 +197,7 @@ export async function handleEffectModuleInlineActionClick(event, {
     removeEffect,
     storeKey,
     nodeId: effect.nodeId,
+    pluginId: effect.pluginId,
   })
   return true
 }
@@ -233,6 +239,12 @@ export function useEffectSidechain({ effect, storeKey }) {
     [targetTrackId, tracks, trackOrder, outputRoutes, sidechainRoutes],
   )
   const sourceTrack = route ? tracks[route.sourceTrackId] : null
+  // Track-level routes (the mixer's right-click "sidechain here") key every
+  // sidechain-capable effect on this track: listed so the section can say so.
+  const mixerSourceNames = useMemo(() => sidechainRoutes
+    .filter(r => r.targetTrackId === targetTrackId && !r.targetEffectInstanceId && r.enabled !== false)
+    .map(r => tracks[r.sourceTrackId]?.name || `Track ${r.sourceTrackId}`)
+    .join(', '), [sidechainRoutes, targetTrackId, tracks])
   const selectedSourceValue = route?.sourceTrackId != null ? String(route.sourceTrackId) : ''
   const hasSelectableSource = eligibleSources.length > 0 || Boolean(route && sourceTrack)
   const statusText = getSidechainStatusText({
@@ -240,6 +252,7 @@ export function useEffectSidechain({ effect, storeKey }) {
     route,
     routeError,
     sourceTrack,
+    mixerSourceNames,
   })
 
   useEffect(() => {
@@ -315,6 +328,7 @@ export function useEffectSidechain({ effect, storeKey }) {
     selectedSourceValue,
     hasSelectableSource,
     statusText,
+    mixerSourceNames,
     applySidechain,
   }
 }

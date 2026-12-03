@@ -19,6 +19,8 @@
 #include "audio/SamplerPreviewRoute.h"
 #include "audio/SourceTransformTable.h"
 #include "dsp/LoudnessAnalyzer.h"
+#include "util/RtPublished.h"
+#include "util/SpscRing.h"
 
 #include <algorithm>
 #include <atomic>
@@ -55,7 +57,7 @@ namespace xleth::audio { class WorldStretchCache; }
 // Immutable per-chain node view (AudioGraph.h). Held by shared_ptr only, so an
 // incomplete type here keeps juce_audio_processors out of this header.
 namespace xleth::audio { struct GraphRealtimeView; }
-namespace xleth::audio { class SlotBakeCache; struct BakeKey; }
+namespace xleth::audio { class SlotBakeCache; struct BakeKey; class RealtimeWorkerPool; }
 
 // ─── Debug log queue (lock-free, single-producer / single-consumer) ──────────
 
@@ -100,8 +102,30 @@ public:
     ~MixEngine();
 
     // ── Configuration (main thread) ──────────────────────────────────────────
+    // Also publishes the new timeline's snapshot (refreshTimelineSnapshot).
     void setTimeline(const Timeline* timeline);
     void setSampleBank(const SampleBank* bank);
+
+    // Copy what the audio thread plays from out of the Timeline (tracks,
+    // clips, pattern blocks, patterns, region syllables) and publish it as the
+    // snapshot processBlock reads (timelineSnapshot_). Main thread. Call after
+    // ANY edit of those: the UndoManager post-mutation hook covers every
+    // command and undo/redo, setTimeline calls it, and the few live edits that
+    // bypass UndoManager (clip gain/fade drag preview, send gain) call it
+    // themselves. An edit not followed by this call is not heard.
+    void refreshTimelineSnapshot();
+
+    // The same, after an edit that changed ONLY clipId's non-placement fields
+    // (gain, fades: the clip gain/fade drag preview, which republishes at drag
+    // rate). Copies that one track's clips and shares everything else with the
+    // current snapshot; anything else falls back to refreshTimelineSnapshot().
+    void refreshTimelineSnapshotForClip(int clipId);
+
+    // Debug check (main thread): rebuild the snapshot from the live timeline
+    // and compare it with the published one, on the fields the audio thread
+    // reads. Empty when they agree, else the first difference. A difference
+    // after an edit means that edit path does not republish.
+    std::string verifyTimelineSnapshot() const;
 
     // Map a region ID to a sample bank slot. Must be called from main thread
     // before playback of clips referencing that region.
@@ -165,11 +189,36 @@ public:
     // edits (block add/move/delete, pattern regionId change, region settings
     // change, SampleBank load completion).
     //
-    // THREADING: May only be called when the audio device is stopped or when
-    // processBlock() is guaranteed not to be executing concurrently.
-    // SmoothedValue is not thread-safe; setCurrentAndTargetValue() called inside
-    // this function is not safe to race with the audio thread's getNextValue().
-    void rebuildAllSamplers();
+    // onlyRegionId >= 0 narrows the forced RELOAD to samplers of that region (a
+    // region-settings edit). Every other sampler that is still needed and
+    // still matches its region (same settings, same audio — see
+    // samplerBuiltFrom_) is carried over untouched, so its sounding voices
+    // keep playing; one that no longer matches is rebuilt whichever region
+    // was asked for. Pruning, building of missing pairs, and the same check on
+    // preview samplers always cover the whole timeline. A pair whose region no
+    // longer exists is dropped.
+    //
+    // THREADING: main thread, safe while the audio callback runs. The new set
+    // is published as one immutable snapshot (samplerSet_); replaced samplers
+    // are freed here, later, once no block still holds them. The volume
+    // smoother snap is queued to the audio thread rather than done in place.
+    void rebuildAllSamplers(int onlyRegionId = -1);
+
+    // Rebuild only what no longer matches its region, and nothing else: the
+    // right call after an edit that MAY have touched sampler inputs (a region
+    // patch, an audio remap). Same threading as rebuildAllSamplers.
+    void refreshStaleSamplers();
+
+    // Diagnostic (main thread): every live sampler with the inputs it was
+    // built from, whether those still match its region, and a few values read
+    // straight off the Sampler. { playback: [...], preview: [...] }.
+    nlohmann::json describeSamplers() const;
+
+    // Main-thread pump: frees samplers a rebuild replaced, and timeline
+    // snapshots an edit replaced, while a block was still rendering from them,
+    // now that the block is over. Cheap (usually an empty list); call from any
+    // regular main-thread poll.
+    void reclaimRetiredSamplers();
 
     // ── Per-slot PREP bake (main thread) ─────────────────────────────────────
     // The sampler's offline time-stretch / pitch-shift stage. buildSamplerForRegion
@@ -218,11 +267,20 @@ public:
     // Main-thread only.
     Sampler* getSamplerPtr(int trackId, int regionId);
 
-    // Main-thread bulk: fire allNotesOff() on every loaded sampler (both
-    // per-track playback samplers and preview samplers). Used by bridge
-    // Stop/Pause handlers as a main-thread safety net alongside the audio-
-    // thread transition handler in processBlock.
+    // Main-thread bulk: allNotesOff() on every loaded sampler (both per-track
+    // playback samplers and preview samplers). Used by bridge Stop/Pause
+    // handlers as a safety net alongside the audio-thread transition handler
+    // in processBlock. Queued: it lands at the start of the next processBlock,
+    // because a sampler's voices have exactly one writer (see SamplerEvent).
     void silenceAllSamplers();
+
+    // ── Preview note events (main thread) ────────────────────────────────────
+    // Piano-roll / MiniKeyboard key audition. Queued to the audio thread and
+    // applied at the start of the next block; a region with no preview sampler
+    // by then simply drops the event. Call ensurePreviewSampler() first.
+    void previewNoteOn(int regionId, int pitch, float velocity);
+    void previewNoteOff(int regionId, int pitch);
+    void previewAllNotesOff(int regionId);
 
     // ── Preview samplers (main thread; piano roll / MiniKeyboard audition) ──
     // Separate from per-track playback samplers so auditioning a note in the
@@ -431,6 +489,10 @@ public:
                                std::unique_ptr<juce::AudioProcessor> proc,
                                int position);
 
+    // Tests that must keep a stale automation plan installed: the applier
+    // thread would otherwise rebuild it within one pass.
+    void stopEnvelopeApplierForTesting() { stopEnvelopeApplierThread(); }
+
     struct RealtimeDiagnosticsSnapshot
     {
         bool enabled = false;
@@ -516,6 +578,23 @@ public:
     };
 
     void setRealtimeDiagnosticsEnabled(bool enabled);
+
+    // ── Parallel track processing ───────────────────────────────────────────
+    // Independent track effect chains run on helper threads during the audio
+    // callback (and offline renders). Output is bit-identical to the serial mix:
+    // only the chains move; every sum still happens on the calling thread in
+    // processOrder. Helpers are created by prepare() (HardwareTier::
+    // audioWorkerThreads(); 0 on small machines → always serial). The switch is
+    // read once per block, so it can be flipped live (tests, A/B).
+    void setParallelTrackProcessingEnabled(bool enabled) noexcept
+    {
+        parallelTracksEnabled_.store(enabled, std::memory_order_relaxed);
+    }
+    bool isParallelTrackProcessingEnabled() const noexcept
+    {
+        return parallelTracksEnabled_.load(std::memory_order_relaxed);
+    }
+    int getTrackWorkerCount() const noexcept;
     bool isRealtimeDiagnosticsEnabled() const;
     void resetRealtimeDiagnostics();
     RealtimeDiagnosticsSnapshot getRealtimeDiagnosticsSnapshot(uint64_t minTimingSequence = 0) const;
@@ -814,16 +893,23 @@ public:
     // Close every open editor window (project load / app quit).
     void closeAllPluginEditors();
 
-    // Returns true if an editor is currently open for {trackId, nodeId}.
+    // Returns true if an editor is currently open (or still opening) for {trackId, nodeId}.
     bool isPluginEditorOpen(int trackId, int nodeId) const;
+
+    // Where an editor open stands: "opening" | "open" | "failed" | "closed".
+    // openPluginEditor() returns before a third-party editor window is up; the
+    // UI polls this. On "failed", `error` says why (editor host's ERR_ text,
+    // "protocol-mismatch" or "editor-host-error"); the next open clears it.
+    std::string getPluginEditorStatus(int trackId, int nodeId, std::string& error) const;
 
     // Set the path to xleth-editor-host.exe. Call once after engine init.
     // Must be called before any openPluginEditor() on a VST node.
     void setEditorHostExe(const std::string& exePath);
 
     // Why the last openPluginEditor() returned false ("" after a success):
-    //   "protocol-mismatch"   stale xleth-editor-host.exe (rebuild: bridge-clean)
-    //   "editor-host-missing" | "editor-host-error" | "timeout" | "no-description"
+    //   "editor-host-missing" | "editor-host-error" | "no-description"
+    // Failures after it returned true (plugin load, protocol mismatch) arrive
+    // later through getPluginEditorStatus().
     // Message thread only. Surfaced additively by audio_openPluginEditor (P2).
     std::string getLastEditorOpenError() const { return lastEditorOpenError_; }
 
@@ -1044,8 +1130,10 @@ public:
     // Same three-role split as the Envelope/LFO modulators, but with the
     // publication step done under chainsMutex_ instead of an epoch-RCU swap:
     //
-    //   message  refreshAutomationPlan() flattens the Timeline's automation
-    //            model into an AutomationPlan and resolves each target to the
+    //   message  refreshAutomationPlan() flattens the automation model of the
+    //   + applier PUBLISHED timeline snapshot (never the live Timeline, which
+    //            the bridge edits without chainsMutex_) into an
+    //            AutomationPlan and resolves each target to the
     //            raw APVTS atomic its effect reads (both need the chains lock,
     //            so both happen here, together).
     //   audio    processBlock() evaluates the plan at this block's tick and
@@ -1071,13 +1159,16 @@ public:
     // it complete by construction for timeline edits), project load, and effect
     // chain changes. Cheap and idempotent. Takes chainsMutex_ — NEVER call it
     // from processBlock or from a function that already holds that lock.
+    // Builds from the PUBLISHED timeline: publish an edit
+    // (refreshTimelineSnapshot) before calling this, as the hook does.
     void refreshAutomationPlan();
 
-    // Rebuild only if a chain mutation has invalidated the resolved parameter
-    // handles since the last rebuild. Driven by the envelope applier thread, so
-    // adding or removing an effect re-resolves its automation without every
-    // chain mutator having to remember to call refreshAutomationPlan(). Returns
-    // 1 when it rebuilt, 0 when nothing was dirty.
+    // Rebuild only if the resolved parameter handles may be stale: the dirty
+    // flag is set, OR the live chains differ from what the plan was resolved
+    // against (a chain created/destroyed/rebuilt, an effect added/removed). The
+    // second check is the one that makes it complete: no chain mutator has to
+    // remember anything. Driven by the envelope applier thread. Returns 1 when
+    // it rebuilt, 0 otherwise (including when chainsMutex_ was busy).
     int refreshAutomationPlanIfDirty();
 
     // { targetCount, windowCount, pointCount, overflowed, droppedTargets,
@@ -1190,15 +1281,44 @@ private:
         return regionToSampleMap_.load(std::memory_order_acquire);
     }
 
-    // ── Per-block track snapshot cache (Finding 2b) ─────────────────────────
-    // Mirrors timeline_->getAllTracks() (same pointers, same order) without
-    // paying its allocation + stable_sort every audio callback. Rebuilt only
-    // when Timeline's track topology generation has advanced since the last
-    // rebuild — i.e. on an actual track add/remove/reorder, not every block.
-    const TrackInfo* cachedTrackSnapshot_[kMaxTracks] = {};
-    int              cachedTrackSnapshotCount_ = 0;
-    uint64_t         cachedTrackTopologyGeneration_ = ~static_cast<uint64_t>(0);
-    void refreshTrackSnapshotIfNeeded();
+    // ── Published timeline ──────────────────────────────────────────────────
+    // The audio thread never reads timeline_. The main thread edits it in
+    // place, and an edit frees std::map nodes and std::vector buffers a
+    // reader may be walking (a block removed mid-walk, a note list
+    // reallocated). What processBlock needs is copied instead into one
+    // immutable TimelineSnapshot after every commit (refreshTimelineSnapshot)
+    // and published; processBlock pins it for the whole block (rtTimeline_),
+    // so every Clip / PatternBlock / Pattern / TrackInfo pointer it and the
+    // RealtimeWorkerPool helpers take stays valid until the block ends. A
+    // replaced snapshot is freed on the main thread (the next publish, or
+    // reclaimRetiredSamplers), never on the audio thread.
+    struct TimelineSnapshot
+    {
+        uint64_t serial = 0;                  // unique per publish, never reused
+        // Shared, unchanged, by the snapshots a clip-only publish derives.
+        std::shared_ptr<const std::vector<TrackInfo>>    tracks;     // getAllTracks() order
+        std::shared_ptr<const std::vector<PatternBlock>> blocks;     // by id
+        std::shared_ptr<const std::vector<Pattern>>      patterns;   // by id
+        // Each syllable's startTime (s), for regions that have syllables; by region id.
+        std::shared_ptr<const std::vector<std::pair<int, std::vector<double>>>> syllableStarts;
+        // Clips are owned per track (ascending track id), so a clip-only edit
+        // copies one track's clips; `clips` is what the audio thread walks.
+        std::vector<int> clipTrackIds;
+        std::vector<std::shared_ptr<const std::vector<Clip>>> clipTracks;
+        std::vector<const Clip*> clips;       // every clip, by (position, id)
+        // Not read by the audio thread: what refreshAutomationPlan() builds
+        // from, on the envelope applier thread too, so it never reads timeline_.
+        std::shared_ptr<const xleth::automation::AutomationModel> automation;   // never null
+
+        const Pattern* findPattern(int id) const noexcept;
+        const std::vector<double>* findSyllableStarts(int regionId) const noexcept;
+    };
+    std::shared_ptr<TimelineSnapshot> buildTimelineSnapshot() const;   // timeline_ non-null
+    xleth::util::RtPublished<TimelineSnapshot> timelineSnapshot_;
+    uint64_t timelineSnapshotSerial_ = 0;     // main thread
+    // The snapshot this block is rendering from. Audio thread, valid only
+    // inside processBlock (set and cleared by its pin guard).
+    const TimelineSnapshot* rtTimeline_ = nullptr;
 
     // Pre-allocated stereo track buffers (one per track slot, up to kMaxTracks)
     std::vector<juce::AudioBuffer<float>> trackBuffers_;
@@ -1313,6 +1433,10 @@ private:
     {
     public:
         void prepare(double sampleRate, int maxBlockSize);
+        // Floor on the ring size (samples). Track delays keep the generous
+        // default; send-edge delays use a small floor because there are
+        // kMaxTracks * kMaxTrackSends of them. Call before prepare().
+        void setMinimumCapacitySamples(int samples) noexcept { minCapacitySamples_ = samples; }
         void reset();
         void resetToDelaySamples(int delaySamples);
         void setTargetDelaySamples(int delaySamples);
@@ -1342,9 +1466,25 @@ private:
         bool hasProcessedAudio_ = false;
         int maxBlockSize_ = 0;
         double sampleRate_ = 44100.0;
+        int minCapacitySamples_ = kDefaultCapacitySamples;
     };
 
     StereoCompensationDelay trackCompensationDelays_[kMaxTracks];
+
+    // ── Sends (FL multi-wiring) ─────────────────────────────────────────────
+    // One delay line per (source slot, send index): a source feeding junctions
+    // of different latency needs a different alignment per edge (junction PDC,
+    // per edge). Sized small at prepare (kSendDelayMinCapacity); a latency past
+    // that grows the ring like the track delays do.
+    static constexpr int kSendDelayMinCapacity = 4096;
+    StereoCompensationDelay sendCompensationDelays_[kMaxTracks][kMaxTrackSends];
+    int   cachedSendCompensationSamples_[kMaxTracks][kMaxTrackSends] = {};
+    // Gain each send edge ended the previous block at, so a level change ramps
+    // across one block instead of stepping (zipper).
+    float sendGainPrev_[kMaxTracks][kMaxTrackSends] = {};
+    // Scratch for one send edge's delayed copy of its source (pre-sized).
+    juce::AudioBuffer<float> sendScratch_;
+    void syncSendCompensationDelayState(int slot, bool clearHistory);
     int cachedTrackInsertLatencySamples_[kMaxTracks] = {};
     int cachedTrackCompensationSamples_[kMaxTracks] = {};
     std::uint64_t cachedTrackLatencyEpochs_[kMaxTracks] = {};
@@ -1637,7 +1777,9 @@ private:
     std::string                                                         editorHostExePath_;
     std::atomic<uintptr_t>                                              mainWindowHwnd_{0};
     std::map<std::pair<int,int>, std::unique_ptr<EditorProcessCoordinator>> vstEditorCoordinators_;
-    mutable std::mutex                                                  vstEditorCoordinatorsMutex_;
+    // Why an editor host died before its window came up, until the next open/close.
+    std::map<std::pair<int,int>, std::string>                           editorOpenFailures_;
+    mutable std::mutex                                                  vstEditorCoordinatorsMutex_;   // guards both maps
 
     // ── Coordinator reaper thread ─────────────────────────────────────────────
     // Dying coordinators are pushed here from the IPC poll thread (onClosed_)
@@ -1674,28 +1816,42 @@ private:
     // One entry per AutomationPlan target, in the same order. Resolution is main
     // thread; the audio thread only stores into `raw`.
     //
-    // `effect` + `nodeId` are a LIVENESS CHECK, not a shortcut: before writing,
-    // the audio thread re-derives the effect from its chain by nodeId and
-    // compares. If the effect was removed (or replaced) since the plan was
-    // built, the lookup returns a different pointer (node ids are monotonic
-    // uids, never reused) and the target is skipped — so a stale plan fails
-    // closed instead of writing through a dangling pointer.
+    // `graphSerial` + `nodeId` + `effect` are a LIVENESS CHECK, not a shortcut:
+    // before writing, the audio thread confirms its chain's view describes the
+    // same juce graph the plan resolved against, then re-derives the effect by
+    // nodeId and compares. Node uids are monotonic only WITHIN one graph: a
+    // chain rebuilt by project load starts again at the same uids, and its new
+    // effect is often allocated at the freed one's address, so nodeId + effect
+    // alone passed and the block wrote through the dead effect's parameter
+    // (0xC0000005 in convertFrom0to1). The serial is never reused, so a stale
+    // plan fails closed.
     //
-    // Finding 9 changed WHAT makes that check safe, not the check itself. The
-    // audio thread no longer holds chainsMutex_, so it re-derives through the
-    // ChainSnapshot's immutable RealtimeView rather than the live node map, and
-    // the snapshot's strong Node::Ptr references keep `effect` alive for as long
-    // as the block can still see it. A runtime is only ever reachable through
-    // the snapshot that resolved it, so a target can never outlive its chain.
+    // A runtime is NOT tied to the chains it resolved against: every publish
+    // attaches the current automationRuntime_, and a chain rebuild publishes
+    // before the envelope applier gets to refresh the plan. What makes reading
+    // `param`/`raw` safe is the check above plus the snapshot's strong Node::Ptr
+    // references, which keep a matching `effect` alive for the whole block.
     struct AutomationRuntimeTarget
     {
         std::atomic<float>*         raw    = nullptr;
         juce::RangedAudioParameter* param  = nullptr;
         XlethEffectBase*            effect = nullptr;
+        std::uint64_t graphSerial = 0;   // GraphRealtimeView::graphSerial at resolve time
         int   nodeId      = -1;
         int   trackId     = -1;     // -1 = master chain
         float lastWritten = 0.0f;   // skip redundant stores
         bool  everWritten = false;
+    };
+
+    // What a plan was resolved against, for one chain (master = -1): its graph
+    // serial and every effect instance -> node id in its realtime view. Node ids
+    // are monotonic within one graph and the serial is never reused, so equal
+    // keys mean no effect was added, removed or rebuilt since.
+    struct AutomationChainKey
+    {
+        int           trackId     = -1;
+        std::uint64_t graphSerial = 0;
+        std::vector<std::pair<std::string, int>> nodes;   // sorted by instance id
     };
 
     struct AutomationRuntime
@@ -1703,15 +1859,28 @@ private:
         std::shared_ptr<const xleth::automation::AutomationPlan> plan;
         std::vector<AutomationRuntimeTarget> targets;   // parallel to plan->targets
         int resolvedCount = 0;
+        std::vector<AutomationChainKey> chains;         // sorted by trackId; applier-side only
     };
+
+    // Envelope applier thread only (under chainsMutex_): true when the live
+    // chains no longer match the keys the current plan was resolved against.
+    bool automationChainsChangedLocked() const;
+    // XLETH_VERIFY_AUTOMATION_PLAN=1 safety net, applier thread only (under
+    // chainsMutex_): logs when resolved targets have failed the audio thread's
+    // liveness check for kAutomationVerifyPasses passes in a row.
+    void verifyAutomationPlanLocked();
+    int automationVerifyMismatchPasses_ = 0;   // applier thread only
 
     // Published by refreshAutomationPlan() under chainsMutex_, and handed to the
     // audio thread only as ChainSnapshot::automation — never read directly off
     // this member from the realtime path.
     std::shared_ptr<AutomationRuntime> automationRuntime_;
 
-    // Set by every chain mutator that can create or destroy a node; serviced by
-    // the envelope applier thread through refreshAutomationPlanIfDirty().
+    // Set by chain mutators that can create or destroy a node, for an immediate
+    // rebuild; serviced by the envelope applier thread through
+    // refreshAutomationPlanIfDirty(). Not load-bearing: that pass also rebuilds
+    // whenever the chains differ from the plan's AutomationChainKeys, so a
+    // mutator that forgets the flag only costs one applier pass.
     std::atomic<bool> automationBindingsDirty_{false};
 
 
@@ -1842,30 +2011,32 @@ private:
     std::vector<ActiveClip> activeClips_;
 
     // ── Incremental active-clip scan (Finding 2c) ───────────────────────────
-    // sortedClipsByStart_ mirrors every Clip in the project, sorted ascending
-    // by tick position (order by ticks == order by samples for any fixed bpm,
-    // so this ordering stays valid across a live tempo change). Rebuilt only
-    // when Timeline's clip topology generation advances — i.e. on an actual
-    // add/remove/move/resize, not every block.
+    // The snapshot's clips are sorted ascending by tick position (order by
+    // ticks == order by samples for any fixed bpm, so this ordering stays
+    // valid across a live tempo change).
     //
     // During uninterrupted sequential playback, findActiveClips() no longer
     // rescans every clip in the project: clipScanCursor_ walks forward
-    // through sortedClipsByStart_ exactly once, activating each clip as its
+    // through rtTimeline_->clips exactly once, activating each clip as its
     // start sample enters the window, while already-active clips are
     // refreshed (not rescanned from the full list) each block so a live bpm
     // change or a live region→sample remap still lands on the next block,
-    // exactly as the old full rescan produced. A topology change or a seek
-    // (bufferStart not contiguous with the last call) forces one full
+    // exactly as the old full rescan produced. A new snapshot (any edit) or a
+    // seek (bufferStart not contiguous with the last call) forces one full
     // rebuild — the same cost the old code paid every single block.
-    std::vector<const Clip*> sortedClipsByStart_;
     int      clipScanCursor_ = 0;
     int64_t  clipScanLastBufferEnd_ = -1;
-    uint64_t cachedClipTopologyGeneration_ = ~static_cast<uint64_t>(0);
+    uint64_t clipScanSerial_ = 0;            // snapshot the cursor indexes into
+    uint64_t clipScanRegionMapSerial_ = 0;   // region map the last full scan saw
+    // Bumped after every region map publish. A clip whose region was unmapped
+    // at the full scan was skipped and the cursor moved past it, so a later
+    // mapping (project load decodes after it publishes the timeline) must
+    // force a rescan or the clip stays silent until a seek.
+    std::atomic<uint64_t> regionSampleMapSerial_ { 0 };
     // Double-buffer scratch for refreshing the previous block's active set
     // without a per-block allocation (same swap-not-copy idiom prevActiveBlocks_
     // uses below for pattern blocks).
     std::vector<ActiveClip> prevActiveClipsScratch_;
-    void rebuildSortedClipsByStart();
 
     // Per-{track,region} Sampler instances (main-thread owned, audio-thread
     // read). Keyed by {trackId, regionId}: each pattern track is sample-
@@ -1891,8 +2062,6 @@ public:
         }
     };
 private:
-    std::unordered_map<TrackRegionKey, std::unique_ptr<Sampler>, TrackRegionKeyHash> samplers_;
-
     // {regionId, slotIndex} → SampleBank id, for slots 1..7 only (see
     // mapRegionSlotToSample). Keyed by regionId*MAX_SAMPLE_SLOTS + slotIndex.
     std::unordered_map<int, int> slotSampleMap_;
@@ -1920,8 +2089,93 @@ private:
         // the audio thread must never take that lock, so the answer is
         // published here instead. -1 when the route has no live mixer slot.
         std::atomic<int> routeTrackSlot { -1 };
+        // samplerInputs() of the region when this sampler was built. Written
+        // once, before the slot is published; main thread reads only.
+        nlohmann::json builtFrom;
+        uint64_t       buildSerial = 0;
     };
-    std::unordered_map<int, std::unique_ptr<PreviewSamplerSlot>> previewSamplers_;
+
+    // ── Published sampler set ────────────────────────────────────────────────
+    // Every sampler the audio thread may play, as ONE immutable snapshot. The
+    // maps are never edited in place: a writer copies the current set, changes
+    // the copy and publishes it. processBlock pins the set for the whole block
+    // (rtSamplers_), so every Sampler* it derives stays alive until the block
+    // ends, however many rebuilds land meanwhile; a replaced Sampler is freed
+    // on the main thread once no block holds the set that owned it.
+    //
+    // The Sampler objects themselves are mutable, with one writer: their voice
+    // state belongs to the audio thread. The main thread only touches the
+    // atomically published parts (PREP buffers, route atomics) and otherwise
+    // sends a SamplerEvent.
+    struct SamplerSet
+    {
+        std::unordered_map<TrackRegionKey, std::shared_ptr<Sampler>, TrackRegionKeyHash> playback;
+        std::unordered_map<int, std::shared_ptr<PreviewSamplerSlot>> preview;
+    };
+    xleth::util::RtPublished<SamplerSet> samplerSet_ { std::make_shared<const SamplerSet>() };
+    // The set this block is rendering from. Audio thread, valid only inside
+    // processBlock (set and cleared by its pin guard).
+    const SamplerSet* rtSamplers_ = nullptr;
+
+    // Copy the current set, apply `edit` to the copy, publish it. Main thread.
+    template <class Fn> void editSamplerSet(Fn&& edit);
+    // Build {trackId, regionId}'s sampler into `set`. False (set untouched)
+    // when the track / region / audio is not there to build from.
+    bool buildSamplerInto(SamplerSet& set, int trackId, int regionId);
+
+    // ── What each live sampler was built from ────────────────────────────────
+    // samplerInputs() is everything buildSamplerForRegion reads: the region's
+    // sampler settings, every slot, the modulation config, and the SampleBank
+    // id behind each slot. It is recorded per sampler at build time (here for
+    // playback samplers, on the slot for preview ones). A sampler whose record
+    // no longer equals its region's current inputs is STALE, and every rebuild
+    // replaces stale samplers — so a rebuild scoped to one region can leave the
+    // rest playing without trusting that every handler remembered to refresh.
+    // Main thread only.
+    nlohmann::json samplerInputs(const SampleRegion& region) const;
+    struct SamplerBuild
+    {
+        nlohmann::json inputs;
+        uint64_t       serial = 0;   // samplerBuildSerial_ at build: tells a rebuild from a carry-over
+    };
+    std::unordered_map<TrackRegionKey, SamplerBuild, TrackRegionKeyHash> samplerBuiltFrom_;
+    uint64_t samplerBuildSerial_ = 0;
+
+    enum class SamplerRebuild { All, Region, StaleOnly };
+    void rebuildSamplers(SamplerRebuild mode, int regionId);
+    // A fresh preview slot for `region` (null when it has no audio to play).
+    // Carries `previous`'s published route over, so replacing the sampler of a
+    // running audition does not drop it back to dry.
+    std::shared_ptr<PreviewSamplerSlot> makePreviewSlot(const SampleRegion& region,
+                                                        const PreviewSamplerSlot* previous);
+
+    // ── Sampler events (main thread -> audio thread) ─────────────────────────
+    // Anything the main thread wants done to a sampler's voices, or to another
+    // audio-thread-owned value, travels here and is applied at the top of the
+    // next processBlock. Addressed by regionId, never by pointer, and resolved
+    // against the set that block pinned.
+    //
+    // Single producer: the bridge/main thread. A full ring drops a note-on
+    // (nobody is listening that fast) but turns a lost note-off into
+    // samplerPanic_, which releases everything, so a note can never stick.
+    struct SamplerEvent
+    {
+        enum class Kind : uint8_t {
+            PreviewNoteOn, PreviewNoteOff, PreviewAllNotesOff,
+            AllNotesOff,            // every playback and preview sampler
+            SnapVolumeSmoothers     // value = number of track slots to snap
+        };
+        Kind  kind     = Kind::AllNotesOff;
+        int   regionId = -1;
+        int   value    = 0;         // pitch, or slot count
+        float velocity = 0.0f;
+    };
+    static constexpr int kMaxSamplerEventsPerBlock = 64;
+    xleth::util::SpscRing<SamplerEvent> samplerEvents_ { 256 };
+    std::atomic<bool> samplerPanic_ { false };
+    void postSamplerEvent(const SamplerEvent& e);
+    // Audio thread. rtSamplers_ must be pinned.
+    void applySamplerEvents(const SamplerEvent* events, int count, bool releaseAll);
 
     // Audition routing preference (main thread writes, main thread reads during
     // route resolution). selectedTrackId is only meaningful in Selected mode.
@@ -2022,6 +2276,9 @@ private:
         Sampler*            sampler;
         int64_t             blockStartSample;
         int64_t             blockEndSample;
+        // Compared across blocks instead of `block`: last block's pointer may
+        // name a snapshot that has since been freed.
+        int                 blockId = -1;
     };
     std::vector<ActivePatternBlock> activeBlocks_;
 
@@ -2089,6 +2346,15 @@ private:
     // Content-keyed, disk-backed cache for the sampler's stretch/shift bake.
     // Held by pointer so MixEngine.h need not pull in the DSP headers.
     std::unique_ptr<xleth::audio::SlotBakeCache> slotBakeCache_;
+
+    // Parallel track processing (see setParallelTrackProcessingEnabled). The job
+    // block is preallocated so the callback never allocates; its layout lives in
+    // MixEngine.cpp.
+    struct ParallelTrackJob;
+    static void parallelTrackWorker(void* job);
+    std::unique_ptr<xleth::audio::RealtimeWorkerPool> trackWorkerPool_;
+    std::unique_ptr<ParallelTrackJob>                 parallelTrackJob_;
+    std::atomic<bool>                                 parallelTracksEnabled_{true};
 
     // Bakes queued but not yet published, keyed by regionId*MAX_SAMPLE_SLOTS +
     // slotIndex — the same flat key slotSampleMap_ uses. Main thread only.

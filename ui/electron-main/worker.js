@@ -17,12 +17,19 @@ const fs = require('fs');
 const os = require('os');
 const { fork } = require('child_process');
 const { runtimeResource } = require('../runtimePaths');
+const { isLoadCrash, loadAgeMs } = require('./engineRecovery');
 
 // Injected by main.js (init) — the shared startup.log logger.
 let log = (msg) => { process.stdout.write(String(msg) + '\n'); };
 
+// Injected by main.js (init): called when a worker that had been ready dies
+// without XLETH having asked it to stop.
+let onUnexpectedExit = null;
+let stopping = false; // killWorker() was called: the next exit is ours
+
 function init(deps) {
   if (deps && typeof deps.log === 'function') log = deps.log;
+  if (deps && typeof deps.onUnexpectedExit === 'function') onUnexpectedExit = deps.onUnexpectedExit;
 }
 
 function workerPathEnv(entries) {
@@ -49,9 +56,13 @@ const pending = new Map();
 // was loading is what killed it.
 let lastExitPlugin = null; // { plugin, vendor, phase } of the last engine death, or null
 
+function pluginLoadInflightFile() {
+  return path.join(app.getPath('appData'), 'Xleth', 'plugin-load-inflight.json');
+}
+
 function readPluginLoadInflight(workerPid) {
   try {
-    const file = path.join(app.getPath('appData'), 'Xleth', 'plugin-load-inflight.json');
+    const file = pluginLoadInflightFile();
     if (!fs.existsSync(file)) return null;
     const crumb = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (!crumb || typeof crumb.name !== 'string') return null;
@@ -66,8 +77,22 @@ function readPluginLoadInflight(workerPid) {
   }
 }
 
+// node/xleth-host/node.exe is node.exe re-stamped with the XLETH icon and name
+// (ui/scripts/brand-engine-host.cjs). The worker owns the audio device, so the
+// exe it runs under is what Volume Mixer / Task Manager show. Prefer it over a
+// plain node.exe in both packaged and dev runs. It must keep the node.exe
+// filename: the addon's N-API imports name "node.exe", and a renamed host
+// binds them to a second Node loaded from disk and crashes on require().
+function brandedEngineHost() {
+  if (process.platform !== 'win32') return null;
+  const p = runtimeResource('node', 'xleth-host', 'node.exe');
+  return fs.existsSync(p) ? p : null;
+}
+
 function resolveSystemNodeExe() {
   if (process.env.XLETH_NODE_EXE) return process.env.XLETH_NODE_EXE;
+  const branded = brandedEngineHost();
+  if (branded) return branded;
   if (app.isPackaged) {
     return runtimeResource('node', process.platform === 'win32' ? 'node.exe' : 'node');
   }
@@ -112,6 +137,8 @@ const SILENT_METHODS = new Set([
   ...SILENT_TIMELINE_METHODS,
   // Polled every few seconds by the video panel's proxy-migration badge.
   'proxy_getStatus',
+  // Polled while the plugin loading screen waits for an editor window.
+  'audio_getPluginEditorStatus',
 ]);
 
 // Summarizes an IPC value for logging WITHOUT serializing a large payload —
@@ -255,8 +282,16 @@ async function startWorker() {
     });
     worker.on('exit', (code) => {
       log(`[Worker] exited code=${code}`);
+      const wasReady = workerReady;
       workerReady = false;
       const crumb = readPluginLoadInflight(worker?.pid);
+      // The engine quarantines whatever plugin a leftover breadcrumb names at its
+      // next start. Remove it when this exit was not that plugin's doing.
+      const blamed = !!crumb && isLoadCrash({ code, stopping, ageMs: loadAgeMs(crumb) });
+      if (crumb && !blamed) {
+        log(`[PluginHost] engine was stopped ${Math.round(loadAgeMs(crumb))} ms into loading ${crumb.name} - not blamed, no quarantine`);
+        try { fs.unlinkSync(pluginLoadInflightFile()); } catch (e) { log(`[PluginHost] could not clear the load breadcrumb: ${e.message}`); }
+      }
       if (crumb) {
         lastExitPlugin = { plugin: crumb.name, vendor: crumb.vendor || '', phase: crumb.phase || '' };
         const by = lastExitPlugin.vendor ? ` by ${lastExitPlugin.vendor}` : '';
@@ -275,6 +310,10 @@ async function startWorker() {
       for (const p of pending.values()) p.reject(makeExitError());
       pending.clear();
       if (!resolved) { resolved = true; clearTimeout(readyTimer); reject(makeExitError()); }
+      if (wasReady && !stopping && onUnexpectedExit) {
+        try { onUnexpectedExit({ code, plugin: lastExitPlugin, blamed }); }
+        catch (e) { log(`[Worker] onUnexpectedExit failed: ${e.message}`); }
+      }
     });
     worker.on('error', (err) => {
       log(`[Worker] spawn error: ${err.message}`);
@@ -330,7 +369,10 @@ function callWorker(method, args = []) {
 function isWorkerReady() { return workerReady; }
 function getAddonError() { return addonError; }
 function setAddonError(msg) { addonError = msg; }
-function killWorker() { worker?.kill(); }
+function killWorker() { stopping = true; worker?.kill(); }
+// Engine calls sent and not yet answered. main.js reads this to tell when a
+// freshly mounted workspace has finished its start-up burst of queries.
+function getPendingCount() { return pending.size; }
 // { plugin, vendor, phase } when the last worker exit happened mid plugin load.
 function getLastExitPlugin() { return lastExitPlugin; }
 
@@ -342,5 +384,6 @@ module.exports = {
   getAddonError,
   setAddonError,
   killWorker,
+  getPendingCount,
   getLastExitPlugin,
 };

@@ -20,7 +20,7 @@ describe('effectCatalog stock source', () => {
         'compressor', 'glue', 'opto', 'fet', 'varimu', 'limiter', 'overdone', 'transientproc', 'resonancesuppressor',
         'xletheq', 'xlethfilter', 'distortion', 'waveshaper', 'amp',
         'uniflange', 'chorus', 'flanger', 'phaser', 'phanjer',
-        'delay', 'reverb', 'smartbalance', 'fedda',
+        'delay', 'reverb', 'smartbalance', 'fedda', 'pitchshifter', 'szkrezh',
       ]),
     )
   })

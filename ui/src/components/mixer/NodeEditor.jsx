@@ -32,6 +32,7 @@ const PLUGIN_NAMES = {
   fet: 'FET Comp',
   varimu: 'Vari-Mu Comp',
   fedda: 'Fedda',
+  szkrezh: 'Szkrezh',
 }
 
 // ── Custom Nodes ────────────────────────────────────────────────────────────

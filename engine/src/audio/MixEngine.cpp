@@ -14,8 +14,15 @@
 #include "audio/HermiteInterp.h"
 #include "audio/WorldStretchCache.h"
 #include "audio/SlotBakeCache.h"
+#include "HardwareTier.h"
+#include "audio/RealtimeWorkerPool.h"
+#if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86)
+#  include <immintrin.h>
+#endif
 #include "dsp/DeclickEnvelope.h"
 #include "model/ClipModulationCompatibility.h"
+#include "model/SampleRegion.h"            // to_json(SampleSlot) for samplerInputs
+#include "model/SamplerModulationJson.h"   // to_json(ModConfig)
 #include "render/RenderClock.h"
 #include "XlethDebug.h"
 
@@ -233,7 +240,7 @@ void MixEngine::StereoCompensationDelay::resetToDelaySamples(int delaySamples)
 void MixEngine::StereoCompensationDelay::ensureCapacity(int requiredDelaySamples)
 {
     const int requiredSamples = juce::jmax(
-        kDefaultCapacitySamples,
+        minCapacitySamples_,
         requiredDelaySamples + maxBlockSize_ + kCrossfadeSamples + 1);
 
     if (requiredSamples <= 0)
@@ -363,6 +370,88 @@ void MixEngine::StereoCompensationDelay::process(juce::AudioBuffer<float>& buffe
     hasProcessedAudio_ = true;
 }
 
+// ── Parallel track processing: per-block scheduling state ────────────────────
+// One block's worth of hand-off state between MixEngine::processBlock (the
+// audio thread, the only one that runs phase B and pushes ready slots) and the
+// helper threads (which pop ready slots and run phase A). Preallocated once in
+// prepare(); reinitialised at the top of every parallel block.
+struct MixEngine::ParallelTrackJob
+{
+    static constexpr int kMaxEdgesPerSlot =
+        1 + kMaxTrackSends + xleth::SidechainPlan::kMaxTaps;
+
+    std::atomic<int> claim[MixEngine::kMaxTracks];   // 0 free, 1 taken (whoever runs A)
+    std::atomic<int> done[MixEngine::kMaxTracks];    // 1 once phase A has finished
+    std::atomic<int> inDeg[MixEngine::kMaxTracks];   // upstream phase Bs still pending
+    int              edgeTarget[MixEngine::kMaxTracks][kMaxEdgesPerSlot];
+    int              edgeCount[MixEngine::kMaxTracks];
+    int              readyQ[MixEngine::kMaxTracks];  // single producer (audio thread)
+    std::atomic<int> readyHead{0};                   // multi-consumer (CAS)
+    std::atomic<int> readyTail{0};
+
+    void*  runner = nullptr;                         // &runSlotA (lives on the callback stack)
+    void (*runA)(void* runner, int slot) = nullptr;
+    const XlethEffectBase::TrackMidiRef* midiDir = nullptr;
+    int      midiCount = 0;
+    unsigned mxcsr     = 0;
+    xleth::audio::RealtimeWorkerPool* pool = nullptr;
+
+    int popReady() noexcept
+    {
+        int h = readyHead.load(std::memory_order_acquire);
+        while (h < readyTail.load(std::memory_order_acquire))
+        {
+            if (readyHead.compare_exchange_weak(h, h + 1, std::memory_order_acq_rel))
+                return readyQ[h];
+        }
+        return -1;
+    }
+};
+
+// Helper-thread side of one parallel block: run any ready slot's phase A until
+// the audio thread closes the block. Every helper adopts the callback thread's
+// floating-point control word (FTZ/DAZ, rounding) and per-block thread-locals,
+// so a chain computes exactly what it would have on the audio thread.
+void MixEngine::parallelTrackWorker(void* p)
+{
+    auto& job = *static_cast<ParallelTrackJob*>(p);
+    const unsigned savedCsr = _mm_getcsr();
+    _mm_setcsr(job.mxcsr);
+    XlethEffectBase::setTrackMidiDirectory(job.midiDir, job.midiCount);
+
+    int idleSpins = 0;
+    while (job.pool->isOpen())
+    {
+        const int slot = job.popReady();
+        if (slot >= 0)
+        {
+            int expected = 0;
+            if (job.claim[slot].compare_exchange_strong(expected, 1, std::memory_order_acq_rel))
+            {
+                job.runA(job.runner, slot);
+                job.done[slot].store(1, std::memory_order_release);
+            }
+            idleSpins = 0;
+            continue;
+        }
+        _mm_pause();
+        if (++idleSpins >= 2048)      // nothing ready for a while: let others run
+        {
+            std::this_thread::yield();
+            idleSpins = 0;
+        }
+    }
+
+    XlethEffectBase::setTrackMidiDirectory(nullptr, 0);
+    (void) XlethEffectBase::takeTailHold();
+    _mm_setcsr(savedCsr);
+}
+
+int MixEngine::getTrackWorkerCount() const noexcept
+{
+    return trackWorkerPool_ ? trackWorkerPool_->numWorkers() : 0;
+}
+
 MixEngine::MixEngine()
 {
     // Publish an empty chain snapshot before anything can call processBlock.
@@ -397,12 +486,19 @@ MixEngine::MixEngine()
 
     // WORLD vocoder content cache lives next to ClipRenderCache so the WORLD
     // dispatch branch (worker thread) can reuse analysis across pitch toggles.
-    worldStretchCache_ = std::make_unique<xleth::audio::WorldStretchCache>();
+    // Budgets scale with installed RAM (HardwareTier::ramCacheMultiplier: 1x
+    // below 24 GB — the historical sizes — 2x to 48 GB, 4x above), so a big
+    // machine keeps more rendered clips / bakes warm instead of re-rendering.
+    worldStretchCache_ = std::make_unique<xleth::audio::WorldStretchCache>(
+        xleth::hw::scaledCacheBytes(xleth::audio::WorldStretchCache::kDefaultMaxBytes));
     clipRenderCache_.setWorldCache(worldStretchCache_.get());
+    clipRenderCache_.setMaxBytes(
+        xleth::hw::scaledCacheBytes(ClipRenderCache::kDefaultMaxBytes));
 
     // Per-slot PREP bake cache. Starts memory-only; the disk tier switches on
     // once a project directory exists (setSlotBakeCacheDir).
-    slotBakeCache_ = std::make_unique<xleth::audio::SlotBakeCache>();
+    slotBakeCache_ = std::make_unique<xleth::audio::SlotBakeCache>(
+        xleth::hw::scaledCacheBytes(xleth::audio::SlotBakeCache::kDefaultMaxBytes));
 
     // Create plugin registry (registers VST3 format manager).
     pluginRegistry_ = std::make_unique<PluginRegistry>();
@@ -426,6 +522,15 @@ MixEngine::~MixEngine()
     // The settle timer calls back into this engine; stop it first.
     fxSettleTimer_.reset();
 
+    // Stop the clip render workers before ANY member goes away. A running
+    // ClipRenderJob borrows worldStretchCache_ (owner_->worldCache()), which is
+    // declared after clipRenderCache_ and so is destroyed before the cache's
+    // own destructor would have stopped the pool: shutting down while WORLD
+    // renders were still in flight (quit, or a test exiting, within a few
+    // seconds of opening a project with pitched clips) was a use-after-free.
+    // shutdown() is idempotent — the member destructor finds nothing left.
+    clipRenderCache_.shutdown();
+
     // Stop the envelope applier before anything else tears down: it writes to
     // effect chains, so it must not be running while they are destroyed.
     stopEnvelopeApplierThread();
@@ -443,9 +548,14 @@ MixEngine::~MixEngine()
     // Close all out-of-process VST editors. Any coordinators still in the map
     // (editors open at shutdown) are destroyed here from the destructor thread —
     // safe because no poll thread will self-join (they're joining the reaper, now gone).
+    // Destroyed OUTSIDE the mutex: a dtor's disconnect fires onClosed_ on this
+    // thread, which takes the same (non-recursive) mutex.
     {
-        std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
-        vstEditorCoordinators_.clear();
+        decltype(vstEditorCoordinators_) remaining;
+        {
+            std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
+            remaining.swap(vstEditorCoordinators_);
+        }
     }
 
     // Close all in-process editor windows (stock effects).
@@ -1532,6 +1642,10 @@ bool MixEngine::openPluginEditor(int trackId, int nodeId)
     if (!proc) return false;
 
     // ── Route: VST node → out-of-process editor ──────────────────────────────
+    // Non-blocking. The editor host loads the plugin cold, which takes seconds
+    // for big plugins, and this runs on the worker's only RPC thread: waiting
+    // here for REDY froze every other engine call and timed heavy plugins out.
+    // The UI follows getPluginEditorStatus(): opening → open | failed.
     auto* wrapper = dynamic_cast<GuardedPluginWrapper*>(proc);
     if (wrapper && pluginFilePath.isNotEmpty())
     {
@@ -1548,19 +1662,28 @@ bool MixEngine::openPluginEditor(int trackId, int nodeId)
 
         const auto key = std::make_pair(trackId, nodeId);
 
-        // Already open and alive — nothing to do.
+        // Already opening or open: a repeat click must not start a second host.
+        std::unique_ptr<EditorProcessCoordinator> stale;
         {
             std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
+            editorOpenFailures_.erase(key);
             auto it = vstEditorCoordinators_.find(key);
-            if (it != vstEditorCoordinators_.end() && !it->second->isEditorClosed())
+            if (it != vstEditorCoordinators_.end())
             {
-                std::fprintf(stderr,
-                    "[EditorFlow] VST editor already open: track=%d node=%d\n",
-                    trackId, nodeId);
-                return true;
+                if (!it->second->isEditorClosed())
+                {
+                    std::fprintf(stderr,
+                        "[EditorFlow] VST editor already %s: track=%d node=%d\n",
+                        it->second->isEditorReady() ? "open" : "opening", trackId, nodeId);
+                    return true;
+                }
+                // Closed, teardown still pending. Destroy outside the lock: the
+                // dtor joins the poll thread, which may be waiting on this mutex.
+                stale = std::move(it->second);
+                vstEditorCoordinators_.erase(it);
             }
-            vstEditorCoordinators_.erase(key);  // remove stale closed entry if any
         }
+        reapCoordinator(std::move(stale));
 
         // Validate editor-host exe.
         const juce::File editorHostExe{juce::String(editorHostExePath_)};
@@ -1597,54 +1720,65 @@ bool MixEngine::openPluginEditor(int trackId, int nodeId)
         auto* pluginInstance =
             dynamic_cast<juce::AudioPluginInstance*>(wrapper->getInner());
 
-        // Create coordinator and wire close callback.
         auto coord = std::make_unique<EditorProcessCoordinator>(pluginInstance, wrapper);
+        EditorProcessCoordinator* const self = coord.get();
 
         coord->onWorkerPluginMutated_ = [this, key](std::uint64_t latencyPublishCountBefore)
         {
             refreshGuardedPluginLatency(key.first, key.second, latencyPublishCountBefore);
         };
 
-        coord->onClosed_ = [this, key, wrapper]()
+        // Audio stream to the editor host: "Xleth_AudioStream_T{trackId}_N{nodeId}".
+        char shmBuf[96];
+        std::snprintf(shmBuf, sizeof(shmBuf),
+                      "Xleth_AudioStream_T%d_N%d", trackId, nodeId);
+        const std::string shmName = shmBuf;
+        const int streamSr = (int)(preparedSampleRate_ > 0 ? preparedSampleRate_ : 44100);
+        const int streamBs =  preparedBlockSize_ > 0 ? preparedBlockSize_ : 512;
+
+        // Both callbacks run on the coordinator's IPC poll thread and act only
+        // while this coordinator still owns the slot: once closePluginEditor or
+        // shutdown has taken it out, the wrapper may already be gone. Holding
+        // the map mutex also serialises enable/disableAudioStream.
+        coord->onReady_ = [this, key, self, wrapper, shmName, streamSr, streamBs](int w, int h)
         {
-            // This lambda was dispatched via callAsync. The elapsed shown here
-            // vs. before_onClosed_callback_invoked reveals Win32 message-queue
-            // latency in the addon-worker process (prime suspect for 6 s gap).
-            CPLOG("on_closed_callback_start");
+            std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
+            auto it = vstEditorCoordinators_.find(key);
+            if (it == vstEditorCoordinators_.end() || it->second.get() != self)
+                return;
             std::fprintf(stderr,
-                "[EditorFlow] VST editor closed (CLSD/ERR_): track=%d node=%d\n",
-                key.first, key.second);
+                "[EditorFlow] VST editor ready: track=%d node=%d WxH=%dx%d\n",
+                key.first, key.second, w, h);
+            // Ring before STRM: the editor host opens it on receipt.
+            wrapper->enableAudioStream(shmName, streamSr, streamBs);
+            self->sendStreamStart(shmName, streamSr, streamBs);
+        };
 
-            // Tear down the worker-side audio ring first (editor-host is gone).
-            CPLOG("before_disable_ring");
-            if (wrapper) wrapper->disableAudioStream();
-            CPLOG("after_disable_ring");
-
-            // Extract the coordinator from the map without destroying it yet,
-            // so the destructor (which may block in stopThread) runs OUTSIDE
-            // the mutex and can be timed independently.
+        coord->onClosed_ = [this, key, self, wrapper]()
+        {
+            CPLOG("on_closed_callback_start");
             std::unique_ptr<EditorProcessCoordinator> dying;
-            CPLOG("before_erase_from_coordinator_map");
             {
                 std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
                 auto it = vstEditorCoordinators_.find(key);
-                if (it != vstEditorCoordinators_.end())
+                if (it == vstEditorCoordinators_.end() || it->second.get() != self)
+                    return;
+                std::fprintf(stderr,
+                    "[EditorFlow] VST editor closed (CLSD/ERR_): track=%d node=%d\n",
+                    key.first, key.second);
+                wrapper->disableAudioStream();   // editor host is gone
+                if (!self->isEditorReady())
                 {
-                    dying = std::move(it->second);   // take ownership; map entry now null
-                    vstEditorCoordinators_.erase(it); // remove the (now-empty) entry
-                    std::fprintf(stderr,
-                        "[CloseProfile] map_erased trackId=%d nodeId=%d\n",
-                        key.first, key.second);
-                    std::fflush(stderr);
+                    // Died before its window came up: tell the UI why.
+                    const std::string err = self->getErrorMessage();
+                    editorOpenFailures_[key] = self->isProtocolMismatch() ? std::string("protocol-mismatch")
+                                             : err.empty() ? std::string("editor-host-error") : err;
                 }
-            } // vstEditorCoordinatorsMutex_ released here
-            CPLOG("after_erase_from_coordinator_map");
-
-            // Hand destruction to the reaper thread. We are currently executing on
-            // the coordinator's own IPC poll thread — destroying the coordinator
-            // here would self-join (killWorkerProcess → stopThread → join self → deadlock).
-            // The reaper is a distinct long-lived thread guaranteed never to be any
-            // coordinator's poll thread.
+                dying = std::move(it->second);
+                vstEditorCoordinators_.erase(it);
+            }
+            // We are on this coordinator's own poll thread: destroying it here
+            // would self-join. The reaper thread does it.
             reapCoordinator(std::move(dying));
         };
 
@@ -1663,83 +1797,44 @@ bool MixEngine::openPluginEditor(int trackId, int nodeId)
                 "[EditorFlow] Warning: main window HWND not set — editor will be unparented\n");
         }
 
-        // Launch editor-host process.
         std::fprintf(stderr,
             "[EditorFlow] Opening VST editor: track=%d node=%d plugin=%s parent=0x%s\n",
             trackId, nodeId, pluginFilePath.toRawUTF8(),
             parentHwndHex.isEmpty() ? "0" : parentHwndHex.toRawUTF8());
 
+        // Register BEFORE start(): REDY can arrive before start() returns, and
+        // onReady_ only acts on a registered coordinator. Only this thread
+        // inserts, and the slot was empty above.
+        {
+            std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
+            vstEditorCoordinators_.try_emplace(key, std::move(coord));
+        }
+
         // INIT v2 carries the engine's current rate/block so the editor-side
         // instance is created exactly like the worker's (no fixed 48000/480).
         const double initSr = preparedSampleRate_ > 0 ? (double)preparedSampleRate_ : 44100.0;
         const int    initBs = preparedBlockSize_ > 0 ? (int)preparedBlockSize_ : 512;
-        if (!coord->start(editorHostExe, pluginDesc, initSr, initBs, stateBase64, parentHwndHex))
+        if (!self->start(editorHostExe, pluginDesc, initSr, initBs, stateBase64, parentHwndHex))
         {
             std::fprintf(stderr,
                 "[EditorFlow] Failed to start editor process: track=%d node=%d\n",
                 trackId, nodeId);
+            std::unique_ptr<EditorProcessCoordinator> failed;
+            {
+                std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
+                auto it = vstEditorCoordinators_.find(key);
+                if (it != vstEditorCoordinators_.end() && it->second.get() == self)
+                {
+                    failed = std::move(it->second);
+                    vstEditorCoordinators_.erase(it);
+                }
+            }
+            // Detach from the plugin here, on the message thread; the reaper
+            // pays for JUCE's IPC teardown (8 s measured, P2 smoke 5).
+            if (failed) failed->setWorkerPlugin(nullptr);
+            reapCoordinator(std::move(failed));
             lastEditorOpenError_ = "editor-host-error";
             return false;
-        }
-
-        // Poll for REDY (up to 5 s). The IPC poll thread sets editorReady_
-        // directly (not via callAsync), so we can read it here safely.
-        constexpr int kMaxWaitMs = 5000;
-        constexpr int kPollMs    = 50;
-        int waited = 0;
-        while (!coord->isEditorReady() && !coord->isEditorClosed() && waited < kMaxWaitMs)
-        {
-            juce::Thread::sleep(kPollMs);
-            waited += kPollMs;
-        }
-
-        if (!coord->isEditorReady())
-        {
-            std::fprintf(stderr,
-                "[EditorFlow] Timed out waiting for editor ready: track=%d node=%d"
-                " error='%s'\n",
-                trackId, nodeId, coord->getErrorMessage().c_str());
-            if (coord->isProtocolMismatch())
-            {
-                std::fprintf(stderr,
-                    "[EditorHost] stale editor-host exe — rebuild (bridge-clean): %s\n",
-                    editorHostExe.getFullPathName().toRawUTF8());
-                lastEditorOpenError_ = "protocol-mismatch";
-            }
-            else
-            {
-                lastEditorOpenError_ = coord->isEditorClosed() ? "editor-host-error" : "timeout";
-            }
-            // Destroying a coordinator blocks for JUCE's IPC teardown (8 s
-            // measured, P2 smoke 5). Detach it from the plugin here, on the
-            // message thread, and let the reaper thread pay for the teardown
-            // so a failed open returns at once.
-            coord->setWorkerPlugin(nullptr);
-            reapCoordinator(std::move(coord));
-            return false;
-        }
-
-        std::fprintf(stderr,
-            "[EditorFlow] VST editor ready: track=%d node=%d WxH=%dx%d\n",
-            trackId, nodeId,
-            coord->getEditorWidth(), coord->getEditorHeight());
-
-        // ── Audio streaming: enable worker-side ring, then tell editor-host ──
-        // Ordering: ring must exist before the editor-host tries to open it.
-        // Construct name: "Xleth_AudioStream_T{trackId}_N{nodeId}".
-        char shmBuf[96];
-        std::snprintf(shmBuf, sizeof(shmBuf),
-                      "Xleth_AudioStream_T%d_N%d", trackId, nodeId);
-        const std::string shmName = shmBuf;
-        const int streamSr = (int)(preparedSampleRate_ > 0 ? preparedSampleRate_ : 44100);
-        const int streamBs =  preparedBlockSize_ > 0 ? preparedBlockSize_ : 512;
-
-        wrapper->enableAudioStream(shmName, streamSr, streamBs);
-        coord->sendStreamStart(shmName, streamSr, streamBs);
-
-        {
-            std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
-            vstEditorCoordinators_[key] = std::move(coord);
         }
         return true;
     }
@@ -1752,20 +1847,26 @@ void MixEngine::closePluginEditor(int trackId, int nodeId)
 {
     const auto key = std::make_pair(trackId, nodeId);
 
-    // Step 1: ask the editor-host to stop its pump + releaseResources, BEFORE
-    // destroying the worker-side ring (the editor-host is still reading it).
-    // We hold a raw observer of the coordinator only under the map mutex; the
-    // STOP send itself is OK from any thread (IPC pipe is thread-safe).
-    EditorProcessCoordinator* observedCoord = nullptr;
+    // Step 1: take the coordinator out of the map. From here its poll-thread
+    // callbacks (onReady_ / onClosed_) no longer touch the wrapper, and an
+    // editor that is still opening is cancelled.
+    std::unique_ptr<EditorProcessCoordinator> dyingExplicit;
     {
         std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
+        editorOpenFailures_.erase(key);
         auto it = vstEditorCoordinators_.find(key);
         if (it != vstEditorCoordinators_.end())
-            observedCoord = it->second.get();
+        {
+            dyingExplicit = std::move(it->second);
+            vstEditorCoordinators_.erase(it);
+        }
     }
-    if (observedCoord) observedCoord->sendStreamStop();
 
-    // Step 2: find the VST wrapper so we can tear down the worker-side ring.
+    // Step 2: ask the editor-host to stop its pump + releaseResources, BEFORE
+    // destroying the worker-side ring (the editor-host is still reading it).
+    if (dyingExplicit) dyingExplicit->sendStreamStop();
+
+    // Step 3: find the VST wrapper so we can tear down the worker-side ring.
     GuardedPluginWrapper* wrapper = nullptr;
     {
         std::lock_guard<std::mutex> lock(chainsMutex_);
@@ -1785,19 +1886,8 @@ void MixEngine::closePluginEditor(int trackId, int nodeId)
     }
     if (wrapper) wrapper->disableAudioStream();
 
-    // Step 3: destroy the coordinator (closes IPC → editor-host quits).
-    // Move out under the mutex, then destruct on a background thread to avoid
-    // blocking the message thread if killWorkerProcess() stalls on a dead pipe.
-    std::unique_ptr<EditorProcessCoordinator> dyingExplicit;
-    {
-        std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
-        auto it = vstEditorCoordinators_.find(key);
-        if (it != vstEditorCoordinators_.end())
-        {
-            dyingExplicit = std::move(it->second);
-            vstEditorCoordinators_.erase(it);
-        }
-    }
+    // Step 4: destroy the coordinator (closes IPC → editor-host quits) on the
+    // reaper thread, so a stalled killWorkerProcess() never blocks this one.
     reapCoordinator(std::move(dyingExplicit));
 
     // Also close any in-process editor (stock effects).
@@ -1847,20 +1937,239 @@ bool MixEngine::isPluginEditorOpen(int trackId, int nodeId) const
     return editorHost_->isEditorOpen(trackId, nodeId);
 }
 
+std::string MixEngine::getPluginEditorStatus(int trackId, int nodeId, std::string& error) const
+{
+    const auto key = std::make_pair(trackId, nodeId);
+    {
+        std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
+        auto it = vstEditorCoordinators_.find(key);
+        if (it != vstEditorCoordinators_.end())
+        {
+            const bool ready = it->second->isEditorReady();
+            if (!it->second->isEditorClosed()) return ready ? "open" : "opening";
+            // Closed before ready: onClosed_ is about to record why. Keep the
+            // caller waiting one more poll rather than reporting a bare "closed".
+            if (!ready) return "opening";
+        }
+        auto f = editorOpenFailures_.find(key);
+        if (f != editorOpenFailures_.end())
+        {
+            error = f->second;
+            return "failed";
+        }
+    }
+    return editorHost_->isEditorOpen(trackId, nodeId) ? "open" : "closed";
+}
+
 // ── Configuration ────────────────────────────────────────────────────────────
 
 void MixEngine::setTimeline(const Timeline* timeline)
 {
     timeline_ = timeline;
-    // Force refreshTrackSnapshotIfNeeded()/findActiveClips() to rebuild on the
-    // next block: a new Timeline instance's generation counters start back at
-    // 0 and could otherwise coincidentally match the old instance's
-    // last-seen value, leaving the caches pointing at the PREVIOUS
-    // Timeline's tracks/clips.
-    cachedTrackTopologyGeneration_ = ~static_cast<uint64_t>(0);
-    cachedClipTopologyGeneration_  = ~static_cast<uint64_t>(0);
-    clipScanLastBufferEnd_ = -1;
+    // A new snapshot serial makes findActiveClips rescan from scratch.
+    refreshTimelineSnapshot();
     syncTrackSlotsFromTimeline(false);
+}
+
+// ── Published timeline (main thread builds, audio thread reads) ─────────────
+
+const Pattern* MixEngine::TimelineSnapshot::findPattern(int id) const noexcept
+{
+    const auto it = std::lower_bound(patterns->begin(), patterns->end(), id,
+        [](const Pattern& p, int v) { return p.id < v; });
+    return (it != patterns->end() && it->id == id) ? &*it : nullptr;
+}
+
+const std::vector<double>* MixEngine::TimelineSnapshot::findSyllableStarts(int regionId) const noexcept
+{
+    const auto it = std::lower_bound(syllableStarts->begin(), syllableStarts->end(), regionId,
+        [](const auto& e, int v) { return e.first < v; });
+    return (it != syllableStarts->end() && it->first == regionId) ? &it->second : nullptr;
+}
+
+namespace {
+bool clipStartsBefore(const Clip* a, const Clip* b)
+{
+    return a->position.ticks != b->position.ticks ? a->position.ticks < b->position.ticks
+                                                  : a->id < b->id;
+}
+} // namespace
+
+std::shared_ptr<MixEngine::TimelineSnapshot> MixEngine::buildTimelineSnapshot() const
+{
+    const Timeline& tl = *timeline_;
+    auto snap = std::make_shared<TimelineSnapshot>();
+
+    auto tracks = std::make_shared<std::vector<TrackInfo>>();
+    for (const TrackInfo* t : tl.getAllTracks())
+        if (t != nullptr) tracks->push_back(*t);
+    snap->tracks = std::move(tracks);
+
+    std::map<int, std::vector<Clip>> byTrack;
+    for (const Clip* c : tl.getAllClips())
+        if (c != nullptr) byTrack[c->trackId].push_back(*c);
+    snap->clips.reserve(tl.getAllClips().size());
+    for (auto& [trackId, list] : byTrack)
+    {
+        auto part = std::make_shared<const std::vector<Clip>>(std::move(list));
+        for (const Clip& c : *part) snap->clips.push_back(&c);
+        snap->clipTrackIds.push_back(trackId);
+        snap->clipTracks.push_back(std::move(part));
+    }
+    std::sort(snap->clips.begin(), snap->clips.end(), clipStartsBefore);
+
+    auto blocks = std::make_shared<std::vector<PatternBlock>>();
+    blocks->reserve(tl.getPatternBlockMap().size());
+    for (const auto& [id, b] : tl.getPatternBlockMap()) blocks->push_back(b);
+    snap->blocks = std::move(blocks);
+
+    auto patterns = std::make_shared<std::vector<Pattern>>();
+    patterns->reserve(tl.getAllPatterns().size());
+    for (const auto& [id, p] : tl.getAllPatterns()) patterns->push_back(p);
+    snap->patterns = std::move(patterns);
+
+    auto syllables = std::make_shared<std::vector<std::pair<int, std::vector<double>>>>();
+    for (const SampleRegion* r : tl.getAllRegions())   // id order
+    {
+        if (r == nullptr || r->syllables.empty()) continue;
+        std::vector<double> starts;
+        starts.reserve(r->syllables.size());
+        for (const auto& syl : r->syllables) starts.push_back(syl.startTime);
+        syllables->emplace_back(r->id, std::move(starts));
+    }
+    snap->syllableStarts = std::move(syllables);
+
+    snap->automation = std::make_shared<const xleth::automation::AutomationModel>(
+        xleth::automation::copyAutomationModel(tl));
+    return snap;
+}
+
+void MixEngine::refreshTimelineSnapshot()
+{
+    if (timeline_ == nullptr)
+    {
+        timelineSnapshot_.publish(nullptr);
+        return;
+    }
+    auto snap = buildTimelineSnapshot();
+    snap->serial = ++timelineSnapshotSerial_;
+    timelineSnapshot_.publish(std::move(snap));
+}
+
+void MixEngine::refreshTimelineSnapshotForClip(int clipId)
+{
+    const auto current = timelineSnapshot_.load();
+    const Clip* live = timeline_ != nullptr ? timeline_->getClip(clipId) : nullptr;
+    if (!current || live == nullptr) { refreshTimelineSnapshot(); return; }
+
+    const auto t = std::lower_bound(current->clipTrackIds.begin(), current->clipTrackIds.end(),
+                                    live->trackId);
+    const size_t part = static_cast<size_t>(t - current->clipTrackIds.begin());
+    if (t == current->clipTrackIds.end() || *t != live->trackId) { refreshTimelineSnapshot(); return; }
+    const std::vector<Clip>& oldClips = *current->clipTracks[part];
+    const auto old = std::find_if(oldClips.begin(), oldClips.end(),
+                                  [&](const Clip& c) { return c.id == clipId; });
+    // Placement changes move the clip in the start order: not this path.
+    if (old == oldClips.end() || old->position.ticks != live->position.ticks
+        || old->duration.ticks != live->duration.ticks)
+    {
+        refreshTimelineSnapshot();
+        return;
+    }
+
+    auto copy = std::make_shared<std::vector<Clip>>(oldClips);
+    (*copy)[static_cast<size_t>(old - oldClips.begin())] = *live;
+
+    auto snap = std::make_shared<TimelineSnapshot>(*current);
+    const Clip* oldBase = oldClips.data();
+    const Clip* oldEnd  = oldBase + oldClips.size();
+    for (const Clip*& c : snap->clips)                 // same order, new addresses
+        if (c >= oldBase && c < oldEnd) c = copy->data() + (c - oldBase);
+    snap->clipTracks[part] = std::move(copy);
+    snap->serial = ++timelineSnapshotSerial_;
+    timelineSnapshot_.publish(std::move(snap));
+}
+
+namespace {
+// The track fields the audio thread reads (processBlock, the route plan,
+// sidechain taps, the diagnostic tap). Volume, pan and spread reach it through
+// the track slots instead, so a fader move need not republish.
+nlohmann::json audioTrackFields(const TrackInfo& t)
+{
+    nlohmann::json sends = nlohmann::json::array();
+    for (const auto& s : t.sends)
+        sends.push_back({ s.targetTrackId, s.gain, s.enabled });
+    nlohmann::json sc = nlohmann::json::array();
+    for (const auto& r : t.sidechainRoutes)
+        sc.push_back({ r.routeId, r.targetTrackId, r.targetEffectInstanceId,
+                       r.gain, r.preFader, r.enabled });
+    return { {"id", t.id}, {"name", t.name}, {"type", static_cast<int>(t.type)},
+             {"muted", t.muted}, {"solo", t.solo}, {"visualOnly", t.visualOnly},
+             {"output", t.outputRoute.targetTrackId}, {"sends", sends}, {"sidechain", sc} };
+}
+
+// Lens and grade are video-only; the preview edits them live, unpublished.
+nlohmann::json audioClipFields(const Clip* c)
+{
+    nlohmann::json j = *c;
+    j.erase("lens");
+    j.erase("colorGrade");
+    return j;
+}
+
+template <class T, class Fn>
+std::string firstDifference(const char* what, const std::vector<T>& published,
+                            const std::vector<T>& live, Fn&& fields)
+{
+    if (published.size() != live.size())
+        return std::string(what) + ": " + std::to_string(published.size())
+             + " published, " + std::to_string(live.size()) + " live";
+    for (size_t i = 0; i < live.size(); ++i)
+    {
+        const nlohmann::json a = fields(published[i]);
+        const nlohmann::json b = fields(live[i]);
+        if (a != b)
+            return std::string(what) + "[" + std::to_string(i) + "]: published "
+                 + a.dump() + " live " + b.dump();
+    }
+    return {};
+}
+} // namespace
+
+std::string MixEngine::verifyTimelineSnapshot() const
+{
+    const auto published = timelineSnapshot_.load();
+    if (timeline_ == nullptr)
+        return published ? "a snapshot is published for no timeline" : std::string{};
+    if (!published)
+        return "no snapshot published";
+    const auto live = buildTimelineSnapshot();
+
+    std::string d = firstDifference("track", *published->tracks, *live->tracks, audioTrackFields);
+    if (d.empty()) d = firstDifference("clip", published->clips, live->clips, audioClipFields);
+    if (d.empty()) d = firstDifference("block", *published->blocks, *live->blocks,
+                                       [](const PatternBlock& b) { return nlohmann::json(b); });
+    if (d.empty()) d = firstDifference("pattern", *published->patterns, *live->patterns,
+                                       [](const Pattern& p) { return nlohmann::json(p); });
+    if (d.empty() && *published->syllableStarts != *live->syllableStarts)
+        d = "syllable starts differ";
+
+    // The automation plan builds from this copy: an unpublished automation edit
+    // is one the plan never sees.
+    const auto& pa = *published->automation;
+    const auto& la = *live->automation;
+    auto values = [](const auto& m) {
+        std::vector<typename std::decay_t<decltype(m)>::mapped_type> v;
+        for (const auto& [id, x] : m) v.push_back(x);
+        return v;
+    };
+    if (d.empty()) d = firstDifference("automation lane", values(pa.lanes), values(la.lanes), automationLaneToJson);
+    if (d.empty()) d = firstDifference("automation clip", values(pa.clips), values(la.clips), automationClipToJson);
+    if (d.empty()) d = firstDifference("automation envelope", values(pa.envelopes), values(la.envelopes),
+                                       automationEnvelopeToJson);
+    if (d.empty() && pa.baseValues != la.baseValues)
+        d = "automation base values differ";
+    return d;
 }
 
 void MixEngine::setSampleBank(const SampleBank* bank)
@@ -1873,6 +2182,8 @@ void MixEngine::publishRegionSampleMapLocked(RegionSampleMap next)
     auto previous = regionToSampleMap_.exchange(
         std::make_shared<const RegionSampleMap>(std::move(next)),
         std::memory_order_acq_rel);
+    // After the exchange: a reader that sees the new serial sees this map.
+    regionSampleMapSerial_.fetch_add(1, std::memory_order_release);
 
     // Retire, never free here. An audio block may still hold `previous`; if it
     // dropped the last reference, the map's node frees would run on the
@@ -2099,12 +2410,13 @@ void MixEngine::publishSlotBuffer(int regionId, int slotIndex,
     // playback samplers and the preview sampler alike. Each swap is a single
     // atomic store inside the Sampler — no rebuild, so notes already sounding
     // keep their envelopes and simply start reading the new audio.
-    for (auto& [key, sampler] : samplers_)
+    const auto set = samplerSet_.load();
+    for (auto& [key, sampler] : set->playback)
         if (key.regionId == regionId && sampler)
             sampler->setSlotPreparedBuffer(slotIndex, buffer);
 
-    auto pv = previewSamplers_.find(regionId);
-    if (pv != previewSamplers_.end() && pv->second && pv->second->sampler)
+    auto pv = set->preview.find(regionId);
+    if (pv != set->preview.end() && pv->second && pv->second->sampler)
         pv->second->sampler->setSlotPreparedBuffer(slotIndex, buffer);
 }
 
@@ -2150,93 +2462,339 @@ std::vector<MixEngine::SlotBakeJobInfo> MixEngine::getPendingSlotBakes() const
     return out;
 }
 
-void MixEngine::loadSamplerForTrackRegion(int trackId, int regionId)
+template <class Fn>
+void MixEngine::editSamplerSet(Fn&& edit)
 {
-    if (sampleBank_ == nullptr || timeline_ == nullptr) return;
-    if (regionId < 0) return;
+    SamplerSet next = *samplerSet_.load();
+    edit(next);
+    samplerSet_.publish(std::make_shared<const SamplerSet>(std::move(next)));
+}
+
+// Everything buildSamplerForRegion reads. Keep the two in step: a region field
+// the builder starts using has to appear here, or a change to it will not mark
+// that region's samplers stale.
+nlohmann::json MixEngine::samplerInputs(const SampleRegion& region) const
+{
+    nlohmann::json j = {
+        {"crossfadeEnabled",  region.crossfadeEnabled},
+        {"monoEnabled",       region.monoEnabled},
+        {"voiceCount",        region.voiceCount},
+        {"legatoEnabled",     region.legatoEnabled},
+        {"portamentoEnabled", region.portamentoEnabled},
+        {"portamentoTimeMs",  region.portamentoTimeMs},
+        {"portamentoMode",    region.portamentoMode},
+        {"portamentoCurve",   region.portamentoCurve},
+        {"arpEnabled",        region.arpEnabled},
+        {"arpTempoSync",      region.arpTempoSync},
+        {"arpDivision",       region.arpDivision},
+        {"arpFreeTimeMs",     region.arpFreeTimeMs},
+        {"arpGate",           region.arpGate},
+        {"arpRange",          region.arpRange},
+        {"arpDirection",      region.arpDirection},
+        {"slots",             region.slots},
+        {"modulation",        region.modulation},
+    };
+    nlohmann::json bankIds = nlohmann::json::array();
+    const int nSlots = std::min(region.slotCount(), MAX_SAMPLE_SLOTS);
+    for (int i = 0; i < nSlots; ++i)
+        bankIds.push_back(getSampleIdForRegionSlot(region.id, i));
+    j["bankIds"] = std::move(bankIds);
+    return j;
+}
+
+bool MixEngine::buildSamplerInto(SamplerSet& set, int trackId, int regionId)
+{
+    if (sampleBank_ == nullptr || timeline_ == nullptr) return false;
+    if (regionId < 0) return false;
 
     const TrackInfo* track = timeline_->getTrack(trackId);
-    if (track == nullptr) return;
-    if (track->type != TrackInfo::Type::Pattern) return;
+    if (track == nullptr) return false;
+    if (track->type != TrackInfo::Type::Pattern) return false;
 
     const SampleRegion* region = timeline_->getRegion(regionId);
-    if (region == nullptr) return;
+    if (region == nullptr) return false;
 
     auto s = buildSamplerForRegion(*region);
-    if (s == nullptr) return;
+    if (s == nullptr) return false;
 
-    samplers_[{trackId, regionId}] = std::move(s);
+    const TrackRegionKey key{trackId, regionId};
+    set.playback[key]      = std::move(s);
+    samplerBuiltFrom_[key] = { samplerInputs(*region), ++samplerBuildSerial_ };
+    return true;
+}
+
+std::shared_ptr<MixEngine::PreviewSamplerSlot>
+MixEngine::makePreviewSlot(const SampleRegion& region, const PreviewSamplerSlot* previous)
+{
+    auto s = buildSamplerForRegion(region);
+    if (s == nullptr) return nullptr;
+
+    auto slot = std::make_shared<PreviewSamplerSlot>();
+    slot->sampler     = std::move(s);
+    slot->builtFrom   = samplerInputs(region);
+    slot->buildSerial = ++samplerBuildSerial_;
+    if (previous != nullptr) {
+        slot->routeTrackSlot.store(previous->routeTrackSlot.load(std::memory_order_relaxed),
+                                   std::memory_order_relaxed);
+        slot->routeTrackId.store(previous->routeTrackId.load(std::memory_order_acquire),
+                                 std::memory_order_release);
+    }
+    return slot;
+}
+
+nlohmann::json MixEngine::describeSamplers() const
+{
+    const auto set = samplerSet_.load();
+
+    // Values read off the live Sampler itself, not off the record.
+    const auto live = [](const Sampler& s) {
+        nlohmann::json slots = nlohmann::json::array();
+        for (int i = 0; i < s.slotCount(); ++i)
+            slots.push_back({ {"hasAudio", s.slotHasAudio(i)},
+                              {"sounds",   s.slotSounds(i)},
+                              {"mangleCount", s.debugSlotMangleCount(i)} });
+        return nlohmann::json{
+            {"slotCount", s.slotCount()},
+            {"slots", std::move(slots)},
+            {"modulationRoutes", s.modulationConfig().numRoutes},
+            {"activeVoices", s.activeVoiceCount()},
+        };
+    };
+    const auto staleAgainst = [this](int regionId, const nlohmann::json& builtFrom) {
+        const SampleRegion* r = timeline_ != nullptr ? timeline_->getRegion(regionId) : nullptr;
+        return r == nullptr || builtFrom != samplerInputs(*r);
+    };
+
+    nlohmann::json playback = nlohmann::json::array();
+    for (const auto& [key, sampler] : set->playback) {
+        if (!sampler) continue;
+        const auto built = samplerBuiltFrom_.find(key);
+        const bool known = built != samplerBuiltFrom_.end();
+        const nlohmann::json builtFrom = known ? built->second.inputs : nlohmann::json();
+        playback.push_back({ {"trackId", key.trackId}, {"regionId", key.regionId},
+                             {"stale", staleAgainst(key.regionId, builtFrom)},
+                             {"buildSerial", known ? built->second.serial : 0},
+                             {"builtFrom", builtFrom}, {"live", live(*sampler)} });
+    }
+
+    nlohmann::json preview = nlohmann::json::array();
+    for (const auto& [regionId, slot] : set->preview) {
+        if (!slot || !slot->sampler) continue;
+        preview.push_back({ {"regionId", regionId},
+                            {"stale", staleAgainst(regionId, slot->builtFrom)},
+                            {"buildSerial", slot->buildSerial},
+                            {"builtFrom", slot->builtFrom}, {"live", live(*slot->sampler)} });
+    }
+
+    return { {"playback", std::move(playback)}, {"preview", std::move(preview)} };
+}
+
+void MixEngine::reclaimRetiredSamplers()
+{
+    samplerSet_.prune();
+    timelineSnapshot_.prune();
+}
+
+void MixEngine::loadSamplerForTrackRegion(int trackId, int regionId)
+{
+    SamplerSet next = *samplerSet_.load();
+    if (buildSamplerInto(next, trackId, regionId))
+        samplerSet_.publish(std::make_shared<const SamplerSet>(std::move(next)));
 }
 
 void MixEngine::unloadSamplerForTrackRegion(int trackId, int regionId)
 {
-    samplers_.erase({trackId, regionId});
+    editSamplerSet([&](SamplerSet& set) { set.playback.erase({trackId, regionId}); });
 }
 
 void MixEngine::unloadSamplersForTrack(int trackId)
 {
-    for (auto it = samplers_.begin(); it != samplers_.end(); ) {
-        if (it->first.trackId == trackId)
-            it = samplers_.erase(it);
-        else
-            ++it;
-    }
+    editSamplerSet([&](SamplerSet& set) {
+        std::erase_if(set.playback, [&](const auto& kv) { return kv.first.trackId == trackId; });
+    });
 }
 
 void MixEngine::unloadSamplersForRegion(int regionId)
 {
-    for (auto it = samplers_.begin(); it != samplers_.end(); ) {
-        if (it->first.regionId == regionId)
-            it = samplers_.erase(it);
-        else
-            ++it;
-    }
+    editSamplerSet([&](SamplerSet& set) {
+        std::erase_if(set.playback, [&](const auto& kv) { return kv.first.regionId == regionId; });
+    });
     // The region is gone, so its slot→sample registrations are dead too.
     unmapAllRegionSlots(regionId);
 }
 
-void MixEngine::silenceAllSamplers()
+// ── Sampler events (main thread -> audio thread) ─────────────────────────────
+
+void MixEngine::postSamplerEvent(const SamplerEvent& e)
 {
-    for (auto& [key, sampler] : samplers_)
-        if (sampler) sampler->allNotesOff();
-    for (auto& [id, slot] : previewSamplers_)
-        if (slot && slot->sampler) slot->sampler->allNotesOff();
+    if (samplerEvents_.push(e)) return;
+    // Ring full: the audio thread is not draining (device stalled). A note-on
+    // nobody will hear is dropped; anything that RELEASES must not be lost.
+    if (e.kind != SamplerEvent::Kind::PreviewNoteOn
+        && e.kind != SamplerEvent::Kind::SnapVolumeSmoothers)
+        samplerPanic_.store(true, std::memory_order_release);
 }
 
-void MixEngine::rebuildAllSamplers()
+void MixEngine::silenceAllSamplers()
 {
-    if (timeline_ == nullptr) { samplers_.clear(); return; }
+    postSamplerEvent({ SamplerEvent::Kind::AllNotesOff });
+}
+
+void MixEngine::previewNoteOn(int regionId, int pitch, float velocity)
+{
+    postSamplerEvent({ SamplerEvent::Kind::PreviewNoteOn, regionId, pitch, velocity });
+}
+
+void MixEngine::previewNoteOff(int regionId, int pitch)
+{
+    postSamplerEvent({ SamplerEvent::Kind::PreviewNoteOff, regionId, pitch });
+}
+
+void MixEngine::previewAllNotesOff(int regionId)
+{
+    postSamplerEvent({ SamplerEvent::Kind::PreviewAllNotesOff, regionId });
+}
+
+// AUDIO THREAD. The one place a sampler's voices are touched on behalf of the
+// main thread, so they have a single writer.
+void MixEngine::applySamplerEvents(const SamplerEvent* events, int count, bool releaseAll)
+{
+    const SamplerSet& set = *rtSamplers_;
+
+    const auto allNotesOffEverywhere = [&set] {
+        for (auto& kv : set.playback)
+            if (kv.second) kv.second->allNotesOff();
+        for (auto& kv : set.preview)
+            if (kv.second && kv.second->sampler) kv.second->sampler->allNotesOff();
+    };
+
+    // In arrival order: a Stop followed by a preview key must leave the key sounding.
+    for (int i = 0; i < count; ++i)
+    {
+        const SamplerEvent& e = events[i];
+        switch (e.kind)
+        {
+            case SamplerEvent::Kind::AllNotesOff:
+                allNotesOffEverywhere();
+                break;
+
+            case SamplerEvent::Kind::SnapVolumeSmoothers:
+                for (int s = 0; s < std::min(e.value, static_cast<int>(kMaxTracks)); ++s)
+                    volumeSmoothed_[s].setCurrentAndTargetValue(
+                        trackParams_[s].volume.load(std::memory_order_relaxed));
+                break;
+
+            default:
+            {
+                auto it = set.preview.find(e.regionId);
+                if (it == set.preview.end() || !it->second || !it->second->sampler) break;
+                Sampler& s = *it->second->sampler;
+                if      (e.kind == SamplerEvent::Kind::PreviewNoteOn)  s.noteOn(e.value, e.velocity);
+                else if (e.kind == SamplerEvent::Kind::PreviewNoteOff) s.noteOff(e.value);
+                else                                                   s.allNotesOff();
+                break;
+            }
+        }
+    }
+
+    if (releaseAll) allNotesOffEverywhere();
+}
+
+void MixEngine::rebuildAllSamplers(int onlyRegionId)
+{
+    rebuildSamplers(onlyRegionId >= 0 ? SamplerRebuild::Region : SamplerRebuild::All, onlyRegionId);
+}
+
+void MixEngine::refreshStaleSamplers()
+{
+    rebuildSamplers(SamplerRebuild::StaleOnly, -1);
+}
+
+void MixEngine::rebuildSamplers(SamplerRebuild mode, int regionId)
+{
+    auto current = samplerSet_.load();
+    SamplerSet next;
+
+    if (timeline_ == nullptr) {
+        next.preview = current->preview;
+        samplerBuiltFrom_.clear();
+        current.reset();
+        samplerSet_.publish(std::make_shared<const SamplerSet>(std::move(next)));
+        return;
+    }
+
+    // A region's inputs are evaluated once per rebuild, however many tracks
+    // play it.
+    std::unordered_map<int, nlohmann::json> inputsByRegion;
+    const auto inputsOf = [&](const SampleRegion& r) -> const nlohmann::json& {
+        auto it = inputsByRegion.find(r.id);
+        if (it == inputsByRegion.end())
+            it = inputsByRegion.emplace(r.id, samplerInputs(r)).first;
+        return it->second;
+    };
 
     // 1. Collect the set of {trackId, regionId} pairs actually referenced
     //    by any PatternBlock in the timeline (via block → pattern.regionId).
+    //    A block whose region has been deleted needs no sampler.
     std::unordered_set<TrackRegionKey, TrackRegionKeyHash> needed;
     for (const PatternBlock* b : timeline_->getAllPatternBlocks()) {
         if (b == nullptr) continue;
         const Pattern* p = timeline_->getPattern(b->patternId);
         if (p == nullptr) continue;
         if (p->regionId < 0) continue;
+        if (timeline_->getRegion(p->regionId) == nullptr) continue;
         const TrackInfo* t = timeline_->getTrack(b->trackId);
         if (t == nullptr || t->type != TrackInfo::Type::Pattern) continue;
         needed.insert({b->trackId, p->regionId});
     }
 
-    // 2. Prune samplers that are no longer referenced by any block.
-    for (auto it = samplers_.begin(); it != samplers_.end(); ) {
-        if (needed.find(it->first) == needed.end())
-            it = samplers_.erase(it);
-        else
-            ++it;
-    }
-
-    // 3. Ensure every needed pair has a fresh sampler (reload to pick up any
-    //    region-level setting changes that happened since last rebuild).
+    // 2. Samplers no longer referenced by any block are pruned simply by not
+    //    being carried into `next`.
+    // 3. A needed pair is (re)built when it is missing, when the caller forces
+    //    it (everything, or one region), or when it is stale — built from
+    //    settings or audio its region no longer has. Anything else is carried
+    //    over as it is, voices and all. A pair that cannot be built right now
+    //    keeps the sampler it had.
     for (const auto& key : needed) {
-        loadSamplerForTrackRegion(key.trackId, key.regionId);
+        auto have = current->playback.find(key);
+        if (have != current->playback.end()) {
+            next.playback.insert(*have);
+
+            const bool forced = mode == SamplerRebuild::All
+                             || (mode == SamplerRebuild::Region && key.regionId == regionId);
+            if (!forced) {
+                auto built = samplerBuiltFrom_.find(key);
+                if (built != samplerBuiltFrom_.end()
+                    && built->second.inputs == inputsOf(*timeline_->getRegion(key.regionId)))
+                    continue;
+            }
+        }
+        buildSamplerInto(next, key.trackId, key.regionId);
     }
 
-    // 4. Sync slot mapping, slot-owned atomics, and the non-thread-safe
-    //    smoothers. Safe here because all callers hold no concurrent audio
-    //    thread — see threading constraint in MixEngine.h.
+    std::erase_if(samplerBuiltFrom_, [&](const auto& kv) {
+        return next.playback.find(kv.first) == next.playback.end();
+    });
+
+    // Preview samplers: never forced from here (the region's own refresh does
+    // that), but a stale one is replaced and one whose region is gone dropped.
+    for (const auto& [previewRegionId, slot] : current->preview) {
+        const SampleRegion* region = timeline_->getRegion(previewRegionId);
+        if (region == nullptr || !slot) continue;
+        if (slot->builtFrom == inputsOf(*region)) {
+            next.preview.emplace(previewRegionId, slot);
+            continue;
+        }
+        auto fresh = makePreviewSlot(*region, slot.get());
+        next.preview.emplace(previewRegionId, fresh ? fresh : slot);
+    }
+
+    // Let go first, so a set no block is holding is freed by this publish.
+    current.reset();
+    samplerSet_.publish(std::make_shared<const SamplerSet>(std::move(next)));
+
+    // 4. Sync slot mapping and slot-owned atomics; the smoother snap is queued
+    //    to the audio thread, which owns the smoothers.
     syncTrackSlotsFromTimeline(true);
 }
 
@@ -2245,6 +2803,18 @@ void MixEngine::rebuildAllSamplers()
 void MixEngine::prepare(double sampleRate, int maxBlockSize)
 {
     preparedSampleRate_ = sampleRate;
+
+    // Parallel track processing helpers: created once, on the first prepare
+    // (message thread, before any callback). None on small machines.
+    if (!trackWorkerPool_)
+    {
+        const int workers = xleth::hw::audioWorkerThreads();
+        if (workers > 0)
+        {
+            trackWorkerPool_  = std::make_unique<xleth::audio::RealtimeWorkerPool>(workers);
+            parallelTrackJob_ = std::make_unique<ParallelTrackJob>();
+        }
+    }
     preparedBlockSize_  = maxBlockSize;
 
     for (int i = 0; i < kMaxTracks; ++i)
@@ -2254,7 +2824,13 @@ void MixEngine::prepare(double sampleRate, int maxBlockSize)
         const float cur = trackParams_[i].volume.load(std::memory_order_relaxed);
         volumeSmoothed_[i].setCurrentAndTargetValue(cur);
         trackCompensationDelays_[i].prepare(sampleRate, maxBlockSize);
+        for (int k = 0; k < kMaxTrackSends; ++k)
+        {
+            sendCompensationDelays_[i][k].setMinimumCapacitySamples(kSendDelayMinCapacity);
+            sendCompensationDelays_[i][k].prepare(sampleRate, maxBlockSize);
+        }
     }
+    sendScratch_.setSize(2, juce::jmax(1, maxBlockSize, trackBufferSize_), false, true, true);
 
     resetLatencyCompensationState();
     pendingLatencyCompensationReset_.store(false, std::memory_order_relaxed);
@@ -2610,7 +3186,7 @@ void MixEngine::invalidateClipCacheImpl(int clipId, const char* trigger, bool qu
 #else
         (void) lane;
 #endif
-        clipRenderCache_.submitJob(clipId, laneKey, *srcBuf, preparedSampleRate_, bakeRate);
+        clipRenderCache_.submitJob(clipId, laneKey, *srcBuf, preparedSampleRate_, bakeRate, quiet);
     };
 
     if (needsProcessing) submitLane(key, "orig");
@@ -2683,10 +3259,13 @@ void MixEngine::syncTrackSlotsFromTimeline(bool snapVolumeSmoothers)
         trackParams_[i].volume.store(t->volume, std::memory_order_relaxed);
         trackParams_[i].pan.store(t->pan, std::memory_order_relaxed);
         trackParams_[i].spread.store(t->stereoSpread, std::memory_order_relaxed);
-
-        if (snapVolumeSmoothers)
-            volumeSmoothed_[i].setCurrentAndTargetValue(t->volume);
     }
+
+    // The smoothers belong to the audio thread (SmoothedValue is not
+    // thread-safe), so the snap to the volumes just stored is sent to it.
+    if (snapVolumeSmoothers)
+        postSamplerEvent({ SamplerEvent::Kind::SnapVolumeSmoothers, -1,
+                           std::min(static_cast<int>(allTracks.size()), static_cast<int>(kMaxTracks)) });
 
     // Envelope gates are muted/soloed with the track they follow, so the snapshot
     // has to be rebuilt whenever the slot params are resynced (which is what every
@@ -2706,9 +3285,11 @@ void MixEngine::syncSidechainTargetBuses()
 
     // Group, per target track, the stable effectInstanceIds that an ENABLED
     // sidechain route currently targets. A disabled route leaves the bus off
-    // (no key would flow anyway); a track-level (empty) target is deferred to a
-    // later prompt and ignored here. Source mute/visual-only is irrelevant to
-    // *enabling* the bus — that only governs whether a key flows at DSP time.
+    // (no key would flow anyway). A track-level (empty) target enables every
+    // capable effect on the track (the AudioGraph wildcard): each effect's own
+    // external switch then decides whether it listens, like FL's sidechain
+    // input selector. Source mute/visual-only is irrelevant to *enabling* the
+    // bus — that only governs whether a key flows at DSP time.
     std::unordered_map<int, std::set<std::string>> targetsByTrack;
     for (const auto* tr : timeline_->getAllTracks())
     {
@@ -2716,8 +3297,10 @@ void MixEngine::syncSidechainTargetBuses()
         for (const auto& route : tr->sidechainRoutes)
         {
             if (!route.enabled) continue;
-            if (route.targetEffectInstanceId.empty()) continue;
-            targetsByTrack[route.targetTrackId].insert(route.targetEffectInstanceId);
+            targetsByTrack[route.targetTrackId].insert(
+                route.targetEffectInstanceId.empty()
+                    ? std::string(AudioGraph::kAllSidechainTargets)
+                    : route.targetEffectInstanceId);
         }
     }
 
@@ -2739,13 +3322,17 @@ void MixEngine::syncSidechainTargetBuses()
 
 bool MixEngine::hasSampler(int trackId, int regionId) const
 {
-    return samplers_.find({trackId, regionId}) != samplers_.end();
+    const auto set = samplerSet_.load();
+    return set->playback.find({trackId, regionId}) != set->playback.end();
 }
 
 Sampler* MixEngine::getSamplerPtr(int trackId, int regionId)
 {
-    auto it = samplers_.find({trackId, regionId});
-    return it != samplers_.end() ? it->second.get() : nullptr;
+    // The raw pointer outlives the local pin because the main thread is the
+    // only publisher: nothing can retire the set between here and the caller.
+    const auto set = samplerSet_.load();
+    auto it = set->playback.find({trackId, regionId});
+    return it != set->playback.end() ? it->second.get() : nullptr;
 }
 
 // ── Preview samplers ─────────────────────────────────────────────────────────
@@ -2755,38 +3342,42 @@ void MixEngine::ensurePreviewSampler(int regionId)
     if (sampleBank_ == nullptr || timeline_ == nullptr) return;
     const SampleRegion* r = timeline_->getRegion(regionId);
     if (r == nullptr) {
-        previewSamplers_.erase(regionId);
+        unloadPreviewSampler(regionId);
         return;
     }
 
-    auto s = buildSamplerForRegion(*r);
-    if (s == nullptr) return;
+    const auto current = samplerSet_.load();
+    const auto old = current->preview.find(regionId);
+    auto slot = makePreviewSlot(*r, old != current->preview.end() ? old->second.get() : nullptr);
+    if (slot == nullptr) return;
 
-    auto slot = std::make_unique<PreviewSamplerSlot>();
-    slot->sampler = std::move(s);
-    previewSamplers_[regionId] = std::move(slot);
+    editSamplerSet([&](SamplerSet& set) { set.preview[regionId] = std::move(slot); });
 }
 
 void MixEngine::unloadPreviewSampler(int regionId)
 {
-    previewSamplers_.erase(regionId);
+    if (!hasPreviewSampler(regionId)) return;
+    editSamplerSet([&](SamplerSet& set) { set.preview.erase(regionId); });
 }
 
 Sampler* MixEngine::getPreviewSamplerPtr(int regionId)
 {
-    auto it = previewSamplers_.find(regionId);
-    return it != previewSamplers_.end() && it->second ? it->second->sampler.get() : nullptr;
+    const auto set = samplerSet_.load();
+    auto it = set->preview.find(regionId);
+    return it != set->preview.end() && it->second ? it->second->sampler.get() : nullptr;
 }
 
 bool MixEngine::hasPreviewSampler(int regionId) const
 {
-    return previewSamplers_.find(regionId) != previewSamplers_.end();
+    const auto set = samplerSet_.load();
+    return set->preview.find(regionId) != set->preview.end();
 }
 
 void MixEngine::silenceAllPreviewSamplers()
 {
-    for (auto& [id, slot] : previewSamplers_)
-        if (slot && slot->sampler) slot->sampler->allNotesOff();
+    const auto set = samplerSet_.load();
+    for (auto& [id, slot] : set->preview)
+        previewAllNotesOff(id);
 }
 
 // ── Preview effect routing (main thread) ─────────────────────────────────────
@@ -2843,8 +3434,9 @@ int MixEngine::refreshPreviewRoute(int regionId)
         if (slotIt != trackIdToSlot_.end()) slot = slotIt->second;
     }
 
-    auto it = previewSamplers_.find(regionId);
-    if (it != previewSamplers_.end() && it->second) {
+    const auto set = samplerSet_.load();
+    auto it = set->preview.find(regionId);
+    if (it != set->preview.end() && it->second) {
         it->second->routeTrackSlot.store(slot, std::memory_order_relaxed);
         it->second->routeTrackId.store(resolved, std::memory_order_release);
     }
@@ -2853,8 +3445,9 @@ int MixEngine::refreshPreviewRoute(int regionId)
 
 int MixEngine::getPreviewRouteTrack(int regionId) const
 {
-    auto it = previewSamplers_.find(regionId);
-    if (it == previewSamplers_.end() || !it->second) return xleth::kPreviewRouteNone;
+    const auto set = samplerSet_.load();
+    auto it = set->preview.find(regionId);
+    if (it == set->preview.end() || !it->second) return xleth::kPreviewRouteNone;
     return it->second->routeTrackId.load(std::memory_order_acquire);
 }
 
@@ -2872,8 +3465,9 @@ bool MixEngine::startPatternAudition(int patternId, bool loop)
     // the start is published. Never rebuilt here when present: that would swap
     // a sampler out from under a running audition.
     if (!hasPreviewSampler(regionId)) ensurePreviewSampler(regionId);
-    auto it = previewSamplers_.find(regionId);
-    if (it == previewSamplers_.end() || !it->second || !it->second->sampler
+    const auto set = samplerSet_.load();
+    auto it = set->preview.find(regionId);
+    if (it == set->preview.end() || !it->second || !it->second->sampler
         || !it->second->sampler->hasSample())
         return false;
 
@@ -2955,7 +3549,8 @@ void MixEngine::renderPreviewSamplers(juce::AudioBuffer<float>& outputBuffer,
                                       double bpm, const ChainSnapshot* chains)
 {
     const bool allowChainRouting = (chains != nullptr);
-    if (previewSamplers_.empty()) return;
+    const auto& previewSamplers = rtSamplers_->preview;
+    if (previewSamplers.empty()) return;
 
     if (previewBuffer_.getNumSamples() < numSamples)
         previewBuffer_.setSize(2, numSamples, false, true, false);
@@ -2971,7 +3566,7 @@ void MixEngine::renderPreviewSamplers(juce::AudioBuffer<float>& outputBuffer,
     int seenRoutes[kMaxPreviewRoutes];
     int numSeenRoutes = 0;
 
-    for (auto& kv : previewSamplers_)
+    for (auto& kv : previewSamplers)
     {
         auto* previewSlot = kv.second.get();
         if (previewSlot == nullptr || previewSlot->sampler == nullptr
@@ -2991,7 +3586,7 @@ void MixEngine::renderPreviewSamplers(juce::AudioBuffer<float>& outputBuffer,
 
         // Sum every preview sharing this route into the scratch bus.
         previewBuffer_.clear(0, numSamples);
-        for (auto& kv2 : previewSamplers_)
+        for (auto& kv2 : previewSamplers)
         {
             auto* other = kv2.second.get();
             if (other == nullptr || other->sampler == nullptr || !other->sampler->hasSample())
@@ -4442,21 +5037,14 @@ void MixEngine::evaluateLfoModulation(int64_t positionSamples,
     // cannot be expressed by omitting structure the way Envelope's gate
     // timeline can. This mirrors buildEnvelopeModulationSnapshot's own use
     // of xleth::buildRoutePlan, just moved from PREPARE time to EVALUATE
-    // time, once per block. The track list comes from the same generation-
-    // gated snapshot processBlock uses — timeline_->getAllTracks() builds and
-    // sorts a fresh vector, which would allocate on every callback.
-    refreshTrackSnapshotIfNeeded();
+    // time, once per block. The track list is the block's pinned snapshot,
+    // the same one processBlock mixes from.
     xleth::RoutePlanSlotInput routeInputs[xleth::RoutePlan::kMaxSlots];
     int slotCount = 0;
-    if (timeline_ != nullptr) {
-        for (int ti = 0; ti < cachedTrackSnapshotCount_; ++ti) {
-            const auto* t = cachedTrackSnapshot_[ti];
-            if (t == nullptr || slotCount >= xleth::RoutePlan::kMaxSlots) continue;
-            routeInputs[slotCount].trackId             = t->id;
-            routeInputs[slotCount].outputTargetTrackId = t->outputRoute.targetTrackId;
-            routeInputs[slotCount].muted               = t->muted;
-            routeInputs[slotCount].solo                = t->solo;
-            routeInputs[slotCount].visualOnly          = t->visualOnly;
+    if (rtTimeline_ != nullptr) {
+        for (const TrackInfo& t : *rtTimeline_->tracks) {
+            if (slotCount >= xleth::RoutePlan::kMaxSlots) break;
+            xleth::fillRoutePlanSlotInput(routeInputs[slotCount], t);
             ++slotCount;
         }
     }
@@ -4875,9 +5463,18 @@ void MixEngine::publishSourceTransformTableLocked(xleth::TrackSourceTransformTab
 
 void MixEngine::refreshAutomationPlan()
 {
-    if (timeline_ == nullptr) return;
-
+    // Pinned for the whole build. Never timeline_: this also runs on the
+    // envelope applier thread, and the bridge thread edits the live Timeline,
+    // move-assigns it on project load and swaps it for an export's frozen copy,
+    // none of it under chainsMutex_. The plan copies what it needs, so nothing
+    // in it points into the snapshot either.
     std::lock_guard<std::mutex> lock(chainsMutex_);
+    // Loaded under the lock that serialises builds, so each build sees a
+    // snapshot at least as new as the last one's. Loaded before it, an applier
+    // pass could build from an older snapshot after the bridge's newer build
+    // and publish it last, losing that edit until the next one.
+    const auto timeline = timelineSnapshot_.load();
+    if (!timeline) return;
     ChainSnapshotPublisher chainSnapshotPublisher{this};
 
     // The plan builder asks two questions this class is the only one able to
@@ -4898,7 +5495,7 @@ void MixEngine::refreshAutomationPlan()
     };
 
     auto plan = std::make_shared<xleth::automation::AutomationPlan>();
-    xleth::automation::buildAutomationPlan(*timeline_, resolver, baseResolver, *plan);
+    xleth::automation::buildAutomationPlan(*timeline->automation, resolver, baseResolver, *plan);
 
     auto runtime = std::make_shared<AutomationRuntime>();
     runtime->plan = plan;
@@ -4923,8 +5520,29 @@ void MixEngine::refreshAutomationPlan()
         rt.nodeId = chain->getNodeIdForEffectInstance(target.effectInstanceId);
         rt.effect = chain->getEffect(rt.nodeId);
         if (rt.effect == nullptr) { rt.raw = nullptr; rt.param = nullptr; continue; }
+        const auto view = chain->realtimeView();
+        rt.graphSerial = view ? view->graphSerial : 0;
         ++runtime->resolvedCount;
     }
+
+    // Key every chain (not only the ones with targets: a clip whose effect does
+    // not exist yet resolves nothing, and must come alive when it appears).
+    auto keyFor = [](int trackId, const EffectChainManager& chain) {
+        AutomationChainKey key;
+        key.trackId = trackId;
+        if (const auto view = chain.realtimeView())
+        {
+            key.graphSerial = view->graphSerial;
+            key.nodes.assign(view->byInstanceId.begin(), view->byInstanceId.end());
+            std::sort(key.nodes.begin(), key.nodes.end());
+        }
+        return key;
+    };
+    if (masterEffectChain_) runtime->chains.push_back(keyFor(-1, *masterEffectChain_));
+    for (const auto& [trackId, chain] : effectChains_)
+        if (chain) runtime->chains.push_back(keyFor(trackId, *chain));
+    std::sort(runtime->chains.begin(), runtime->chains.end(),
+              [](const AutomationChainKey& a, const AutomationChainKey& b) { return a.trackId < b.trackId; });
 
     // Swap. The previous runtime dies here, on the message thread, while this
     // thread holds chainsMutex_ — so the audio thread cannot be inside
@@ -4935,9 +5553,96 @@ void MixEngine::refreshAutomationPlan()
 
 int MixEngine::refreshAutomationPlanIfDirty()
 {
-    if (!automationBindingsDirty_.load(std::memory_order_acquire)) return 0;
+    // refreshAutomationPlan() is a no-op without a timeline; returning 1 here
+    // would keep the applier in its 1 ms busy cadence until one is set.
+    // (The published one: timeline_ is the bridge thread's.)
+    if (!timelineSnapshot_.load()) return 0;
+
+    if (!automationBindingsDirty_.load(std::memory_order_acquire))
+    {
+        // The central rule: rebuild whenever the chains are not the ones the
+        // plan was resolved against, whoever changed them and whether or not
+        // they set the flag (addGraphEffectNode, hydrateGraphEffectNodes,
+        // syncGraphTopology and the chain create/destroy calls never did).
+        // try_lock: a mutator holding the lock (plugin instantiation can take
+        // a while) will publish its change; the next pass sees it.
+        std::unique_lock<std::mutex> lock(chainsMutex_, std::try_to_lock);
+        if (!lock.owns_lock()) return 0;
+        if (!automationChainsChangedLocked())
+        {
+            verifyAutomationPlanLocked();
+            return 0;
+        }
+    }
     refreshAutomationPlan();
+    automationVerifyMismatchPasses_ = 0;
     return 1;
+}
+
+bool MixEngine::automationChainsChangedLocked() const
+{
+    // PRECONDITION: chainsMutex_ is held. Allocation-free (applier thread).
+    if (!automationRuntime_) return false;   // nothing resolved yet; the first build comes from a refresh
+    const auto& keys = automationRuntime_->chains;
+
+    std::size_t live = masterEffectChain_ ? 1u : 0u;
+    for (const auto& [trackId, chain] : effectChains_)
+        if (chain) ++live;
+    if (live != keys.size()) return true;
+
+    auto differs = [&keys](int trackId, const EffectChainManager& chain) {
+        auto k = std::lower_bound(keys.begin(), keys.end(), trackId,
+                                  [](const AutomationChainKey& a, int id) { return a.trackId < id; });
+        if (k == keys.end() || k->trackId != trackId) return true;
+        const auto view = chain.realtimeView();
+        if (!view) return k->graphSerial != 0 || !k->nodes.empty();
+        if (view->graphSerial != k->graphSerial || view->byInstanceId.size() != k->nodes.size())
+            return true;
+        for (const auto& [instanceId, nodeId] : view->byInstanceId)
+        {
+            auto n = std::lower_bound(k->nodes.begin(), k->nodes.end(), instanceId,
+                                      [](const std::pair<std::string, int>& a, const std::string& id)
+                                      { return a.first < id; });
+            if (n == k->nodes.end() || n->first != instanceId || n->second != nodeId) return true;
+        }
+        return false;
+    };
+    if (masterEffectChain_ && differs(-1, *masterEffectChain_)) return true;
+    for (const auto& [trackId, chain] : effectChains_)
+        if (chain && differs(trackId, *chain)) return true;
+    return false;
+}
+
+void MixEngine::verifyAutomationPlanLocked()
+{
+    // PRECONDITION: chainsMutex_ is held; envelope applier thread.
+    static const bool enabled = [] {
+        const char* v = std::getenv("XLETH_VERIFY_AUTOMATION_PLAN");
+        return v != nullptr && v[0] != '\0' && v[0] != '0';
+    }();
+    if (!enabled || !automationRuntime_) return;
+
+    // Same liveness test the audio thread applies before writing a target.
+    int stale = 0;
+    for (const auto& rt : automationRuntime_->targets)
+    {
+        if (rt.raw == nullptr || rt.param == nullptr) continue;   // unresolved: never written
+        const EffectChainManager* chain = nullptr;
+        if (rt.trackId < 0) chain = masterEffectChain_.get();
+        else if (auto it = effectChains_.find(rt.trackId); it != effectChains_.end()) chain = it->second.get();
+        const auto view = chain ? chain->realtimeView() : nullptr;
+        if (!view || view->graphSerial != rt.graphSerial
+            || AudioGraph::effectFor(*view, rt.nodeId) != rt.effect)
+            ++stale;
+    }
+    constexpr int kAutomationVerifyPasses = 5;
+    if (stale == 0) { automationVerifyMismatchPasses_ = 0; return; }
+    if (++automationVerifyMismatchPasses_ == kAutomationVerifyPasses)
+        std::fprintf(stderr,
+                     "[AutomationVerify] %d resolved automation target(s) fail the audio thread's "
+                     "liveness check (graph serial / node) for %d applier passes: the plan was not "
+                     "rebuilt after a chain change, so that automation is silent\n",
+                     stale, kAutomationVerifyPasses);
 }
 
 nlohmann::json MixEngine::getAutomationPlanDiagnostics() const
@@ -5025,13 +5730,13 @@ void MixEngine::applyAutomationForBlock(const ChainSnapshot& chains, int64_t tic
         AutomationRuntimeTarget& rt = runtime->targets[static_cast<std::size_t>(i)];
         if (rt.raw == nullptr || rt.param == nullptr) continue;   // dead clip / VST3
 
-        // Liveness: re-derive the effect from this snapshot's view of its chain
-        // and confirm it is the same object the plan resolved. A removed effect
-        // yields nullptr (or a different pointer, since node ids are monotonic
-        // and never reused), and the target is skipped rather than written
-        // through a stale pointer. The view is immutable and holds a strong
-        // reference to every processor it names, so the comparison itself can
-        // never race a removal or read freed memory.
+        // Liveness: the view must describe the same juce graph the plan resolved
+        // against (node uids restart in every new graph, and a rebuilt chain's
+        // effect can sit at the freed one's address), then re-derive the effect
+        // by nodeId and confirm it is the same object. Anything else is skipped
+        // rather than written through a stale pointer. The view is immutable and
+        // holds a strong reference to every processor it names, so the
+        // comparison itself can never race a removal or read freed memory.
         const EffectChainManager* chain =
             (rt.trackId < 0) ? chains.master.get()
                              : (chains.find(rt.trackId) != nullptr
@@ -5039,7 +5744,7 @@ void MixEngine::applyAutomationForBlock(const ChainSnapshot& chains, int64_t tic
                                     : nullptr);
         if (chain == nullptr) continue;
         const auto view = chain->realtimeView();
-        if (!view) continue;
+        if (!view || view->graphSerial != rt.graphSerial) continue;
         if (AudioGraph::effectFor(*view, rt.nodeId) != rt.effect) continue;
 
         const double v = xleth::automation::evaluateTarget(*plan, i, tick);
@@ -5294,6 +5999,11 @@ void MixEngine::resetLatencyCompensationState()
         cachedTrackInsertLatencySamples_[i] = 0;
         cachedTrackCompensationSamples_[i] = 0;
         cachedTrackLatencyEpochs_[i] = 0;
+        for (int k = 0; k < kMaxTrackSends; ++k)
+        {
+            sendCompensationDelays_[i][k].reset();
+            cachedSendCompensationSamples_[i][k] = 0;
+        }
     }
 
     cachedMaxAudibleTrackLatencySamples_ = 0;
@@ -5313,6 +6023,21 @@ void MixEngine::syncTrackCompensationDelayState(int slot,
         trackCompensationDelays_[slot].resetToDelaySamples(compensationSamples);
     else
         trackCompensationDelays_[slot].setTargetDelaySamples(compensationSamples);
+}
+
+void MixEngine::syncSendCompensationDelayState(int slot, bool clearHistory)
+{
+    if (slot < 0 || slot >= kMaxTracks)
+        return;
+
+    for (int k = 0; k < kMaxTrackSends; ++k)
+    {
+        const int comp = juce::jmax(0, cachedSendCompensationSamples_[slot][k]);
+        if (clearHistory)
+            sendCompensationDelays_[slot][k].resetToDelaySamples(comp);
+        else
+            sendCompensationDelays_[slot][k].setTargetDelaySamples(comp);
+    }
 }
 
 int MixEngine::getTrackChainOutputLatencySamplesLocked(int trackId) const
@@ -5337,11 +6062,7 @@ int MixEngine::buildRoutePdcPlanLocked(xleth::RoutePlan& plan,
         for (const auto* t : timeline_->getAllTracks())
         {
             if (t == nullptr || count >= kMaxTracks) continue;
-            inputs[count].trackId             = t->id;
-            inputs[count].outputTargetTrackId = t->outputRoute.targetTrackId;
-            inputs[count].muted               = t->muted;
-            inputs[count].solo                = t->solo;
-            inputs[count].visualOnly          = t->visualOnly;
+            xleth::fillRoutePlanSlotInput(inputs[count], *t);
             chainLatencies[count] = getTrackChainOutputLatencySamplesLocked(t->id);
             if (slotTrackIds != nullptr)
                 slotTrackIds[count] = t->id;
@@ -5610,6 +6331,7 @@ void MixEngine::ensureTrackBuffers(int numSamples)
         buf.setSize(2, numSamples, false, true, false);
     for (auto& buf : sidechainBuffers_)
         buf.setSize(2, numSamples, false, true, false);
+    sendScratch_.setSize(2, numSamples, false, true, false);
 
     trackBufferSize_ = numSamples;
 }
@@ -5655,64 +6377,12 @@ inline int trackSlotTableFind(const TrackSlotEntry* table, int trackId)
 
 } // namespace
 
-// ── Per-block track snapshot cache (Finding 2b) ─────────────────────────────
-// Rebuilds cachedTrackSnapshot_ from timeline_->getAllTracks() only when the
-// track topology has actually changed since the last call. Audio-thread only:
-// the occasional rebuild (on a real track add/remove/reorder) is the sole
-// place this allocates — every other block is a relaxed load and compare.
-void MixEngine::refreshTrackSnapshotIfNeeded()
-{
-    if (timeline_ == nullptr)
-    {
-        cachedTrackSnapshotCount_ = 0;
-        return;
-    }
-
-    const uint64_t generation = timeline_->getTrackTopologyGeneration();
-    if (generation == cachedTrackTopologyGeneration_) return;
-
-    const auto allTracks = timeline_->getAllTracks();
-    int n = 0;
-    for (const auto* t : allTracks)
-    {
-        if (t == nullptr || n >= kMaxTracks) continue;
-        cachedTrackSnapshot_[n++] = t;
-    }
-    cachedTrackSnapshotCount_       = n;
-    cachedTrackTopologyGeneration_  = generation;
-}
-
-// ── Sorted-by-start clip snapshot (Finding 2c) ──────────────────────────────
-// Rebuilt only when Timeline's clip topology generation has advanced.
-// Ordering by tick position matches ordering by sample position for any
-// fixed bpm (sample = ticks * a positive per-bpm scale factor), so this sort
-// stays valid across a live tempo change — no re-sort needed when bpm alone
-// moves.
-void MixEngine::rebuildSortedClipsByStart()
-{
-    sortedClipsByStart_.clear();
-    if (timeline_ == nullptr) return;
-
-    const auto allClips = timeline_->getAllClips();
-    sortedClipsByStart_.reserve(allClips.size());
-    for (const Clip* c : allClips)
-        if (c != nullptr)
-            sortedClipsByStart_.push_back(c);
-
-    std::stable_sort(sortedClipsByStart_.begin(), sortedClipsByStart_.end(),
-        [](const Clip* a, const Clip* b) {
-            if (a->position.ticks != b->position.ticks)
-                return a->position.ticks < b->position.ticks;
-            return a->id < b->id;
-        });
-}
-
 // ── Find active clips ────────────────────────────────────────────────────────
 
 void MixEngine::findActiveClips(int64_t bufferStart, int64_t bufferEnd,
                                 double bpm, double sampleRate)
 {
-    if (timeline_ == nullptr)
+    if (rtTimeline_ == nullptr)
     {
         activeClips_.clear();
         clipScanCursor_ = 0;
@@ -5726,24 +6396,29 @@ void MixEngine::findActiveClips(int64_t bufferStart, int64_t bufferEnd,
     const int64_t triggerCeiling =
         noteTriggerCeilingSample_.load(std::memory_order_relaxed);
 
+    // Read before the map (the writer bumps it after publishing), so a serial
+    // seen here never belongs to a map newer than the one scanned below.
+    const uint64_t regionMapSerial = regionSampleMapSerial_.load(std::memory_order_acquire);
+    const bool regionMapChanged = (regionMapSerial != clipScanRegionMapSerial_);
+    clipScanRegionMapSerial_ = regionMapSerial;
+
     // One atomic load pins the region map for this whole scan; a writer
     // publishing mid-block cannot change or free what we are reading.
     const auto regionMap = loadRegionSampleMap();
 
-    const uint64_t clipGeneration = timeline_->getClipTopologyGeneration();
-    const bool topologyChanged = (clipGeneration != cachedClipTopologyGeneration_);
-    if (topologyChanged)
-    {
-        rebuildSortedClipsByStart();
-        cachedClipTopologyGeneration_ = clipGeneration;
-    }
+    // A new snapshot (any edit) can move or delete the very clips
+    // activeClips_ points at, in a snapshot that may already be freed.
+    const std::vector<const Clip*>& clips = rtTimeline_->clips;
+    const bool topologyChanged = (rtTimeline_->serial != clipScanSerial_);
+    clipScanSerial_ = rtTimeline_->serial;
 
     // A seek — or a topology change, which can move clips arbitrarily far
     // from where the cursor left off, or delete the very clips activeClips_
     // is still holding pointers to — forces a full rebuild. Everything below
-    // this point re-derives from sortedClipsByStart_/live clip state only;
+    // this point re-derives from rtTimeline_->clips only;
     // stale entries left over in activeClips_ are never dereferenced.
     const bool isSeek = topologyChanged
+                       || regionMapChanged
                        || clipScanLastBufferEnd_ < 0
                        || bufferStart != clipScanLastBufferEnd_;
 
@@ -5773,12 +6448,9 @@ void MixEngine::findActiveClips(int64_t bufferStart, int64_t bufferEnd,
         int64_t regionOffset = 0;
         if (clip->syllableIndex >= 0)
         {
-            const auto* region = timeline_->getRegion(clip->regionId);
-            if (region != nullptr && clip->syllableIndex < static_cast<int>(region->syllables.size()))
-            {
-                const auto& syl = region->syllables[clip->syllableIndex];
-                regionOffset = static_cast<int64_t>(syl.startTime * sampleRate);
-            }
+            const auto* starts = rtTimeline_->findSyllableStarts(clip->regionId);
+            if (starts != nullptr && clip->syllableIndex < static_cast<int>(starts->size()))
+                regionOffset = static_cast<int64_t>((*starts)[clip->syllableIndex] * sampleRate);
         }
 
         if (clip->regionOffset.ticks > 0)
@@ -5790,15 +6462,15 @@ void MixEngine::findActiveClips(int64_t bufferStart, int64_t bufferEnd,
     if (isSeek)
     {
         activeClips_.clear();
-        for (const Clip* clip : sortedClipsByStart_)
+        for (const Clip* clip : clips)
             tryActivate(clip);
 
         // Position the cursor just past every clip whose start sample is
         // already < bufferEnd, so the next (sequential) call resumes here
         // instead of re-scanning from the top.
         clipScanCursor_ = 0;
-        while (clipScanCursor_ < static_cast<int>(sortedClipsByStart_.size())
-               && sortedClipsByStart_[clipScanCursor_]->position.toSamples(bpm, sampleRate) < bufferEnd)
+        while (clipScanCursor_ < static_cast<int>(clips.size())
+               && clips[clipScanCursor_]->position.toSamples(bpm, sampleRate) < bufferEnd)
             ++clipScanCursor_;
     }
     else
@@ -5815,9 +6487,9 @@ void MixEngine::findActiveClips(int64_t bufferStart, int64_t bufferEnd,
             tryActivate(ac.clip);
 
         // Advance the cursor, activating clips newly entering the window.
-        while (clipScanCursor_ < static_cast<int>(sortedClipsByStart_.size()))
+        while (clipScanCursor_ < static_cast<int>(clips.size()))
         {
-            const Clip* clip = sortedClipsByStart_[clipScanCursor_];
+            const Clip* clip = clips[clipScanCursor_];
             if (clip->position.toSamples(bpm, sampleRate) >= bufferEnd)
                 break;
             ++clipScanCursor_;
@@ -5846,13 +6518,10 @@ void MixEngine::findActivePatternBlocks(int64_t bufferStart, int64_t bufferEnd,
     jassert(prevActiveBlocks_.size() < 64);
 #endif
 
-    if (timeline_ != nullptr)
+    if (rtTimeline_ != nullptr)
     {
-        // Walk the map directly: getAllPatternBlocks() builds a fresh vector,
-        // which would be a heap allocation on every callback.
-        for (const auto& [blockId, blockRef] : timeline_->getPatternBlockMap())
+        for (const PatternBlock& blockRef : *rtTimeline_->blocks)
         {
-            juce::ignoreUnused(blockId);
             const PatternBlock* block = &blockRef;
 
             const int64_t blockStart = block->position.toSamples(bpm, sampleRate);
@@ -5860,7 +6529,7 @@ void MixEngine::findActivePatternBlocks(int64_t bufferStart, int64_t bufferEnd,
 
             if (blockEnd <= bufferStart || blockStart >= bufferEnd) continue;
 
-            const Pattern* pattern = timeline_->getPattern(block->patternId);
+            const Pattern* pattern = rtTimeline_->findPattern(block->patternId);
             if (pattern == nullptr) continue;
             if (pattern->regionId < 0) continue;
 
@@ -5870,12 +6539,12 @@ void MixEngine::findActivePatternBlocks(int64_t bufferStart, int64_t bufferEnd,
             // added mid-playback, SampleBank not yet populated), skip the
             // block. The main thread is responsible for ensuring every
             // referenced pair has a sampler before Play() starts.
-            auto sit = samplers_.find({block->trackId, pattern->regionId});
-            if (sit == samplers_.end()) continue;
+            auto sit = rtSamplers_->playback.find({block->trackId, pattern->regionId});
+            if (sit == rtSamplers_->playback.end()) continue;
             Sampler* sampler = sit->second.get();
             if (sampler == nullptr || !sampler->hasSample()) continue;
 
-            activeBlocks_.push_back({block, pattern, sampler, blockStart, blockEnd});
+            activeBlocks_.push_back({block, pattern, sampler, blockStart, blockEnd, block->id});
         }
     }
 
@@ -5887,13 +6556,15 @@ void MixEngine::findActivePatternBlocks(int64_t bufferStart, int64_t bufferEnd,
     // block and can strand. This diff identifies blocks that were active
     // last buffer but aren't anymore, and if the sampler is still alive it
     // releases only the voices that spawned inside the dropped block.
+    // Matched by id: an edit republishes every block at a new address, and
+    // prev.block may point into a snapshot that is already freed.
     for (const auto& prev : prevActiveBlocks_)
     {
-        if (prev.block == nullptr || prev.sampler == nullptr) continue;
+        if (prev.blockId < 0 || prev.sampler == nullptr) continue;
 
         bool stillActive = false;
         for (const auto& cur : activeBlocks_) {
-            if (cur.block == prev.block) { stillActive = true; break; }
+            if (cur.blockId == prev.blockId) { stillActive = true; break; }
         }
         if (stillActive) continue;
 
@@ -5930,8 +6601,8 @@ void MixEngine::findActivePatternBlocks(int64_t bufferStart, int64_t bufferEnd,
         const auto& key = prevActiveKeys_.keys[static_cast<size_t>(k)];
         if (!currentKeys.contains(key))
         {
-            auto it = samplers_.find(key);
-            if (it != samplers_.end() && it->second) it->second->allNotesOff();
+            auto it = rtSamplers_->playback.find(key);
+            if (it != rtSamplers_->playback.end() && it->second) it->second->allNotesOff();
         }
     }
     prevActiveKeys_.assign(currentKeys);
@@ -6192,8 +6863,8 @@ void MixEngine::haltPatternAudition()
 {
     if (auditionRunningRegionId_ >= 0)
     {
-        auto it = previewSamplers_.find(auditionRunningRegionId_);
-        if (it != previewSamplers_.end() && it->second && it->second->sampler)
+        auto it = rtSamplers_->preview.find(auditionRunningRegionId_);
+        if (it != rtSamplers_->preview.end() && it->second && it->second->sampler)
             it->second->sampler->allNotesOff();   // release envelope, not a hard cut
     }
     auditionRunningPatternId_ = -1;
@@ -6215,7 +6886,7 @@ void MixEngine::runPatternAudition(int numSamples, double bpm, double sampleRate
     const uint32_t seq = auditionStartSeq_.load(std::memory_order_acquire);
     const bool loop = auditionLoop_.load(std::memory_order_relaxed);
 
-    const Pattern* pattern = timeline_ != nullptr ? timeline_->getPattern(requested) : nullptr;
+    const Pattern* pattern = rtTimeline_ != nullptr ? rtTimeline_->findPattern(requested) : nullptr;
     if (pattern == nullptr || pattern->regionId < 0 || pattern->length.ticks <= 0)
     {
         if (auditionRunningPatternId_ >= 0) haltPatternAudition();
@@ -6258,8 +6929,8 @@ void MixEngine::runPatternAudition(int numSamples, double bpm, double sampleRate
         }
     }
 
-    auto pv = previewSamplers_.find(pattern->regionId);
-    if (pv == previewSamplers_.end() || !pv->second || !pv->second->sampler
+    auto pv = rtSamplers_->preview.find(pattern->regionId);
+    if (pv == rtSamplers_->preview.end() || !pv->second || !pv->second->sampler
         || !pv->second->sampler->hasSample())
     {
         haltPatternAudition();
@@ -6328,8 +6999,49 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         rtDiagEnabled ? steadyNowNs() : 0
     };
 
+    // ── Sampler events, then the sampler set ─────────────────────────────────
+    // Events are taken off the ring BEFORE the set is pinned. The main thread
+    // publishes a sampler and only then queues the note for it, so any event
+    // seen here was queued after its sampler was published, and the pin taken
+    // next is at least that new. The other order could pin an old set, then
+    // pop the note and find no sampler to play it on.
+    SamplerEvent samplerEvents[kMaxSamplerEventsPerBlock];
+    int numSamplerEvents = 0;
+    while (numSamplerEvents < kMaxSamplerEventsPerBlock
+           && samplerEvents_.pop(samplerEvents[numSamplerEvents]))
+        ++numSamplerEvents;
+    const bool samplerPanic = samplerPanic_.load(std::memory_order_relaxed)
+                           && samplerPanic_.exchange(false, std::memory_order_acq_rel);
+
+    // Pinned for the whole block: every Sampler* derived below stays alive
+    // until this returns. Never the last owner (see RtPublished), so letting
+    // go of it here frees nothing on this thread.
+    struct SamplerSetPin
+    {
+        MixEngine& engine;
+        xleth::util::RtPublished<SamplerSet>::Ptr held;
+        explicit SamplerSetPin(MixEngine& e) : engine(e), held(e.samplerSet_.load())
+        { engine.rtSamplers_ = held.get(); }
+        ~SamplerSetPin() { engine.rtSamplers_ = nullptr; }
+    } samplerSetPin { *this };
+
+    if (numSamplerEvents > 0 || samplerPanic)
+        applySamplerEvents(samplerEvents, numSamplerEvents, samplerPanic);
+
+    // The timeline, pinned the same way: every Clip / PatternBlock / Pattern /
+    // TrackInfo pointer taken below (and by the worker-pool helpers, which
+    // finish before this returns) stays alive until the block ends.
+    struct TimelinePin
+    {
+        MixEngine& engine;
+        xleth::util::RtPublished<TimelineSnapshot>::Ptr held;
+        explicit TimelinePin(MixEngine& e) : engine(e), held(e.timelineSnapshot_.load())
+        { engine.rtTimeline_ = held.get(); }
+        ~TimelinePin() { engine.rtTimeline_ = nullptr; }
+    } timelinePin { *this };
+
     // Early out: no timeline
-    if (timeline_ == nullptr)
+    if (rtTimeline_ == nullptr)
     {
         masterPeakL_.store(0.0f, std::memory_order_relaxed);
         masterPeakR_.store(0.0f, std::memory_order_relaxed);
@@ -6347,9 +7059,9 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
     // begin their release tail immediately instead of continuing to hold.
     if (wasPlaying_ && !isPlaying)
     {
-        for (auto& kv : samplers_)
+        for (auto& kv : rtSamplers_->playback)
             if (kv.second) kv.second->allNotesOff();
-        for (auto& kv : previewSamplers_)
+        for (auto& kv : rtSamplers_->preview)
             if (kv.second && kv.second->sampler) kv.second->sampler->allNotesOff();
         // Reset active-block tracking so a subsequent Play doesn't think the
         // pre-stop blocks were previously active (and spuriously silence them).
@@ -6434,7 +7146,7 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             runPatternAudition(numSamples, transport.getBPM(), sampleRateForPreview);
         }
 
-        if (!previewSamplers_.empty())
+        if (!rtSamplers_->preview.empty())
             renderPreviewSamplers(outputBuffer, numSamples, sampleRateForPreview,
                                   transport.getBPM(), stoppedChainsPtr.get());
 
@@ -6494,7 +7206,7 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
     // voices from the old position don't ring indefinitely at the new one, and
     // reset the effect chains / PDC latency so the new position starts clean.
     if (lastBufferEnd_ >= 0 && bufStart != lastBufferEnd_) {
-        for (auto& kv : samplers_)
+        for (auto& kv : rtSamplers_->playback)
             if (kv.second) kv.second->allNotesOff();
         requestJumpChainReset();
         pendingLatencyCompensationReset_.store(true, std::memory_order_release);
@@ -6512,17 +7224,17 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
     // Find clips active in this buffer window
     findActiveClips(bufStart, bufEnd, bpm, sampleRate);
 
+    // The sample bank, pinned for the rest of the block: every buffer the clip
+    // render reads stays alive until it ends, whatever the bridge unloads. Taken
+    // AFTER the region map findActiveClips read: a swap publishes the new sample
+    // before remapping to it, so any id that map names is in this table.
+    const SampleBank::Pin bank = sampleBank_ != nullptr ? sampleBank_->pin() : nullptr;
+
     // Determine which tracks are in use. Solo/mute resolution now lives in the
     // per-block RoutePlan (route-aware closure, built below from this same track
     // list), so no separate anySolo scan is needed here.
     //
-    // Finding 2b: refreshTrackSnapshotIfNeeded() mirrors getAllTracks() into
-    // cachedTrackSnapshot_ but only rebuilds it (and only then pays getAllTracks()'s
-    // allocation + stable_sort) when Timeline's track topology generation has
-    // actually advanced since the last block — i.e. on an add/remove/reorder,
-    // not on every callback.
-    refreshTrackSnapshotIfNeeded();
-
+    // Tracks come from the pinned snapshot, in getAllTracks() order.
     // Build a set of track IDs that have active clips (to know which buffers to clear).
     // Track ids are not small dense integers (see TrackSlotEntry above), so slot
     // lookup goes through the hashed fixed-capacity table built below.
@@ -6539,10 +7251,10 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
     int numTrackSlots = 0;
     TrackSlotEntry trackIdToSlot[kTrackSlotTableCapacity];
 
-    for (int ti = 0; ti < cachedTrackSnapshotCount_; ++ti)
+    for (const TrackInfo& track : *rtTimeline_->tracks)
     {
-        const auto* t = cachedTrackSnapshot_[ti];
-        if (t == nullptr || numTrackSlots >= kMaxTracks) continue;
+        const TrackInfo* t = &track;
+        if (numTrackSlots >= kMaxTracks) break;
         const int slot = numTrackSlots++;
         trackSlots[slot] = {slot, t, false, false};
         trackSlotTableInsert(trackIdToSlot, t->id, slot);
@@ -6556,18 +7268,12 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
     // Slot space == trackSlots[] order, read live from the same getAllTracks()
     // snapshot the rest of the block uses, so the plan can never disagree with
     // the buffers it indexes. Pure, allocation-free, no locks — built once here,
-    // outside the per-track processing loop. Output routing only; sends and
-    // sidechain are deferred (Prompt 4+). Junction PDC is deferred (Prompt 2C):
-    // the flat per-track compensation below is intentionally left intact.
+    // outside the per-track processing loop. Covers the primary output route and
+    // every send (FL multi-wiring); sidechain key edges are layered on below.
     xleth::RoutePlanSlotInput routeInputs[kMaxTracks];
     for (int i = 0; i < numTrackSlots; ++i)
     {
-        const auto* t = trackSlots[i].info;
-        routeInputs[i].trackId             = t->id;
-        routeInputs[i].outputTargetTrackId = t->outputRoute.targetTrackId;
-        routeInputs[i].muted               = t->muted;
-        routeInputs[i].solo                = t->solo;
-        routeInputs[i].visualOnly          = t->visualOnly;
+        xleth::fillRoutePlanSlotInput(routeInputs[i], *trackSlots[i].info);
     }
     xleth::RoutePlan routePlan;
     xleth::buildRoutePlan(routeInputs, numTrackSlots, routePlan);
@@ -6659,7 +7365,7 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
 
         auto& trackBuf = trackBuffers_[slot];
 
-        const auto* srcBuf = sampleBank_->getSample(ac.sampleBankId);
+        const auto* srcBuf = bank != nullptr ? bank->getSample(ac.sampleBankId) : nullptr;
         if (srcBuf == nullptr) continue;
 
         const int srcChannels = srcBuf->getNumChannels();
@@ -6672,7 +7378,7 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         // sharp/flat (the Sampler already does this via sourceSampleRate_/
         // engineSampleRate). At matched rate srFactor == 1.0 and every read
         // below keeps its original integer fast path (bit-identical).
-        const double bakeRate  = sampleBank_->getSampleBufferRate(ac.sampleBankId);
+        const double bakeRate  = bank->getSampleBufferRate(ac.sampleBankId);
         const double srFactor  = (bakeRate > 0.0 && preparedSampleRate_ > 0.0)
                                ? bakeRate / preparedSampleRate_ : 1.0;
         const bool   matchedRate = std::abs(srFactor - 1.0) < 1e-9;
@@ -7079,7 +7785,7 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
     // After allNotesOff() fires in findActivePatternBlocks(), voices enter
     // their release phase but the block is no longer in activeBlocks_.
     // Render them here so the release tail is audible and feeds the effect chain.
-    for (auto& [key, sampler] : samplers_)
+    for (auto& [key, sampler] : rtSamplers_->playback)
     {
         if (!sampler || !sampler->hasSample()) continue;
         if (sampler->activeVoiceCount() == 0) continue;
@@ -7189,6 +7895,18 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             }
         }
     }
+
+    // Publish every track's onset buffer for this block so an effect can read
+    // ANOTHER track's notes (Szkrezh Keys source). Cleared when this block ends —
+    // the buffers persist between blocks but their contents are only this block's.
+    XlethEffectBase::TrackMidiRef trackMidiDirectory[kMaxTracks];
+    for (int i = 0; i < numTrackSlots; ++i)
+        trackMidiDirectory[i] = { trackSlots[i].info->id, &trackMidiBuffers_[i] };
+    XlethEffectBase::setTrackMidiDirectory(trackMidiDirectory, numTrackSlots);
+    struct TrackMidiDirectoryScope
+    {
+        ~TrackMidiDirectoryScope() { XlethEffectBase::setTrackMidiDirectory(nullptr, 0); }
+    } trackMidiDirectoryScope;
 
     // [MidiPop] Throttled debug log — every ~500 blocks
     {
@@ -7356,6 +8074,20 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
                 recordPdcRetarget();
             }
             syncTrackCompensationDelayState(i, compensation, false);
+
+            const int sendsHere = (i < numTrackSlots) ? routePlan.sendCount[i] : 0;
+            for (int k = 0; k < kMaxTrackSends; ++k)
+            {
+                const int sendComp = (k < sendsHere)
+                                   ? routePdcPlan.sendCompensationSamples[i][k]
+                                   : 0;
+                if (cachedSendCompensationSamples_[i][k] != sendComp)
+                {
+                    cachedSendCompensationSamples_[i][k] = sendComp;
+                    recordPdcRetarget();
+                }
+            }
+            syncSendCompensationDelayState(i, false);
         }
 
         cachedMaxAudibleTrackLatencySamples_ = maxAudibleTrackLatency;
@@ -7436,7 +8168,7 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
     // target chains). The resolved plan adds source→target processing-order
     // constraints and the per-target key taps; the audible output plan and
     // junction PDC above are untouched. A missed lock keeps the passthrough plan.
-    if (chainsLocked && timeline_ != nullptr)
+    if (chainsLocked)
     {
         xleth::SidechainTapInput scTaps[xleth::SidechainPlan::kMaxTaps];
         int scTapCount = 0;
@@ -7449,11 +8181,12 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
                 if (scTapCount >= xleth::SidechainPlan::kMaxTaps) break;
 
                 // Resolve the target effect instance on the target chain. A stale
-                // or missing target (deleted effect, empty/track-level id which is
-                // deferred) does not resolve and is skipped silently at DSP — the
-                // route persists but contributes no key.
-                bool resolved = false;
-                if (!route.targetEffectInstanceId.empty())
+                // or missing target (deleted effect) does not resolve and is
+                // skipped silently at DSP — the route persists but contributes no
+                // key. A track-level route (empty id) always resolves: its key
+                // goes to the target track, whatever effects listen there.
+                bool resolved = route.targetEffectInstanceId.empty();
+                if (!resolved)
                 {
                     const auto* target = chains->find(route.targetTrackId);
                     if (target != nullptr && target->chain)
@@ -7485,35 +8218,46 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
                     sidechainBuffers_[t].clear(0, numSamples);
     }
 
-    for (int oi = 0; oi < numTrackSlots; ++oi)
+    // ── Per-slot work, split for parallel track processing ────────────────────
+    // Phase A (runSlotA) is everything a slot does up to and including its
+    // insert chain. It reads and writes only that slot's own state plus what its
+    // upstream sources already summed into it (bus input, sends, sidechain key).
+    // Phase B (runSlotB) is everything after the chain — key taps, fader, pan,
+    // sends, PDC, tail bookkeeping, the sums into buses / Master — and is the only
+    // part that writes ANOTHER slot's buffers or outputBuffer.
+    //
+    // Serial mix: A then B per slot in processOrder (exactly the previous loop).
+    // Parallel mix: B still runs only on this thread, strictly in processOrder,
+    // so every float sum lands in the same order as the serial mix and the output
+    // is bit-identical. A runs on helper threads as soon as every upstream slot's
+    // B is done; when this thread reaches a slot nobody has started, it runs that
+    // slot's A itself, so a slow helper wake can never stall the callback.
+    struct SlotAResult
     {
-        // Process in topological + sidechain order so every source slot has
-        // already summed into its bus AND produced its key before the consuming
-        // slot runs its own chain (Prompt 2B output order + Prompt 4C key order).
-        // All per-slot state (buffers, smoothers, latency caches, peaks) is
-        // indexed by the real slot `i`, so iteration changes only the visit order.
-        const int i = scPlan.processOrder[oi];
-        const auto* track = trackSlots[i].info;
-        struct TrackTimingScope
+        bool     active                   = false;   // false: silenced/skipped in A
+        bool     audible                  = false;
+        bool     hasAudio                 = false;
+        bool     isTailing                = false;
+        bool     chainHoldsTail           = false;
+        bool     chainRan                 = false;
+        int      trackCompensationSamples = 0;
+        uint64_t chainNs                  = 0;
+        uint64_t phaseANs                 = 0;
+    };
+    SlotAResult slotA[kMaxTracks];
+
+    auto runSlotA = [&](const int i, const bool onAudioThread)
+    {
+        SlotAResult& r = slotA[i];
+        r = SlotAResult{};
+        const uint64_t phaseStartNs = rtDiagEnabled ? steadyNowNs() : 0;
+        struct PhaseATimer
         {
-            MixEngine* engine = nullptr;
-            bool enabled = false;
-            int trackId = -1;
-            uint64_t startNs = 0;
+            SlotAResult& result; bool enabled; uint64_t startNs;
+            ~PhaseATimer() { if (enabled) result.phaseANs = steadyNowNs() - startNs; }
+        } phaseATimer { r, rtDiagEnabled, phaseStartNs };
 
-            ~TrackTimingScope()
-            {
-                if (enabled && engine != nullptr)
-                    engine->recordTrackProcessTiming(trackId, steadyNowNs() - startNs);
-            }
-        };
-
-        TrackTimingScope trackTiming {
-            this,
-            rtDiagEnabled,
-            track != nullptr ? track->id : -1,
-            rtDiagEnabled ? steadyNowNs() : 0
-        };
+        const auto* track = trackSlots[i].info;
 
         const int trackCompensationSamples = cachedTrackCompensationSamples_[i];
 
@@ -7530,6 +8274,8 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         // audible (the output sum below is gated on `audible`).
         const bool feedsKeyOnly = scPlan.feedsSidechainOnly[i];
         const bool shouldPlay   = audible || feedsKeyOnly;
+        r.audible                  = audible;
+        r.trackCompensationSamples = trackCompensationSamples;
 
         if (!shouldPlay)
         {
@@ -7538,7 +8284,8 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             tailEndSamples_[i] = 0;
             tailBelowThreshRun_[i] = 0;
             syncTrackCompensationDelayState(i, 0, true);
-            continue;
+            syncSendCompensationDelayState(i, true);
+            return;
         }
 
         // Tail-aware processing: keep calling the effect chain after content
@@ -7560,7 +8307,8 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             tailEndSamples_[i] = 0;
             tailBelowThreshRun_[i] = 0;
             syncTrackCompensationDelayState(i, trackCompensationSamples, true);
-            continue;
+            syncSendCompensationDelayState(i, true);
+            return;
         }
 
         syncTrackCompensationDelayState(i, trackCompensationSamples, false);
@@ -7573,6 +8321,10 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         // Per-track insert effect chain (if present) — runs on the full-level
         // input so level-dependent effects (compressor, gate, etc.) respond to
         // the original dynamics, not the fader position.
+        // Raised by an effect that still holds material it will play while its
+        // output is momentarily silent (XlethEffectBase::raiseTailHold); the
+        // tail drain below then treats this block as not silent.
+        bool chainHoldsTail = false;
         if (chainsLocked)
         {
             const auto* chainEntry = chains->find(track->id);
@@ -7631,7 +8383,10 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
                 }
 
                 const uint64_t chainStartNs = rtDiagEnabled ? steadyNowNs() : 0;
-                if (rtDiagEnabled)
+                // Per-plugin timing goes through the telemetry ring, which has a
+                // single producer (this callback thread): helper threads only
+                // measure the whole chain, and phase B records it from here.
+                if (rtDiagEnabled && onAudioThread)
                 {
                     XlethEffectBase::RealtimeTimingContext context;
                     context.enabled = true;
@@ -7643,14 +8398,18 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
                     XlethEffectBase::setRealtimeTimingContext(context);
                 }
 
+                (void) XlethEffectBase::takeTailHold();
                 chainEntry->chain->processBlock(trackBuffers_[i], numSamples,
                                                 trackMidiBuffers_[i]);
+                chainHoldsTail = XlethEffectBase::takeTailHold();
 
                 if (rtDiagEnabled)
                 {
-                    XlethEffectBase::setRealtimeTimingContext({});
-                    recordTrackChainTiming(track->id, steadyNowNs() - chainStartNs);
+                    if (onAudioThread)
+                        XlethEffectBase::setRealtimeTimingContext({});
+                    r.chainNs = steadyNowNs() - chainStartNs;
                 }
+                r.chainRan = true;
 
                 // Drop the borrowed key pointers so no later block reads them.
                 if (deliverKey)
@@ -7659,6 +8418,38 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
                 chainEntry->chain->endRealtimeUse();
             }
         }
+
+        r.active         = true;
+        r.hasAudio       = hasAudio;
+        r.isTailing      = isTailing;
+        r.chainHoldsTail = chainHoldsTail;
+    };
+
+    auto runSlotB = [&](const int i)
+    {
+        const SlotAResult& r = slotA[i];
+        const auto* track = trackSlots[i].info;
+        const uint64_t phaseBStartNs = rtDiagEnabled ? steadyNowNs() : 0;
+        struct TrackTimingScope
+        {
+            MixEngine* engine; bool enabled; int trackId; uint64_t phaseANs; uint64_t startNs;
+            ~TrackTimingScope()
+            {
+                if (enabled && engine != nullptr)
+                    engine->recordTrackProcessTiming(trackId, phaseANs + (steadyNowNs() - startNs));
+            }
+        } trackTiming { this, rtDiagEnabled, track != nullptr ? track->id : -1, r.phaseANs, phaseBStartNs };
+
+        if (rtDiagEnabled && r.chainRan)
+            recordTrackChainTiming(track->id, r.chainNs);
+        if (!r.active)
+            return;
+
+        const int  trackCompensationSamples = r.trackCompensationSamples;
+        const bool audible        = r.audible;
+        const bool hasAudio       = r.hasAudio;
+        const bool isTailing      = r.isTailing;
+        const bool chainHoldsTail = r.chainHoldsTail;
 
         // Sidechain pre-fader key tap (Prompt 4C+4D): snapshot the post-chain,
         // pre-fader signal of this source into each enabled pre-fader route's
@@ -7714,6 +8505,42 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         const float preCompensationMag =
             hasAudio ? 0.0f : trackBuffers_[i].getMagnitude(0, numSamples);
 
+        // Sends (FL multi-wiring): the post-fader/post-pan signal also sums into
+        // every send target's pre-chain buffer at the send's level. Each edge is
+        // aligned by its OWN delay line (per-edge junction PDC), so it is tapped
+        // here, BEFORE the primary edge's in-place compensation delay below. The
+        // targets run later in topo order (sends are route-plan edges). A level
+        // change ramps across the block from the edge's previous level.
+        if (audible && numSamples <= sendScratch_.getNumSamples())
+        {
+            for (int k = 0; k < routePlan.sendCount[i]; ++k)
+            {
+                const int targetSlot = routePlan.sendTargetSlot[i][k];
+                if (targetSlot < 0 || targetSlot >= numTrackSlots)
+                    continue;
+                const int nCh = std::min({ sendScratch_.getNumChannels(),
+                                           trackBuffers_[i].getNumChannels(),
+                                           trackBuffers_[targetSlot].getNumChannels() });
+                for (int ch = 0; ch < nCh; ++ch)
+                    sendScratch_.copyFrom(ch, 0, trackBuffers_[i], ch, 0, numSamples);
+                sendCompensationDelays_[i][k].process(sendScratch_, numSamples);
+
+                const float gainTo   = routePlan.sendGain[i][k];
+                const float gainFrom = sendGainPrev_[i][k];
+                auto& targetBuf = trackBuffers_[targetSlot];
+                for (int ch = 0; ch < nCh; ++ch)
+                {
+                    if (gainFrom == gainTo)
+                        targetBuf.addFrom(ch, 0, sendScratch_, ch, 0, numSamples, gainTo);
+                    else
+                        targetBuf.addFromWithRamp(ch, 0, sendScratch_.getReadPointer(ch),
+                                                  numSamples, gainFrom, gainTo);
+                }
+                sendGainPrev_[i][k] = gainTo;
+                receivedRoutedInput[targetSlot] = true;
+            }
+        }
+
         {
             const uint64_t pdcStartNs = rtDiagEnabled ? steadyNowNs() : 0;
             trackCompensationDelays_[i].process(trackBuffers_[i], numSamples);
@@ -7756,7 +8583,7 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         }
         else  // isTailing — this point is reached only when hasAudio || isTailing
         {
-            if (preCompensationMag < kRealtimeTailThresholdLinear)
+            if (preCompensationMag < kRealtimeTailThresholdLinear && !chainHoldsTail)
                 tailBelowThreshRun_[i] += numSamples;
             else
                 tailBelowThreshRun_[i] = 0;
@@ -7792,7 +8619,7 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         // are NOT audible — skip every audible sum so the key never leaks into
         // Master or any bus.
         if (!audible)
-            continue;
+            return;
 
         // Route-aware sum (Prompt 2B). A default route (-1) sums to Master
         // (outputBuffer); a bus route sums into the target track's pre-chain
@@ -7815,6 +8642,101 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
                 targetBuf.addFrom(ch, 0, trackBuffers_[i], ch, 0, numSamples);
             receivedRoutedInput[targetSlot] = true;
         }
+    };
+
+    xleth::audio::RealtimeWorkerPool* const trackPool = trackWorkerPool_.get();
+    const bool parallelMix = trackPool != nullptr && trackPool->numWorkers() > 0
+                          && parallelTrackJob_ != nullptr
+                          && parallelTracksEnabled_.load(std::memory_order_relaxed)
+                          && chainsLocked && numTrackSlots >= 2;
+    if (!parallelMix)
+    {
+        for (int oi = 0; oi < numTrackSlots; ++oi)
+        {
+            // Topological + sidechain order: every source slot has summed into its
+            // bus AND produced its key before the consuming slot runs its chain.
+            const int i = scPlan.processOrder[oi];
+            runSlotA(i, true);
+            runSlotB(i);
+        }
+    }
+    else
+    {
+        ParallelTrackJob& job = *parallelTrackJob_;
+        int inDeg[kMaxTracks] = {};
+        for (int s = 0; s < numTrackSlots; ++s)
+        {
+            job.claim[s].store(0, std::memory_order_relaxed);
+            job.done[s].store(0, std::memory_order_relaxed);
+            job.edgeCount[s] = 0;
+        }
+        // Every way a slot's phase B writes into another slot: its output route,
+        // its sends, and its sidechain key taps. The target's phase A may start
+        // only after all of these sources have run phase B.
+        auto addEdge = [&](int u, int t)
+        {
+            if (u < 0 || u >= numTrackSlots || t < 0 || t >= numTrackSlots || t == u) return;
+            if (job.edgeCount[u] >= ParallelTrackJob::kMaxEdgesPerSlot) return;
+            job.edgeTarget[u][job.edgeCount[u]++] = t;
+            ++inDeg[t];
+        };
+        for (int u = 0; u < numTrackSlots; ++u)
+        {
+            addEdge(u, routePlan.outputTargetSlot[u]);
+            for (int k = 0; k < routePlan.sendCount[u]; ++k)
+                addEdge(u, routePlan.sendTargetSlot[u][k]);
+        }
+        if (scPlan.anyActive)
+            for (int k = 0; k < scPlan.tapCount; ++k)
+                addEdge(scPlan.tapSourceSlot[k], scPlan.tapTargetSlot[k]);
+
+        int readyTail = 0;
+        for (int oi = 0; oi < numTrackSlots; ++oi)
+        {
+            const int i = scPlan.processOrder[oi];
+            job.inDeg[i].store(inDeg[i], std::memory_order_relaxed);
+            if (inDeg[i] == 0)
+                job.readyQ[readyTail++] = i;
+        }
+        job.readyHead.store(0, std::memory_order_relaxed);
+        job.readyTail.store(readyTail, std::memory_order_release);
+        job.runner    = &runSlotA;
+        job.runA      = [](void* runner, int slot) { (*static_cast<decltype(runSlotA)*>(runner))(slot, false); };
+        job.midiDir   = trackMidiDirectory;
+        job.midiCount = numTrackSlots;
+        job.mxcsr     = _mm_getcsr();   // helpers adopt this thread's FTZ/DAZ/rounding
+        job.pool      = trackPool;
+        trackPool->open(&MixEngine::parallelTrackWorker, &job);
+
+        for (int oi = 0; oi < numTrackSlots; ++oi)
+        {
+            const int i = scPlan.processOrder[oi];
+            if (job.done[i].load(std::memory_order_acquire) == 0)
+            {
+                int expected = 0;
+                if (job.claim[i].compare_exchange_strong(expected, 1, std::memory_order_acq_rel))
+                {
+                    runSlotA(i, true);
+                    job.done[i].store(1, std::memory_order_release);
+                }
+                else
+                {
+                    while (job.done[i].load(std::memory_order_acquire) == 0)
+                        _mm_pause();
+                }
+            }
+            runSlotB(i);
+            for (int e = 0; e < job.edgeCount[i]; ++e)
+            {
+                const int t = job.edgeTarget[i][e];
+                if (job.inDeg[t].fetch_sub(1, std::memory_order_acq_rel) == 1)
+                {
+                    job.readyQ[readyTail++] = t;
+                    job.readyTail.store(readyTail, std::memory_order_release);
+                }
+            }
+        }
+        trackPool->close();
     }
 
     // ── Preview samplers (audition bus, also audible during playback) ────────
@@ -7987,12 +8909,11 @@ void MixEngine::maybeLogDebug(int numSamples, double sampleRate)
         debugLog_.push(entry);
     }
 
-    // Warn on unmapped regions. sortedClipsByStart_ mirrors every clip and was
-    // refreshed by findActiveClips() this block; getAllClips() would allocate.
-    if (timeline_ != nullptr)
+    // Warn on unmapped regions, from the block's pinned snapshot.
+    if (rtTimeline_ != nullptr)
     {
         const auto regionMap = loadRegionSampleMap();
-        for (const auto* clip : sortedClipsByStart_)
+        for (const Clip* clip : rtTimeline_->clips)
         {
             if (regionMap->find(clip->regionId) == regionMap->end())
             {

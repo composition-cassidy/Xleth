@@ -7,10 +7,13 @@ import PianoRollRuler from './PianoRollRuler.jsx'
 import VelocityLane from './VelocityLane.jsx'
 import PianoRollScrollbarV from './PianoRollScrollbarV.jsx'
 import PianoRollScrollbarH from './PianoRollScrollbarH.jsx'
-import PianoRollSplitter, { readStoredLaneHeight } from './PianoRollSplitter.jsx'
+import PianoRollSplitter, {
+  LANE_COLLAPSED, readStoredLaneHeight, readStoredLaneOpen, storeLaneOpen,
+} from './PianoRollSplitter.jsx'
 import styles from './PianoRoll.module.css'
 import usePatternContext from './usePatternContext.js'
 import { EmptyState } from '../../ui-kit'
+import { iconComponent } from '../../ui-kit/icons'
 import { timelineEvents } from '../../timelineEvents.js'
 import { PPQ, snapBeatToGrid, beatsToTicks } from '../../constants/timeline.js'
 import { registerEditorCommand } from '../../windowing/managers/EditorCommandRegistry'
@@ -18,10 +21,13 @@ import { register as registerKeyboardBinding } from '../../windowing/managers/Ke
 import { usePanelVisibility } from '../../windowing/contexts/PanelVisibilityContext'
 import { usePanelRegistry } from '../../windowing/registry/PanelRegistry.ts'
 import useQuickNotationStore from '../../stores/quickNotationStore.js'
+import useNoteSelectionStore, { sameIdSet } from '../../stores/useNoteSelectionStore.js'
 import { useToast } from '../Toast.jsx'
 import { DEFAULT_SCALE, nextScalePitch } from './scales.js'
 import * as Edits from './pianoRollEdits.js'
 import { useXlethRootContext } from '../../windowing/contexts/XlethRootContext.jsx'
+import { setNotesVoicePin } from '../../clones/cloneApi.js'
+import { selectedNoteRefs, selectionPin, voicePinSelectOptions } from './voicePin.js'
 
 // Map parsed FSC notes (engine 960-PPQ shape) onto Xleth's PatternNote JS shape.
 // Only the five fields the Piano Roll understands are carried across — marker
@@ -151,6 +157,9 @@ export const PIANO_ROLL_KEYMAP = {
 // Chromium clipboard permission or window-focus state.
 let pianoRollClipboard = null
 
+const EMPTY_ID_SET = new Set()
+const IcCaret = iconComponent('caret-down')
+
 export function resetPianoRollClipboardForTest() {
   pianoRollClipboard = null
 }
@@ -171,7 +180,7 @@ export default function PianoRoll({
   const [regions, setRegions] = useState([])
   const [activeTool, setActiveTool] = useState('pencil')
   const [slideMode, setSlideMode] = useState(false)
-  const [stickyNoteLength, setStickyNoteLength] = useState(240) // 1/16 default
+  const [stickyNoteLength, setStickyNoteLength] = useState(240) // 1/16: what a new note is until a touched or resized note sets it (adoptNoteProps)
   const [stickyVelocity, setStickyVelocity] = useState(1.0)
   // Slide bezier control point of the last-touched note (the toggle itself is
   // slideMode). Only ever read when a pencil click draws a new note.
@@ -214,6 +223,8 @@ export default function PianoRoll({
   // is derived by subtracting chrome constants (the old 40px dead band).
   const [size, setSize] = useState({ w: 800, h: 400 })
   const [laneHeight, setLaneHeight] = useState(readStoredLaneHeight)
+  const [laneOpen, setLaneOpen] = useState(readStoredLaneOpen)
+  const toggleLane = useCallback(() => setLaneOpen((open) => { storeLaneOpen(!open); return !open }), [])
   const containerRef = useRef(null)
   const gridCellRef = useRef(null)
   const selectedNoteIdsRef = useRef(selectedNoteIds)
@@ -286,6 +297,37 @@ export default function PianoRoll({
   }, [])
 
   const hasPattern = isUsablePatternId(patternId, availablePatterns)
+
+  // ── Note selection shared with the arrangement's Reel lane ────────────────
+  // The roll's selection stays local state (many edit paths use functional
+  // updates), mirrored through stores/useNoteSelectionStore.js in three steps:
+  //   1. ADOPT   when a pattern opens (or the roll mounts), take what the store
+  //              holds for it, so a clip clicked in the lane before the roll was
+  //              open is already selected here. Replaces any stale selection from
+  //              the previous pattern.
+  //   2. PUBLISH when the local selection changes, write it to the store. Skipped
+  //              for the render that adopts (it still holds the OLD local set and
+  //              would overwrite what was just read), and a no-op when equal.
+  //   3. MIRROR  when the store's set for this pattern changes (a lane click),
+  //              take it, unless it already equals the local one.
+  const adoptingRef = useRef(false)
+  useEffect(() => {
+    if (!hasPattern) return
+    adoptingRef.current = true
+    const stored = useNoteSelectionStore.getState().byPattern[patternId]
+    setSelectedNoteIds(stored ? new Set(stored) : new Set())
+  }, [patternId, hasPattern])
+  useEffect(() => {
+    if (!hasPattern) return
+    if (adoptingRef.current) { adoptingRef.current = false; return }
+    useNoteSelectionStore.getState().setPatternSelection(patternId, selectedNoteIds)
+  }, [selectedNoteIds, patternId, hasPattern])
+  const storedSelection = useNoteSelectionStore((s) => (hasPattern ? s.byPattern[patternId] : undefined))
+  useEffect(() => {
+    const next = storedSelection ?? EMPTY_ID_SET
+    if (!sameIdSet(next, selectedNoteIdsRef.current)) setSelectedNoteIds(new Set(next))
+  }, [storedSelection])
+
   const fetchPattern = useCallback(async () => {
     if (!hasPattern) {
       setPattern(null)
@@ -746,6 +788,9 @@ export default function PianoRoll({
             velocity: n.velocity,
           }
           if (n.isSlide) Object.assign(out, { isSlide: true, slideCurveCx: n.slideCurveCx, slideCurveCy: n.slideCurveCy })
+          // Pasted copies get new ids; the Lens override and voice pin travel with them.
+          if (n.lensOverride) out.lensOverride = n.lensOverride
+          if (Number.isInteger(n.voicePin) && n.voicePin >= 0) out.voicePin = n.voicePin
           return out
         }),
       }
@@ -886,6 +931,13 @@ export default function PianoRoll({
     return () => { unsubscribers.forEach((unsubscribe) => unsubscribe()) }
   }, [])
 
+  // The toolbar menu runs the same commands the keys do (keyCommandsRef is rebuilt each render).
+  const runCommand = useCallback((command) => {
+    try {
+      keyCommandsRef.current?.[command]?.({})?.catch?.((err) => console.warn('[PianoRoll] menu command failed:', err?.message || err))
+    } catch (err) { console.warn('[PianoRoll] menu command failed:', err?.message || err) }
+  }, [])
+
   const handleZoomIn = useCallback(() => {
     const animator = viewAnimatorRef.current
     animator.setTarget('ppb', Math.min(MAX_PX_PER_BEAT, animator.getTarget('ppb') * 1.25))
@@ -983,7 +1035,18 @@ export default function PianoRoll({
 
   const notes = pattern?.notes || []
   notesRef.current = notes
-  const { noteColor, ghosts } = usePatternContext(patternId, pattern, { ghostsEnabled: showGhosts })
+  const { noteColor, ghosts, voices } = usePatternContext(patternId, pattern, { ghostsEnabled: showGhosts })
+  // Voice pins (Clones): offered only when a track playing this pattern has Voice
+  // clones. One engine command for the whole selection (one undo step); the roll
+  // refetches on the 'timeline-patterns-changed' it dispatches.
+  const voiceCount = voices?.count ?? 0
+  const voicePinOptions = voiceCount > 0 ? voicePinSelectOptions(voices.tracks, voices.sourceId) : null
+  const voicePinValue = voicePinOptions ? selectionPin(notes, selectedNoteIds) : null
+  const handleVoicePinChange = useCallback(async (pin) => {
+    const refs = selectedNoteRefs(patternId, notesRef.current, selectedNoteIdsRef.current)
+    if (refs.length === 0 || !Number.isInteger(pin)) return
+    await setNotesVoicePin(refs, pin)
+  }, [patternId])
   const currentRegion = regions.find((r) => r.id === pattern?.regionId) || null
   const regionSlots = Array.isArray(currentRegion?.slots) && currentRegion.slots.length ? currentRegion.slots : []
   const refSlot = regionSlots[Math.min(refSlotIndex, Math.max(0, regionSlots.length - 1))] || null
@@ -1077,11 +1140,13 @@ export default function PianoRoll({
         patternName={pattern?.name || 'Pattern'}
         activeTool={activeTool} onToolChange={setActiveTool}
         slideMode={slideMode} onSlideModeChange={setSlideMode}
-        stickyNoteLength={stickyNoteLength} onStickyNoteLengthChange={setStickyNoteLength}
         scale={scale} onScaleChange={setScale}
         onZoomIn={handleZoomIn} onZoomOut={handleZoomOut}
         onOpenSamplerSettings={handleOpenSamplerSettings}
         onOpenQuickNotation={handleOpenQuickNotation}
+        onCommand={runCommand}
+        keymap={PIANO_ROLL_KEYMAP}
+        selectionCount={selectedNoteIds.size}
         samplerSettingsDisabled={samplerSettingsDisabled}
         onClose={onClose}
         floating={floating}
@@ -1109,6 +1174,9 @@ export default function PianoRoll({
         regionSlots={regionSlots}
         refSlotIndex={refSlotIndex}
         onRefSlotChange={setRefSlotIndex}
+        voicePinOptions={voicePinOptions}
+        voicePinValue={voicePinValue}
+        onVoicePinChange={handleVoicePinChange}
       />
       </div>
       {!hasPattern ? (
@@ -1125,7 +1193,7 @@ export default function PianoRoll({
       <div
         ref={containerRef}
         className={styles.body}
-        style={{ '--pr-lane-h': `${laneHeight}px` }}
+        style={{ '--pr-lane-h': `${laneOpen ? laneHeight : LANE_COLLAPSED}px` }}
       >
         <div className={`${styles.cell} ${styles.rulerCorner}`} />
         <div className={`${styles.cell} ${styles.ruler}`}>
@@ -1189,6 +1257,7 @@ export default function PianoRoll({
             labelMode={labelMode}
             refSlot={refSlot}
             ghosts={ghosts}
+            voiceCount={voiceCount}
             snap={snap}
             onPan={handlePan}
             timeSel={timeSel}
@@ -1225,26 +1294,38 @@ export default function PianoRoll({
         </div>
         <div className={`${styles.cell} ${styles.corner}`} />
 
-        <PianoRollSplitter laneHeight={laneHeight} onLaneHeightChange={setLaneHeight} />
+        <PianoRollSplitter laneHeight={laneHeight} onLaneHeightChange={setLaneHeight} disabled={!laneOpen} />
 
-        <div className={`${styles.cell} ${styles.laneGutter}`}>
-          <span className={styles.laneTarget}>Velocity</span>
+        <div className={`${styles.cell} ${styles.laneGutter}`} data-collapsed={laneOpen ? undefined : 'true'}>
+          <button
+            type="button"
+            className={styles.laneTarget}
+            aria-expanded={laneOpen}
+            onClick={toggleLane}
+            data-hint="Velocity lane"
+            data-hint-mods={laneOpen ? 'Click: collapse to give the grid the room' : 'Click: open the lane'}
+          >
+            <IcCaret size={12} />
+            Velocity
+          </button>
           <span className={`${styles.laneAxis} ${styles.laneAxisTop}`}>127</span>
           <span className={`${styles.laneAxis} ${styles.laneAxisMid}`}>64</span>
           <span className={`${styles.laneAxis} ${styles.laneAxisBottom}`}>1</span>
         </div>
-        <VelocityLane
-          ref={velocityLaneRef}
-          notes={notes}
-          selectedNoteIds={selectedNoteIds}
-          pixelsPerBeatRef={pixelsPerBeatRef}
-          scrollXRef={scrollXRef}
-          width={canvasWidth}
-          height={laneHeight}
-          onSetVelocity={handleSetVelocity}
-          onSetVelocities={handleSetVelocities}
-          noteColor={noteColor}
-        />
+        {laneOpen ? (
+          <VelocityLane
+            ref={velocityLaneRef}
+            notes={notes}
+            selectedNoteIds={selectedNoteIds}
+            pixelsPerBeatRef={pixelsPerBeatRef}
+            scrollXRef={scrollXRef}
+            width={canvasWidth}
+            height={laneHeight}
+            onSetVelocity={handleSetVelocity}
+            onSetVelocities={handleSetVelocities}
+            noteColor={noteColor}
+          />
+        ) : <div className={`${styles.cell} ${styles.laneClosed}`} />}
         <div className={`${styles.cell} ${styles.corner}`} />
       </div>
       )}

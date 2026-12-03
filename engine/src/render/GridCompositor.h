@@ -26,6 +26,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -33,6 +34,7 @@
 #include "GpuDeviceManager.h"   // NOMINMAX, d3d11_4.h, ComPtr
 #include "FrameCache.h"         // RenderFrameCache, FrameCacheKey, FrameCacheEntry
 #include "FrameCollector.h"     // CellFrameRequest
+#include "MaskMath.h"           // maskmath::kMaskMaxPoints (MaskConstants)
 
 struct VisualEffect;
 
@@ -42,16 +44,82 @@ struct VisualEffect;
 // Phase 4: legacy flipMode / globalNoteIndex are gone from both the HLSL cbuffer
 // and this struct. Per-cell flip state is now resolved at event-build time and
 // flows through `orientation` only (0..5 — see Orientation enum / spec §5.3).
-// Layout matches the HLSL cbuffer's 28 bytes + 4 bytes implicit pad (sizeof=32).
+//
+// Lens + Roam (P2): `xformFlags` plus four float4 rows carry the two optional
+// affine maps computed by render/LensRoamMath.h. A zero-initialised
+// CellConstants (every existing `CellConstants cb{}` site) has xformFlags = 0,
+// which runs the shader's original arithmetic unchanged.
+// Layout matches the HLSL cbuffer exactly: 6 x float4 = 96 bytes.
 // ---------------------------------------------------------------------------
 struct alignas(16) CellConstants {
     float cellRect[4];      // x, y, width, height in UV [0,1]
     float opacity;
     int   orientation;      // 0=none, 1=h, 2=v, 3=rot180, 4=rot90cw, 5=rot90ccw
     float cornerRadius;
-    // 4-byte tail pad — implicit; struct is 28 bytes used, padded to 32 for alignof(16).
+    int   xformFlags;       // kXformLens | kXformRoam (0 = today's path)
+    float lensRow0[4];      // localUV -> source UV, row 0 (m00, m01, tx, 0)
+    float lensRow1[4];      //                       row 1 (m10, m11, ty, 0)
+    float roamRow0[4];      // output UV -> localUV, row 0 (r00, r01, r02, 0)
+    float roamRow1[4];      //                        row 1 (r10, r11, r12, 0)
 };
-static_assert(sizeof(CellConstants) == 32, "CellConstants must be 32 bytes (2 x float4)");
+static_assert(sizeof(CellConstants) == 96, "CellConstants must be 96 bytes (6 x float4)");
+static constexpr int kXformLens = 1;
+static constexpr int kXformRoam = 2;
+// Motion blur (render/MotionBlur.h): the draw averages MotionConstants.taps
+// samples, each with its own map from the tap's row pair at b3.
+//   kXformMotionLens    the rows replace lensRow0/1 (the Lens framing pass)
+//   kXformMotionScreen  the rows pre-map output UV to the frame-time pose
+//                       before the cell's own mapping (the final draws)
+static constexpr int kXformMotionLens   = 4;
+static constexpr int kXformMotionScreen = 8;
+
+// ---------------------------------------------------------------------------
+// MotionConstants — matches cbuffer MotionConstants (b3) in GridComposite.hlsl.
+// Read only by a draw whose xformFlags carries a kXformMotion* bit, so a stale
+// binding is harmless. Row pair i = tap i's 2x3 map (m00, m01, tx, 0) /
+// (m10, m11, ty, 0).
+// ---------------------------------------------------------------------------
+struct alignas(16) MotionConstants {
+    int   taps = 0;
+    int   pad[3] = { 0, 0, 0 };
+    float row0[motionblur::kMaxTaps][4] = {};
+    float row1[motionblur::kMaxTaps][4] = {};
+};
+static_assert(sizeof(MotionConstants) == 16 + 2 * motionblur::kMaxTaps * 16,
+              "MotionConstants must match the HLSL cbuffer layout");
+
+// ZoomPanRotation pass constants (cbuffer ZPRConstants, b0 of
+// FX_ZoomPanRotation.hlsl). The first row is the pose the pass always had;
+// taps > 1 averages tap[0..taps) = (zoom, panX, panY, rotRad) instead.
+struct alignas(16) ZprConstants {
+    float zoom   = 1.0f;
+    float panX   = 0.0f;
+    float panY   = 0.0f;
+    float rotRad = 0.0f;
+    int   taps   = 0;
+    int   pad[3] = { 0, 0, 0 };
+    float tap[motionblur::kMaxTaps][4] = {};
+};
+static_assert(sizeof(ZprConstants) == 32 + motionblur::kMaxTaps * 16,
+              "ZprConstants must match the HLSL cbuffer layout");
+
+// How the final draws of ONE request (echo taps, drop shadow, the cell) are
+// placed beyond their rect: the orientation to draw with (the track's flip,
+// or a Lens flip override), a Roam rotation about each drawn rect's own
+// centre, and the Bounds Clip scissor to the home cell. Default-constructed
+// = today's draw. Passed explicitly, never stored on the compositor, so the
+// intermediate blits those stages make (echo lerp, shadow silhouette) can
+// never pick it up.
+struct CellDrawXform {
+    int        orientation = 0;
+    float      rotationRad = 0.0f;   // Roam rotation, clockwise on screen
+    bool       scissor     = false;  // Bounds Clip: clip to scissorRect
+    D3D11_RECT scissorRect{};        // home cell, output pixels
+    // Roam motion blur: per-tap screen-space pre-maps (taps > 1), shared by
+    // every final draw of the request so the cell, its echo trail and its
+    // shadow move as one object. nullptr = no blur. Not owned.
+    const MotionConstants* motion = nullptr;
+};
 
 // ---------------------------------------------------------------------------
 // GlobalConstants — per-frame global data, bound to cbuffer register(b1)
@@ -146,6 +214,96 @@ struct alignas(16) DropShadowConstants {
 static_assert(sizeof(DropShadowConstants) == 64, "DropShadowConstants must be 64 bytes");
 
 // ---------------------------------------------------------------------------
+// Color Grade pass constants (cbuffer GradeConstants, b2 of FX_ColorGrade.hlsl).
+// One GradeLevelConstants per level applied by the draw; field order must
+// match the shader's GradeLevel exactly.
+// ---------------------------------------------------------------------------
+struct alignas(16) GradeLevelConstants {
+    float row0[4];         // xyz = matrix row 0, w = vibrance
+    float row1[4];         // xyz = matrix row 1, w = LUT amount
+    float row2[4];         // xyz = matrix row 2, w = LUT size
+    float flags[4];        // x = has transfer, y = has matrix, z = has LUT
+    float lutMin[4];       // xyz = LUT domain minimum
+    float lutInvRange[4];  // xyz = 1 / (domain maximum - minimum)
+};
+static_assert(sizeof(GradeLevelConstants) == 96, "GradeLevelConstants must be 96 bytes");
+
+struct alignas(16) GradeConstants {
+    int levelCount  = 0;
+    int forceOpaque = 0;
+    int pad0 = 0, pad1 = 0;
+    GradeLevelConstants levels[3] = {};
+};
+static_assert(sizeof(GradeConstants) == 16 + 3 * 96, "GradeConstants must match the HLSL cbuffer");
+
+// ---------------------------------------------------------------------------
+// Mask pass constants (cbuffer MaskConstants, b2 of FX_Mask.hlsl; Motion view
+// R11-R13). Geometry in CELL PIXELS about the drawn cell's centre (render/
+// MaskMath.h flattens the paths), two points per float4 row. Field order and
+// sizes must match the shader exactly.
+// ---------------------------------------------------------------------------
+struct alignas(16) MaskConstants {
+    int   maskCount   = 0;      // masks in use, top to bottom (R12 order)
+    int   orientation = 0;      // the final draw's orientation: coverage is taken at its inverse
+    int   clipFirst   = -1;     // first point of the R9 carried-home clip quad, -1 = none
+    int   pad0        = 0;
+    float cellPx[2]   = { 0.0f, 0.0f };   // the drawn cell, output pixels
+    float aaPx        = 1.0f;
+    float pad1        = 0.0f;
+    int   info[kMaskFrameMasks][4]   = {};   // firstPoint, pointCount, mode, invert
+    float params[kMaskFrameMasks][4] = {};   // featherPx, expansionPx, opacity, 0
+    float points[maskmath::kMaskMaxPoints / 2][4] = {};
+};
+static_assert(sizeof(MaskConstants) == 32 + 2 * kMaskFrameMasks * 16
+                                       + (maskmath::kMaskMaxPoints / 2) * 16,
+              "MaskConstants must match the HLSL cbuffer");
+static_assert(sizeof(MaskConstants) <= 65536, "a constant buffer holds at most 64 KB");
+
+// The R9 carried-home clip of a parented Bounds Clip cell whose parent chain
+// rotates: the home rect as carried, as four corners in the drawn cell's own
+// pixels (about its centre, the cell's rotation removed). Applied by the Mask
+// pass as a hard intersect; an axis-aligned carried home uses the scissor.
+struct MaskClipQuad {
+    bool  active = false;
+    float pts[4][2] = {};
+};
+
+// ---------------------------------------------------------------------------
+// GradeGpuCache — the textures a baked grade needs on the GPU.
+//
+// A BakedGrade is immutable and carries a unique serial, so its transfer table
+// is uploaded ONCE, the first frame a cell uses it, and found by serial after
+// that. A slider drag bakes a new grade per change; the ones it leaves behind
+// are evicted after kKeepPasses composite passes without a use (passes, not
+// wall time, so an export and the preview behave alike). Imported 3D LUTs are
+// keyed by the LUT's own serial, so every grade that uses one file shares one
+// texture.
+// ---------------------------------------------------------------------------
+struct GradeGpuCache {
+    struct Transfer {
+        Microsoft::WRL::ComPtr<ID3D11Texture2D>          tex;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
+        uint64_t lastPass = 0;
+    };
+    struct Lut {
+        Microsoft::WRL::ComPtr<ID3D11Texture3D>          tex;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
+        uint64_t lastPass = 0;
+    };
+    static constexpr uint64_t kKeepPasses = 240;
+
+    std::unordered_map<uint64_t, Transfer> transfers;   // by BakedGrade::serial
+    std::unordered_map<uint64_t, Lut>      luts;        // by Lut3D::serial
+    uint64_t pass = 0;
+
+    ID3D11ShaderResourceView* transferFor(ID3D11Device* device, const xleth::grade::BakedGrade& g);
+    ID3D11ShaderResourceView* lutFor(ID3D11Device* device, const xleth::grade::Lut3D& lut);
+    /** Call once per composite pass: advance the clock, evict the unused. */
+    void beginPass();
+    void clear();
+};
+
+// ---------------------------------------------------------------------------
 // RTPool — render target pairs for ping-pong effect chain processing
 // ---------------------------------------------------------------------------
 struct RTPool {
@@ -155,6 +313,10 @@ struct RTPool {
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srvA, srvB;
         int width = 0, height = 0;
         std::chrono::steady_clock::time_point lastTouched = std::chrono::steady_clock::now();
+        // Landing (see beginPass): created for a cell that is in flight and
+        // not yet asked for by any ordinary cell.
+        bool     transient = false;
+        uint64_t lastPass  = 0;
     };
 
     // Key = (slot << 48) | (width << 32) | height — both dimensions masked to
@@ -175,6 +337,27 @@ struct RTPool {
      *  grid sizes/effect combinations otherwise strands a texture pair per
      *  combination for the rest of the session. */
     void pruneIdle(double idleSeconds = 10.0);
+
+    // ── Transient pairs (Landing) ────────────────────────────────────────────
+    // A landing that changes size draws its cell at a different pixel size on
+    // every frame, and every content stage sizes its target from that. Left to
+    // the 10 s idle sweep, each of those sizes would keep a texture pair alive
+    // (hundreds of megabytes for a long move of a large cell). So a pair that
+    // is created while an in-flight landing cell is being drawn is marked
+    // transient, and beginPass() evicts transient pairs that no pass has
+    // touched for kTransientKeepPasses passes. A pair an ORDINARY cell asks for
+    // is never transient (and stops being transient the moment one does), so
+    // nothing changes for a frame without landings.
+    //
+    // Counted in composite passes, not wall time, so it behaves the same in a
+    // fast export as in the live preview. Eviction cannot change a pixel: every
+    // stage clears or fully overwrites its target before reading it.
+    static constexpr uint64_t kTransientKeepPasses = 4;
+    bool     transientMode = false;   // set per request by the compositor
+    uint64_t pass          = 0;
+
+    /** Call once at the start of a composite pass, before any acquire. */
+    void beginPass();
 };
 
 // ---------------------------------------------------------------------------
@@ -269,7 +452,7 @@ struct EffectShaderCache {
     Microsoft::WRL::ComPtr<ID3D11Buffer> tintCB;        // 32 bytes
     Microsoft::WRL::ComPtr<ID3D11Buffer> brightContCB;  // 16 bytes
     Microsoft::WRL::ComPtr<ID3D11Buffer> tvSimCB;       // 32 bytes
-    Microsoft::WRL::ComPtr<ID3D11Buffer> zoomPanRotCB;  // 16 bytes
+    Microsoft::WRL::ComPtr<ID3D11Buffer> zoomPanRotCB;  // ZprConstants (pose + motion taps)
     Microsoft::WRL::ComPtr<ID3D11Buffer> vibratoSwirlCB;     // 32 bytes
     Microsoft::WRL::ComPtr<ID3D11Buffer> scratchWaveSmearCB; // 32 bytes
     Microsoft::WRL::ComPtr<ID3D11Buffer> chromaKeyCB;        // 32 bytes (params[0..7])
@@ -433,6 +616,37 @@ public:
         canvasFitX_ = x; canvasFitY_ = y; canvasFitW_ = w; canvasFitH_ = h;
     }
 
+    // ── Color Grade: Master ────────────────────────────────────────────────
+    /** The Master grade for the frame about to be read back, or nullptr for
+     *  none. Applied by readback() to the FINISHED frame, whatever drew it
+     *  (compositeFrame, a snapshot transition, a landing overlay), so it covers
+     *  the whole output including empty areas and the background. The
+     *  compositor's own render target is left ungraded: reading the same
+     *  picture back twice (a held tail frame) can never grade it twice.
+     *  Persists until changed. Preview and export both set it from
+     *  FrameCollector::masterGrade() once per frame. */
+    void setMasterGrade(std::shared_ptr<const xleth::grade::BakedGrade> grade) {
+        masterGrade_ = std::move(grade);
+    }
+    bool hasMasterGrade() const { return masterGrade_ != nullptr; }
+
+    /** How many Color Grade passes the last composite ran (cells that carried
+     *  at least one grade, plus secondary ping-pong frames). Diagnostics/tests. */
+    int  lastGradePassCount() const { return lastGradePasses_; }
+    /** How many Mask passes (Motion view) the last composite ran. Tests. */
+    int  lastMaskPassCount() const { return lastMaskPasses_; }
+    /** False when FX_Mask could not be created at init (masks then do not
+     *  render; the cell draws unmasked). Tests / diagnostics. */
+    bool maskPassAvailable() const {
+        return maskPS_ != nullptr && maskCB_ != nullptr && maskConstants_ != nullptr;
+    }
+    /** Tests: drop FX_Mask as if it had failed to create at init, so the
+     *  fallbacks for a Mask pass that cannot run can be exercised. A fresh
+     *  init() brings it back. */
+    void dropMaskPassForTest() { maskPS_.Reset(); }
+    /** Baked-grade transfer textures currently held. Diagnostics/tests. */
+    size_t gradeTextureCount() const { return gradeGpu_.transfers.size(); }
+
     // ── Compositing ────────────────────────────────────────────────────────
 
     /**
@@ -450,6 +664,23 @@ public:
                         float time = 0.0f,
                         float gapScale = 0.0f,
                         ID3D11RenderTargetView* targetRTV = nullptr);
+
+    /**
+     * Draw requests ON TOP of what the target already holds: compositeFrame
+     * without the clear. Same per-cell path, same order, same blend state.
+     *
+     * Landing (docs/XLETH_LANDING_SPEC.md §6.3) uses it on a transition frame:
+     * the A/B blend is already in the readback target and the carried tracks
+     * are drawn over it once, so a Push cannot split them and a crossfade
+     * cannot dim them. nullptr targets the member (readback) target, which is
+     * where transitionPass writes.
+     */
+    void compositeOverlay(const std::vector<CellFrameRequest>& requests,
+                          RenderFrameCache& cache,
+                          int gridCols, int gridRows,
+                          float time = 0.0f,
+                          float gapScale = 0.0f,
+                          ID3D11RenderTargetView* targetRTV = nullptr);
 
     // ── Visual Echo ────────────────────────────────────────────────────────
 
@@ -477,6 +708,10 @@ public:
     /** Acquire the cached whole-frame pair used for snapshot A and snapshot B.
      *  Requires a successfully initialized compositor. */
     RTPool::RTPair& acquireTransitionTargets();
+
+    /** How many render-target pairs the pool holds right now. Diagnostics and
+     *  tests (the Landing cap on passing sizes, RTPool::beginPass). */
+    size_t renderTargetPairCount() const { return rtPool_.pairs.size(); }
 
     /** Blend two whole-frame snapshot SRVs into the compositor's readback target. */
     void transitionPass(ID3D11ShaderResourceView* srvA,
@@ -619,7 +854,8 @@ public:
         const CellFrameRequest& req,
         float rectX, float rectY, float rectW, float rectH,
         float cornerRadius,
-        ID3D11RenderTargetView* activeRTV);
+        ID3D11RenderTargetView* activeRTV,
+        const CellDrawXform* xf = nullptr);   // nullptr = {req.orientation}, no Roam
 
 private:
     // ── Device references (not owned) ──────────────────────────────────────
@@ -687,6 +923,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11SamplerState>      samplerState_;
     Microsoft::WRL::ComPtr<ID3D11Buffer>             constantBuffer_;
     Microsoft::WRL::ComPtr<ID3D11Buffer>             globalConstantBuffer_;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>             motionConstantBuffer_;   // MotionConstants, b3
     Microsoft::WRL::ComPtr<ID3D11RasterizerState>   rasterizerState_;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depthStencilState_;
 
@@ -714,6 +951,107 @@ private:
     // a slot would bind the same texture as both SRV and RTV.
     static constexpr int kOutlineRtSlot    = 5;
     static constexpr int kDropShadowRtSlot = 6;
+    // Lens framing pass (P2). Must differ from 0-7: it is the FIRST stage of a
+    // cell and every later stage (chain 0, ZPR 1, ping-pong 2, companion 3,
+    // outline 5, shadow 6, echo lerp 7) may still be reading it.
+    static constexpr int kLensRtSlot = 8;
+
+    // ── Color Grade ────────────────────────────────────────────────────────
+    // Kept apart from EffectShaderCache on purpose: that cache is all-or-
+    // nothing (one failed shader disables every chain effect), and a grade is
+    // a correction of the footage, not a chain effect.
+    //
+    // Slots 9 and 10 must differ from 0-8. The grade pass reads the Lens
+    // target (8) or the decoded frame and is itself read by every later stage;
+    // the ping-pong secondary frame is graded into its own slot because the
+    // primary's graded target is still live while the crossfade blends them.
+    static constexpr int kGradeRtSlot          = 9;
+    static constexpr int kGradeSecondaryRtSlot = 10;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> gradePS_;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>      gradeCB_;
+    GradeGpuCache                             gradeGpu_;
+    int                                       lastGradePasses_ = 0;
+    // Master: graded copy of the render target, the texture readback() copies
+    // from while a master grade is set. Created on first use.
+    std::shared_ptr<const xleth::grade::BakedGrade>  masterGrade_;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D>          masterTarget_;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView>   masterTargetRTV_;
+
+    bool createGradeResources();
+
+    /** Fill the pass constants and bind each level's textures (t1-t6).
+     *  Returns false when a level's texture could not be created. */
+    bool bindGradeLevels(const xleth::grade::BakedGrade* const* levels, int count,
+                         bool forceOpaque);
+    void unbindGradeTextures();
+
+    /** Run `count` (1..3) baked grades over srcSRV, in order, into the pooled
+     *  dstW x dstH target of `rtSlot`. Returns that target's SRV, or srcSRV
+     *  when nothing could run (the picture is then simply ungraded). Alpha is
+     *  carried through untouched. Leaves the caller to restore the main
+     *  pipeline state, like applyLensPass. */
+    ID3D11ShaderResourceView* applyGradePass(ID3D11ShaderResourceView* srcSRV,
+                                             int dstW, int dstH,
+                                             const xleth::grade::BakedGrade* const* levels,
+                                             int count, int rtSlot);
+
+    /** The texture readback() copies from: the render target, or, while a
+     *  master grade is set, the graded copy of it (drawn here). */
+    ID3D11Texture2D* resolveReadbackSource();
+
+    // ── Masks (Motion view, docs/XLETH_MOTION_VIEW_DESIGN.md 3.4) ─────────
+    // Its own shader and constant buffer, created like the grade resources
+    // (failure = warning, masks off). Slot 11 differs from 0-10: the pass reads
+    // whichever earlier stage's target holds the cell (Lens 8, Grade 9, chain
+    // 0, ZPR 1, ping-pong 2, companion 3) and is read by echo, Outline (5) and
+    // Drop Shadow (6).
+    static constexpr int kMaskRtSlot = 11;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> maskPS_;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>      maskCB_;
+    // Per-pass constants, filled in place (8.5 KB, kept off the stack).
+    // Created once with the shader, never per frame; a pointer so the
+    // compositor itself is not over-aligned.
+    std::unique_ptr<MaskConstants>            maskConstants_;
+    int                                       lastMaskPasses_ = 0;
+
+    bool createMaskResources();
+
+    /** Draw srcSRV into the pooled dstW x dstH target of kMaskRtSlot with its
+     *  alpha multiplied by the masks' coverage (R12) and, when clip.active,
+     *  the carried-home clip quad (R9). cellPxW/H = the drawn cell in output
+     *  pixels; orientation = the final draw's. Returns the target's SRV, or
+     *  srcSRV when nothing could run. Leaves the caller to restore the main
+     *  pipeline state, like applyLensPass. */
+    ID3D11ShaderResourceView* applyMaskPass(ID3D11ShaderResourceView* srcSRV,
+                                            int dstW, int dstH,
+                                            const MaskFrame& masks,
+                                            const MaskClipQuad& clip,
+                                            float cellPxW, float cellPxH,
+                                            int orientation,
+                                            float cornerRadius = 0.0f);
+    // cornerRadius (the cell's rounding, a fraction of its shorter side) rounds the Roam
+    // crop rectangle when the frame has one (MaskFrame::cropSlot), so rounded corners
+    // follow the cropped edges.
+
+    // Bounds Clip: same as rasterizerState_ plus ScissorEnable. Bound only
+    // around a request's final draws (see drawCell).
+    Microsoft::WRL::ComPtr<ID3D11RasterizerState>   scissorRasterizerState_;
+
+    // Dev-only [Roam] per-frame composite timing (XLETH_DEV_ROAM_LOG or the
+    // XLETH_DEV_LENS_ROAM_TRACK hook). GPU time via timestamp queries, read
+    // back a few frames late without stalling. Created once, on first use.
+    // The members are UNCONDITIONAL on purpose: only the .cpp logic is gated
+    // on XLETH_DEBUG. A macro-dependent class layout would differ between the
+    // engine (XLETH_DEBUG on) and any consumer built without it (ODR).
+    struct RoamGpuTimer {
+        Microsoft::WRL::ComPtr<ID3D11Query> disjoint, begin, end;
+        bool    pending = false;
+        int64_t frame   = 0;
+    };
+    static constexpr int kRoamGpuTimers = 4;
+    RoamGpuTimer roamGpuTimers_[kRoamGpuTimers];
+    bool         roamGpuTimersReady_ = false;
+    int64_t      roamFrameCounter_   = 0;
 
     // ── Visual Echo state ──────────────────────────────────────────────────
     std::unordered_map<uint64_t, EchoRing> echoRings_;
@@ -739,7 +1077,8 @@ private:
     void drawEchoTaps(const CellFrameRequest& req,
                       float rectX, float rectY, float rectW, float rectH,
                       float cornerRadius,
-                      ID3D11RenderTargetView* activeRTV);
+                      ID3D11RenderTargetView* activeRTV,
+                      const CellDrawXform& xf);
 
     /** Resolve one tap to a single SRV, lerping between the two adjacent
      *  buffered frames when the tap's offset is fractional. Returns nullptr when
@@ -760,11 +1099,35 @@ private:
                               int gridCols, int gridRows,
                               float& outX, float& outY, float& outW, float& outH);
 
+    // The one body behind compositeFrame (clearTarget = true) and
+    // compositeOverlay (false). The flag decides the clear and nothing else.
+    void compositeRequests(const std::vector<CellFrameRequest>& requests,
+                           RenderFrameCache& cache,
+                           int gridCols, int gridRows,
+                           float time, float gapScale,
+                           ID3D11RenderTargetView* targetRTV,
+                           bool clearTarget);
+
     /** Draw one cell: set constants, bind texture, draw quad.
      *  `orientation` is the flip-v2 enum (0..5 — see GridComposite.hlsl). */
     void drawCell(ID3D11ShaderResourceView* srv,
                   float rectX, float rectY, float rectW, float rectH,
-                  float opacity, int orientation, float cornerRadius);
+                  float opacity, int orientation, float cornerRadius,
+                  const CellDrawXform* xf = nullptr);
+
+    /** Lens framing pass: draw `srcSRV` framed by `map` into slot kLensRtSlot
+     *  (dstW x dstH, cleared to the transparent cell background) and return
+     *  that target's SRV, or srcSRV when no target could be acquired. Runs
+     *  BEFORE the visual chain (spec Ruling 3). Leaves the caller to restore
+     *  the main pipeline state. */
+    ID3D11ShaderResourceView* applyLensPass(ID3D11ShaderResourceView* srcSRV,
+                                            int dstW, int dstH,
+                                            const float lensRow0[4],
+                                            const float lensRow1[4],
+                                            const MotionConstants* motion = nullptr);
+
+    /** Upload `m` to motionConstantBuffer_ and bind it at PS b3. */
+    void bindMotionConstants(const MotionConstants& m);
 
     /** Blit sourceSRV into the currently bound render target as a fullscreen quad.
      *  Uses the main pixel shader with the supplied orientation applied. */

@@ -53,6 +53,7 @@ const STOCK_MEMBERSHIP = [
   ]],
   ['pitch', [
     { label: 'Pitch Shifter', id: 'pitchshifter' },
+    { label: 'Szkrezh', id: 'szkrezh' },
   ]],
   ['utility', [
     { label: 'Smart Balance', id: 'smartbalance' },

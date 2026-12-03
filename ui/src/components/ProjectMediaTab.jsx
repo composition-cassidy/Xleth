@@ -19,17 +19,26 @@ import {
 } from './samplePreview.js'
 import styles from './browser/Browser.module.css'
 import { iconComponent } from '../ui-kit/icons'
+import { openColorGrade } from '../colorGrade/gradeActions.js'
+import { getGrade } from '../colorGrade/gradeApi.js'
+import BulkApplyDialog from './colorGrade/BulkApplyDialog.jsx'
+import GeneratedMediaDialog from './GeneratedMediaDialog.jsx'
+import { isStillSource } from './stillSource.js'
 
 const IcArrowsClockwise = iconComponent('arrows-clockwise')
 const IcFolderOpen = iconComponent('folder-open')
+const IcPalette = iconComponent('palette')
+const IcPaintBrush = iconComponent('paint-brush')
+const IcWand = iconComponent('magic-wand')
 const IcPlay = iconComponent('play')
 const IcPlus = iconComponent('plus')
 const IcStopFill = iconComponent('stop', 'fill')
 const IcTrash = iconComponent('trash')
 
 const SOURCE_IMPORT_FILTERS = [
-  { name: 'All Supported', extensions: ['mp4', 'avi', 'mov', 'mkv', 'wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'] },
+  { name: 'All Supported', extensions: ['mp4', 'avi', 'mov', 'mkv', 'wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a', 'png', 'jpg', 'jpeg', 'bmp', 'webp', 'gif'] },
   { name: 'Video Files', extensions: ['mp4', 'avi', 'mov', 'mkv'] },
+  { name: 'Images and GIFs', extensions: ['png', 'jpg', 'jpeg', 'bmp', 'webp', 'gif'] },
   { name: 'Audio Files', extensions: ['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'] },
   { name: 'All Files', extensions: ['*'] },
 ]
@@ -51,6 +60,9 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
   const [importing, setImporting] = useState(false)
   const [contextMenu, setContextMenu] = useState(null) // { x, y, source }
   const [labelPickerMenu, setLabelPickerMenu] = useState(null) // { x, y, source }
+  // Color Grade bulk apply: { fromSourceId, fromName, grade, preselected? } while its dialog is open.
+  const [bulkApply, setBulkApply] = useState(null)
+  const [generateOpen, setGenerateOpen] = useState(false)
   const [selectedId, setSelectedId] = useState(null)
   const autoPreview = useBrowserStore((s) => s.autoPreview)
   const prevSourceIds = useRef(new Set())
@@ -136,7 +148,7 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
       const picked = await openFilePicker({
         mode: 'openFiles',
         title: 'Import Sources',
-        subtitle: 'Choose audio or video files to add to the current project.',
+        subtitle: 'Choose audio, video or image files to add to the current project.',
         actionLabel: 'Import',
         filters: SOURCE_IMPORT_FILTERS,
         legacyPicker: () => window.xleth?.project?.openImportDialog(),
@@ -174,7 +186,8 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
       const name = fp.replace(/^.*[\\/]/, '')
 
       try {
-        const sourceId = await window.xleth?.project?.importSource(fp)
+        const project = window.xleth?.project
+        const sourceId = await project?.importSource(await project.prepareImport(fp))
         if (!Number.isFinite(sourceId) || sourceId < 0) {
           throw new Error('Engine rejected the media file.')
         }
@@ -193,6 +206,21 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
       timelineEvents.dispatchEvent(new Event('timeline-sources-changed'))
     }
   }
+
+  // ── New solid colour / gradient source ──────────────────────────────────
+  const handleCreateGenerated = useCallback(async (spec) => {
+    setImporting(true)
+    try {
+      const filePath = await window.xleth?.project?.createGeneratedMedia(spec)
+      await importFiles([filePath])
+      setGenerateOpen(false)
+    } catch (e) {
+      console.error('[Browser] Colour source error:', e)
+      showToast(`Could not make the colour source (${e?.message || 'unknown error'})`, 'error')
+    } finally {
+      setImporting(false)
+    }
+  }, [showToast])
 
   // ── Poll while any source is still transcoding ─────────────────────────────
   useEffect(() => {
@@ -233,21 +261,55 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
         window.xleth?.shell?.showItemInFolder(contextMenu.source.filePath)
       },
     },
-    {
-      label: 'Import as Sample',
-      icon: SamplerIcon,
-      onClick: () => {
-        // Open label picker as a second context menu at the same position
-        setLabelPickerMenu({ x: contextMenu.x, y: contextMenu.y, source: contextMenu.source })
+    // A still is dragged onto a track as it is: no samples, no proxy.
+    ...(isStillSource(contextMenu.source) ? [] : [
+      {
+        label: 'Import as Sample',
+        icon: SamplerIcon,
+        onClick: () => {
+          // Open label picker as a second context menu at the same position
+          setLabelPickerMenu({ x: contextMenu.x, y: contextMenu.y, source: contextMenu.source })
+        },
       },
-    },
-    {
-      label: 'Re-transcode Proxy',
-      icon: IcArrowsClockwise,
-      onClick: () => {
-        // Future: dedicated re-transcode endpoint
+      {
+        label: 'Re-transcode Proxy',
+        icon: IcArrowsClockwise,
+        onClick: () => {
+          // Future: dedicated re-transcode endpoint
+        },
       },
-    },
+    ]),
+    // ── Color Grade (only for sources with a picture) ─────────────────────
+    ...(contextMenu.source.hasVideo !== false ? [
+      { type: 'separator' },
+      {
+        label: 'Color Grade…',
+        icon: IcPalette,
+        onClick: () => {
+          const s = contextMenu.source
+          openColorGrade({ level: 'source', id: s.id }, {
+            name: s.name, stack: { source: { id: s.id, name: s.name } },
+          })
+        },
+      },
+      {
+        label: 'Apply This Grade to Other Sources…',
+        icon: IcPalette,
+        onClick: async () => {
+          const s = contextMenu.source
+          const res = await getGrade({ level: 'source', id: s.id })
+          if (res?.grade) setBulkApply({ fromSourceId: s.id, fromName: s.name, grade: res.grade })
+        },
+      },
+      {
+        label: 'Auto Grade Sources…',
+        icon: IcWand,
+        onClick: () => {
+          // Each ticked source is analysed on its own; this one starts ticked.
+          setBulkApply({ fromSourceId: null, fromName: '', grade: null, preselected: [contextMenu.source.id] })
+        },
+      },
+    ] : []),
     { type: 'separator' },
     {
       label: 'Remove',
@@ -343,12 +405,21 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
           <IconButton
             size="sm"
             label="Import media"
-            hint="Import audio or video files into this project"
+            hint="Import audio, video, image or GIF files into this project"
             hintMods="Ctrl+I · or drop files on the list"
             onClick={handleImportDialog}
             disabled={importing}
           >
             <IcPlus size={14} aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            size="sm"
+            label="New colour source"
+            hint="Add a solid colour or gradient you can place like any video"
+            onClick={() => setGenerateOpen(true)}
+            disabled={importing}
+          >
+            <IcPaintBrush size={14} aria-hidden="true" />
           </IconButton>
         </div>
 
@@ -361,7 +432,7 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
         >
           {sources.length === 0 ? (
             <EmptyState
-              message="No media. Import audio or video, or drop files on this list."
+              message="No media. Import audio, video or images, or drop files on this list."
               actionLabel="Import media"
               onAction={handleImportDialog}
             />
@@ -384,6 +455,25 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
         {/* ── Selection strip ─────────────────────────────────────────── */}
         {selected && (
           <SelectionStrip source={selected} thumbnail={thumbnails[selected.id] || null} />
+        )}
+
+        {/* ── Color Grade: bulk apply / Auto across sources ───────────── */}
+        {bulkApply && (
+          <BulkApplyDialog
+            fromSourceId={bulkApply.fromSourceId}
+            fromName={bulkApply.fromName}
+            grade={bulkApply.grade}
+            preselected={bulkApply.preselected ?? null}
+            onClose={() => setBulkApply(null)}
+          />
+        )}
+
+        {generateOpen && (
+          <GeneratedMediaDialog
+            busy={importing}
+            onCreate={handleCreateGenerated}
+            onClose={() => setGenerateOpen(false)}
+          />
         )}
 
         {/* ── Context menu ────────────────────────────────────────────── */}
@@ -417,11 +507,12 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
  */
 function SelectionStrip({ source, thumbnail }) {
   const isVideo = source.hasVideo !== false
+  const still = isStillSource(source)
   const playing = useSyncExternalStore(subscribePreview, getActivePreviewId) === `source-${source.id}`
   const facts = [
     isVideo && source.width ? `${source.width}×${source.height}` : null,
-    isVideo && source.fps ? `${Math.round(source.fps)} fps` : null,
-    formatClock(source.duration || 0),
+    still ? 'Still image' : isVideo && source.fps ? `${Math.round(source.fps)} fps` : null,
+    still ? null : formatClock(source.duration || 0),
   ].filter(Boolean).join(' · ')
 
   const toggle = async () => {
@@ -444,11 +535,27 @@ function SelectionStrip({ source, thumbnail }) {
       <div className={styles.stripInfo}>
         <span className={styles.stripName} title={source.filePath}>{source.name}</span>
         <span className={styles.stripFacts}>{facts}</span>
-        <span className={styles.stripFacts} data-state={source.proxyReady ? 'ready' : 'pending'}>
-          {source.proxyReady ? 'Proxy ready' : 'Transcoding proxy…'}
-        </span>
+        {still ? (
+          <span className={styles.stripFacts}>Drag onto a track to place it</span>
+        ) : (
+          <span className={styles.stripFacts} data-state={source.proxyReady ? 'ready' : 'pending'}>
+            {source.proxyReady ? 'Proxy ready' : 'Transcoding proxy…'}
+          </span>
+        )}
       </div>
-      <IconButton
+      {isVideo && (
+        <IconButton
+          size="sm"
+          label="Color grade"
+          hint="Open this source's color grade: fix the footage once, and every clip and sample cut from it gets the fix"
+          onClick={() => openColorGrade({ level: 'source', id: source.id }, {
+            name: source.name, stack: { source: { id: source.id, name: source.name } },
+          })}
+        >
+          <IcPalette size={14} aria-hidden="true" />
+        </IconButton>
+      )}
+      {!still && <IconButton
         size="sm"
         label={playing ? 'Stop preview' : 'Preview sound'}
         pressed={playing}
@@ -456,7 +563,7 @@ function SelectionStrip({ source, thumbnail }) {
         onClick={toggle}
       >
         {playing ? <IcStopFill size={14} aria-hidden="true" /> : <IcPlay size={14} aria-hidden="true" />}
-      </IconButton>
+      </IconButton>}
     </div>
   )
 }
