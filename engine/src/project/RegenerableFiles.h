@@ -24,6 +24,8 @@ class Timeline;
 //                                                <regionId>.h264.mov | <regionId>.mxf  project-open pass / video tick
 //   Thumbnail  <proj>/proxies                    <stem>[.t<bucket>].xlposter.jpg       project-open pass (base poster) /
 //                                                                                     poster prepass, video tick (per-cell)
+//   Keys       since issue #26 <stem> in the two rows above is "<stem>.<key>" (project/SourceKey.h);
+//              a pre-key or stale-key name beside an online source is Orphan, beside an offline one Retained
 //   PeakCache  beside each audio file the        <audio file>.xlpeak  (magic "XLPK")   WaveformMipmapCache, the first
 //              project references + <proj>/media|swapped|exports|slots                 time that waveform is drawn
 //   Partial    <proj>/proxies                    *.tmp

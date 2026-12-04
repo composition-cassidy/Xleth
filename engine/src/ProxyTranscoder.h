@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 // ─── ProxyCodec ───────────────────────────────────────────────────────────────
 // Which codec family a preview proxy (whole-source or per-region) is encoded in.
@@ -256,6 +257,16 @@ public:
     static std::string getThumbnailPath(const std::string& sourcePath,
                                         const std::string& outputDir,
                                         int bucket);
+
+    // Since issue #26 the three names above are "<stem>.<key>..." (project/SourceKey.h)
+    // so same-named sources in different folders no longer share them. These two
+    // carry a project's pre-key files over at load: every file name in a folder,
+    // and the rename of one source's pre-key proxy/poster/thumbnail files to its
+    // keyed names. Only call it for a source whose stem no other source shares;
+    // a shared stem's old files are ambiguous and are rebuilt instead.
+    static std::vector<std::string> listFileNames(const std::string& dir);
+    static int adoptLegacyNames(const std::string& sourcePath, const std::string& outputDir,
+                                const std::vector<std::string>& names);
 
     // Get the expected poster sidecar path (<outputDir>/<stem>.xlposter.jpg).
     static std::string getPosterPath(const std::string& sourcePath,

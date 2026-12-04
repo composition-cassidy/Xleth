@@ -192,6 +192,7 @@ export async function handleXlethRootMenuAction(label, {
   setShowSettings,
   setSettingsInitialCategory,
   openFilePicker = openXlethFilePicker,
+  projectDir = null,
 } = {}) {
   switch (label) {
     case 'New Project': {
@@ -255,14 +256,15 @@ export async function handleXlethRootMenuAction(label, {
       break
     }
     case 'Open Project': {
-      const picked = await openFilePicker({
+      // projectDir: a project folder dropped on the window (issue #26).
+      const dir = projectDir ?? getPickerPath(await openFilePicker({
         mode: 'openDirectory',
+        folderFile: 'project.json',
         title: 'Open Project',
-        subtitle: 'Choose an XLETH project folder.',
+        subtitle: 'Choose an XLETH project folder or its project.json.',
         actionLabel: 'Open Project',
         legacyPicker: () => xl.project.openProjectDialog(),
-      })
-      const dir = getPickerPath(picked)
+      }))
       if (!dir) return
       await beforeMotionViewProjectSwitch()
       let loaded
@@ -585,11 +587,23 @@ function XlethRootInner() {
     usePianoRollStore.getState().setPatternId(newPatternId)
   }, [])
 
+  // Toolbar "New pattern" and the empty roll's "New pattern" button. The new
+  // pattern plays the current pattern's sample, else the first Pitch sample in
+  // the project, else none yet (the engine takes regionId -1; pick the sample
+  // in the toolbar afterwards). It is opened only once the pattern list holds
+  // it: selecting an id the list did not have yet left the roll on the first
+  // pattern (issue #26).
   const handleNewPatternFromPianoRoll = useCallback(async () => {
     const current = allPatterns[pianoRollPatternId]
-    if (!current) return
-
-    const regionId = current.regionId
+    let regionId = current?.regionId ?? -1
+    if (regionId < 0) {
+      try {
+        const regions = await window.xleth?.timeline?.getRegions?.()
+        regionId = (Array.isArray(regions) ? regions : []).find((r) => r.label === 'Pitch')?.id ?? -1
+      } catch (e) {
+        console.warn('[XlethRoot] getRegions failed:', e)
+      }
+    }
     const existingNames = new Set(Object.values(allPatterns).map((pattern) => pattern.name))
     let n = 1
     while (existingNames.has(`Pattern ${n}`)) n++
@@ -598,16 +612,17 @@ function XlethRootInner() {
       const newId = await window.xleth?.timeline?.addPattern({
         name: `Pattern ${n}`,
         regionId,
-        lengthTicks: current.lengthTicks || 3840,
+        lengthTicks: current?.lengthTicks || 3840,
       })
       if (newId != null && newId >= 0) {
-        timelineEvents.dispatchEvent(new Event('timeline-patterns-changed'))
+        await fetchAllPatterns()
         usePianoRollStore.getState().setPatternId(newId)
+        timelineEvents.dispatchEvent(new Event('timeline-patterns-changed'))
       }
     } catch (e) {
       console.error('[XlethRoot] addPattern failed:', e)
     }
-  }, [allPatterns, pianoRollPatternId])
+  }, [allPatterns, pianoRollPatternId, fetchAllPatterns])
 
   const openRenderDialog = useCallback((hint) => {
     setRenderDialogHint(hint)
@@ -615,8 +630,9 @@ function XlethRootInner() {
     setRenderDialogOpen(true)
   }, [])
 
-  const handleMenuAction = useCallback(async (label) => {
+  const handleMenuAction = useCallback(async (label, extra) => {
     await handleXlethRootMenuAction(label, {
+      ...extra,
       showToast,
       setProjectName,
       openRenderDialog,
@@ -631,6 +647,39 @@ function XlethRootInner() {
       setSettingsInitialCategory,
     })
   }, [showToast, openRenderDialog])
+
+  // Dropping a project folder or its project.json anywhere on the window opens
+  // it (issue #26). Capture phase, so the media drop zone never imports it.
+  useEffect(() => {
+    const hasFiles = (e) => Array.from(e.dataTransfer?.types ?? []).includes('Files')
+    const onDragOver = (e) => { if (hasFiles(e)) e.preventDefault() }
+    const onDrop = (e) => {
+      if (!hasFiles(e) || e.dataTransfer.files.length !== 1) return
+      const file = e.dataTransfer.files[0]
+      const isFolder = e.dataTransfer.items?.[0]?.webkitGetAsEntry?.()?.isDirectory === true
+      if (!isFolder && file.name.toLowerCase() !== 'project.json') return
+      e.preventDefault()
+      e.stopPropagation()
+      const dropped = window.xleth?.getDroppedFilePath?.(file)
+      if (!dropped) return
+      const dir = isFolder ? dropped : dropped.replace(/[\\/][^\\/]*$/, '')
+      void (async () => {
+        const checked = await window.xleth?.filePicker?.validatePath?.(`${dir}\\project.json`)
+        if (!checked?.isFile) {
+          showToast('That folder is not an XLETH project (no project.json).', 'error')
+          return
+        }
+        console.log(`[XlethRoot] Project dropped: ${dir}`)
+        await handleMenuAction('Open Project', { projectDir: dir })
+      })()
+    }
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('drop', onDrop, true)
+    return () => {
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('drop', onDrop, true)
+    }
+  }, [handleMenuAction, showToast])
 
   // Persisted shortcut overrides, read once at startup. Until this resolves
   // every command answers to its catalog default, which is also what a user

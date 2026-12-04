@@ -923,8 +923,11 @@ async function switchProjectWindow(message, work) {
 ipcMain.handle('xleth:project:switchToNew', safeHandler(() =>
   switchProjectWindow('Starting new project…', () => projectHandlers.newBlankProject())));
 
-ipcMain.handle('xleth:project:switchToLoad', safeHandler((_event, dir) =>
-  switchProjectWindow('Loading project…', () => projectHandlers.loadProject(dir))));
+// A project.json path stands for its folder (dropped or picked, issue #26).
+ipcMain.handle('xleth:project:switchToLoad', safeHandler((_event, dir) => {
+  if (typeof dir === 'string' && path.basename(dir).toLowerCase() === 'project.json') dir = path.dirname(dir);
+  return switchProjectWindow('Loading project…', () => projectHandlers.loadProject(dir));
+}));
 
 // ── IPC helpers ───────────────────────────────────────────────────────────────
 
@@ -1858,15 +1861,13 @@ ipcMain.handle('xleth:dialog:newProject', async () => {
 ipcMain.handle('xleth:dialog:openProject', async () => {
   const { canceled, filePaths } = await dialog.showOpenDialog(win, {
     title: 'Open Project',
-    filters: [
-      { name: 'XLETH Project', extensions: ['json'] },
-      { name: 'All Files', extensions: ['*'] },
-    ],
-    properties: ['openDirectory'],
+    // Windows cannot show files in a folder picker, so pick the project.json.
+    filters: [{ name: 'XLETH Project (project.json)', extensions: ['json'] }],
+    properties: ['openFile'],
   });
   if (canceled || !filePaths.length) return null;
-  log(`[ProjectMedia] Open project folder: ${filePaths[0]}`);
-  return filePaths[0];
+  log(`[ProjectMedia] Open project: ${filePaths[0]}`);
+  return path.dirname(filePaths[0]);
 });
 
 ipcMain.handle('xleth:dialog:saveProjectAs', async () => {

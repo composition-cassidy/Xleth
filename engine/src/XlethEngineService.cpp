@@ -24785,6 +24785,9 @@ JsonApi::Value Audio_ExportRegion(const JsonApi::CallbackInfo& info)
     // Write WAV using JUCE (clean, cross-platform, handles format correctly)
     juce::WavAudioFormat wavFmt;
     auto outFile = juce::File(juce::String(outputPath)); // auto avoids most-vexing-parse
+    // JUCE opens an existing file at its END: re-exporting the same name appended
+    // after the old WAV, whose header still said the old length (issue #26).
+    if (outFile.existsAsFile() && !outFile.deleteFile()) return fail("Cannot replace the existing export.");
     auto outStream = outFile.createOutputStream();
     if (!outStream || !outStream->openedOk())
         return fail("Cannot create output file.");
@@ -24846,12 +24849,17 @@ JsonApi::Value Audio_SwapRegionAudio(const JsonApi::CallbackInfo& info)
     auto srcFile = juce::File(juce::String(srcPath));
     if (!srcFile.existsAsFile()) return fail("Processed file not found.");
 
-    // Copy to swapped/, overwriting any previous swap for this filename
-    const std::string destPath = g_projectManager->getSwappedDir() + "/"
-                                 + srcFile.getFileName().toStdString();
+    // Copy to swapped/ as r<regionId>_<name>: two regions swapped from same-named
+    // files each keep their own copy (issue #26). A file already in place is kept.
+    const std::string prefix = "r" + std::to_string(regionId) + "_";
+    std::string destName = srcFile.getFileName().toStdString();
+    if (destName.rfind(prefix, 0) != 0) destName = prefix + destName;
+    const std::string destPath = g_projectManager->getSwappedDir() + "/" + destName;
     auto destFile = juce::File(juce::String(destPath));
-    if (destFile.existsAsFile()) destFile.deleteFile();
-    if (!srcFile.copyFileTo(destFile)) return fail("File copy to swapped/ failed.");
+    if (destFile != srcFile) {
+        if (destFile.existsAsFile()) destFile.deleteFile();
+        if (!srcFile.copyFileTo(destFile)) return fail("File copy to swapped/ failed.");
+    }
 
     // Load swapped audio at engine rate. Probe real file duration first —
     // passing a huge endTime (e.g. 999999.0) makes SampleBank reserve a buffer
@@ -27774,6 +27782,9 @@ JsonApi::Value Preview_SetEnabled(const JsonApi::CallbackInfo& info)
     }
     const bool enabled = info[0].As<JsonApi::Boolean>().Value();
     g_previewPauseForVisibility.store(!enabled);
+    // A change made while paused spent its redraw request on a skipped tick, so
+    // the stopped preview showed a stale frame until the next edit (issue #26).
+    if (enabled) g_previewDirty.store(true);
     return env.Undefined();
 }
 

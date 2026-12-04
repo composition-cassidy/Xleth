@@ -3,7 +3,7 @@
 // The Preview's Edit Grid row took over the Video tab's grid controls in
 // Phase 3. The grid-resize regressions (ported from VideoOverviewTab's
 // conversion test) still apply: a shrink never silently deletes a placement,
-// it asks first, and it keeps out-of-bounds slots when confirmed.
+// it keeps out-of-bounds slots and says how many are out of view.
 import React, { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
@@ -51,7 +51,8 @@ describe('GridEditToolbar — grid size never loses placements', () => {
     root = createRoot(container)
     timeline = {
       getGridLayout: vi.fn(),
-      setGridLayout: vi.fn().mockResolvedValue(true),
+      // Stateful like the engine: the refetch after a commit sees the new layout.
+      setGridLayout: vi.fn(async (l) => { timeline.getGridLayout.mockResolvedValue(l); return true }),
       listSnapshots: vi.fn().mockResolvedValue([{ id: 's1', name: 'Main', active: true }]),
     }
     window.xleth = { timeline }
@@ -66,30 +67,23 @@ describe('GridEditToolbar — grid size never loses placements', () => {
     expect(container.textContent).toContain('1024×768')
   })
 
-  it('column reduction 3 -> 2 keeps ALL slots (out-of-bounds preserved) when confirmed', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  it('column reduction 3 -> 2 keeps ALL slots and says how many are outside, without asking', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm')
     await render(REAL_LAYOUT)
     await key(slider('Grid columns'), 'ArrowDown')
     const p = lastGridLayout()
     expect(p.columns).toBe(2)
     expect(ids(p.slots)).toEqual([106, 195, 346, 668, 972])
+    expect(confirmSpy).not.toHaveBeenCalled()
+    expect(container.textContent).toMatch(/placements? (is|are) outside the grid/)
   })
 
-  it('a reduction that would orphan a placement asks first and aborts on cancel', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    await render(REAL_LAYOUT)
-    await key(slider('Grid columns'), 'PageDown')
-    expect(confirmSpy).toHaveBeenCalledTimes(1)
-    expect(timeline.setGridLayout).not.toHaveBeenCalled()
-  })
-
-  it('a column INCREASE never prompts', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  it('a column INCREASE keeps every slot and shows no out-of-grid note', async () => {
     await render(REAL_LAYOUT)
     await key(slider('Grid columns'), 'ArrowUp')
-    expect(confirmSpy).not.toHaveBeenCalled()
     expect(lastGridLayout().columns).toBe(4)
     expect(ids(lastGridLayout().slots)).toEqual([106, 195, 346, 668, 972])
+    expect(container.textContent).not.toContain('outside the grid')
   })
 
   it('gap commits as a 0..0.5 scale', async () => {

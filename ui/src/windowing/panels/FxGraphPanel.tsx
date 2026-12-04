@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import useEffectChainStore, { resolveFxMode } from '../../stores/effectChainStore.js';
 import useMixerStore from '../../stores/mixerStore.js';
 import useTimelineFocusStore from '../../stores/timelineFocusStore.js';
+import { logicalKey } from '../../components/timeline/timelineKeymap.js';
 import useVstStore from '../../stores/vstStore.js';
 import ConfirmConvertDialog from '../../components/timeline/ConfirmConvertDialog.jsx';
 import { openEffectEditorByEngineNode } from '../../components/mixer/effectEditorOpeners.js';
@@ -903,7 +904,7 @@ export default function FxGraphPanel() {
 
   fxGraphHistoryKeyHandlerRef.current = (event: KeyboardEvent) => {
     if (selectedTrack?.id == null || fxMode !== 'graph') return;
-    const key = String(event.key || '').toLowerCase();
+    const key = logicalKey(event);
     const wantsUndo = key === 'z' && !event.shiftKey;
     const wantsRedo = key === 'y' || (key === 'z' && event.shiftKey);
     if (!wantsUndo && !wantsRedo) return;

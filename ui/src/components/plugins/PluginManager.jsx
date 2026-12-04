@@ -54,7 +54,7 @@ async function migrateLegacyPaths(audio, all) {
 }
 
 // Polls audio_getScanProgress while this page is open: 300 ms during a scan,
-// 2 s idle. On the scanning → idle edge the library store reloads.
+// 2 s idle. The store's watchScan reloads the library when a scan ends.
 function useScanProgress() {
   const [p, setP] = useState(null)
   const was = useRef(false)
@@ -69,8 +69,8 @@ function useScanProgress() {
           setP(next)
           if (was.current && !next.scanning) {
             console.info(`${LOG} scan finished: ${scanSummary(next)}${next.cancelled ? ' (cancelled)' : ''}`)
-            await usePluginLibraryStore.getState().load()
           }
+          if (next.scanning) void usePluginLibraryStore.getState().watchScan()
           was.current = !!next.scanning
         }
       } catch (e) {
@@ -84,6 +84,7 @@ function useScanProgress() {
   // A scan this page started shows as running before the first poll answers.
   const markStarted = useCallback(() => {
     was.current = true
+    void usePluginLibraryStore.getState().watchScan()
     setP((cur) => ({ ...(cur ?? {}), scanning: true, done: 0, total: 0, current: '' }))
   }, [])
   return [p, markStarted]
@@ -212,6 +213,7 @@ export default function PluginManager() {
     <div className={styles.root} data-testid="plugin-manager">
       <div ref={sectionRef('folders')}>
         <SettingsSection title="Folders" wide>
+          <p className={styles.muted}>XLETH loads 64-bit VST3, VST2 and CLAP plugins. 32-bit plugins are not supported.</p>
           {paths === null ? <p className={styles.muted}>Reading folders…</p> : null}
           {formats.map((format) => {
             const p = paths[format]

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef } from 'react'
+import { logicalKey } from '../timeline/timelineKeymap.js'
 import { createStore } from 'zustand/vanilla'
 import { useStore } from 'zustand'
 import {
@@ -121,7 +122,7 @@ function ApexControls({ store, target }) {
   // stops there so the app's timeline undo never sees it.
   const onKeyDown = useCallback((e) => {
     if (!(e.ctrlKey || e.metaKey)) return
-    const k = e.key.toLowerCase()
+    const k = logicalKey(e)
     if (k === 'z' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); store.getState().undoCurve() }
     else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); e.stopPropagation(); store.getState().redoCurve() }
   }, [store])

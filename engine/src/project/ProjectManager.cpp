@@ -12,6 +12,8 @@
 #include <string>
 #include <system_error>
 #include <nlohmann/json.hpp>
+#include <optional>
+#include <unordered_map>
 
 #ifdef XLETH_HAS_DECODER
 #include "VideoDecoder.h"
@@ -606,6 +608,21 @@ ProjectManager::resolveMediaPath(const std::string& stored) const {
 void ProjectManager::resolveMediaPaths(Timeline& timeline) {
     int relinked = 0;
 
+#ifdef XLETH_HAS_DECODER
+    // Pre-key proxies/posters/thumbnails (issue #26) are renamed to keyed names
+    // for a source whose stem no other source shares (case-insensitive, as NTFS
+    // is). Relinking keeps the file name, so the stems counted here still hold.
+    std::unordered_map<std::string, int> stemCount;
+    auto stemOf = [](const std::string& p) {
+        std::string s = std::filesystem::path(p).stem().string();
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        return s;
+    };
+    for (const SourceMedia* s : timeline.getAllSources())
+        if (s && s->hasVideo) ++stemCount[stemOf(s->filePath)];
+    std::optional<std::vector<std::string>> proxyNames;   // listed once, on first need
+#endif
+
     for (const SourceMedia* csrc : timeline.getAllSources()) {
         SourceMedia* src = timeline.getSourceMutable(csrc->id);
         if (!src) continue;
@@ -633,6 +650,12 @@ void ProjectManager::resolveMediaPaths(Timeline& timeline) {
 #ifdef XLETH_HAS_DECODER
         if (src->hasVideo) {
             const std::string proxiesDir = getProxiesDir();
+            if (stemCount[stemOf(src->filePath)] == 1) {
+                if (!proxyNames) proxyNames = ProxyTranscoder::listFileNames(proxiesDir);
+                if (const int n = ProxyTranscoder::adoptLegacyNames(src->filePath, proxiesDir, *proxyNames); n > 0)
+                    std::cout << "[Project] Renamed " << n << " proxy/poster file(s) of source id="
+                              << src->id << " to keyed names (issue #26)\n";
+            }
             if (ProxyTranscoder::posterExists(src->filePath, proxiesDir)) {
                 const std::string poster =
                     ProxyTranscoder::getPosterPath(src->filePath, proxiesDir);

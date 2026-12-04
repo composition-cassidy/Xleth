@@ -11,11 +11,14 @@
 //   • Purge (project closing) additionally removes Regenerable
 //   • the .tmp sweep touches only .tmp-class files
 //   • non-ASCII source names are still recognised as owned, never as orphans
+//   • keyed names (issue #26): the current "<stem>.<key>" is live; a pre-key or
+//     stale-key file beside an online source is Orphan; beside an offline one, Retained
 
 #include "model/Timeline.h"
 #include "model/TimelineTypes.h"
 #include "model/SampleRegion.h"
 #include "project/RegenerableFiles.h"
+#include "project/SourceKey.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -59,6 +62,7 @@ static void touchPeak(const fs::path& p, std::size_t bytes = 200) { touch(p, byt
 struct Fixture {
     fs::path root, project, external;
     fs::path vidOnline, vidOffline, uniSrc, swapFile, extAudio;
+    std::string vk, uk;   // "<stem>.<key>" of the online sources (issue #26)
     int idOnline = 0, idOffline = 0, idUni = 0;
     int regOnline = 0, regOffline = 0, regSwapped = 0;
     Timeline tl;
@@ -119,21 +123,28 @@ struct Fixture {
     void populate()
     {
         const fs::path P = project / "proxies";
+        vk = "vid." + sourceProxyKey(u8(vidOnline));
+        uk = u8(fs::path(u8"BFDIA 7： Intruder Alert")) + "." + sourceProxyKey(u8(uniSrc));
         // Whole-source proxies + thumbnails for the ONLINE source.
-        touch(P / "vid.preview.720p.h264.mov", 5000);
-        touch(P / "vid.preview.720p.mov",      9000);       // legacy intra
-        touch(P / "vid.preview.720p10.mov",    7000);       // 10-bit render proxy
-        touch(P / "vid.xlposter.jpg",          300);
-        touch(P / "vid.t5.xlposter.jpg",       310);
-        // ... for the OFFLINE source: not rebuildable ⇒ Retained.
+        touch(P / (vk + ".preview.720p.h264.mov"), 5000);
+        touch(P / (vk + ".preview.720p.mov"),      9000);   // legacy intra
+        touch(P / (vk + ".preview.720p10.mov"),    7000);   // 10-bit render proxy
+        touch(P / (vk + ".xlposter.jpg"),          300);
+        touch(P / (vk + ".t5.xlposter.jpg"),       310);
+        // ... superseded: a pre-key name and a stale key beside the online source.
+        touch(P / "vid.preview.720p.h264.mov",     5100);
+        touch(P / "vid.t5.xlposter.jpg",           320);
+        touch(P / "vid.0f0f0f.xlposter.jpg",       330);
+        // ... for the OFFLINE source: not rebuildable ⇒ Retained, keyed or not.
         touch(P / "gone.preview.720p.h264.mov", 4000);
         touch(P / "gone.xlposter.jpg",          250);
+        touch(P / "gone.abcdef.xlposter.jpg",   240);
         // ... for a source that is no longer in the project ⇒ Orphan.
         touch(P / "removed.preview.720p.h264.mov", 6000);
         touch(P / "removed.t9.xlposter.jpg",       280);
         // Non-ASCII source name: must be recognised as OWNED.
-        touch(px(u8"BFDIA 7： Intruder Alert.preview.720p.h264.mov"), 3000);
-        touch(px(u8"BFDIA 7： Intruder Alert.xlposter.jpg"),          260);
+        touch(P / fs::path(std::u8string(uk.begin(), uk.end()) + u8".preview.720p.h264.mov"), 3000);
+        touch(P / fs::path(std::u8string(uk.begin(), uk.end()) + u8".xlposter.jpg"),          260);
         // Region proxies.
         touch(P / (std::to_string(regOnline)  + ".h264.mov"), 2000);
         touch(P / (std::to_string(regOnline)  + ".mxf"),      2500);
@@ -201,6 +212,7 @@ static void protectedFilesSurvive(const Fixture& f, const char* when)
     // Retained: offline-media proxies are the only copy — no scope may delete them.
     CHECK(has(f.project / "proxies" / "gone.preview.720p.h264.mov"), w << ": offline-source proxy retained");
     CHECK(has(f.project / "proxies" / "gone.xlposter.jpg"),          w << ": offline-source thumbnail retained");
+    CHECK(has(f.project / "proxies" / "gone.abcdef.xlposter.jpg"),   w << ": offline-source keyed thumbnail retained");
     CHECK(has(f.project / "proxies" / (std::to_string(f.regOffline) + ".h264.mov")), w << ": offline region proxy retained");
 }
 
@@ -216,18 +228,22 @@ int main()
             auto it = c.find(name);
             return it != c.end() && it->second == want;
         };
-        CHECK(is("vid.preview.720p.h264.mov", RegenClass::Regenerable), "online H.264 source proxy is Regenerable");
-        CHECK(is("vid.preview.720p.mov",      RegenClass::Regenerable), "online legacy intra proxy is Regenerable");
-        CHECK(is("vid.preview.720p10.mov",    RegenClass::Regenerable), "online 10-bit render proxy is Regenerable");
-        CHECK(is("vid.xlposter.jpg",          RegenClass::Regenerable), "poster is Regenerable");
-        CHECK(is("vid.t5.xlposter.jpg",       RegenClass::Regenerable), "per-offset thumbnail resolves to its source");
+        CHECK(is(f.vk + ".preview.720p.h264.mov", RegenClass::Regenerable), "online H.264 source proxy is Regenerable");
+        CHECK(is(f.vk + ".preview.720p.mov",      RegenClass::Regenerable), "online legacy intra proxy is Regenerable");
+        CHECK(is(f.vk + ".preview.720p10.mov",    RegenClass::Regenerable), "online 10-bit render proxy is Regenerable");
+        CHECK(is(f.vk + ".xlposter.jpg",          RegenClass::Regenerable), "poster is Regenerable");
+        CHECK(is(f.vk + ".t5.xlposter.jpg",       RegenClass::Regenerable), "per-offset thumbnail resolves to its source");
+        CHECK(is("vid.preview.720p.h264.mov", RegenClass::Orphan), "pre-key proxy beside an online source is Orphan");
+        CHECK(is("vid.t5.xlposter.jpg",       RegenClass::Orphan), "pre-key thumbnail beside an online source is Orphan");
+        CHECK(is("vid.0f0f0f.xlposter.jpg",   RegenClass::Orphan), "stale-key poster is Orphan");
         CHECK(is("gone.preview.720p.h264.mov",RegenClass::Retained),    "offline-source proxy is Retained");
         CHECK(is("gone.xlposter.jpg",         RegenClass::Retained),    "offline-source poster is Retained");
+        CHECK(is("gone.abcdef.xlposter.jpg",  RegenClass::Retained),    "offline-source keyed poster is Retained");
         CHECK(is("removed.preview.720p.h264.mov", RegenClass::Orphan),  "proxy of a removed source is Orphan");
         CHECK(is("removed.t9.xlposter.jpg",   RegenClass::Orphan),      "thumbnail of a removed source is Orphan");
-        CHECK(is(u8(fs::path(u8"BFDIA 7： Intruder Alert.preview.720p.h264.mov")), RegenClass::Regenerable),
+        CHECK(is(f.uk + ".preview.720p.h264.mov", RegenClass::Regenerable),
               "non-ASCII source name is OWNED, not orphaned");
-        CHECK(is(u8(fs::path(u8"BFDIA 7： Intruder Alert.xlposter.jpg")), RegenClass::Regenerable),
+        CHECK(is(f.uk + ".xlposter.jpg", RegenClass::Regenerable),
               "non-ASCII poster is OWNED, not orphaned");
         CHECK(is(std::to_string(f.regOnline) + ".h264.mov", RegenClass::Regenerable), "online region proxy Regenerable");
         CHECK(is(std::to_string(f.regOnline) + ".mxf",      RegenClass::Regenerable), "legacy .mxf region proxy Regenerable");
@@ -266,6 +282,8 @@ int main()
         CHECK(!has(f.project / "proxies" / "removed.preview.720p.h264.mov"), "orphan proxy deleted");
         CHECK(!has(f.project / "proxies" / "removed.t9.xlposter.jpg"),       "orphan thumbnail deleted");
         CHECK(!has(f.project / "proxies" / "999.mxf"),                       "orphan region proxy deleted");
+        CHECK(!has(f.project / "proxies" / "vid.preview.720p.h264.mov"),     "pre-key proxy deleted");
+        CHECK(!has(f.project / "proxies" / "vid.0f0f0f.xlposter.jpg"),       "stale-key poster deleted");
         CHECK(!has(f.project / "media" / "b.wav.xlpeak"),                    "orphan peak deleted");
         // Partials gone.
         CHECK(!has(f.project / "proxies" / "vid.preview.720p.h264.mov.tmp"), "partial deleted");
@@ -273,9 +291,9 @@ int main()
         CHECK(!has(f.project / "cache" / "audio" / "bake_0123456789abcdef.xbk.part"), "bake .part deleted");
         CHECK(!has(f.project / "media" / "a.wav.xlpeak.0123abcd-4567-89ab-cdef-0123456789ab.tmp"), "peak temp deleted");
         // LIVE files untouched by Cleanup.
-        CHECK(has(f.project / "proxies" / "vid.preview.720p.h264.mov"), "live proxy kept by Cleanup");
-        CHECK(has(f.project / "proxies" / "vid.preview.720p.mov"),      "live legacy proxy kept by Cleanup");
-        CHECK(has(f.project / "proxies" / "vid.xlposter.jpg"),          "live poster kept by Cleanup");
+        CHECK(has(f.project / "proxies" / (f.vk + ".preview.720p.h264.mov")), "live proxy kept by Cleanup");
+        CHECK(has(f.project / "proxies" / (f.vk + ".preview.720p.mov")),      "live legacy proxy kept by Cleanup");
+        CHECK(has(f.project / "proxies" / (f.vk + ".xlposter.jpg")),          "live poster kept by Cleanup");
         CHECK(has(f.project / "proxies" / (std::to_string(f.regOnline) + ".h264.mov")), "live region proxy kept by Cleanup");
         CHECK(has(f.project / "media" / "a.wav.xlpeak"),                "live peak kept by Cleanup");
         protectedFilesSurvive(f, "after Cleanup");
@@ -303,12 +321,12 @@ int main()
               "purge summary equals what was deleted");
         CHECK(r.removed.total.bytes > 0, "space was freed");
 
-        CHECK(!has(f.project / "proxies" / "vid.preview.720p.h264.mov"), "purged: proxy");
-        CHECK(!has(f.project / "proxies" / "vid.preview.720p.mov"),      "purged: legacy proxy");
-        CHECK(!has(f.project / "proxies" / "vid.preview.720p10.mov"),    "purged: 10-bit proxy");
-        CHECK(!has(f.project / "proxies" / "vid.xlposter.jpg"),          "purged: poster");
-        CHECK(!has(f.project / "proxies" / "vid.t5.xlposter.jpg"),       "purged: thumbnail");
-        CHECK(!has(f.px(u8"BFDIA 7： Intruder Alert.preview.720p.h264.mov")), "purged: non-ASCII proxy");
+        CHECK(!has(f.project / "proxies" / (f.vk + ".preview.720p.h264.mov")), "purged: proxy");
+        CHECK(!has(f.project / "proxies" / (f.vk + ".preview.720p.mov")),      "purged: legacy proxy");
+        CHECK(!has(f.project / "proxies" / (f.vk + ".preview.720p10.mov")),    "purged: 10-bit proxy");
+        CHECK(!has(f.project / "proxies" / (f.vk + ".xlposter.jpg")),          "purged: poster");
+        CHECK(!has(f.project / "proxies" / (f.vk + ".t5.xlposter.jpg")),       "purged: thumbnail");
+        CHECK(!has(f.project / "proxies" / fs::path(std::u8string(f.uk.begin(), f.uk.end()) + u8".preview.720p.h264.mov")), "purged: non-ASCII proxy");
         CHECK(!has(f.project / "proxies" / (std::to_string(f.regOnline) + ".h264.mov")), "purged: region proxy");
         CHECK(!has(f.project / "proxies" / (std::to_string(f.regOnline) + ".mxf")),      "purged: legacy region proxy");
         CHECK(!has(f.project / "proxies" / (std::to_string(f.regSwapped) + ".h264.mov")),"purged: swapped region proxy");

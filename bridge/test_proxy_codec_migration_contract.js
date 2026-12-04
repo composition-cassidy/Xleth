@@ -39,6 +39,15 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+// Since issue #26 proxy/poster names are "<stem>.<6-hex key><suffix>"; the key
+// comes from the source file's name, size and time, so find the file by pattern.
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function keyedFile(dir, stem, suffix) {
+  const re = new RegExp(`^${escapeRe(stem)}\\.[0-9a-f]{6}${escapeRe(suffix)}$`);
+  const hit = fs.existsSync(dir) ? fs.readdirSync(dir).find((n) => re.test(n)) : null;
+  return path.join(dir, hit ?? `${stem}.KEY${suffix}`);
+}
+
 function pickNativeConfig() {
   const requested = process.env.XLETH_NATIVE_CONFIG;
   const configs = requested ? [requested] : ['Release', 'Debug'];
@@ -183,10 +192,12 @@ async function main() {
   ok(addon.project_save() !== false, 'project_save');
 
   const h = 720;
-  const legacyA = path.join(proxiesDir, `clipA.preview.${h}p.mov`);
-  const legacyB = path.join(proxiesDir, `clipB.preview.${h}p.mov`);
-  const h264A   = path.join(proxiesDir, `clipA.preview.${h}p.h264.mov`);
-  const h264B   = path.join(proxiesDir, `clipB.preview.${h}p.h264.mov`);
+  const P = {
+    get legacyA() { return keyedFile(proxiesDir, 'clipA', `.preview.${h}p.mov`); },
+    get legacyB() { return keyedFile(proxiesDir, 'clipB', `.preview.${h}p.mov`); },
+    get h264A()   { return keyedFile(proxiesDir, 'clipA', `.preview.${h}p.h264.mov`); },
+    get h264B()   { return keyedFile(proxiesDir, 'clipB', `.preview.${h}p.h264.mov`); },
+  };
   const regLegacyA = path.join(proxiesDir, `${regA}.mxf`);
   const regLegacyB = path.join(proxiesDir, `${regB}.mxf`);
   const regH264A   = path.join(proxiesDir, `${regA}.h264.mov`);
@@ -194,16 +205,16 @@ async function main() {
 
   let t0 = Date.now();
   ok(addon.project_load(projDir) === true, 'project_load (intra setting)');
-  await waitFor(() => fs.existsSync(legacyA) && fs.existsSync(legacyB)
+  await waitFor(() => fs.existsSync(P.legacyA) && fs.existsSync(P.legacyB)
                    && fs.existsSync(regLegacyA) && fs.existsSync(regLegacyB)
                    && addon.proxy_getStatus().pending === 0, 20 * 60 * 1000, 'intra proxies');
   const intraBuildSec = (Date.now() - t0) / 1000;
-  const pA = probe(legacyA);
+  const pA = probe(P.legacyA);
   const pR = probe(regLegacyA);
   ok(pA.codec_name === 'mjpeg', `legacy whole-source proxy is MJPEG (got ${pA.codec_name})`);
   ok(pR.codec_name === 'dnxhd' && pR.codec_tag_string === 'AVdh',
      `legacy region proxy is DNxHR/AVdh (got ${pR.codec_name}/${pR.codec_tag_string})`);
-  const sizeIntraA = size(legacyA);
+  const sizeIntraA = size(P.legacyA);
   const sizeIntraRegA = size(regLegacyA);
   console.log(`  intra proxies built in ${intraBuildSec.toFixed(1)} s: source A ${mb(sizeIntraA)}, region A ${mb(size(regLegacyA))}`);
 
@@ -252,10 +263,10 @@ async function main() {
     console.log(`  [seek ${label}] scrubBack ${fmt(out.scrubBack)}`);
     return out;
   }
-  const seekIntra = gpuOk ? await seekSuite('intra', legacyA) : null;
+  const seekIntra = gpuOk ? await seekSuite('intra', P.legacyA) : null;
 
   // ── 3. crash leftover + missing source ────────────────────────────────────
-  const leftover = path.join(proxiesDir, 'clipA.preview.720p.h264.mov.tmp');
+  const leftover = path.join(proxiesDir, 'clipA.000000.preview.720p.h264.mov.tmp');
   fs.writeFileSync(leftover, Buffer.alloc(1024 * 1024));
   // Source B's media goes missing. The engine holds the real file open, so the
   // project is pointed at the same file name in a directory that doesn't exist
@@ -294,8 +305,8 @@ async function main() {
   const partialsAfter = tmpFiles(proxiesDir);
   ok(partialsAfter.length === 0 || partialsAfter.every((f) => !partials.includes(f)),
      `cancelled migration left no partial file behind (now: ${partialsAfter.join(', ') || 'none'})`);
-  ok(fs.existsSync(legacyA), 'legacy proxy intact after the cancelled migration');
-  ok(!fs.existsSync(h264A), 'no half-written H.264 proxy under the real name');
+  ok(fs.existsSync(P.legacyA), 'legacy proxy intact after the cancelled migration');
+  ok(!fs.existsSync(P.h264A), 'no half-written H.264 proxy under the real name');
   st = addon.proxy_getStatus();
   ok(st.migration.active, 'migration restarted by the re-open');
 
@@ -304,30 +315,30 @@ async function main() {
   st = addon.proxy_getStatus();
   ok(st.migration.failed === 0, `migration completed without failures (${st.migration.completed}/${st.migration.total})`);
   // Superseded files are retired on the next video-tick sweeps.
-  await waitFor(() => !fs.existsSync(legacyA) && !fs.existsSync(regLegacyA), 20000, 'legacy retired');
+  await waitFor(() => !fs.existsSync(P.legacyA) && !fs.existsSync(regLegacyA), 20000, 'legacy retired');
 
-  const p264 = probe(h264A);
+  const p264 = probe(P.h264A);
   ok(p264.codec_name === 'h264' && p264.codec_tag_string !== 'AVdh',
      `migrated whole-source proxy is H.264 (${p264.codec_name}/${p264.codec_tag_string}, ${p264.width}x${p264.height})`);
   const pr264 = probe(regH264A);
   ok(pr264.codec_name === 'h264', `migrated region proxy is H.264 (${pr264.codec_name})`);
-  ok(!fs.existsSync(legacyA), 'superseded legacy whole-source proxy deleted');
+  ok(!fs.existsSync(P.legacyA), 'superseded legacy whole-source proxy deleted');
   ok(!fs.existsSync(regLegacyA), 'superseded legacy region proxy deleted');
-  ok(fs.existsSync(legacyB) && !fs.existsSync(h264B), 'missing-media source B keeps its legacy proxy, no migration');
+  ok(fs.existsSync(P.legacyB) && !fs.existsSync(P.h264B), 'missing-media source B keeps its legacy proxy, no migration');
   ok(fs.existsSync(regLegacyB) && !fs.existsSync(regH264B), 'missing-media region B keeps its legacy proxy');
-  const sizeH264A = size(h264A);
+  const sizeH264A = size(P.h264A);
   console.log(`  migration took ${migSec.toFixed(1)} s (incl. one cancelled attempt)`);
   console.log(`  SIZE source A proxy: intra ${mb(sizeIntraA)} → H.264 ${mb(sizeH264A)} (${(sizeIntraA / sizeH264A).toFixed(1)}x smaller)`);
   console.log(`  SIZE region A proxy: intra ${mb(sizeIntraRegA)} → H.264 ${mb(size(regH264A))}`);
   ok(sizeH264A * 5 < sizeIntraA, 'H.264 proxy is at least 5x smaller than the intra one');
 
-  const seekH264 = gpuOk ? await seekSuite('h264', h264A) : null;
+  const seekH264 = gpuOk ? await seekSuite('h264', P.h264A) : null;
 
   // ── 5. project.json consistency ───────────────────────────────────────────
   ok(addon.project_save() !== false, 'project_save after migration');
   const pj = JSON.parse(fs.readFileSync(path.join(projDir, 'project.json'), 'utf8'));
   const srcA = pj.sources.find((s) => s.id === sidA);
-  ok(srcA && path.resolve(srcA.previewProxyPath) === path.resolve(h264A),
+  ok(srcA && path.resolve(srcA.previewProxyPath) === path.resolve(P.h264A),
      `project.json source A → ${srcA && path.basename(srcA.previewProxyPath)}`);
   const refs = [
     ...pj.sources.filter((s) => s.previewProxyReady).map((s) => s.previewProxyPath),

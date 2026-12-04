@@ -32,8 +32,20 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 - **Restart after an engine crash.** If the audio engine dies while a project is
   open, XLETH says which plugin was loading and offers to restart straight back
   into that project. Before, every action failed until you relaunched by hand.
+- **Delete key removes selected tracks.** With no clips, blocks or automation
+  selected, Delete removes the selected tracks, with one confirmation and one
+  undo step for the lot.
+- **Open a project by its project.json, or by dropping it.** Open Project lists
+  and accepts `project.json`, and dropping a project folder or its
+  `project.json` on the window opens it.
 
 ### Changed
+
+- **Shrinking the grid no longer asks first.** Placements that fall outside are
+  kept, and the grid panel says how many are outside. Clear Layout and Delete
+  Snapshot still confirm, now in an in-app dialog.
+- **Settings > Plugins says what loads.** 64-bit VST3, VST2 and CLAP; 32-bit
+  plugins are not supported.
 
 - **Slow plugins get a second try at scan.** A plugin that does not answer in
   10 seconds is scanned again at the end with a 60 second limit, so instruments
@@ -45,7 +57,29 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 - **Plugin list empty after a restart.** The scanned list is read when the app
   starts. It used to load only when Settings > Plugins or the Devices panel was
-  opened, so menus looked empty until then.
+  opened, so menus looked empty until then. It is also read again whenever a
+  scan finishes, even if Settings was closed during the scan.
+- **Preview frozen after a confirmation.** A change made while a confirm box was
+  open (such as resizing the grid) now redraws the preview when the box closes.
+- **New pattern opened the wrong pattern.** The new pattern is now selected
+  after the pattern list refreshes, so it is the one that opens. The empty piano
+  roll's New pattern button also works with no pitch sample in the project.
+- **New project kept the old grid.** The grid panels reload their layout when a
+  project is loaded.
+- **Shortcuts on non-Latin keyboard layouts.** Ctrl+S and the other shortcuts
+  work on Russian, Greek and similar layouts, and a rebound shortcut is stored
+  by key, so it keeps working after switching layouts.
+- **Same-named media showed each other's pictures.** Proxies, posters and
+  thumbnails carry a short key from the file's name, size and date, so two
+  `clip.mp4` files from different folders no longer share one. Existing files
+  are renamed on load where the name was unambiguous; Clean Up Project removes
+  the old ones.
+- **Re-exporting a region kept the old audio.** Exporting to a name that already
+  existed appended to the old WAV, and players still showed the old length.
+- **Swap Audio overwrote another region's swap.** Two regions swapped from
+  same-named files now each keep their own copy.
+- **Deleting a track the engine refused.** The track no longer vanishes from the
+  list while the engine still has it; a message says it could not be deleted.
 - **Plugin editors that could not be reopened.** Some plugins (Eventide
   Blackhole, Youlean Loudness Meter, Goyo, Auto-Tune Pro) send their state back
   right after the editor opens, and applying it froze the engine's link to that

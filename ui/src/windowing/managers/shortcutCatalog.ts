@@ -228,7 +228,14 @@ export function formatCombo(combo: string): string {
  * Shift, Alt order followed by event.key.
  */
 export function comboFromEvent(event: KeyboardEvent): string | null {
-  const key = event.key;
+  let key = event.key;
+  // A non-Latin layout ('ы' for Ctrl+S on Russian) takes the key cap's Latin
+  // letter, the same rule as logicalKey, so file shortcuts and recorded
+  // bindings work on every layout (issue #26).
+  const code = (event as KeyboardEvent & { code?: unknown }).code;
+  if (key?.length === 1 && key.charCodeAt(0) > 127 && typeof code === 'string' && /^Key[A-Z]$/.test(code)) {
+    key = code.slice(3).toLowerCase();
+  }
   // A bare modifier is the user still assembling the chord, not a shortcut.
   if (['Control', 'Shift', 'Alt', 'Meta', 'OS'].includes(key)) return null;
   const parts: string[] = [];

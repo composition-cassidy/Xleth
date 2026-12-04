@@ -1,4 +1,5 @@
 #include "project/RegenerableFiles.h"
+#include "project/SourceKey.h"
 
 #include "model/Timeline.h"
 
@@ -165,6 +166,10 @@ bool isBakePartName(std::string_view name)
 struct ProjectView {
     // owner stem → is at least one source with that stem online?
     std::unordered_map<std::string, bool> stemOnline;
+    // Owner stems with at least one OFFLINE source: their files may be its only copy.
+    std::unordered_set<std::string> stemHasOffline;
+    // "<stem>.<key>" of every online source (project/SourceKey.h, issue #26).
+    std::unordered_set<std::string> liveKeyedStems;
     // regionId → can its proxy be rebuilt (region's INPUT media exists)?
     std::unordered_map<int, bool> regionRebuildable;
     // Every audio file the project references (peak caches live beside these).
@@ -188,9 +193,12 @@ ProjectView viewOf(const Timeline& tl)
         const bool online = existsFileUtf8(s->filePath);
         std::unordered_set<std::string> stems;
         addOwnerStems(s->filePath, stems);
+        const std::string key = online ? sourceProxyKey(s->filePath) : std::string();
         for (const std::string& st : stems) {
             auto& slot = v.stemOnline[st];
             slot = slot || online;
+            if (!online) v.stemHasOffline.insert(st);
+            if (!key.empty()) v.liveKeyedStems.insert(st + "." + key);
         }
         addAudio(s->filePath);
     }
@@ -301,19 +309,34 @@ void scanProxies(const RegenLayout& layout, const ProjectView& view, RegenScan& 
             const std::string what  = pn.kind == ProxyName::Poster ? "thumbnail" : "proxy";
             const std::string* owners[2] = { &pn.stem, pn.altStem.empty() ? nullptr : &pn.altStem };
 
-            bool owned = false, online = false;
+            // Since issue #26 an online source's files are "<stem>.<key>...". So for
+            // an owner stem: a pre-key name, or a keyed name whose key is not the
+            // source's current one, is superseded (Orphan) unless an offline
+            // source shares the stem, whose only copy it may be (Retained).
+            bool owned = false, online = false, live = false, offlineToo = false;
+            auto own = [&](const std::string& stem) {
+                auto it = view.stemOnline.find(stem);
+                if (it == view.stemOnline.end()) return false;
+                owned      = true;
+                online     = online || it->second;
+                offlineToo = offlineToo || view.stemHasOffline.count(stem) > 0;
+                return true;
+            };
             for (const std::string* o : owners) {
                 if (!o) continue;
-                if (auto it = view.stemOnline.find(*o); it != view.stemOnline.end()) {
-                    owned  = true;
-                    online = online || it->second;
-                }
+                if (view.liveKeyedStems.count(*o)) live = true;
+                if (!own(*o) && o->size() > 7 && (*o)[o->size() - 7] == '.'
+                    && isSourceProxyKey(*o, o->size() - 6))
+                    own(o->substr(0, o->size() - 7));   // "<stem>.<key>"
             }
             if (!owned) {
                 scan.entries.push_back(makeEntry(p, bytes, cat, RegenClass::Orphan,
                     "its source is no longer in the project"));
-            } else if (online) {
+            } else if (live) {
                 scan.entries.push_back(makeEntry(p, bytes, cat, RegenClass::Regenerable));
+            } else if (online && !offlineToo) {
+                scan.entries.push_back(makeEntry(p, bytes, cat, RegenClass::Orphan,
+                    "made for an older or same-named copy of its source"));
             } else {
                 scan.entries.push_back(makeEntry(p, bytes, cat, RegenClass::Retained,
                     "its source media is offline, so this " + what + " cannot be rebuilt"));

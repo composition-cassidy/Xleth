@@ -69,6 +69,12 @@
     font-size: var(--type-11);
   }
 
+  .note {
+    margin: 0;
+    color: var(--ui-ink-3);
+    font-size: var(--type-11);
+  }
+
   .foot {
     margin-top: auto;
     padding: 0 var(--space-2) var(--space-2);

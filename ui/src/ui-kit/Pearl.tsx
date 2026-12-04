@@ -1,4 +1,5 @@
 import { forwardRef } from 'react';
+import { logicalKey } from '../components/timeline/timelineKeymap.js';
 import type { ButtonHTMLAttributes, KeyboardEvent, MouseEvent } from 'react';
 import { hintAttrs, type HintProps } from './hint';
 import { PEARL_HINT, PEARL_HINT_MODS } from './pearlRules';
@@ -47,7 +48,7 @@ export const Pearl = forwardRef<HTMLButtonElement, PearlProps>(function Pearl(
       }}
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e: KeyboardEvent<HTMLButtonElement>) => {
-        if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (logicalKey(e) === 's' && !e.ctrlKey && !e.metaKey && !e.altKey) {
           e.preventDefault();
           e.stopPropagation();
           onSolo();

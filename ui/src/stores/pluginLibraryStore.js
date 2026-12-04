@@ -262,6 +262,7 @@ function derive(state, now = Date.now()) {
 }
 
 let loadPromise = null
+let scanWatch = null
 let tracker = null
 
 const usePluginLibraryStore = create((set, get) => ({
@@ -328,6 +329,27 @@ const usePluginLibraryStore = create((set, get) => ({
     const st = get().status
     if (st === 'ready' || st === 'loading' || st === 'unavailable') return loadPromise ?? Promise.resolve(st === 'ready')
     return get().load()
+  },
+
+  // Polls until the running scan ends, then reloads, whichever panel is open
+  // (issue #26: closing the Plugin Manager mid-scan left the list stale).
+  watchScan: () => {
+    if (scanWatch) return scanWatch
+    scanWatch = (async () => {
+      try {
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 500))
+          const p = await globalThis.window?.xleth?.audio?.getScanProgress?.()
+          if (!p?.scanning) break
+        }
+      } catch (e) {
+        console.warn(`${LOG} scan watch failed`, e)
+      } finally {
+        scanWatch = null
+      }
+      return get().load()
+    })()
+    return scanWatch
   },
 
   // Re-derive (e.g. so "now" moves the decay forward).

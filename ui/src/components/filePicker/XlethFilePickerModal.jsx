@@ -95,14 +95,19 @@ export default function XlethFilePickerModal({ options, onCancel, onAccept }) {
   const actionLabel = actionLabelFor(options)
   const title = defaultTitleFor(options)
 
-  const showFiles = mode !== 'openDirectory'
+  // folderFile: in folder mode, also list this one file (project.json); picking
+  // it picks the folder it is in (issue #26).
+  const folderFile = mode === 'openDirectory' ? options.folderFile || '' : ''
+  const isFolderFile = useCallback((p) => Boolean(folderFile) && samePath(basename(p), folderFile), [folderFile])
+  const showFiles = mode !== 'openDirectory' || Boolean(folderFile)
   const visibleEntries = useMemo(() => {
     return entries.filter(entry => {
       if (entry.isDirectory) return true
       if (!showFiles) return false
+      if (folderFile) return isFolderFile(entry.path)
       return fileMatchesFilters(entry, filters)
     })
-  }, [entries, filters, showFiles])
+  }, [entries, filters, showFiles, folderFile, isFolderFile])
 
   const selectedEntries = useMemo(() => {
     const selected = []
@@ -294,6 +299,11 @@ export default function XlethFilePickerModal({ options, onCancel, onAccept }) {
       }
       return
     }
+    if (mode === 'openDirectory' && checked.exists && checked.isFile && isFolderFile(checked.path)) {
+      const folder = dirname(checked.path)
+      onAccept({ canceled: false, path: folder, paths: [folder] })
+      return
+    }
     if (mode === 'saveFile') {
       const outputPath = ensureSaveExtension(checked.path, filters, options.defaultExtension)
       const outputCheck = await api?.validatePath?.(outputPath)
@@ -313,11 +323,11 @@ export default function XlethFilePickerModal({ options, onCancel, onAccept }) {
       return
     }
     onAccept({ canceled: false, path: checked.path, paths: [checked.path] })
-  }, [api, filters, mode, navigateTo, onAccept, options.defaultExtension])
+  }, [api, filters, mode, navigateTo, onAccept, options.defaultExtension, isFolderFile])
 
   const acceptSelection = useCallback(async () => {
     if (mode === 'openDirectory') {
-      const target = selectedFolders[0]?.path || currentDir
+      const target = selectedFiles[0]?.path || selectedFolders[0]?.path || currentDir
       await acceptPath(target)
       return
     }
@@ -342,7 +352,7 @@ export default function XlethFilePickerModal({ options, onCancel, onAccept }) {
       navigateTo(entry.path)
       return
     }
-    if (mode === 'openFile' || mode === 'saveFile') await acceptPath(entry.path)
+    if (mode === 'openFile' || mode === 'saveFile' || folderFile) await acceptPath(entry.path)
   }
 
   const handlePathKeyDown = async (event) => {

@@ -226,4 +226,39 @@ describe('XlethFilePickerModal', () => {
 
     expect(accepted).toHaveBeenCalledWith({ canceled: false, path: EXPORT_WAVE, paths: [EXPORT_WAVE] })
   })
+
+  it('folder mode with folderFile lists project.json only, and picking it picks its folder', async () => {
+    const PROJECT_JSON = `${DESKTOP}\\project.json`
+    const fp = window.xleth.filePicker
+    const list = fp.listDirectory.getMockImplementation()
+    fp.listDirectory.mockImplementation(async (dirPath) => {
+      const res = await list(dirPath)
+      if (dirPath !== DESKTOP) return res
+      return { ...res, entries: [...res.entries, { name: 'project.json', path: PROJECT_JSON, isDirectory: false, isFile: true, extension: '.json', size: 10, modifiedMs: 0, isMedia: false }] }
+    })
+    const validate = fp.validatePath.getMockImplementation()
+    fp.validatePath.mockImplementation(async (p) => (p === PROJECT_JSON
+      ? { ok: true, path: p, name: 'project.json', parentPath: DESKTOP, parentExists: true, exists: true, isDirectory: false, isFile: true }
+      : validate(p)))
+    const accepted = vi.fn()
+    await act(async () => {
+      root.render(
+        <XlethFilePickerModal
+          options={{ mode: 'openDirectory', folderFile: 'project.json', title: 'Open Project' }}
+          onCancel={() => {}}
+          onAccept={accepted}
+        />,
+      )
+    })
+
+    await waitFor(() => expect(document.body.textContent).toContain('project.json'))
+    expect(document.body.textContent).not.toContain('Pitch 1.wav')
+    await act(async () => {
+      Array.from(document.body.querySelectorAll('[data-picker-row]'))
+        .find(row => row.textContent.includes('project.json'))
+        .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    })
+    await flushEffects()
+    expect(accepted).toHaveBeenCalledWith({ canceled: false, path: DESKTOP, paths: [DESKTOP] })
+  })
 })

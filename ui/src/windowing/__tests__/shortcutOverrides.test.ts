@@ -53,6 +53,13 @@ describe('shortcutCatalog', () => {
 
     const bare = { key: 'Control', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false };
     expect(comboFromEvent(bare as unknown as KeyboardEvent)).toBeNull();
+
+    // Russian layout: the S key cap types 'ы' and still records/matches Ctrl+s.
+    const ru = { key: 'ы', code: 'KeyS', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false };
+    expect(comboFromEvent(ru as unknown as KeyboardEvent)).toBe('Ctrl+s');
+    // AZERTY keeps the letter printed on the key (typed 'a' on the KeyQ cap).
+    const fr = { key: 'a', code: 'KeyQ', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false };
+    expect(comboFromEvent(fr as unknown as KeyboardEvent)).toBe('Ctrl+a');
   });
 });
 

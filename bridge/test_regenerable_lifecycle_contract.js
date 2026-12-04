@@ -113,6 +113,15 @@ function hasPeakMagic(p) {
 const NAME_A = 'clipＡ 7： Intruder';     // "clipＡ 7： Intruder"  (fullwidth A and colon)
 const NAME_B = 'clipB';
 
+// Since issue #26 proxy/poster names are "<stem>.<6-hex key><suffix>"; the key
+// comes from the source file's name, size and time, so find the file by pattern.
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function keyedFile(dir, stem, suffix) {
+  const re = new RegExp(`^${escapeRe(stem)}\\.[0-9a-f]{6}${escapeRe(suffix)}$`);
+  const hit = fs.existsSync(dir) ? fs.readdirSync(dir).find((n) => re.test(n)) : null;
+  return path.join(dir, hit ?? `${stem}.KEY${suffix}`);
+}
+
 function layoutOf(work, ctx) {
   const projDir = path.join(work, 'project');
   const proxiesDir = path.join(projDir, 'proxies');
@@ -121,10 +130,10 @@ function layoutOf(work, ctx) {
     mediaA: path.join(work, `${NAME_A}.mp4`),
     mediaB: path.join(work, `${NAME_B}.mp4`),
     wav: path.join(work, 'narration.wav'),
-    srcProxyA: (codec) => path.join(proxiesDir, `${NAME_A}.preview.${H}p${codec === 'h264' ? '.h264' : ''}.mov`),
-    srcProxyB: (codec) => path.join(proxiesDir, `${NAME_B}.preview.${H}p${codec === 'h264' ? '.h264' : ''}.mov`),
-    posterA: path.join(proxiesDir, `${NAME_A}.xlposter.jpg`),
-    posterB: path.join(proxiesDir, `${NAME_B}.xlposter.jpg`),
+    srcProxyA: (codec) => keyedFile(proxiesDir, NAME_A, `.preview.${H}p${codec === 'h264' ? '.h264' : ''}.mov`),
+    srcProxyB: (codec) => keyedFile(proxiesDir, NAME_B, `.preview.${H}p${codec === 'h264' ? '.h264' : ''}.mov`),
+    get posterA() { return keyedFile(proxiesDir, NAME_A, '.xlposter.jpg'); },
+    get posterB() { return keyedFile(proxiesDir, NAME_B, '.xlposter.jpg'); },
     regProxy: (id, codec) => path.join(proxiesDir, codec === 'h264' ? `${id}.h264.mov` : `${id}.mxf`),
     ...ctx,
   };

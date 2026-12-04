@@ -116,6 +116,7 @@ import useLoopRegionStore from '../stores/loopRegionStore.js'
 import usePianoRollStore from '../stores/usePianoRollStore.js'
 import useMixerStore from '../stores/mixerStore.js'
 import { useToast } from './Toast.jsx'
+import { showConfirm } from './ConfirmDialog.jsx'
 import { usePanelVisibility } from '../windowing/contexts/PanelVisibilityContext'
 import { usePanelRegistry } from '../windowing/registry/PanelRegistry.ts'
 import useInspectorStore, { revealInspector, deriveInspectorSelection } from '../stores/useInspectorStore.js'
@@ -1309,6 +1310,8 @@ export default function TimelineView({
       closeAllClipFxEditors()
       fetchTracks(); fetchClips(); fetchRegions(); fetchSources(); fetchPatterns(); fetchPatternBlocks()
       fetchAutomationAll()
+      // The grid panels keep the old project's layout otherwise (issue #26).
+      timelineEvents.dispatchEvent(new Event('timeline-grid-changed'))
     })
     return () => {
       timelineEvents.removeEventListener('timeline-tracks-changed', onTracksChanged)
@@ -2562,11 +2565,59 @@ export default function TimelineView({
         const keepOnScreenTick = Math.max(0, Math.round(beatsToTicks(playheadBeatRef.current || 0)))
         await window.xleth.timeline.removeTrack(id, { keepOnScreenTick })
         await fetchTracks()
-        return
-      } catch { /* fall through */ }
+      } catch (e) {
+        // The engine still has the track: hiding it here would only lie (issue #26).
+        console.error(`[Timeline] removeTrack(${id}) failed:`, e)
+        showToast(`Could not delete the track: ${e?.message ?? e}`, 'error')
+      }
+      return
     }
     setTracks((prev) => prev.filter((t) => t.id !== id))
-  }, [fetchTracks, tracks])
+  }, [fetchTracks, tracks, showToast])
+
+  // Delete key on selected tracks (issue #26): the Delete Track path, with one
+  // confirmation and one undo step for the whole selection.
+  const handleRemoveTracks = useCallback(async (ids) => {
+    const doomed = tracks.filter((t) => ids.has(t.id))
+    if (doomed.length === 0) return false
+    const many = doomed.length > 1
+    const ok = await showConfirm({
+      title: many ? `Delete ${doomed.length} tracks` : 'Delete track',
+      text: `Delete ${doomed.map((t) => `"${t.name}"`).join(', ')} and ${many ? 'their' : 'its'} clips? Ctrl+Z brings ${many ? 'them' : 'it'} back.`,
+    })
+    if (!ok) return true
+    const kept = []
+    try {
+      const { confirmTrackRemoval } = await import('./mixer/automationDeletionGuard.js')
+      for (const t of doomed) {
+        if (await confirmTrackRemoval(t.id, t.name, { subject: trackRemovalSubject(t, tracks) })) kept.push(t)
+      }
+    } catch (e) {
+      console.warn('[Timeline] automation deletion guard failed:', e?.message)
+      kept.splice(0, kept.length, ...doomed)
+    }
+    const xl = window.xleth?.timeline
+    const keepOnScreenTick = Math.max(0, Math.round(beatsToTicks(playheadBeatRef.current || 0)))
+    const failed = []
+    await withUndoGroup(many ? 'Delete tracks' : 'Delete track', async () => {
+      for (const t of kept) {
+        try {
+          await xl.removeTrack(t.id, { keepOnScreenTick })
+        } catch (e) {
+          console.error(`[Timeline] removeTrack(${t.id}) failed:`, e)
+          failed.push(t.id)
+        }
+      }
+    })
+    console.log(`[Timeline] Delete key removed ${kept.length - failed.length} track(s)`)
+    setSelectedTrackIds(new Set())
+    // A clone already went with its source, so only a track still there failed.
+    const left = new Set(((await xl.getTracks().catch(() => null)) ?? []).map((t) => t.id))
+    const stuck = failed.filter((id) => left.has(id))
+    if (stuck.length > 0) showToast(`Could not delete ${stuck.length} track${stuck.length === 1 ? '' : 's'}`, 'error')
+    await fetchTracks()
+    return true
+  }, [fetchTracks, tracks, showToast, withUndoGroup])
 
   // ── Pattern-track conversion helpers ───────────────────────────────────────
 
@@ -2720,10 +2771,8 @@ export default function TimelineView({
       const firstPitch = Object.values(regions).find(r => r.label === 'Pitch')
       if (firstPitch) seedRegionId = firstPitch.id
     }
-    if (seedRegionId < 0) {
-      console.warn('[Timeline] No Pitch region available — cannot create new pattern')
-      return
-    }
+    // No Pitch sample yet: the engine takes a pattern without one (-1); its
+    // sample is picked in the piano roll afterwards.
     const name = nextPatternName(seedRegionId)
     try {
       const patternId = await window.xleth?.timeline?.addPattern({
@@ -2736,6 +2785,9 @@ export default function TimelineView({
       }
       await fetchPatterns()
       timelineEvents.dispatchEvent(new Event('timeline-patterns-changed'))
+      if (patternId != null && patternId >= 0) {
+        timelineEvents.dispatchEvent(new CustomEvent('open-piano-roll', { detail: { patternId } }))
+      }
       console.log(`[Timeline] New pattern "${name}" (id=${patternId}) created for track ${trackId}`)
     } catch (err) {
       console.error('[Timeline] addPattern failed:', err)
@@ -3537,7 +3589,10 @@ export default function TimelineView({
       await handleRemoveAutomationPoint(selectedAutomationPoint.envelopeId, selectedAutomationPoint.pointIndex)
       return true
     }
-    if (selectedClipIds.size === 0 && selectedBlockIds.size === 0 && selectedAutomationClipIds.size === 0) return false
+    if (selectedClipIds.size === 0 && selectedBlockIds.size === 0 && selectedAutomationClipIds.size === 0) {
+      // Tracks only when nothing finer is selected.
+      return selectedTrackIds.size > 0 ? handleRemoveTracks(selectedTrackIds) : false
+    }
 
     const clipIdList = [...selectedClipIds]
     const blockIdList = [...selectedBlockIds]
@@ -3597,7 +3652,8 @@ export default function TimelineView({
     }
     return true
   }, [applyClipDelta, fetchPatternBlocks, fetchAutomationClips, selectedBlockIds, selectedClipIds,
-      selectedAutomationClipIds, selectedAutomationPoint, handleRemoveAutomationPoint, withUndoGroup])
+      selectedAutomationClipIds, selectedAutomationPoint, handleRemoveAutomationPoint, withUndoGroup,
+      selectedTrackIds, handleRemoveTracks])
 
   // Edit > Delete. In Motion view the Edit selection (clips, blocks, automation)
   // is hidden, so the command goes to Motion view's key delete (R20) and never
@@ -3971,6 +4027,7 @@ export default function TimelineView({
       case 'delete':
         return selectedClipIds.size > 0 || selectedBlockIds.size > 0
           || selectedAutomationClipIds.size > 0 || Boolean(selectedAutomationPoint)
+          || selectedTrackIds.size > 0
       case 'toggleLoop': return selectedBlockIds.size > 0
       case 'pitch': return selectedClipIds.size > 0
       case 'syllable': return pencilQuoteSyllables().length > 0

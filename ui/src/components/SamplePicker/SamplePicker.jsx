@@ -18,6 +18,7 @@ import {
   DEFAULT_LABELS, loadCustomLabels, saveCustomLabels
 } from '../../constants/labels.js'
 import { iconComponent } from '../../ui-kit/icons'
+import { logicalKey } from '../timeline/timelineKeymap.js'
 
 const IcX = iconComponent('x')
 
@@ -721,7 +722,7 @@ export default function SamplePicker({ source, onClose, scopeRef }) {
       // Typing, or an app shortcut with a modifier (Ctrl+S, Ctrl+Z): not ours.
       if (typing || !plain) return
 
-      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
+      const key = logicalKey(e)
       const digit = /^[1-9]$/.test(key) ? Number(key) : 0
 
       if (open) {

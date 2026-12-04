@@ -3,6 +3,7 @@
 #endif
 
 #include "ProxyTranscoder.h"
+#include "project/SourceKey.h"
 
 #include <algorithm>
 #include <atomic>
@@ -477,7 +478,76 @@ int ProxyTranscoder::probeSourceBitDepth(const std::string& sourcePath)
     return bits;
 }
 
-// ── path helpers (unchanged) ──────────────────────────────────────────────────
+// ── path helpers ──────────────────────────────────────────────────────────────
+
+std::vector<std::string> ProxyTranscoder::listFileNames(const std::string& dir)
+{
+    std::vector<std::string> names;
+    std::error_code ec;
+    for (fs::directory_iterator it(utf8ToPath(dir), ec), end; !ec && it != end; it.increment(ec)) {
+        const std::u8string n = it->path().filename().u8string();
+        names.emplace_back(n.begin(), n.end());
+    }
+    return names;
+}
+
+// "<stem>.<key>" for a source that can be read (project/SourceKey.h). An
+// offline source has no key, so it keeps whatever name its files already have,
+// a keyed one, else the pre-key "<stem>": those files are the only copy of its
+// frames and must still be found.
+static std::string ownerStem(const std::string& sourcePath, const std::string& outputDir,
+                             const std::string& suffix)
+{
+    const std::string stem = fs::path(sourcePath).stem().string();
+    const std::string key = xleth::project::sourceProxyKey(sourcePath);
+    if (!key.empty()) return stem + "." + key;
+    for (const std::string& name : ProxyTranscoder::listFileNames(outputDir)) {
+        if (name.size() == stem.size() + 7 + suffix.size()
+            && name.compare(0, stem.size(), stem) == 0 && name[stem.size()] == '.'
+            && xleth::project::isSourceProxyKey(name, stem.size() + 1)
+            && name.compare(stem.size() + 7, std::string::npos, suffix) == 0)
+            return name.substr(0, stem.size() + 7);
+    }
+    return stem;
+}
+
+// The part after "<stem>" of a pre-key name: ".xlposter.jpg", ".t<N>.xlposter.jpg"
+// or ".preview.<H>p[10][.h264].mov".
+static bool isPreKeyRest(const std::string& r)
+{
+    auto digitsThen = [&](std::size_t i, const char* tail) {
+        std::size_t j = i;
+        while (j < r.size() && r[j] >= '0' && r[j] <= '9') ++j;
+        return j > i && r.compare(j, std::string::npos, tail) == 0;
+    };
+    if (r == ".xlposter.jpg") return true;
+    if (r.rfind(".t", 0) == 0) return digitsThen(2, ".xlposter.jpg");
+    if (r.rfind(".preview.", 0) == 0)
+        return digitsThen(9, "p.mov") || digitsThen(9, "p10.mov") || digitsThen(9, "p.h264.mov");
+    return false;
+}
+
+int ProxyTranscoder::adoptLegacyNames(const std::string& sourcePath, const std::string& outputDir,
+                                      const std::vector<std::string>& names)
+{
+    const std::string key = xleth::project::sourceProxyKey(sourcePath);
+    if (key.empty()) return 0;
+    const std::string stem = fs::path(sourcePath).stem().string();
+    int renamed = 0;
+    for (const std::string& name : names) {
+        // shortcut: a source literally named "<stem>.t5" also matches "<stem>"'s
+        // thumbnail pattern; add the project's other stems here if that ever bites.
+        if (name.size() <= stem.size() || name.compare(0, stem.size(), stem) != 0) continue;
+        const std::string rest = name.substr(stem.size());
+        if (!isPreKeyRest(rest)) continue;
+        const fs::path to = utf8ToPath(outputDir + "/" + stem + "." + key + rest);
+        std::error_code ec;
+        if (fs::exists(to, ec)) continue;   // already rebuilt under the key: cleanup removes the old one
+        fs::rename(utf8ToPath(outputDir + "/" + name), to, ec);
+        if (!ec) ++renamed;
+    }
+    return renamed;
+}
 
 std::string ProxyTranscoder::getProxyPath(const std::string& sourcePath,
                                           const std::string& outputDir)
@@ -494,9 +564,7 @@ std::string ProxyTranscoder::getSourcePreviewProxyPath(const std::string& source
                                                        bool highBitDepth,
                                                        ProxyCodec codec)
 {
-    fs::path src(sourcePath);
     fs::path out(outputDir);
-    std::string stem = src.stem().string();
     // Height-keyed so a 720p and a 480p proxy never collide; the "10" suffix keeps
     // a 10-bit render proxy distinct from an 8-bit preview proxy of the same height.
     const std::string depthTag = highBitDepth ? "p10" : "p";
@@ -505,8 +573,9 @@ std::string ProxyTranscoder::getSourcePreviewProxyPath(const std::string& source
     // name and meaning; 10-bit proxies are always intra (no 10-bit H.264 here).
     const std::string codecTagStr =
         (codec == ProxyCodec::H264 && !highBitDepth) ? ".h264" : "";
-    return (out / (stem + ".preview." + std::to_string(proxyHeight) + depthTag
-                   + codecTagStr + ".mov")).string();
+    const std::string suffix = ".preview." + std::to_string(proxyHeight) + depthTag
+                             + codecTagStr + ".mov";
+    return (out / (ownerStem(sourcePath, outputDir, suffix) + suffix)).string();
 }
 
 bool ProxyTranscoder::sourcePreviewProxyExists(const std::string& sourcePath,
@@ -578,20 +647,17 @@ bool ProxyTranscoder::removeFileUtf8(const std::string& path)
 std::string ProxyTranscoder::getPosterPath(const std::string& sourcePath,
                                            const std::string& outputDir)
 {
-    fs::path src(sourcePath);
     fs::path out(outputDir);
-    std::string stem = src.stem().string();
-    return (out / (stem + ".xlposter.jpg")).string();
+    return (out / (ownerStem(sourcePath, outputDir, ".xlposter.jpg") + ".xlposter.jpg")).string();
 }
 
 std::string ProxyTranscoder::getThumbnailPath(const std::string& sourcePath,
                                               const std::string& outputDir,
                                               int bucket)
 {
-    fs::path src(sourcePath);
     fs::path out(outputDir);
-    std::string stem = src.stem().string();
-    return (out / (stem + ".t" + std::to_string(bucket) + ".xlposter.jpg")).string();
+    const std::string suffix = ".t" + std::to_string(bucket) + ".xlposter.jpg";
+    return (out / (ownerStem(sourcePath, outputDir, suffix) + suffix)).string();
 }
 
 bool ProxyTranscoder::posterExists(const std::string& sourcePath,

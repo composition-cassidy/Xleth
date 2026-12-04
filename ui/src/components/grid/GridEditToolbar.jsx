@@ -4,6 +4,7 @@ import { Button, IconButton, NumberBox, SectionHeader, Select, Toggle, THIN_SPAC
 import { timelineEvents } from '../../timelineEvents.js'
 import useGridEditStore from '../../stores/useGridEditStore.js'
 import VideoCanvasSettingsPopover from '../timeline/VideoCanvasSettingsPopover.jsx'
+import { showConfirm } from '../ConfirmDialog.jsx'
 import styles from './GridEditToolbar.module.css'
 import { iconComponent } from '../../ui-kit/icons'
 
@@ -26,23 +27,13 @@ const DEFAULT_LAYOUT = {
   canvasWidth: 1920, canvasHeight: 1080, canvasAspectRatio: '16:9',
 }
 
-// Placements whose span falls outside an N×M grid are preserved (recoverable),
-// never silently deleted, on a grid shrink.
-function slotsOutOfBounds(slots, columns, rows) {
+// Placements whose span falls outside an N×M grid are kept (never deleted) and
+// come back when the grid grows, so a shrink needs no confirmation: the rail
+// just says how many are out of view.
+export function slotsOutOfBounds(slots, columns, rows) {
   const maxX = columns * SUB_UNITS_PER_COLUMN
   const maxY = rows    * SUB_UNITS_PER_ROW
   return (slots ?? []).filter((s) => s.gridX + s.spanX > maxX || s.gridY + s.spanY > maxY)
-}
-
-export function confirmGridResize(slots, columns, rows) {
-  const orphans = slotsOutOfBounds(slots, columns, rows)
-  if (orphans.length === 0) return true
-  const n = orphans.length
-  return window.confirm(
-    `Resizing the grid to ${columns}×${rows} leaves ${n} placement${n === 1 ? '' : 's'} ` +
-    `outside the visible area.\n\nThey will be kept (not deleted) and reappear if you enlarge ` +
-    `the grid again or move them back into view.\n\nContinue?`
-  )
 }
 
 const notify = () => timelineEvents.dispatchEvent(new Event('timeline-grid-changed'))
@@ -110,7 +101,6 @@ export default function GridEditToolbar() {
 
   const resize = useCallback(async (cols, rows) => {
     if (cols === layout.columns && rows === layout.rows) return
-    if (!confirmGridResize(layout.slots, cols, rows)) return
     setLayout((l) => ({ ...l, columns: cols, rows }))
     await window.xleth?.timeline?.setGridLayout({ ...layout, columns: cols, rows })
     notify()
@@ -133,7 +123,7 @@ export default function GridEditToolbar() {
   }, [layout])
 
   const handleClearLayout = useCallback(async () => {
-    if (!window.confirm('Clear all grid slots and fullscreen layers?')) return
+    if (!await showConfirm({ title: 'Clear layout', text: 'Remove every grid slot and fullscreen layer from this snapshot?', confirmLabel: 'Clear' })) return
     await window.xleth?.timeline?.setGridLayout({ ...layout, slots: [], fullscreenLayers: [] })
     notify()
   }, [layout])
@@ -168,9 +158,9 @@ export default function GridEditToolbar() {
   const handleDuplicateSnapshot = () => runSnapshotMutation('duplicateSnapshot', (tl) => (
     tl?.duplicateSnapshot?.length >= 1 ? tl.duplicateSnapshot('Snapshot Copy') : tl?.duplicateSnapshot?.()
   ))
-  const handleDeleteSnapshot = () => {
+  const handleDeleteSnapshot = async () => {
     if (!activeSnapshot || snapshots.length <= 1) return
-    if (!window.confirm(`Delete snapshot "${activeSnapshot.name}"?`)) return
+    if (!await showConfirm({ title: 'Delete snapshot', text: `Delete snapshot "${activeSnapshot.name}"? Its layout is lost.` })) return
     runSnapshotMutation('deleteSnapshot', (tl) => tl?.deleteSnapshot?.(activeSnapshot.id))
   }
 
@@ -197,6 +187,7 @@ export default function GridEditToolbar() {
   const fsLayers = layout.fullscreenLayers ?? []
   const fsBehind = fsLayers.filter((l) => l.placement === 'behind').length
   const fsFront = fsLayers.filter((l) => l.placement === 'front').length
+  const outside = slotsOutOfBounds(layout.slots, layout.columns, layout.rows).length
   const canvasW = layout.canvasWidth ?? 1920
   const canvasH = layout.canvasHeight ?? 1080
   const previewFps = Number(layout.previewFps ?? 30)
@@ -240,6 +231,11 @@ export default function GridEditToolbar() {
               Snap
             </Toggle>
           </div>
+          {outside > 0 ? (
+            <p className={styles.note} role="status" data-hint="Kept, not deleted: they come back when the grid grows or you move them into view">
+              {`${outside} placement${outside === 1 ? ' is' : 's are'} outside the grid`}
+            </p>
+          ) : null}
         </div>
       </section>
 
