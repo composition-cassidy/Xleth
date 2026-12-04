@@ -14,6 +14,11 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+// kernel32: declared here so this file does not pull in <windows.h>.
+extern "C" __declspec(dllimport) unsigned int __stdcall SetErrorMode(unsigned int);
+#endif
+
 namespace {
 
 // ── CLAP main-thread tick (P6) ───────────────────────────────────────────────
@@ -823,6 +828,12 @@ Napi::Value Midi_GetReimportTargets(const Napi::CallbackInfo& info)
 
 Napi::Object Init(Napi::Env env, Napi::Object exports)
 {
+#ifdef _WIN32
+    // A plugin's copy protection raised a system error box while loading
+    // (Auto-Tune Pro: "TLS initialization failed") and the engine sat blocked
+    // behind it. 0x0001 = SEM_FAILCRITICALERRORS: such boxes return at once.
+    SetErrorMode(SetErrorMode(0) | 0x0001u);
+#endif
     startClapMainThreadTick(env);   // P6, see startClapMainThreadTick
 
     // ── Manifest-generated exports (AUDIT.md S1) ─────────────────────────────

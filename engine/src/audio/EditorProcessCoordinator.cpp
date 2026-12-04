@@ -1,3 +1,4 @@
+#include "audio/clap/ClapMainThread.h"
 #include "audio/EditorProcessCoordinator.h"
 #include "audio/GuardedPluginWrapper.h"
 
@@ -129,6 +130,7 @@ EditorProcessCoordinator::EditorProcessCoordinator(juce::AudioPluginInstance* wo
 EditorProcessCoordinator::~EditorProcessCoordinator()
 {
     CPLOG("dtor_entered");
+    stopApplying();
 
     // Hold applyMutex_ before touching workerPlugin_ / paramListener_ so we
     // cannot race with a PARM/STAT apply that is mid-flight on the poll thread.
@@ -408,6 +410,58 @@ void EditorProcessCoordinator::sendStreamStop()
     sendSerialised(mb);
 }
 
+void EditorProcessCoordinator::show()
+{
+    openStart_ = std::chrono::high_resolution_clock::now();
+    editorHidden_.store(false);
+    const juce::String msg = "SHOW";
+    std::fprintf(stderr, "[EditorCoord] [EditorHost IPC] Sending SHOW\n");
+    sendSerialised(juce::MemoryBlock(msg.toRawUTF8(), (size_t)msg.getNumBytesAsUTF8()));
+}
+
+void EditorProcessCoordinator::bringToFront()
+{
+    const juce::String msg = "FRNT";
+    sendSerialised(juce::MemoryBlock(msg.toRawUTF8(), (size_t)msg.getNumBytesAsUTF8()));
+}
+
+void EditorProcessCoordinator::stopApplying()
+{
+    std::lock_guard<std::mutex> lk(life_->m);
+    life_->alive = false;
+}
+
+void EditorProcessCoordinator::applyStateFromEditor(const juce::MemoryBlock& state)
+{
+    std::lock_guard<std::recursive_mutex> lock(applyMutex_);
+
+    if (!workerPlugin_ || !paramListener_)
+    {
+        std::fprintf(stderr,
+            "[EditorCoord] [ParamSync] no worker plugin — STAT ignored\n");
+        return;
+    }
+
+    std::fprintf(stderr,
+        "[EditorCoord] [ParamSync] STAT: applying %d bytes to worker plugin\n",
+        (int)state.getSize());
+
+    paramListener_->setBulkUpdate(true);
+    const auto publishCountBefore = workerWrapper_
+        ? workerWrapper_->getLatencyChangePublishCount()
+        : 0;
+    if (workerWrapper_)
+        workerWrapper_->setStateInformation(state.getData(), (int)state.getSize());
+    else
+        workerPlugin_->setStateInformation(state.getData(), (int)state.getSize());
+    paramListener_->setBulkUpdate(false);
+    if (onWorkerPluginMutated_)
+        onWorkerPluginMutated_(publishCountBefore);
+
+    std::fprintf(stderr,
+        "[EditorCoord] [ParamSync] STAT: applied\n");
+}
+
 // ─── handleMessageFromWorker ─────────────────────────────────────────────────
 
 void EditorProcessCoordinator::handleMessageFromWorker(const juce::MemoryBlock& mb)
@@ -442,6 +496,14 @@ void EditorProcessCoordinator::handleMessageFromWorker(const juce::MemoryBlock& 
         // pumps the JUCE message queue, so a callAsync here would never run.
         if (onReady_)
             onReady_(editorWidth_, editorHeight_);
+    }
+    else if (msg.startsWith("HIDN"))
+    {
+        std::fprintf(stderr, "[EditorCoord] editor hidden by user (plugin stays loaded)\n");
+        editorReady_.store(false);
+        editorHidden_.store(true);
+        if (onHidden_)
+            onHidden_();
     }
     else if (msg.startsWith("CLSD"))
     {
@@ -575,15 +637,6 @@ void EditorProcessCoordinator::handleMessageFromWorker(const juce::MemoryBlock& 
             "[EditorCoord] [ParamSync] STAT from editor stateLen=%d\n",
             stateB64.length());
 
-        std::lock_guard<std::recursive_mutex> lock(applyMutex_);
-
-        if (!workerPlugin_ || !paramListener_)
-        {
-            std::fprintf(stderr,
-                "[EditorCoord] [ParamSync] no worker plugin — STAT ignored\n");
-            return;
-        }
-
         juce::MemoryOutputStream memOut;
         if (!juce::Base64::convertFromBase64(memOut, stateB64))
         {
@@ -592,24 +645,16 @@ void EditorProcessCoordinator::handleMessageFromWorker(const juce::MemoryBlock& 
             return;
         }
         const juce::MemoryBlock& state = memOut.getMemoryBlock();
-        std::fprintf(stderr,
-            "[EditorCoord] [ParamSync] STAT: applying %d bytes to worker plugin\n",
-            (int)state.getSize());
-
-        paramListener_->setBulkUpdate(true);
-        const auto publishCountBefore = workerWrapper_
-            ? workerWrapper_->getLatencyChangePublishCount()
-            : 0;
-        if (workerWrapper_)
-            workerWrapper_->setStateInformation(state.getData(), (int)state.getSize());
-        else
-            workerPlugin_->setStateInformation(state.getData(), (int)state.getSize());
-        paramListener_->setBulkUpdate(false);
-        if (onWorkerPluginMutated_)
-            onWorkerPluginMutated_(publishCountBefore);
-
-        std::fprintf(stderr,
-            "[EditorCoord] [ParamSync] STAT: applied\n");
+        // Not here: JUCE's VST3 setStateInformation takes a MessageManagerLock, and
+        // on this poll thread that waits for a message loop the engine never
+        // runs. The thread hung for good, so the close of that editor was never
+        // seen and it could not be opened again (Blackhole, Goyo, Auto-Tune Pro
+        // and Youlean all send STAT right after opening).
+        xleth::clap::postToMainThread([this, life = life_, block = juce::MemoryBlock(state)]
+        {
+            std::lock_guard<std::mutex> lk(life->m);
+            if (life->alive) applyStateFromEditor(block);
+        });
     }
     else
     {

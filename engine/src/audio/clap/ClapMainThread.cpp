@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <mutex>
 #include <vector>
 
 namespace xleth::clap {
@@ -18,6 +19,9 @@ bool g_iterating    = false;
 bool g_needsCompact = false;
 
 std::atomic<bool>    g_externalPump{false};
+
+std::mutex                         g_tasksMutex;
+std::vector<std::function<void()>> g_tasks;
 std::atomic<LogSink> g_logSink{nullptr};
 
 // Built-in driver for processes that run a JUCE message loop. Heap-allocated
@@ -93,12 +97,31 @@ bool isUsingExternalMainThreadPump()
     return g_externalPump.load(std::memory_order_acquire);
 }
 
+void postToMainThread(std::function<void()> task)
+{
+    if (!g_externalPump.load(std::memory_order_acquire))
+    {
+        juce::MessageManager::callAsync(std::move(task));   // this process runs a JUCE loop
+        return;
+    }
+    std::lock_guard<std::mutex> lock(g_tasksMutex);
+    g_tasks.push_back(std::move(task));
+}
+
 void pumpMainThread()
 {
     if (!onMessageThread())
     {
         jassertfalse;
         return;
+    }
+    {
+        std::vector<std::function<void()>> tasks;
+        {
+            std::lock_guard<std::mutex> lock(g_tasksMutex);
+            tasks.swap(g_tasks);
+        }
+        for (auto& t : tasks) t();
     }
     if (g_iterating)
         return;   // re-entrant pump (a client spun a nested loop) - skip

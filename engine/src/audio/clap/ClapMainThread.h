@@ -23,6 +23,8 @@
 //
 // Nothing here is ever called from the audio thread.
 
+#include <functional>
+
 namespace xleth::clap {
 
 class MainThreadClient
@@ -45,6 +47,11 @@ bool isUsingExternalMainThreadPump();
 // Main thread only. Services every registered client, then any module release
 // that was deferred because its last owner died off the main thread.
 void pumpMainThread();
+
+// Any thread. Runs `task` on the main thread at the next tick. For work that
+// JUCE only allows there and that would otherwise wait for a message loop the
+// engine worker never runs (VST3 setStateInformation takes a MessageManagerLock).
+void postToMainThread(std::function<void()> task);
 
 // Log sink for every [ClapHost] / [ClapPlugin:<name>] line (non-audio threads
 // only). Default: stderr. The scanner routes it to scanner-log.txt and the

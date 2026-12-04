@@ -46,6 +46,19 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 - **Plugin list empty after a restart.** The scanned list is read when the app
   starts. It used to load only when Settings > Plugins or the Devices panel was
   opened, so menus looked empty until then.
+- **Plugin editors that could not be reopened.** Some plugins (Eventide
+  Blackhole, Youlean Loudness Meter, Goyo, Auto-Tune Pro) send their state back
+  right after the editor opens, and applying it froze the engine's link to that
+  editor. Closing the window was never noticed, so later clicks did nothing and
+  knob moves stopped reaching the audio. The state is now applied on the
+  engine's main thread.
+- **Plugin editors reopen instantly.** Closing a plugin window hides it and
+  keeps the plugin loaded for 10 minutes, so reopening takes about 40 ms. Before,
+  every open loaded the plugin again from scratch (0.5 to 4 seconds).
+- **Open editor on an editor that is already open.** The click now brings its
+  window to the front. Before, it did nothing.
+- **Engine frozen behind a plugin's error box.** A system error box raised by a
+  plugin's copy protection while loading no longer blocks the engine.
 - **VST2 plugins that crashed the scanner.** LABS, Scaler 3, KSHMR Essentials,
   TH-U, Addictive Drums 2 and others wrote past a too-small buffer on XLETH's
   side and were listed as crashed. They scan and load now.

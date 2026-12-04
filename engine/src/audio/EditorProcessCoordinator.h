@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -44,7 +45,7 @@ static constexpr const char* kEditorHostUID = "XlethEditorHost";
 
 // INIT protocol version (P2). MUST match kEditorProtocolVersion in
 // EditorHostMain.cpp. Bump on any INIT payload change.
-static constexpr int kEditorProtocolVersion = 2;
+static constexpr int kEditorProtocolVersion = 3;   // 3: HIDN / SHOW (window is hidden, not destroyed)
 
 // ─── Close-path profiling ─────────────────────────────────────────────────────
 // g_closeProfile_t0 is set the instant CLSD/ERR_ arrives from the editor-host.
@@ -157,6 +158,14 @@ public:
 
     bool        isEditorReady()   const { return editorReady_.load();  }
     bool        isEditorClosed()  const { return editorClosed_.load(); }
+    // The user closed the window; the host keeps the plugin loaded (HIDN) so
+    // show() brings it back without a cold load.
+    bool        isEditorHidden()  const { return editorHidden_.load(); }
+    void        show();
+    void        bringToFront();   // already open: raise its window (FRNT)
+    // Main thread. After this no queued STAT apply touches the worker plugin
+    // (call before the plugin can go away; the destructor calls it too).
+    void        stopApplying();
     int         getEditorWidth()  const { return editorWidth_;         }
     int         getEditorHeight() const { return editorHeight_;        }
     std::string getErrorMessage() const { return errorMessage_;        }
@@ -166,6 +175,7 @@ public:
     // ── Callbacks (set before calling start()) ───────────────────────────────
     std::function<void(int w, int h)> onReady_;
     std::function<void()>             onClosed_;
+    std::function<void()>             onHidden_;
     std::function<void(std::uint64_t latencyPublishCountBefore)> onWorkerPluginMutated_;
 
 private:
@@ -187,6 +197,7 @@ private:
 
     std::atomic<bool> editorReady_  {false};
     std::atomic<bool> editorClosed_ {false};
+    std::atomic<bool> editorHidden_ {false};
     std::atomic<bool> protocolAcked_    {false};   // VERS received
     std::atomic<bool> protocolMismatch_ {false};
 
@@ -199,6 +210,12 @@ private:
     // fires listeners synchronously, and a listener (including ParamSyncListener itself)
     // may re-enter an apply path on the same thread.
     std::recursive_mutex applyMutex_;
+
+    // STAT is applied on the main thread (see the STAT handler). The queued task
+    // outlives nothing: it checks this flag under the lock first.
+    struct Life { std::mutex m; bool alive = true; };
+    std::shared_ptr<Life> life_ = std::make_shared<Life>();
+    void applyStateFromEditor(const juce::MemoryBlock& state);
 
     // ── Worker → editor PARM sender (P7) ─────────────────────────────────────
     // The worker plugin's listener fires on whatever thread changed the value

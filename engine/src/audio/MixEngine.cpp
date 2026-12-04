@@ -1672,9 +1672,19 @@ bool MixEngine::openPluginEditor(int trackId, int nodeId)
             {
                 if (!it->second->isEditorClosed())
                 {
+                    if (it->second->isEditorHidden())
+                    {
+                        // Its window was closed but the host kept the plugin
+                        // loaded: REDY follows at once and restarts the stream.
+                        std::fprintf(stderr, "[EditorFlow] VST editor shown again (warm): track=%d node=%d\n",
+                                     trackId, nodeId);
+                        it->second->show();
+                        return true;
+                    }
                     std::fprintf(stderr,
                         "[EditorFlow] VST editor already %s: track=%d node=%d\n",
                         it->second->isEditorReady() ? "open" : "opening", trackId, nodeId);
+                    if (it->second->isEditorReady()) it->second->bringToFront();
                     return true;
                 }
                 // Closed, teardown still pending. Destroy outside the lock: the
@@ -1754,6 +1764,16 @@ bool MixEngine::openPluginEditor(int trackId, int nodeId)
             self->sendStreamStart(shmName, streamSr, streamBs);
         };
 
+        // Window closed by the user, host still alive (hidden): only the audio
+        // stream stops. The coordinator stays so the next open is a SHOW.
+        coord->onHidden_ = [this, key, self, wrapper]()
+        {
+            std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
+            auto it = vstEditorCoordinators_.find(key);
+            if (it != vstEditorCoordinators_.end() && it->second.get() == self)
+                wrapper->disableAudioStream();
+        };
+
         coord->onClosed_ = [this, key, self, wrapper]()
         {
             CPLOG("on_closed_callback_start");
@@ -1767,7 +1787,7 @@ bool MixEngine::openPluginEditor(int trackId, int nodeId)
                     "[EditorFlow] VST editor closed (CLSD/ERR_): track=%d node=%d\n",
                     key.first, key.second);
                 wrapper->disableAudioStream();   // editor host is gone
-                if (!self->isEditorReady())
+                if (!self->isEditorReady() && !self->isEditorHidden())   // a hidden host that gave up is not a failed open
                 {
                     // Died before its window came up: tell the UI why.
                     const std::string err = self->getErrorMessage();
@@ -1862,6 +1882,8 @@ void MixEngine::closePluginEditor(int trackId, int nodeId)
         }
     }
 
+    if (dyingExplicit) dyingExplicit->stopApplying();   // the node may be removed next
+
     // Step 2: ask the editor-host to stop its pump + releaseResources, BEFORE
     // destroying the worker-side ring (the editor-host is still reading it).
     if (dyingExplicit) dyingExplicit->sendStreamStop();
@@ -1931,7 +1953,7 @@ bool MixEngine::isPluginEditorOpen(int trackId, int nodeId) const
     {
         std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
         auto it = vstEditorCoordinators_.find(std::make_pair(trackId, nodeId));
-        if (it != vstEditorCoordinators_.end() && !it->second->isEditorClosed())
+        if (it != vstEditorCoordinators_.end() && !it->second->isEditorClosed() && !it->second->isEditorHidden())
             return true;
     }
     return editorHost_->isEditorOpen(trackId, nodeId);
@@ -1946,6 +1968,7 @@ std::string MixEngine::getPluginEditorStatus(int trackId, int nodeId, std::strin
         if (it != vstEditorCoordinators_.end())
         {
             const bool ready = it->second->isEditorReady();
+            if (it->second->isEditorHidden()) return "closed";
             if (!it->second->isEditorClosed()) return ready ? "open" : "opening";
             // Closed before ready: onClosed_ is about to record why. Keep the
             // caller waiting one more poll rather than reporting a bare "closed".

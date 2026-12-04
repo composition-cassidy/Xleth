@@ -79,7 +79,7 @@ static constexpr const char* kEditorHostUID = "XlethEditorHost";
 
 // INIT protocol version — must match kEditorProtocolVersion in
 // EditorProcessCoordinator.h (P2).
-static constexpr int kEditorProtocolVersion = 2;
+static constexpr int kEditorProtocolVersion = 3;   // 3: HIDN / SHOW (window is hidden, not destroyed)
 
 // One parsed INIT v2 request.
 struct InitRequest
@@ -130,6 +130,8 @@ public:
     // Set by EditorHostApp after construction.
     std::function<void(const InitRequest& request)> onInitReceived;
     std::function<void()> onCloseReceived;
+    std::function<void()> onShowReceived;
+    std::function<void()> onFrontReceived;
     std::function<void()> onConnectionLost;
 
     // Param sync callbacks — set after plugin load.
@@ -164,6 +166,15 @@ public:
         const juce::MemoryBlock mb(msg.toRawUTF8(), (size_t)msg.getNumBytesAsUTF8());
         ELOG("[EditorHost IPC] Sending CLSD (%d bytes)", (int)mb.getSize());
         sendMessageToCoordinator(mb);
+    }
+
+    // The user closed the window: it is hidden and the plugin stays loaded, so
+    // the next open is a SHOW instead of a cold load.
+    void sendHidden()
+    {
+        const juce::String msg = "HIDN";
+        ELOG("[EditorHost IPC] Sending HIDN");
+        sendMessageToCoordinator(juce::MemoryBlock(msg.toRawUTF8(), (size_t)msg.getNumBytesAsUTF8()));
     }
 
     void sendError(const juce::String& errorMsg)
@@ -345,6 +356,22 @@ private:
                 {
                     cb(shmName, sr, bs);
                 });
+            }
+        }
+        else if (msg.startsWith("FRNT"))
+        {
+            if (onFrontReceived)
+            {
+                auto cb = onFrontReceived;
+                juce::MessageManager::callAsync([cb]{ cb(); });
+            }
+        }
+        else if (msg.startsWith("SHOW"))
+        {
+            if (onShowReceived)
+            {
+                auto cb = onShowReceived;
+                juce::MessageManager::callAsync([cb]{ cb(); });
             }
         }
         else if (msg.startsWith("STOP"))
@@ -787,11 +814,30 @@ public:
                     ELOG("[AudioStream] releaseResources called before close");
                 }
             }
-            // Step 2: Tell coordinator the editor is closing.
+            if (w == nullptr) { quit(); return; }   // manual argv mode: no one to reopen it
+            // Step 2: hide instead of quitting. Loading the plugin again is the
+            // whole cost of an open (0.7 s to 4 s measured), so keep it loaded.
+            window_->setVisible(false);
+            w->sendHidden();
+            // Step 3: a hidden editor nobody comes back to is given up.
+            idleQuit_.startTimer(kHiddenIdleQuitMs);
+        };
+
+        idleQuit_.fn = [this, w]
+        {
+            ELOG("hidden for %d ms - quitting", kHiddenIdleQuitMs);
             if (w) w->sendClosed();
-            // Step 3: Quit JUCE app; shutdown() has nothing left on the audio side.
             quit();
         };
+        if (w) w->onShowReceived = [this, w]
+        {
+            idleQuit_.stopTimer();
+            if (!window_) return;
+            raiseWindow();
+            w->sendReady(window_->getWidth(), window_->getHeight());
+        };
+        // A repeat click on an editor that is already open: show the user where it is.
+        if (w) w->onFrontReceived = [this] { raiseWindow(); };
 
         ELOG("showing window");
         window_->setVisible(true);
@@ -920,6 +966,25 @@ public:
         ELOG("[AudioStream] pump thread started");
     }
 
+    // Un-minimise and put the window on top. This process is not the foreground
+    // one, so SetForegroundWindow alone may be refused: the topmost toggle raises
+    // it regardless.
+    void raiseWindow()
+    {
+        if (!window_) return;
+        window_->setVisible(true);
+        if (window_->isMinimised()) window_->setMinimised(false);
+        window_->toFront(true);
+#ifdef _WIN32
+        if (auto* peer = window_->getPeer())
+            if (const HWND h = static_cast<HWND>(peer->getNativeHandle()))
+            {
+                ::SetWindowPos(h, HWND_TOPMOST,   0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                ::SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+#endif
+    }
+
     void stopAudioStream()
     {
         if (!audioPump_)
@@ -939,6 +1004,7 @@ public:
     void shutdown() override
     {
         ELOG("shutting down");
+        idleQuit_.stopTimer();
 
         // Stop audio pump before plugin teardown.
         if (audioPump_)
@@ -983,6 +1049,14 @@ private:
     std::unique_ptr<EditorWindow>              window_;
     std::unique_ptr<ParamSyncListener>         paramListener_;
     std::unique_ptr<AudioPumpThread>           audioPump_;
+
+    // Bounds what hidden editors cost: each one is a loaded plugin in its own process.
+    static constexpr int kHiddenIdleQuitMs = 10 * 60 * 1000;
+    struct IdleQuit final : juce::Timer
+    {
+        std::function<void()> fn;
+        void timerCallback() override { stopTimer(); if (fn) fn(); }
+    } idleQuit_;
 };
 
 START_JUCE_APPLICATION(EditorHostApp)
