@@ -21,6 +21,13 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+---
+
+## 1.3.2-beta
+
+Built 2026-12-04 (commit `4dbc14c`). Also covers the two 1.3.1-beta test builds
+made earlier the same day, which were never logged separately.
+
 ### Added
 
 - **VST2 and CLAP plugins.** XLETH now scans and hosts VST2 (`.dll`) and CLAP
