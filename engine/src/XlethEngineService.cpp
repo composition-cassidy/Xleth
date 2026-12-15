@@ -3895,6 +3895,8 @@ static JsonApi::Object slotToJs(JsonApi::Env env, const SampleSlot& s) {
     o.Set("prepAlgorithm",     JsonApi::Number::New(env, s.prepAlgorithm));
     o.Set("prepStretch",       JsonApi::Number::New(env, s.prepStretch));
     o.Set("prepShiftCents",    JsonApi::Number::New(env, s.prepShiftCents));
+    o.Set("pitchEngine",       JsonApi::Number::New(env, s.pitchEngine));
+    o.Set("longNoteMode",      JsonApi::Number::New(env, s.longNoteMode));
     o.Set("dcOffsetRemoved",  JsonApi::Boolean::New(env, s.dcOffsetRemoved));
     o.Set("normalized",       JsonApi::Boolean::New(env, s.normalized));
     o.Set("polarityReversed", JsonApi::Boolean::New(env, s.polarityReversed));
@@ -4003,6 +4005,13 @@ static void jsPatchSlot(const JsonApi::Object& o, SampleSlot& s, bool identity =
     if (o.Has("prepShiftCents") && o.Get("prepShiftCents").IsNumber())
         s.prepShiftCents = std::clamp(o.Get("prepShiftCents").As<JsonApi::Number>().FloatValue(),
                                       -2400.0f, 2400.0f);
+    // Pitch engine: 0 or a voice-engine StretchMethod; anything else is "off".
+    if (o.Has("pitchEngine") && o.Get("pitchEngine").IsNumber()) {
+        const int m = o.Get("pitchEngine").As<JsonApi::Number>().Int32Value();
+        s.pitchEngine = isVoiceShiftStretchMethod(m) ? m : 0;
+    }
+    if (o.Has("longNoteMode") && o.Get("longNoteMode").IsNumber())
+        s.longNoteMode = o.Get("longNoteMode").As<JsonApi::Number>().Int32Value() == 1 ? 1 : 0;
     if (o.Has("dcOffsetRemoved") && o.Get("dcOffsetRemoved").IsBoolean())
         s.dcOffsetRemoved = o.Get("dcOffsetRemoved").As<JsonApi::Boolean>().Value();
     if (o.Has("normalized") && o.Get("normalized").IsBoolean())

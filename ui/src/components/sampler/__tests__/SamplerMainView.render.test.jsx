@@ -63,13 +63,13 @@ describe('Sampler header', () => {
 })
 
 describe('Sample view layout', () => {
-  it('puts what is drawn on the waveform first: Trim and Loop, then Mode, Time stretch, Process', async () => {
+  it('puts what is drawn on the waveform first: Trim and Loop, then Mode, Pitch, Time stretch, Process', async () => {
     await h.mount()
     const order = [...h.container.querySelectorAll('[data-view="main"] [data-section]')].map((e) => e.getAttribute('data-section'))
-    expect(order).toEqual(['trim', 'loop', 'mode', 'prep', 'process'])
+    expect(order).toEqual(['trim', 'loop', 'mode', 'pitch-engine', 'prep', 'process'])
     const titles = [...h.container.querySelectorAll('[data-view="main"] [data-section] [role="heading"]')]
       .map((e) => e.firstChild.textContent.trim())
-    expect(titles).toEqual(['Trim', 'Loop', 'Mode', 'Time stretch', 'Process'])
+    expect(titles).toEqual(['Trim', 'Loop', 'Mode', 'Pitch', 'Time stretch', 'Process'])
   })
 
   it('names the loaded file over the waveform and offers Replace there', async () => {
@@ -216,6 +216,17 @@ describe('Sample view wiring (one commit per gesture, same payload as before)', 
     expect(h.lastCommit('loopMode').payload.loopMode).toBe(1)
     await h.choose('exitLoopOnRelease', 'exit')
     expect(h.lastCommit('exitLoopOnRelease').payload.exitLoopOnRelease).toBe(true)
+  })
+
+  it('pitch engine and long-note mode commit per slot; Long notes waits for an engine', async () => {
+    await h.mount()
+    expect(h.container.querySelector('[data-field="longNoteMode"]').disabled).toBe(true)
+    expect(await h.options('pitchEngine')).toEqual(['Resample', 'XLETH Mono', 'XLETH Speech', 'XLETH Mono+', 'XLETH Speech+'])
+    await h.choose('pitchEngine', 8)
+    expect(h.lastCommit('pitchEngine').payload).toMatchObject({ pitchEngine: 8, slotIndex: 0 })
+    expect(h.container.querySelector('[data-field="longNoteMode"]').disabled).toBe(false)
+    await h.choose('longNoteMode', 1)
+    expect(h.lastCommit('longNoteMode').payload.longNoteMode).toBe(1)
   })
 
   it('Auto runs the engine analysis on the selected slot and remembers its result', async () => {

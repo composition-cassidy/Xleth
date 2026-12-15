@@ -33,6 +33,20 @@ export const PREP_ALGOS = [
   { value: 9, label: 'XLETH Speech+' },
 ]
 
+// Live pitch engine per slot (engine Sampler::setSlotVoiceEngine). 0 is the
+// classic resampler; 6..9 are the XLETH voice engines, played per note.
+const PITCH_ENGINES = [
+  { value: 0, label: 'Resample', hint: 'Classic: higher notes play faster and shorter, formants move' },
+  { value: 6, label: 'XLETH Mono', hint: 'Keeps speed and formants. For one voice at a time' },
+  { value: 7, label: 'XLETH Speech', hint: 'Keeps speed; formants move with pitch. Copes with chords and noise' },
+  { value: 8, label: 'XLETH Mono+', hint: 'Mono, cleaner: grains morph cycle to cycle, breaths pass through' },
+  { value: 9, label: 'XLETH Speech+', hint: 'Speech, cleaner: smooth blends, attacks kept' },
+]
+const LONG_NOTE_OPTIONS = [
+  { value: 0, label: 'Loop', hint: 'Past the end of the sample, the slot loop (and its crossfade) plays as usual' },
+  { value: 1, label: 'Stretch', hint: 'A pattern note longer than the sample stretches the sample to fit it' },
+]
+
 // SampleLoopMode: 0 = Forward, 1 = Ping-pong, 2 = Reverse.
 const LOOP_MODES = [
   { value: 0, label: 'Forward', hint: 'Loop plays start to end, then jumps back' },
@@ -376,6 +390,27 @@ export default function SamplerMainView({
               onChange={(v) => actions.commitField('crossfadeEnabled', v === 'sustained')}
               hint={MODE_HINT}
               data-field="crossfadeEnabled"
+            />
+          </DeviceSection>
+          <DeviceSection title="Pitch" data-section="pitch-engine" className={styles.section}>
+            <FieldSelect
+              label="Engine"
+              width={128}
+              value={settings.pitchEngine ?? 0}
+              options={PITCH_ENGINES}
+              onChange={(v) => actions.commitField('pitchEngine', Number(v))}
+              hint="How this slot changes pitch per note. The XLETH engines keep the sample's speed, so portamento and slides glide without speeding it up (Mono and Mono+ also keep its formants)."
+              data-field="pitchEngine"
+            />
+            <FieldSelect
+              label="Long notes"
+              width={128}
+              value={settings.longNoteMode ?? 0}
+              options={LONG_NOTE_OPTIONS}
+              disabled={!settings.pitchEngine}
+              onChange={(v) => actions.commitField('longNoteMode', Number(v))}
+              hint="XLETH engines only. What a pattern note longer than the trimmed sample does: play the loop, or stretch the sample to the note's length."
+              data-field="longNoteMode"
             />
           </DeviceSection>
           <Prep

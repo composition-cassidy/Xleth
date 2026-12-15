@@ -6,6 +6,7 @@
 #include "MangleDsp.h"
 #include "SamplerModulation.h"
 #include "../model/TimelineTypes.h"
+#include "../dsp/VoiceShift.h"
 
 #include <algorithm>
 #include <array>
@@ -14,6 +15,14 @@
 #include <cstdio>
 #include <memory>
 #include <vector>
+
+// One slot buffer's XLETH voice-engine analysis, filled in by a worker thread.
+// `forBuffer` names the buffer it was requested for: the audio thread only uses
+// the result while that buffer is still the one it plays.
+struct SamplerVoiceTicket {
+    const juce::AudioBuffer<float>* forBuffer = nullptr;
+    std::atomic<std::shared_ptr<const xleth::dsp::VoiceAnalysis>> result{};
+};
 
 // ─── Sampler ─────────────────────────────────────────────────────────────────
 // Polyphonic pitched sample player with ADSR envelope and optional loop.
@@ -117,6 +126,20 @@ public:
     // caught by processVoice's existing bounds check and simply finishes.
     void setSlotPreparedBuffer(int slotIndex,
                                std::shared_ptr<const juce::AudioBuffer<float>> prepared);
+
+    // ── XLETH voice engines (pitch) ──────────────────────────────────────────
+    // method: 0 = resample (classic: pitch and speed move together), or a
+    // StretchMethod XlethMono..XlethSpeechPlus. With an engine the read head
+    // moves at the sample's own speed and the engine makes the pitch, so
+    // portamento, slides and pitch modulation glide without speeding the sample
+    // up (Mono / Mono+ also keep its formants). The slot's buffer is analysed on
+    // a worker thread first; until that lands the slot plays classic.
+    // longNoteMode (engine only): 0 = a note longer than the trimmed sample
+    // plays the slot's loop (crossfade) as before, 1 = the sample is stretched
+    // to the note's length (pattern notes only; live notes have no length).
+    void setSlotVoiceEngine(int slotIndex, int method, int longNoteMode);
+    // Test-only: block until the slot's analysis has landed. False on timeout.
+    bool debugWaitVoiceAnalysis(int slotIndex, int timeoutMs) const;
 
     bool slotHasAudio(int slotIndex) const;
     // True when this slot would sound on a new note (has audio, and passes the
@@ -237,7 +260,10 @@ public:
     double transposeOffsetSemis() const noexcept { return transposeSemis_; }
 
     // ── Audio-thread triggering ──────────────────────────────────────────────
-    void noteOn(int midiNote, float velocity, int sampleOffset = 0);
+    // noteLengthSamples: the note's length at the engine rate when the caller
+    // knows it (pattern notes), else < 0. Only the long-note stretch reads it.
+    void noteOn(int midiNote, float velocity, int sampleOffset = 0,
+                double noteLengthSamples = -1.0);
     void noteOff(int midiNote, int sampleOffset = 0, bool force = false);
 
     // FL Studio-style group slide: silently retunes the currently active held
@@ -370,6 +396,22 @@ private:
         int     loopMode          = static_cast<int>(SampleLoopMode::Forward);
         bool    exitLoopOnRelease = false;
 
+        // XLETH voice engine (see setSlotVoiceEngine) and the analysis of the
+        // buffer in `data`, published and retired exactly like `data`.
+        int voiceMethod  = 0;
+        int longNoteMode = 0;
+        using TicketPtr = std::shared_ptr<SamplerVoiceTicket>;
+        std::atomic<TicketPtr> voiceTicket{};
+        std::array<TicketPtr, kRetained> ticketRetired{};   // main thread only
+        int                              ticketRetiredNext = 0;
+        void publishTicket(TicketPtr next) {
+            auto prev = voiceTicket.exchange(std::move(next), std::memory_order_acq_rel);
+            if (prev) {
+                ticketRetired[static_cast<size_t>(ticketRetiredNext)] = std::move(prev);
+                ticketRetiredNext = (ticketRetiredNext + 1) % kRetained;
+            }
+        }
+
         // MANGLE chain. A slot holds an ORDERED CHAIN of up to kMaxInstances
         // MANGLE units, published to the audio thread by the SAME atomic-pointer
         // swap Slot::data uses above: the main thread builds an immutable
@@ -433,6 +475,11 @@ private:
             publishMangle(nullptr);
             for (auto& r : mangleRetired) r.reset();
             mangleRetiredNext = 0;
+            voiceMethod       = 0;
+            longNoteMode      = 0;
+            publishTicket(nullptr);
+            for (auto& r : ticketRetired) r.reset();
+            ticketRetiredNext = 0;
         }
     };
 
@@ -441,6 +488,8 @@ private:
     // Cached "any slot is solo'd" so the audio thread doesn't rescan per note.
     bool anySolo_   = false;
     void refreshSoloCache();
+    // (Re)request the voice-engine analysis for the slot's current buffer.
+    void refreshVoiceTicket(int slotIndex);
 
     float   delayMs_        = 0.0f;
     float   attackMs_       = 0.0f;
@@ -520,6 +569,11 @@ private:
             // plain config swap with no allocation. All reset at every true
             // (re)spawn in armStreams().
             std::array<xleth::mangle::State, xleth::mangle::kMaxInstances> mangle{};
+
+            // XLETH voice-engine state (slots with an engine only). engineX
+            // renders the loop crossfade's incoming side and takes over at the wrap.
+            xleth::dsp::VoiceShiftRT engine{};
+            xleth::dsp::VoiceShiftRT engineX{};
         };
         std::array<Stream, MAX_SAMPLE_SLOTS> streams{};
         int numStreams = 0;                // count of entries in use (active or finished)
@@ -565,6 +619,11 @@ private:
         double   envPosition      = 0.0;   // samples elapsed in current stage
         bool     noteHeld         = false;
 
+        // Long-note stretch: the note's length and how much of it has played,
+        // in engine samples. noteLenSamples < 0 = unknown (live note).
+        double noteLenSamples = -1.0;
+        double ageSamples     = 0.0;
+
         int onsetSample   = 0;  // sub-buffer onset: processVoice skips output for [0, onsetSample), reset to 0 after first block
         int releaseSample = -1; // sub-buffer sample at which to enter Release; -1 = none queued
 
@@ -605,6 +664,7 @@ private:
     uint64_t nextSpawnCounter_ = 1;   // 0 reserved as "never spawned" sentinel
     int64_t  currentAbsSample_ = 0;   // buffer-start absolute sample; 0 = preview/pre-transport
     double   transposeSemis_   = 0.0; // Clip-mode transpose for NEW voices (audio thread)
+    double   spawnNoteLen_     = -1.0; // length of the note noteOn is handling (audio thread)
 
     // ── Modulation: published graph + global (FREE / MONO) half ──────────────
     // The graph is swapped in whole. shared_ptr publication mirrors Slot::data:

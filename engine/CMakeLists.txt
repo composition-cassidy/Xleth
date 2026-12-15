@@ -1750,6 +1750,8 @@ target_link_options(xleth_rs_quality_bench PRIVATE /STACK:33554432)
 add_executable(test_sampler
     test/test_sampler.cpp
 )
+# A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
+target_link_options(test_sampler PRIVATE /STACK:8388608)
 
 target_link_libraries(test_sampler PRIVATE
     XlethEngineCore
@@ -1790,6 +1792,8 @@ target_include_directories(test_sampler_preview_route PRIVATE src)
 add_executable(test_sampler_legacy_migration
     test/test_sampler_legacy_migration.cpp
 )
+# A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
+target_link_options(test_sampler_legacy_migration PRIVATE /STACK:8388608)
 
 target_link_libraries(test_sampler_legacy_migration PRIVATE
     XlethEngineCore
@@ -1859,6 +1863,8 @@ add_test(NAME test_sample_bank_batch COMMAND test_sample_bank_batch)
 add_executable(test_sampler_modulation
     test/test_sampler_modulation.cpp
 )
+# A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
+target_link_options(test_sampler_modulation PRIVATE /STACK:8388608)
 
 target_link_libraries(test_sampler_modulation PRIVATE
     XlethEngineCore
@@ -1889,6 +1895,8 @@ target_compile_definitions(test_sampler_modulation PRIVATE
 add_executable(test_mangle
     test/test_mangle.cpp
 )
+# A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
+target_link_options(test_mangle PRIVATE /STACK:8388608)
 
 target_link_libraries(test_mangle PRIVATE
     XlethEngineCore
@@ -1919,6 +1927,8 @@ target_compile_definitions(test_mangle PRIVATE
 add_executable(test_slot_prep
     test/test_slot_prep.cpp
 )
+# A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
+target_link_options(test_slot_prep PRIVATE /STACK:8388608)
 
 target_link_libraries(test_slot_prep PRIVATE
     XlethEngineCore

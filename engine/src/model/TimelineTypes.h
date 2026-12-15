@@ -274,6 +274,16 @@ struct SampleSlot {
     float prepStretch    = 1.0f;         // output length multiplier (1.0 = 100%)
     float prepShiftCents = 0.0f;         // pitch shift, cents
 
+    // ── Pitch engine (live, per note) ────────────────────────────────────────
+    // 0 = resample (pitch and speed move together, the classic sampler), or a
+    // StretchMethod XlethMono..XlethSpeechPlus (6..9): the sample keeps its own
+    // speed and the engine makes the pitch, so glides keep the formants
+    // (Mono / Mono+). See Sampler::setSlotVoiceEngine.
+    // longNoteMode, engine only: a pattern note longer than the trimmed sample
+    // 0 = plays the loop (crossfade) as usual, 1 = stretches the sample to fit.
+    int   pitchEngine    = 0;
+    int   longNoteMode   = 0;
+
     // ── Precomputed (destructive) effects ────────────────────────────────────
     // Applied once to this slot's buffer copy at sampler-load time, BEFORE the
     // PREP bake — so they are part of the bake's input and therefore part of

@@ -7,15 +7,18 @@
 //   [3] Project setting: Timeline accepts 6..9 as the global method, rejects 10
 //   [4] Pitch Shifter device: clip_method choices 5..8 map to StretchMethod 6..9, old indices unchanged
 //   [5] Timeline clip: a clip set to each engine renders through MixEngine at the right pitch
+//   [6] Sampler pitch engine (realtime): pitch, length kept, formants kept, glide, long-note stretch, loop crossfade
 
 #include "clip_fx_test_scenarios.h"
 #include "audio/ClipRenderCache.h"
+#include "audio/Sampler.h"
 #include "audio/SlotBakeCache.h"
 #include "audio/XlethPitchShifterEffect.h"
 #include "dsp/VoiceShift.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_core/juce_core.h>
+#include <juce_dsp/juce_dsp.h>
 #include <juce_events/juce_events.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -265,6 +268,104 @@ static void testTimelineClip()
     }
 }
 
+// ─── [6] Sampler pitch engine (realtime) ─────────────────────────────────────
+static juce::AudioBuffer<float> playNote(Sampler& s, int note, double seconds, double noteLen = -1.0)
+{
+    const int n = static_cast<int>(seconds * kSR);
+    juce::AudioBuffer<float> out(2, n);
+    out.clear();
+    s.noteOn(note, 1.0f, 0, noteLen);
+    for (int pos = 0; pos < n; pos += 512) {
+        const int k = std::min(512, n - pos);
+        juce::AudioBuffer<float> slice(out.getArrayOfWritePointers(), 2, pos, k);
+        s.processBlock(slice, k, kSR);
+    }
+    return out;
+}
+
+static double centroid(const juce::AudioBuffer<float>& b, int a)
+{
+    constexpr int order = 13, N = 1 << order;
+    juce::dsp::FFT fft(order);
+    std::vector<float> x(2 * N, 0.f);
+    for (int i = 0; i < N && a + i < b.getNumSamples(); ++i)
+        x[static_cast<size_t>(i)] = b.getSample(0, a + i) * (0.5f - 0.5f * std::cos(2.0f * juce::MathConstants<float>::pi * i / N));
+    fft.performFrequencyOnlyForwardTransform(x.data());
+    double num = 0, den = 0;
+    for (int k = 1; k < N / 2; ++k) { num += k * kSR / N * x[static_cast<size_t>(k)]; den += x[static_cast<size_t>(k)]; }
+    return den > 0 ? num / den : 0;
+}
+
+static void prepSampler(Sampler& s, const juce::AudioBuffer<float>& src, int method, int longNote = 0)
+{
+    s.loadSample(src, kSR, 60);
+    s.setADSR(0, 0, 1.0f, 5);
+    s.setCrossfadeMode(true);
+    s.setSlotVoiceEngine(0, method, longNote);
+    if (method) CHECK(s.debugWaitVoiceAnalysis(0, 20000), "analysis never landed for method " << method);
+}
+
+static void testSamplerEngine()
+{
+    std::cout << "\n[6] Sampler pitch engine (realtime)\n";
+    const auto src = makeVoice(1, kSR, 1.0, kF0);
+    const int seg = static_cast<int>(0.2 * kSR);
+    const double c0 = centroid(src, seg);
+    Sampler classic; prepSampler(classic, src, 0);
+    const auto cl = playNote(classic, 67, 1.0);
+    const double cClassic = centroid(cl, seg);
+    for (int m = 6; m <= 9; ++m) {
+        const char* name = kNames[m - 6];
+        Sampler s; prepSampler(s, src, m);
+        const auto up = playNote(s, 67, 1.0);   // +7 st
+        const double c = centsOff(fundamental(up, seg, seg, kSR), kF0 * std::pow(2.0, 7.0 / 12));
+        // The head moves at the sample's own speed: a 1 s sample still sounds at 0.8 s (classic +7 ends at 0.67 s).
+        const double late = rms(up, static_cast<int>(0.8 * kSR), static_cast<int>(0.1 * kSR));
+        const double cent = centroid(up, seg);
+        std::printf("    %s: %.1f cents, rms@0.8s %.3f, centroid %.0f Hz (source %.0f, classic %.0f)\n", name, c, late, cent, c0, cClassic);
+        CHECK(allFinite(up), name << ": non-finite output");
+        CHECK(std::abs(c) < 25, name << ": pitch off by " << c << " cents");
+        CHECK(late > 0.02, name << ": sample sped up (silent at 0.8 s)");
+        if (m == 6 || m == 8)   // Mono / Mono+ keep the formants: the spectrum stays near the source
+            CHECK(std::abs(std::log(cent / c0)) < 0.5 * std::abs(std::log(cClassic / c0)), name << ": formants moved");
+
+        // Mono legato glide up an octave: finite, and lands on the target.
+        Sampler g; prepSampler(g, src, m);
+        g.setMonoMode(true); g.setLegato(true); g.setPortamento(true, 150.0f);
+        const int n = static_cast<int>(0.9 * kSR);
+        juce::AudioBuffer<float> out(2, n); out.clear();
+        g.noteOn(60, 1.0f);
+        for (int pos = 0; pos < n; pos += 512) {
+            if (pos == 512 * 20) g.noteOn(72, 1.0f);
+            juce::AudioBuffer<float> slice(out.getArrayOfWritePointers(), 2, pos, std::min(512, n - pos));
+            g.processBlock(slice, slice.getNumSamples(), kSR);
+        }
+        const double cg = centsOff(fundamental(out, static_cast<int>(0.6 * kSR), static_cast<int>(0.2 * kSR), kSR), kF0 * 2.0);
+        CHECK(allFinite(out) && std::abs(cg) < 30, name << ": glide landed " << cg << " cents off");
+    }
+
+    // Long-note stretch: a 0.3 s sample under a 0.9 s pattern note.
+    const auto shortSrc = makeVoice(1, kSR, 0.3, kF0);
+    for (int mode = 0; mode <= 1; ++mode) {
+        Sampler s; prepSampler(s, shortSrc, 8, mode);
+        const auto out = playNote(s, 60, 1.0, 0.9 * kSR);
+        const double r = rms(out, static_cast<int>(0.75 * kSR), static_cast<int>(0.1 * kSR));
+        std::printf("    long note, %s: rms@0.75s %.3f\n", mode ? "stretch" : "loop (none set)", r);
+        CHECK(allFinite(out), "long note: non-finite");
+        CHECK(mode ? r > 0.02 : r < 1e-4, (mode ? "stretch mode left a gap" : "loop mode without a loop should end"));
+    }
+
+    // Loop crossfade in engine mode: 0.3 s sample, loop with a crossfade, held 1 s.
+    {
+        Sampler s; prepSampler(s, shortSrc, 6);
+        s.setSlotLoop(0, true, 2000, shortSrc.getNumSamples() - 1000, 3000);
+        const auto out = playNote(s, 64, 1.0);
+        const double r = rms(out, static_cast<int>(0.8 * kSR), static_cast<int>(0.1 * kSR));
+        std::printf("    engine loop crossfade: rms@0.8s %.3f\n", r);
+        CHECK(allFinite(out) && r > 0.02, "engine loop stopped sounding");
+    }
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -273,6 +374,7 @@ int main()
     testProjectSetting();
     testPitchShifterMapping();
     testTimelineClip();
+    testSamplerEngine();
     std::cout << "\n" << g_passed << " passed, " << g_failed << " failed\n";
     if (g_failed == 0) std::cout << "ALL TESTS PASSED\n";
     return g_failed == 0 ? 0 : 1;

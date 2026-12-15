@@ -52,6 +52,8 @@ void to_json(nlohmann::json& j, const SampleSlot& s) {
         {"prepAlgorithm",    s.prepAlgorithm},
         {"prepStretch",      s.prepStretch},
         {"prepShiftCents",   s.prepShiftCents},
+        {"pitchEngine",      s.pitchEngine},
+        {"longNoteMode",     s.longNoteMode},
         {"dcOffsetRemoved",  s.dcOffsetRemoved},
         {"normalized",       s.normalized},
         {"polarityReversed", s.polarityReversed},
@@ -129,6 +131,9 @@ void from_json(const nlohmann::json& j, SampleSlot& s) {
     s.prepAlgorithm     = j.value("prepAlgorithm",     s.prepAlgorithm);
     s.prepStretch       = j.value("prepStretch",       s.prepStretch);
     s.prepShiftCents    = j.value("prepShiftCents",    s.prepShiftCents);
+    s.pitchEngine       = j.value("pitchEngine",       s.pitchEngine);
+    if (!isVoiceShiftStretchMethod(s.pitchEngine)) s.pitchEngine = 0;
+    s.longNoteMode      = j.value("longNoteMode",      s.longNoteMode) == 1 ? 1 : 0;
     s.dcOffsetRemoved  = j.value("dcOffsetRemoved",  s.dcOffsetRemoved);
     s.normalized       = j.value("normalized",       s.normalized);
     s.polarityReversed = j.value("polarityReversed", s.polarityReversed);

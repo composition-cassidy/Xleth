@@ -33,7 +33,7 @@ const SLOT_SCALE_FREE = [
   'volume', 'pan',
   'declickMs', 'fadeInMs', 'fadeOutMs',
   'loopEnabled', 'loopMode', 'exitLoopOnRelease',
-  'prepAlgorithm', 'prepStretch', 'prepShiftCents',
+  'prepAlgorithm', 'prepStretch', 'prepShiftCents', 'pitchEngine', 'longNoteMode',
   'dcOffsetRemoved', 'normalized', 'polarityReversed', 'reversed',
 ]
 

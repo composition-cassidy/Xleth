@@ -150,6 +150,11 @@ group('XLETH voice engines (6..9)');
   ok(slot0().prepAlgorithm === 9,  `prepAlgorithm 9 is kept (got ${slot0().prepAlgorithm})`);
   updateSampler(regionId, { slotIndex: 0, prepAlgorithm: 10 });  // past the last engine
   ok(slot0().prepAlgorithm === 9,  `prepAlgorithm 10 clamps to 9 (got ${slot0().prepAlgorithm})`);
+  // Live pitch engine: 0 or 6..9; anything else means off.
+  updateSampler(regionId, { slotIndex: 0, pitchEngine: 8, longNoteMode: 1 });
+  ok(slot0().pitchEngine === 8 && slot0().longNoteMode === 1, `pitchEngine/longNoteMode round-trip (got ${slot0().pitchEngine}/${slot0().longNoteMode})`);
+  updateSampler(regionId, { slotIndex: 0, pitchEngine: 3 });
+  ok(slot0().pitchEngine === 0, `pitchEngine 3 (not an XLETH engine) is off (got ${slot0().pitchEngine})`);
 }
 
 // ── 4. Persistence ──────────────────────────────────────────────────────────
@@ -165,6 +170,8 @@ group('save / load persistence');
     prepAlgorithm: 3,            // WSOLA
     prepStretch: 0.75,
     prepShiftCents: 1200,
+    pitchEngine: 9,
+    longNoteMode: 1,
   });
   ok(saveProject() === true, 'project_save succeeds');
   ok(loadProject(projDir) === true, 'project_load succeeds');
@@ -177,6 +184,8 @@ group('save / load persistence');
      `prepStretch survives save/load (got ${s.prepStretch})`);
   ok(Math.abs(s.prepShiftCents - 1200) < 1e-3,
      `prepShiftCents survives save/load (got ${s.prepShiftCents})`);
+  ok(s.pitchEngine === 9 && s.longNoteMode === 1,
+     `pitchEngine/longNoteMode survive save/load (got ${s.pitchEngine}/${s.longNoteMode})`);
 }
 
 // ── 5. getRegionAudioInfo exposes the prepared flag ─────────────────────────

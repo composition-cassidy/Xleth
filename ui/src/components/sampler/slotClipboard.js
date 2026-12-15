@@ -19,7 +19,7 @@ const SCALE_FREE_FIELDS = [
   'volume', 'pan',
   'declickMs', 'fadeInMs', 'fadeOutMs',
   'loopEnabled', 'loopMode', 'exitLoopOnRelease',
-  'prepAlgorithm', 'prepStretch', 'prepShiftCents',
+  'prepAlgorithm', 'prepStretch', 'prepShiftCents', 'pitchEngine', 'longNoteMode',
   'dcOffsetRemoved', 'normalized', 'polarityReversed', 'reversed',
 ]
 

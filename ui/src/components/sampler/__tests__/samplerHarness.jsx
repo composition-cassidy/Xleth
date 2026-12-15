@@ -29,7 +29,7 @@ export function makeSlot(overrides = {}) {
     loopEnabled: false, loopStart: 0, loopEnd: 0, crossfadeSamples: 0,
     loopMode: 0, exitLoopOnRelease: false,
     mangleChain: [],
-    prepAlgorithm: 2, prepStretch: 1, prepShiftCents: 0,
+    prepAlgorithm: 2, prepStretch: 1, prepShiftCents: 0, pitchEngine: 0, longNoteMode: 0,
     dcOffsetRemoved: false, normalized: false, polarityReversed: false, reversed: false,
     ...overrides,
   }

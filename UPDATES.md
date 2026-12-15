@@ -23,6 +23,15 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Added
 
+- **Sampler pitch engines: formant-kept glides on pattern tracks.** Each sampler
+  slot has a new Pitch > Engine choice: Resample (the classic sampler) or XLETH
+  Mono / Speech / Mono+ / Speech+, run live per note. With an engine the sample
+  keeps its own speed and the engine makes the pitch, so portamento, slides,
+  legato and pitch modulation glide without the sample speeding up, and Mono /
+  Mono+ keep its formants. A Long notes setting picks what a pattern note
+  longer than the trimmed sample does: play the loop and its crossfade, or
+  stretch the sample to the note's length.
+
 - **Four XLETH voice engines for stretching and pitch-shifting.** XLETH Mono and
   XLETH Speech are classic time-domain voice shifters with their rough, twangy
   character kept on purpose. XLETH Mono+ and XLETH Speech+ are the cleaned-up

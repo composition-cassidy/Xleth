@@ -2,9 +2,17 @@
 #include "dsp/DeclickEnvelope.h"
 #include "../util/BezierEase.h"
 
+#include "SlotBakeCache.h"   // hashPCM: the voice analysis is keyed on content
+
+#include <juce_core/juce_core.h>
+
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
 
 // The modulation config declares its own slot ceiling so the model layer does
 // not have to include TimelineTypes.h. They must never drift apart.
@@ -12,6 +20,44 @@ static_assert(xleth::sampmod::kMaxModSlots == MAX_SAMPLE_SLOTS,
               "kMaxModSlots must mirror MAX_SAMPLE_SLOTS");
 static_assert(xleth::sampmod::kMaxMangleInstances == xleth::mangle::kMaxInstances,
               "kMaxMangleInstances must mirror xleth::mangle::kMaxInstances");
+
+// ─── XLETH voice-engine analysis service ─────────────────────────────────────
+// Analyses run on one worker thread, keyed on the buffer's content, the rate and
+// the engine — a sampler rebuild (any settings edit) hands back the same buffer
+// content and so gets the finished analysis instantly. Requests for a key that
+// is still running join it instead of queueing a second job.
+namespace {
+struct VoiceAnalysisService {
+    using AnalysisPtr = std::shared_ptr<const xleth::dsp::VoiceAnalysis>;
+    std::mutex mu;
+    std::unordered_map<uint64_t, AnalysisPtr> done;
+    std::unordered_map<uint64_t, std::vector<std::weak_ptr<SamplerVoiceTicket>>> waiting;
+    juce::ThreadPool pool { 1 };
+
+    void request(const std::shared_ptr<SamplerVoiceTicket>& ticket,
+                 std::shared_ptr<const juce::AudioBuffer<float>> buf, double sr, int engine)
+    {
+        const uint64_t key = xleth::audio::SlotBakeCache::hashPCM(*buf)
+                           ^ (static_cast<uint64_t>(std::llround(sr)) * 0x9E3779B97F4A7C15ull)
+                           ^ (static_cast<uint64_t>(engine + 1) << 56);
+        std::lock_guard<std::mutex> lk(mu);
+        if (auto it = done.find(key); it != done.end()) { ticket->result.store(it->second); return; }
+        auto& w = waiting[key];
+        w.push_back(ticket);
+        if (w.size() > 1) return;   // already running
+        pool.addJob([this, key, buf = std::move(buf), sr, engine] {
+            auto a = xleth::dsp::analyseVoice(*buf, sr, static_cast<xleth::dsp::VoiceShiftEngine>(engine));
+            std::lock_guard<std::mutex> lk2(mu);
+            if (done.size() >= 64) done.erase(done.begin());   // shortcut: arbitrary eviction, fine for a 64-entry memo
+            done[key] = a;
+            for (auto& wt : waiting[key]) if (auto t = wt.lock()) t->result.store(a);
+            waiting.erase(key);
+        });
+    }
+};
+// Deliberately leaked: a job may still be running when statics are destroyed at exit.
+VoiceAnalysisService& voiceAnalysisService() { static auto* s = new VoiceAnalysisService; return *s; }
+} // namespace
 
 // ─── Slot configuration (main thread) ────────────────────────────────────────
 
@@ -43,6 +89,7 @@ void Sampler::loadSlotSample(int slotIndex,
     s.sourceSampleRate = (sourceSampleRate > 0.0) ? sourceSampleRate : 48000.0;
     s.rootNote         = rootNote;
     if (slotIndex >= slotCount_) slotCount_ = slotIndex + 1;
+    refreshVoiceTicket(slotIndex);
 }
 
 void Sampler::setSlotPreparedBuffer(int slotIndex,
@@ -52,6 +99,42 @@ void Sampler::setSlotPreparedBuffer(int slotIndex,
     auto& s = slots_[static_cast<size_t>(slotIndex)];
     // nullptr = PREP cleared / bypassed → fall back to the raw sample.
     s.publish(prepared ? prepared : s.raw);
+    refreshVoiceTicket(slotIndex);
+}
+
+void Sampler::setSlotVoiceEngine(int slotIndex, int method, int longNoteMode)
+{
+    if (slotIndex < 0 || slotIndex >= MAX_SAMPLE_SLOTS) return;
+    auto& s = slots_[static_cast<size_t>(slotIndex)];
+    const int m = isVoiceShiftStretchMethod(method) ? method : 0;
+    s.longNoteMode = (longNoteMode == 1) ? 1 : 0;
+    if (m == s.voiceMethod) return;
+    s.voiceMethod = m;
+    refreshVoiceTicket(slotIndex);
+}
+
+void Sampler::refreshVoiceTicket(int slotIndex)
+{
+    auto& s = slots_[static_cast<size_t>(slotIndex)];
+    auto buf = s.data.load(std::memory_order_acquire);
+    if (s.voiceMethod == 0 || !buf || buf->getNumSamples() <= 0) { s.publishTicket(nullptr); return; }
+    auto t = std::make_shared<SamplerVoiceTicket>();
+    t->forBuffer = buf.get();
+    voiceAnalysisService().request(t, std::move(buf), s.sourceSampleRate,
+        s.voiceMethod - static_cast<int>(StretchMethod::XlethMono));
+    s.publishTicket(std::move(t));
+}
+
+bool Sampler::debugWaitVoiceAnalysis(int slotIndex, int timeoutMs) const
+{
+    if (slotIndex < 0 || slotIndex >= MAX_SAMPLE_SLOTS) return false;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    for (;;) {
+        auto t = slots_[static_cast<size_t>(slotIndex)].voiceTicket.load();
+        if (t && t->result.load()) return true;
+        if (std::chrono::steady_clock::now() > until) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
 }
 
 void Sampler::setSlotTuning(int slotIndex, int octave, int semitone,
@@ -805,6 +888,8 @@ void Sampler::armStreams(Voice& v)
         st.dir          = 1;
         st.exiting      = false;
         st.loopLeft     = false;
+        st.engine.reset();
+        st.engineX.reset();
         // Filter integrators, DC blockers and the note-cycle anchor all start
         // from zero for every chain instance, so a recycled stream cannot leak
         // the previous note's MANGLE state into this one as a transient.
@@ -903,9 +988,11 @@ Sampler::Voice* Sampler::findActiveMonoVoice()
 
 // ─── noteOn / noteOff (public — routing layer) ─────────────────────────────
 
-void Sampler::noteOn(int midiNote, float velocity, int sampleOffset)
+void Sampler::noteOn(int midiNote, float velocity, int sampleOffset,
+                     double noteLengthSamples)
 {
     if (!hasSample()) return;
+    spawnNoteLen_ = noteLengthSamples;
 
     // ── MONO modulation sources ──────────────────────────────────────────────
     // A MONO source is ONE shared instance, so it retriggers on the note that
@@ -958,6 +1045,10 @@ void Sampler::noteOn(int midiNote, float velocity, int sampleOffset)
             active->midiNote = midiNote;
             active->velocity = vel;
             active->noteHeld = true;
+            // A legato note carries the voice on: the long-note stretch now
+            // aims at the END of this note.
+            active->noteLenSamples = (spawnNoteLen_ >= 0.0)
+                                   ? active->ageSamples + spawnNoteLen_ : -1.0;
             // No-op glide when portamento is off, which lands the pitch
             // immediately — exactly what a non-gliding legato retune is.
             beginPortamento(*active, midiNote);
@@ -974,6 +1065,8 @@ void Sampler::noteOn(int midiNote, float velocity, int sampleOffset)
                 active->envStage     = Voice::EnvStage::Delay;
                 active->envLevel     = 0.0f;
                 active->envPosition  = 0.0;
+                active->ageSamples     = 0.0;
+                active->noteLenSamples = spawnNoteLen_;
             }
         } else if (active) {
             // Hard retrigger: restart the voice at new pitch
@@ -981,6 +1074,8 @@ void Sampler::noteOn(int midiNote, float velocity, int sampleOffset)
             active->velocity     = vel;
             // Re-arm every layer from its own trim start.
             armStreams(*active);
+            active->ageSamples     = 0.0;
+            active->noteLenSamples = spawnNoteLen_;
             // Portamento survives a re-attack: the pitch starts where the last
             // note left off and glides, while the envelope and every stream
             // restart from the top. Only the PITCH is continuous — that is
@@ -1133,6 +1228,8 @@ void Sampler::fireNoteOn(int midiNote, float velocity, int sampleOffset)
     v->noteHeld     = true;
     v->onsetSample   = sampleOffset;
     v->releaseSample = -1;
+    v->ageSamples     = 0.0;
+    v->noteLenSamples = spawnNoteLen_;
     // Recycled voices must not inherit stale slide state.
     v->slideActive          = false;
     v->slideSourcePitchF    = 0.0;
@@ -1427,6 +1524,11 @@ struct StreamGeometry
     // which is undefined behaviour.
     double   readLo     = 0.0;
     double   readHi     = 0.0;
+
+    // XLETH voice engine: the slot's analysis (null = classic resample) and the
+    // long-note stretch for this block (1 = the sample's own speed).
+    const xleth::dsp::VoiceAnalysis* va = nullptr;
+    double   stretch    = 1.0;
 };
 } // namespace
 
@@ -1471,6 +1573,7 @@ void Sampler::processVoice(Voice& v,
     // loop reads through.
     std::array<StreamGeometry, MAX_SAMPLE_SLOTS> geo{};
     std::array<Slot::BufferPtr, MAX_SAMPLE_SLOTS> heldBuffers{};
+    std::array<std::shared_ptr<const xleth::dsp::VoiceAnalysis>, MAX_SAMPLE_SLOTS> heldAnalysis{};
     int liveStreams = 0;
     for (int i = 0; i < v.numStreams; ++i)
     {
@@ -1562,6 +1665,32 @@ void Sampler::processVoice(Voice& v,
         // sample and every mode's A = 0 case an exact identity. See MangleDsp.h.
         g.readLo = static_cast<double>(g.smpStart);
         g.readHi = std::max(g.readLo, static_cast<double>(g.clampedEnd) - 1.0);
+
+        // ── XLETH voice engine ───────────────────────────────────────────────
+        // Pinned for the block like the buffer. Used only once the analysis of
+        // THIS buffer has landed; until then the slot plays classic, and the
+        // engine state is cleared so it starts fresh wherever the head is.
+        g.va = nullptr;
+        g.stretch = 1.0;
+        if (sl.voiceMethod != 0) {
+            if (auto t = sl.voiceTicket.load(std::memory_order_acquire)) {
+                auto a = t->result.load(std::memory_order_acquire);
+                if (a && t->forBuffer == held.get() && a->usable()) {
+                    heldAnalysis[static_cast<size_t>(i)] = std::move(a);
+                    g.va = heldAnalysis[static_cast<size_t>(i)].get();
+                }
+            }
+        }
+        if (g.va == nullptr) { st.engine.reset(); st.engineX.reset(); }
+        else if (sl.longNoteMode == 1 && v.noteLenSamples > 0.0) {
+            // Stretch to the note: no loop; the rest of the sample is spread
+            // over the rest of the note (never squeezed shorter).
+            g.useLoop = false;
+            g.xfade   = 0;
+            const double noteLeft = v.noteLenSamples - v.ageSamples;
+            const double srcLeft  = (static_cast<double>(g.clampedEnd) - st.playPosition) / g.srRatio;
+            if (srcLeft > 1.0 && noteLeft > srcLeft) g.stretch = noteLeft / srcLeft;
+        }
 
         const double K = 440.0 * std::pow(2.0, (sl.rootNote - sl.tuningSemitones - 69.0) / 12.0);
         const double cycleLen = (K > 1.0e-6) ? (sl.sourceSampleRate / K) : 0.0;
@@ -1739,6 +1868,7 @@ void Sampler::processVoice(Voice& v,
 
         // ── NOTE-LEVEL MODULATION (shared by every layer of this note) ───────
         const float envGain = advanceEnvelope(v, engineSampleRate);
+        v.ageSamples += 1.0;
 
         // ── FL-STYLE GROUP SLIDE (overrides portamento; updates currentPitchF) ─
         // Modulates the note's base pitch directly. Pitch envelope and pitch
@@ -1824,7 +1954,11 @@ void Sampler::processVoice(Voice& v,
                                + g.tuning + v.transposeSemis + pitchOffsetSemitones
                                + static_cast<double>(
                                      v.modOffsets.semis[static_cast<size_t>(st.slotIndex)]);
-            const double stride = std::pow(2.0, semis / 12.0) * g.srRatio;
+            const double pitchRatio = std::pow(2.0, semis / 12.0);
+            const double stride = pitchRatio * g.srRatio;
+            // With a voice engine the head moves at the sample's own speed (or
+            // slower, stretched) and the engine makes the pitch.
+            const double headStride = (g.va != nullptr) ? g.srRatio / g.stretch : stride;
 
             // ── End-of-sample / loop handling ───────────────────────────────
             // `loopLeft` means an exit-on-release tail is running: the stream
@@ -1845,6 +1979,9 @@ void Sampler::processVoice(Voice& v,
                         // region are only heard as the crossfade's fade-in
                         // source, so wrap past them to avoid content repetition.
                         st.playPosition = static_cast<double>(g.loopStart + g.xfade) + over;
+                        // engineX has been rendering exactly this side of the
+                        // crossfade: it carries on, so the wrap is seamless.
+                        if (g.va != nullptr && g.xfade > 0) { std::swap(st.engine, st.engineX); st.engineX.reset(); }
                     } else {
                         // PingPong and Reverse both REFLECT at the top: the
                         // head turns around and starts descending from loopEnd.
@@ -1871,6 +2008,7 @@ void Sampler::processVoice(Voice& v,
                         // loopEnd, since those samples are only heard as the
                         // (mirrored) crossfade's fade-in source.
                         st.playPosition = static_cast<double>(g.loopEnd - g.xfade) - under;
+                        if (g.va != nullptr && g.xfade > 0) { std::swap(st.engine, st.engineX); st.engineX.reset(); }
                     }
                 }
             }
@@ -2007,7 +2145,10 @@ void Sampler::processVoice(Voice& v,
                     const size_t ik = static_cast<size_t>(k);
                     if (!g.mangle[ik].active) continue;
                     mt[ik] = xleth::mangle::tick(g.mangle[ik], st.mangle[ik],
-                                                 headPos, stride);
+                                                 headPos, headStride);
+                    // A bent head re-reads the raw source, which an engine slot
+                    // never plays: those instances shape the sample only.
+                    if (g.va != nullptr) { mt[ik].posOffset = 0.0; mt[ik].combDepth = 0.0f; }
                     wetPos[ik] = headPos;
                     if (mt[ik].posOffset != 0.0)
                     {
@@ -2028,11 +2169,27 @@ void Sampler::processVoice(Voice& v,
             // the dezipper is advanced after it — see the mangleAny block that
             // follows the per-channel loop.
 
+            float eng[2] = { 0.0f, 0.0f };
+            if (g.va != nullptr)
+            {
+                const double vel = headStride * static_cast<double>(st.dir);
+                st.engine.render(*g.data, *g.va, st.playPosition, vel, pitchRatio,
+                                 g.srRatio, g.readLo, g.readHi, eng);
+                if (inXfade)
+                {
+                    float engX[2];
+                    st.engineX.render(*g.data, *g.va, loopSrcPos, vel, pitchRatio,
+                                      g.srRatio, g.readLo, g.readHi, engX);
+                    for (int c = 0; c < 2; ++c) eng[c] = eng[c] * fadeOutX + engX[c] * fadeInX;
+                }
+            }
+
             for (int ch = 0; ch < std::min(2, outChannels); ++ch)
             {
                 const int srcCh = std::min(ch, g.nCh - 1);
-                float sample = readInterp(g, st.playPosition, srcCh);
-                if (inXfade)
+                float sample = (g.va != nullptr) ? eng[std::min(ch, 1)]
+                                                 : readInterp(g, st.playPosition, srcCh);
+                if (inXfade && g.va == nullptr)
                 {
                     const float loopStartSample = readInterp(g, loopSrcPos, srcCh);
                     sample = sample * fadeOutX + loopStartSample * fadeInX;
@@ -2142,7 +2299,7 @@ void Sampler::processVoice(Voice& v,
             // dir is +1 for every forward read — including every Forward loop
             // and every post-loop tail — so this is the original advance in
             // all pre-existing configurations.
-            st.playPosition += stride * static_cast<double>(st.dir);
+            st.playPosition += headStride * static_cast<double>(st.dir);
             if (!st.finished) ++stillRunning;
         }
 
@@ -2197,7 +2354,7 @@ void Sampler::processBlock(juce::AudioBuffer<float>& outputBuffer,
         for (int s = 0; s < numSamples; ++s) {
             auto ev = arp_.processSample(engineSampleRate, bpm_);
             if (ev.noteOff) fireNoteOff(ev.noteOffPitch, 0, /*force=*/true);
-            if (ev.noteOn)  fireNoteOn(ev.pitch, ev.velocity, s);
+            if (ev.noteOn)  { spawnNoteLen_ = -1.0; fireNoteOn(ev.pitch, ev.velocity, s); }   // arp notes have no drawn length
         }
     }
 

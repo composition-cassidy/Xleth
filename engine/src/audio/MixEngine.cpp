@@ -2344,6 +2344,7 @@ std::unique_ptr<Sampler> MixEngine::buildSamplerForRegion(const SampleRegion& re
         for (const auto& mi : sl.mangleChain)
             mangleChain.push_back({ mi.mode, mi.amount, mi.mix, mi.bypass });
         s->setSlotMangleChain(i, mangleChain);
+        s->setSlotVoiceEngine(i, sl.pitchEngine, sl.longNoteMode);
 
         // Slot 0 resolves via the region map (and so follows audio swaps);
         // slots 1..7 use their own registered SampleBank id. A slot whose
@@ -6698,6 +6699,7 @@ void MixEngine::triggerPatternNotes(const ActivePatternBlock& apb,
         Type    type;
         int     pitch;
         float   velocity;             // NoteOn only
+        double  lengthSamples;        // NoteOn only: on to (block-clamped) off
         double  slideDurationSamples; // SlideStart only
         float   cx;                   // SlideStart only (bezier ctrl x)
         float   cy;                   // SlideStart only (bezier ctrl y)
@@ -6747,6 +6749,8 @@ void MixEngine::triggerPatternNotes(const ActivePatternBlock& apb,
                 e.type = AudioEvent::NoteOn;
                 e.pitch = note.pitch;
                 e.velocity = note.velocity;
+                e.lengthSamples = static_cast<double>(
+                    TickTime{ absNoteOff - absNoteOn }.toSamples(bpm, sampleRate));
                 events[eventCount++] = e;
 #ifdef XLETH_RT_TRACE
                 // Log where the noteOff for this note would land relative to the window.
@@ -6829,7 +6833,7 @@ void MixEngine::triggerPatternNotes(const ActivePatternBlock& apb,
                         (long long)bufferStart, (long long)bufferEnd, numSamples,
                         sampleOffset);
 #endif
-                apb.sampler->noteOn(e.pitch, e.velocity, sampleOffset);
+                apb.sampler->noteOn(e.pitch, e.velocity, sampleOffset, e.lengthSamples);
                 break;
             }
             case AudioEvent::NoteOff: {

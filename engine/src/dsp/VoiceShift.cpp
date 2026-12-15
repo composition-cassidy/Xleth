@@ -346,4 +346,169 @@ juce::AudioBuffer<float> processVoiceShift(const juce::AudioBuffer<float>& input
     return out;
 }
 
+// ================================================================ Realtime form (sampler voices)
+
+std::shared_ptr<const VoiceAnalysis> analyseVoice(const juce::AudioBuffer<float>& source, double sampleRate, VoiceShiftEngine engine)
+{
+    auto a = std::make_shared<VoiceAnalysis>();
+    a->engine = engine;
+    const int ch = source.getNumChannels(), n = source.getNumSamples();
+    if (ch <= 0 || n <= 0) return a;
+    const int sr = std::max(8000, static_cast<int>(std::lround(sampleRate)));
+    const double k = sr / 44100.0;
+    a->k = k;
+    Vec mix(static_cast<size_t>(n), 0.0);
+    for (int c = 0; c < ch; ++c) { const float* s = source.getReadPointer(c); for (int i = 0; i < n; ++i) mix[(size_t)i] += s[i] / (double)ch; }
+
+    if (engine == VoiceShiftEngine::Mono) {
+        Vec T = Periods(mix, sr); auto m = Marks(mix, T);
+        a->period.assign(T.begin(), T.end());
+        for (long long v : m) a->marks.push_back((double)v);
+    } else if (engine == VoiceShiftEngine::MonoPlus) {
+        Vec T, V; PeriodsPlus(mix, sr, T, V);
+        a->marks = MarksPlus(mix, T);
+        a->period.assign(T.begin(), T.end());
+        a->voiced.assign(V.begin(), V.end());
+    } else {                                      // Speech / Speech+: the splice lag of every hop, as Splice / SplicePlus pick it
+        const int lo = (int)(200 * k), hi = (int)(510 * k), W = (int)(700 * k); std::vector<float> s;
+        for (size_t c = 0; c < mix.size(); c += HOP) {
+            Similarity(mix, (long long)c, lo, hi, W, s); float best = *std::max_element(s.begin(), s.end()); size_t j = 0;
+            while (s[j] < best - 0.03f * fabs(best)) j++;
+            while (j + 1 < s.size() && s[j + 1] > s[j]) j++;
+            a->lag.push_back((float)(lo + (int)j)); a->match.push_back(std::clamp(s[j], 0.f, 1.f));
+        }
+        if (engine == VoiceShiftEngine::SpeechPlus) {   // sudden 4x energy jumps, one flag per hop
+            Vec e((size_t)(n / HOP + 1)); double top = 0;
+            for (int i = 0; i < n; i++) e[(size_t)(i / HOP)] += mix[(size_t)i] * mix[(size_t)i];
+            for (double v : e) top = std::max(top, v);
+            a->attack.assign(e.size(), 0);
+            for (int i = 0; i < (int)e.size(); i++) { double before = 0; for (int j = 1; j <= 6; j++) before = std::max(before, i >= j ? e[(size_t)(i - j)] : 0); a->attack[(size_t)i] = e[(size_t)i] > 1e-3 * top && e[(size_t)i] > 4 * before; }
+        }
+    }
+    return a;
+}
+
+namespace {
+float Cubic(const juce::AudioBuffer<float>& b, int c, double pos, double lo, double hi) {
+    pos = std::clamp(pos, lo, hi);
+    const float* x = b.getReadPointer(c); const int n = b.getNumSamples(), i0 = (int)pos; const float t = (float)(pos - i0);
+    auto g = [&](int i) { return x[std::clamp(i, 0, n - 1)]; };
+    const float ym1 = g(i0 - 1), y0 = g(i0), y1 = g(i0 + 1), y2 = g(i0 + 2);
+    const float c1 = 0.5f * (y1 - ym1), c2 = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2, c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
+    return ((c3 * t + c2) * t + c1) * t + y0;
+}
+template <class V> double HopAt(const std::vector<V>& v, double pos) {   // per-hop table, linearly interpolated
+    if (v.empty()) return 0;
+    const double h = std::clamp(pos / HOP, 0.0, (double)v.size() - 1); const size_t q = (size_t)h;
+    return v[q] + ((double)v[std::min(q + 1, v.size() - 1)] - v[q]) * (h - q);
+}
+double FadeC(double x) { double s = sin(PI / 2 * std::clamp(x, 0.0, 1.0)); return s * s * s; }   // continuous Fade()
+}
+
+void VoiceShiftRT::reset() { grains = {}; untilGrain = 0; rd = 0; off = 0; f = df = 0; r = 1; started = false; }
+
+void VoiceShiftRT::render(const juce::AudioBuffer<float>& src, const VoiceAnalysis& a, double pos, double vel, double pitch,
+                          double srRatio, double lo, double hi, float out[2]) noexcept
+{
+    out[0] = out[1] = 0.f;
+    if (!started) { rd = pos; started = true; }
+    const int c1 = src.getNumChannels() > 1 ? 1 : 0;
+    pitch = std::max(pitch, 1e-3); srRatio = std::max(srRatio, 1e-6);
+    auto read = [&](double p, double g) { out[0] += (float)(g * Cubic(src, 0, p, lo, hi)); out[1] += (float)(g * Cubic(src, c1, p, lo, hi)); };
+    const auto& m = a.marks;
+
+    if (a.engine == VoiceShiftEngine::Mono || a.engine == VoiceShiftEngine::MonoPlus) {
+        const bool plus = a.engine == VoiceShiftEngine::MonoPlus;
+        if (untilGrain <= 0) {
+            const double late = std::min(-untilGrain, 1.0);   // the grain was due this far before this sample: sub-sample placement
+            untilGrain = std::max(untilGrain, -1.0);          // grains shorter than a sample: don't build a backlog
+            Grain g; g.on = true;
+            const double Te = HopAt(a.period, pos);
+            if (!plus) {
+                // Mark nearest where the time head will be when this grain peaks.
+                const double target = pos + vel * std::max(8.0, std::min(Te, Te / pitch)) / srRatio;
+                size_t j = (size_t)(std::lower_bound(m.begin(), m.end(), target) - m.begin());
+                if (j >= m.size() || (j > 0 && target - m[j - 1] < m[j] - target)) j = j ? j - 1 : 0;
+                const double step = std::clamp(j + 1 < m.size() ? m[j + 1] - m[j] : m[j] - m[j - 1], 8.0, 8192.0);
+                const double L = std::max(8.0, std::min(step, step / pitch));
+                g.src0 = m[j]; g.start = -L + 1; g.end = L; g.full = L;   // full = half-width for the Mono window
+                untilGrain += step / (pitch * srRatio);
+            } else {
+                // Morph between the two source pulses either side of where the time head will be.
+                const double sE = Te / pitch, RE = std::min(Te, sE);
+                const double target = pos + vel * std::min(sE - 0.35 * RE, 0.9 * RE) / srRatio;
+                size_t j = (size_t)std::max<std::ptrdiff_t>(0, (std::upper_bound(m.begin(), m.end(), target) - m.begin()) - 1);
+                const size_t j2 = std::min(j + 1, m.size() - 1);
+                const double fr = j2 > j ? std::clamp((target - m[j]) / (m[j2] - m[j]), 0.0, 1.0) : 0;
+                const double t = (1 - fr) * HopAt(a.period, m[j]) + fr * HopAt(a.period, m[j2]), step = t / pitch, R = std::min(t, step);
+                g.src0 = m[j]; g.src1 = m[j2]; g.g1 = (float)fr;
+                g.flat = 0.35 * R; g.end = std::min(step - 0.1 * R, 0.95 * R); g.start = -std::min(step - 0.35 * R, 0.9 * R); g.full = -0.1 * R;
+                untilGrain += step / srRatio;
+            }
+            g.u = g.start + late * srRatio;
+            Grain* slot = &grains[0];
+            for (auto& q : grains) { if (!q.on) { slot = &q; break; } if (q.u - q.start > slot->u - slot->start) slot = &q; }
+            *slot = g;
+        }
+        double sum0 = 0, sum1 = 0;
+        for (auto& g : grains) {
+            if (!g.on) continue;
+            double w;
+            if (!plus) w = g.u <= 0 ? FadeC((g.u + g.full) / g.full) : 1 - FadeC(g.u / g.full);
+            else {
+                w = g.u < g.full ? (g.u - g.start) / (g.full - g.start) : g.u > g.flat ? 1 - (g.u - g.flat) / (g.end - g.flat) : 1;
+                w = w <= 0 ? 0 : 0.5 - 0.5 * cos(PI * std::min(w, 1.0));
+            }
+            if (w > 0) {
+                const float before0 = out[0], before1 = out[1];
+                if (!plus) read(g.src0 + g.u, w);
+                else { if (g.g1 < 1) read(g.src0 + g.u, w * (1 - g.g1)); if (g.g1 > 0) read(g.src1 + g.u, w * g.g1); }
+                sum0 += out[0] - before0; sum1 += out[1] - before1;
+            }
+            g.u += srRatio;
+            if (g.u > g.end) g.on = false;
+        }
+        untilGrain -= 1;
+        if (plus) {                               // breaths, consonants, noise: the original audio at the time head
+            const double v = HopAt(a.voiced, pos);
+            out[0] = out[1] = 0.f; read(pos, 1 - v);
+            out[0] += (float)(v * sum0); out[1] += (float)(v * sum1);
+        }
+        return;
+    }
+
+    // Speech / Speech+: a varispeed read head that hops whole periods back toward the time head.
+    const bool plus = a.engine == VoiceShiftEngine::SpeechPlus;
+    const double dy = pitch * srRatio;            // read-head travel per output sample
+    if (off == 0) {
+        const double d = rd - pos, behind = fabs(d), T = std::max(8.0, HopAt(a.lag, rd));
+        const double sgn = d > 0 ? -1.0 : 1.0;
+        if (!plus) {
+            if (behind >= std::max(T / 2, 100 * a.k)) { off = sgn * std::max(1.0, std::round(behind / T)) * T; f = 0; df = 1 / T; }
+        } else {
+            const double rho = fabs(1 - fabs(vel) / dy);
+            r = (float)HopAt(a.match, rd);
+            double mq = std::clamp((r - 0.6) / 0.3, 0.0, 1.0); const int K0 = std::max(1, (int)ceil(rho - 1e-9)); int K = K0;
+            if (behind > T) { mq = 0; K = std::max(K0, (int)llround(behind / T + rho)); }
+            const double Lb = T + mq * (std::min(K * T / std::max(rho, 1e-9), 8 * T) - T);
+            if (behind >= K * T / 2 - rho * Lb / 2 && behind >= 0.25 * T) {
+                bool attack = false;                 // never blend across an attack if it can wait
+                if (behind < 1800 * a.k && !a.attack.empty()) {
+                    const long long h0 = std::max(0LL, (long long)((rd - K * T) / HOP) - 1), h1 = std::min((long long)a.attack.size() - 1, (long long)((rd + K * T + Lb) / HOP) + 1);
+                    for (long long h = h0; h <= h1 && !attack; h++) attack = a.attack[(size_t)h] != 0;
+                }
+                if (!attack) { off = sgn * K * T; f = 0; df = 1 / Lb; }
+            }
+        }
+    }
+    if (off != 0) {
+        const double q = plus ? f : FadeC(f);
+        const double g = plus ? 1 / sqrt(q * q + (1 - q) * (1 - q) + 2 * q * (1 - q) * r) : 1;   // no level dip on noisy material
+        read(rd, (1 - q) * g); read(rd + off, q * g);
+        f += df * dy;
+        if (f >= 1) { rd += off; off = 0; }
+    } else read(rd, 1);
+    rd += (vel < 0 ? -1 : 1) * dy;
+}
+
 } // namespace xleth::dsp
