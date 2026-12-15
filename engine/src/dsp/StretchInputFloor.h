@@ -46,8 +46,9 @@ inline constexpr int kPhaseVocoderMinInputSamples = 1024;
  *
  * stretchMethod uses the StretchMethod enum's wire values, already resolved
  * (i.e. Global has been replaced by the project's real method):
- *   1 = PSOLA, 2 = RubberBand, 3 = WSOLA, 4 = PhaseVocoder, 5 = WORLD
- * RubberBand and WORLD have no such fallback and return 0.
+ *   1 = PSOLA, 2 = RubberBand, 3 = WSOLA, 4 = PhaseVocoder, 5 = WORLD, 6..9 = XLETH voice engines
+ * RubberBand, WORLD and the XLETH voice engines have no such fallback and return 0
+ * (the voice engines zero-pad internally, so any length works).
  *
  * pitchShiftSemitones matters for WSOLA only: it resamples for pitch BEFORE
  * windowing, so an upward shift shortens the buffer the window has to fit into.
@@ -66,7 +67,7 @@ inline int minStretchInputSamples(int    stretchMethod,
         }
         case 4: // PhaseVocoder
             return kPhaseVocoderMinInputSamples;
-        default: // 2 = RubberBand, 5 = WORLD, unknown → no varispeed fallback
+        default: // 2 = RubberBand, 5 = WORLD, 6..9 = XLETH voice, unknown → no varispeed fallback
             return 0;
     }
 }

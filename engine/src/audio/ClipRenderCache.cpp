@@ -6,6 +6,7 @@
 #include "dsp/WSOLA.h"
 #include "dsp/PhaseVocoder.h"
 #include "dsp/WORLD.h"
+#include "dsp/VoiceShift.h"
 #include "dsp/StretchInputFloor.h"
 #include "model/TimelineTypes.h"
 #include "HardwareTier.h"
@@ -369,6 +370,14 @@ SegmentRender renderSegment(const CacheKey&                  key,
         p.stretchRatio        = key.stretchRatio;
         p.formantPreserve     = eff.formantPreserve;
         take(xleth::dsp::processPhaseVocoder(*working, p));
+    } else if (runEngine && isVoiceShiftStretchMethod(eff.method)) {
+        xleth::dsp::VoiceShiftParams p;
+        p.sampleRate          = sampleRate;
+        p.pitchShiftSemitones = eff.pitchSemis + eff.pitchCents / 100.0;
+        p.stretchRatio        = key.stretchRatio;
+        p.formantPreserve     = eff.formantPreserve;
+        p.engine = static_cast<xleth::dsp::VoiceShiftEngine>(eff.method - static_cast<int>(StretchMethod::XlethMono));
+        take(xleth::dsp::processVoiceShift(*working, p));
     } else {
         // Raw copy — Global stub or no processing needed. The caller clamps
         // to durSamp: with ratio < 1 (or a padded `working`) the segment can

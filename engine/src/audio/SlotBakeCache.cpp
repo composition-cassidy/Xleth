@@ -4,6 +4,7 @@
 #include "dsp/RubberBandWrapper.h"
 #include "dsp/TDPSOLA.h"
 #include "dsp/WORLD.h"
+#include "dsp/VoiceShift.h"
 #include "dsp/WSOLA.h"
 #include "model/TimelineTypes.h"
 #include "XlethDebug.h"
@@ -349,7 +350,7 @@ bool SlotBakeCache::writeEntry(const BakeKey& key,
 
 // ─── Algorithm dispatch ──────────────────────────────────────────────────────
 // Mirrors ClipRenderCache's dispatch so the sampler and the timeline reach the
-// same five renderers with the same parameter conventions.
+// same renderers with the same parameter conventions.
 
 juce::AudioBuffer<float>
 SlotBakeCache::runAlgorithm(const BakeKey& key, const juce::AudioBuffer<float>& source) {
@@ -386,6 +387,17 @@ SlotBakeCache::runAlgorithm(const BakeKey& key, const juce::AudioBuffer<float>& 
             p.pitchShiftSemitones = semis;
             p.stretchRatio        = ratio;
             return dsp::processWORLD(source, p);
+        }
+        case StretchMethod::XlethMono:
+        case StretchMethod::XlethSpeech:
+        case StretchMethod::XlethMonoPlus:
+        case StretchMethod::XlethSpeechPlus: {
+            dsp::VoiceShiftParams p;
+            p.sampleRate          = sr;
+            p.pitchShiftSemitones = semis;
+            p.stretchRatio        = ratio;
+            p.engine = static_cast<dsp::VoiceShiftEngine>(key.algorithm - static_cast<int>(StretchMethod::XlethMono));
+            return dsp::processVoiceShift(source, p);
         }
         case StretchMethod::Rubber:
         case StretchMethod::Global:

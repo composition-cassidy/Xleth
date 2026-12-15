@@ -1,4 +1,5 @@
 #include "audio/XlethPitchShifterEffect.h"
+#include "model/TimelineTypes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -125,14 +126,16 @@ XlethPitchShifterEffect::createLayout()
             Nar{-100.0f, 100.0f, 0.0f, 1.0f}, 0.0f,
             AfA{}.withLabel("ct").withAutomatable(false)),
 
-        // The five LIVE StretchMethod engines, in StretchMethod order minus the
-        // Global sentinel: PSOLA=1, Rubber=2, WSOLA=3, PhaseVocoder=4, WORLD=5
-        // (model/TimelineTypes.h). Global (0) stays reserved as the internal
+        // The real StretchMethod engines, in StretchMethod order minus the
+        // Global sentinel: PSOLA=1, Rubber=2, WSOLA=3, PhaseVocoder=4, WORLD=5,
+        // XLETH Mono=6, Speech=7, Mono+=8, Speech+=9 (model/TimelineTypes.h).
+        // New engines are only ever appended, so saved choice indices keep meaning. Global (0) stays reserved as the internal
         // "no transform" value and is deliberately not offered here, so choice
         // index i maps to StretchMethod(i + 1).
         std::make_unique<Apc>(
             Pid{"clip_method", 1}, "Clip Method",
-            juce::StringArray{"PSOLA", "Rubber", "WSOLA", "PhaseVocoder", "WORLD"},
+            juce::StringArray{"PSOLA", "Rubber", "WSOLA", "PhaseVocoder", "WORLD",
+                              "XLETH Mono", "XLETH Speech", "XLETH Mono+", "XLETH Speech+"},
             1,  // Rubber — the polyphonic-safe default
             AcA{}.withAutomatable(false)),
 
@@ -230,8 +233,8 @@ bool XlethPitchShifterEffect::provideSourceTransform(xleth::SourceTransform& out
     out = xleth::SourceTransform{};
     out.semis   = std::clamp(readInt("clip_semitones"), -24, 24);
     out.cents   = std::clamp(readInt("clip_cents"), -100, 100);
-    // Choice index 0..4 -> StretchMethod 1..5. Global (0) is never produced.
-    out.method  = std::clamp(readInt("clip_method"), 0, 4) + 1;
+    // Choice index 0..8 -> StretchMethod 1..9. Global (0) is never produced.
+    out.method  = std::clamp(readInt("clip_method"), 0, kLastStretchMethod - 1) + 1;
     out.formant = readInt("clip_formant") != 0;
     out.active  = xleth::isSourceTransformActive(getMode() == Mode::Clip,
                                                  out.semis, out.cents, out.formant);

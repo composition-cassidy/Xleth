@@ -3022,9 +3022,9 @@ void MixEngine::setClipBoundaryFadeSamples(int n)
 void MixEngine::setGlobalStretchMethod(int method) {
 #ifdef XLETH_DEBUG
     fprintf(stderr, "[EngineConfig] globalStretchMethod changed: %d→%d\n",
-            globalStretchMethod_, (method >= 1 && method <= 5) ? method : 1);
+            globalStretchMethod_, isRendererStretchMethod(method) ? method : 1);
 #endif
-    globalStretchMethod_ = (method >= 1 && method <= 5) ? method : 1;
+    globalStretchMethod_ = isRendererStretchMethod(method) ? method : 1;
 }
 
 void MixEngine::setGlobalFormantPreserve(bool enabled) {
@@ -5418,7 +5418,7 @@ CacheKey MixEngine::withSourceTransform(CacheKey key, const xleth::SourceTransfo
     key.fxPitchCents = t.cents;
     // A provider never reports Global (0); if one ever did, 0 would silently
     // mean "no fx" here, so fall back to Rubber Band, the provider's default.
-    key.fxMethod     = (t.method >= 1 && t.method <= 5) ? t.method : 2;
+    key.fxMethod     = isRendererStretchMethod(t.method) ? t.method : 2;
     key.fxFormant    = t.formant;
     return key;
 }

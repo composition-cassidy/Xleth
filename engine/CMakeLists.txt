@@ -367,6 +367,8 @@ add_library(XlethEngineCore STATIC
     src/dsp/WSOLA.cpp
     src/dsp/PhaseVocoder.cpp
     src/dsp/WORLD.cpp
+    # XLETH Mono / Speech (+) voice engines, StretchMethod 6..9. Plain C++ core.
+    src/dsp/VoiceShift.cpp
     # Pitch Shifter Clip mode: dry/wet lag measurement for the shifted render.
     src/dsp/DryWetAlign.cpp
     # Shared resonance detector / gain computer / spectral renderer (resonance-suppressor
@@ -2001,6 +2003,41 @@ target_compile_definitions(test_tdpsola PRIVATE
     JUCE_USE_WINDOWS_MEDIA_FORMAT=0
     JUCE_STANDALONE_APPLICATION=1
 )
+
+# ── test_voice_shift ─────────────────────────────────────────────────────────
+# XLETH Mono / Speech / Mono+ / Speech+ (StretchMethod 6..9): DSP pitch and length,
+# sampler bake, project setting range, Pitch Shifter choice mapping, and a real
+# timeline clip rendered through MixEngine.
+add_executable(test_voice_shift
+    test/test_voice_shift.cpp
+)
+
+target_link_libraries(test_voice_shift PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_compile_definitions(test_voice_shift PRIVATE
+    _CRT_SECURE_NO_WARNINGS=1
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+target_link_options(test_voice_shift PRIVATE /STACK:8388608)
 
 # ── test_pitch_shift_dsp ─────────────────────────────────────────────────────
 # Realtime pitch-shift DSP foundation (Pitch Shifter P1): dsp/GranularShifter
@@ -4478,6 +4515,7 @@ set(XLETH_ENGINE_TESTS
     test_slot_prep
     test_world_stretch
     test_tdpsola
+    test_voice_shift
     test_loop_analysis
     test_loop_optimizer
     test_pitch_shift_dsp

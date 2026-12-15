@@ -19,6 +19,10 @@ int sanitizeProjectGlobalStretchMethod(int method) {
         case StretchMethod::WSOLA:
         case StretchMethod::PhaseVocoder:
         case StretchMethod::WORLD:
+        case StretchMethod::XlethMono:
+        case StretchMethod::XlethSpeech:
+        case StretchMethod::XlethMonoPlus:
+        case StretchMethod::XlethSpeechPlus:
             return method;
         case StretchMethod::Global:
         default:

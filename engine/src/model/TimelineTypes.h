@@ -500,8 +500,21 @@ enum class StretchMethod : int {
     Rubber       = 2,   // Rubber Band (polyphonic-safe)
     WSOLA        = 3,   // WSOLA (stub — W1)
     PhaseVocoder = 4,   // Phase Vocoder (stub — W2)
-    WORLD        = 5    // WORLD vocoder (Harvest+CheapTrick+D4C+Synthesis)
+    WORLD        = 5,   // WORLD vocoder (Harvest+CheapTrick+D4C+Synthesis)
+    // XLETH voice engines (dsp/VoiceShift.h). Time-domain, offline.
+    XlethMono        = 6,   // XLETH Mono: pitch-synchronous grains, formants stay put
+    XlethSpeech      = 7,   // XLETH Speech: period splicing + resample, formants follow pitch
+    XlethMonoPlus    = 8,   // XLETH Mono+: Mono with its artefacts fixed
+    XlethSpeechPlus  = 9    // XLETH Speech+: Speech with its artefacts fixed, optional formant hold
 };
+
+// Highest StretchMethod value. Every "is this a real renderer" range check uses
+// this, so adding an engine means extending the enum and this one line.
+inline constexpr int kLastStretchMethod = static_cast<int>(StretchMethod::XlethSpeechPlus);
+inline constexpr bool isRendererStretchMethod(int m) noexcept { return m >= 1 && m <= kLastStretchMethod; }
+inline constexpr bool isVoiceShiftStretchMethod(int m) noexcept {
+    return m >= static_cast<int>(StretchMethod::XlethMono) && m <= kLastStretchMethod;
+}
 
 // ─── ClipModulation ───────────────────────────────────────────────────────────
 // Per-clip modulation FX descriptor (Phase A: data model only — no DSP).

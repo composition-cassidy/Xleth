@@ -36,7 +36,9 @@ const MODES = [
   { value: 2, label: 'Voice', hint: 'Voice live shifter with formant control.' },
   { value: 3, label: 'Clip', hint: 'Clip mode. An offline render for audio clips; the live controls do not apply.' },
 ]
-const CLIP_METHODS = ['PSOLA', 'Rubber', 'WSOLA', 'PhaseVocoder', 'WORLD']
+// Index = engine clip_method choice. Only ever append (saved projects store the index).
+const CLIP_METHODS = ['PSOLA', 'Rubber', 'WSOLA', 'PhaseVocoder', 'WORLD',
+  'XLETH Mono', 'XLETH Speech', 'XLETH Mono+', 'XLETH Speech+']
 const CLIP_METHOD_OPTIONS = CLIP_METHODS.map((label, value) => ({ value, label }))
 
 const ST = suffixFormat('st', 1, true)
@@ -122,7 +124,7 @@ export default function PitchShifterDevice({ target, registerApplied }) {
                 value={choiceIndex(params.clip_method, CLIP_METHODS.length)}
                 options={CLIP_METHOD_OPTIONS}
                 onChange={(v) => commit('clip_method', Number(v))}
-                hint="Clip stretch method. PSOLA and WORLD resynthesize, so a middle Mix can comb. Rubber, WSOLA and PhaseVocoder blend cleanly."
+                hint="Clip stretch method. PSOLA and WORLD resynthesize, so a middle Mix can comb. Rubber, WSOLA and PhaseVocoder blend cleanly. Of the XLETH voice engines only Speech+ uses Formant."
               />
               <Toggle
                 size="sm"

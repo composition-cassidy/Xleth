@@ -893,7 +893,7 @@ export default function TimelineView({
 
   // Declick is engine-owned and no longer surfaced in the UI — the engine keeps
   // applying its stored declick envelope; there is simply no control for it.
-  const [globalStretchMethod, setGlobalStretchMethod] = useState(1) // 1=PSOLA,2=Rubber,3=WSOLA,4=PhaseVocoder,5=WORLD
+  const [globalStretchMethod, setGlobalStretchMethod] = useState(1) // 1=PSOLA,2=Rubber,3=WSOLA,4=PhaseVocoder,5=WORLD,6..9=XLETH Mono/Speech/Mono+/Speech+
   const stretchMountedRef = useRef(true)
   useEffect(() => {
     stretchMountedRef.current = true

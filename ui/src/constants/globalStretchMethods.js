@@ -4,6 +4,10 @@ const GLOBAL_STRETCH_METHOD_LABELS = {
   3: 'WSOLA',
   4: 'Phase Vocoder',
   5: 'WORLD',
+  6: 'XLETH Mono',
+  7: 'XLETH Speech',
+  8: 'XLETH Mono+',
+  9: 'XLETH Speech+',
 }
 
 export const GLOBAL_STRETCH_METHOD_OPTIONS = [
@@ -12,6 +16,10 @@ export const GLOBAL_STRETCH_METHOD_OPTIONS = [
   1,
   5,
   4,
+  6,
+  7,
+  8,
+  9,
 ].map(value => ({
   value,
   label: GLOBAL_STRETCH_METHOD_LABELS[value],

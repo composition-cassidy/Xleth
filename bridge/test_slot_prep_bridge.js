@@ -144,6 +144,14 @@ group('clamping');
      `prepShiftCents -99999 clamps to -2400 (got ${s.prepShiftCents})`);
 }
 
+group('XLETH voice engines (6..9)');
+{
+  updateSampler(regionId, { slotIndex: 0, prepAlgorithm: 9 });   // XLETH Speech+
+  ok(slot0().prepAlgorithm === 9,  `prepAlgorithm 9 is kept (got ${slot0().prepAlgorithm})`);
+  updateSampler(regionId, { slotIndex: 0, prepAlgorithm: 10 });  // past the last engine
+  ok(slot0().prepAlgorithm === 9,  `prepAlgorithm 10 clamps to 9 (got ${slot0().prepAlgorithm})`);
+}
+
 // ── 4. Persistence ──────────────────────────────────────────────────────────
 // project.json serialization is a hand-maintained key list; a field left out
 // of it is dropped on save with no error anywhere. This is the check for that.

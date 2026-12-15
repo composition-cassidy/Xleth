@@ -1473,7 +1473,8 @@ JsonApi::Value Timeline_GetSamplerPlayPositions(const JsonApi::CallbackInfo& inf
 
 // ── Global clip-processing defaults bridge functions ─────────────────────────
 
-// engine_setGlobalStretchMethod(method: number) — 1=PSOLA, 2=Rubber, 3=WSOLA, 4=PhaseVocoder, 5=WORLD
+// engine_setGlobalStretchMethod(method: number) — 1=PSOLA, 2=Rubber, 3=WSOLA, 4=PhaseVocoder, 5=WORLD,
+//   6=XLETH Mono, 7=XLETH Speech, 8=XLETH Mono+, 9=XLETH Speech+
 void Engine_SetGlobalStretchMethod(const JsonApi::CallbackInfo& info)
 {
     if (!audioEngine) return;
@@ -3990,12 +3991,12 @@ static void jsPatchSlot(const JsonApi::Object& o, SampleSlot& s, bool identity =
             s.mangleChain.push_back(mi);
         }
     }
-    // PREP. prepAlgorithm is clamped to the five real renderers — Global (0) is
+    // PREP. prepAlgorithm is clamped to the real renderers — Global (0) is
     // the timeline's "inherit the preference" sentinel and means nothing here.
     if (o.Has("prepAlgorithm") && o.Get("prepAlgorithm").IsNumber())
         s.prepAlgorithm = std::clamp(o.Get("prepAlgorithm").As<JsonApi::Number>().Int32Value(),
                                      static_cast<int>(StretchMethod::PSOLA),
-                                     static_cast<int>(StretchMethod::WORLD));
+                                     kLastStretchMethod);
     if (o.Has("prepStretch") && o.Get("prepStretch").IsNumber())
         s.prepStretch = std::clamp(o.Get("prepStretch").As<JsonApi::Number>().FloatValue(),
                                    0.25f, 4.0f);
@@ -10796,7 +10797,7 @@ static Clip jsToClip(const JsonApi::Object& o)
     if (o.Has("stretchMethod") && o.Get("stretchMethod").IsNumber()) {
         int sm = o.Get("stretchMethod").As<JsonApi::Number>().Int32Value();
         clip.stretchMethod = static_cast<StretchMethod>(
-            (sm >= 0 && sm <= 5) ? sm : 0 /*Global*/);
+            (sm >= 0 && sm <= kLastStretchMethod) ? sm : 0 /*Global*/);
     }
     if (o.Has("formantPreserve") && o.Get("formantPreserve").IsBoolean())
         clip.formantPreserve = o.Get("formantPreserve").As<JsonApi::Boolean>().Value();
@@ -11566,7 +11567,7 @@ JsonApi::Value Timeline_SetClipParams(const JsonApi::CallbackInfo& info)
     if (o.Has("stretchMethod") && o.Get("stretchMethod").IsNumber()) {
         int sm = o.Get("stretchMethod").As<JsonApi::Number>().Int32Value();
         p.stretchMethod = static_cast<StretchMethod>(
-            (sm >= 0 && sm <= 5) ? sm : 0 /*Global*/);
+            (sm >= 0 && sm <= kLastStretchMethod) ? sm : 0 /*Global*/);
     }
     if (o.Has("formantPreserve") && o.Get("formantPreserve").IsBoolean())
         p.formantPreserve = o.Get("formantPreserve").As<JsonApi::Boolean>().Value();

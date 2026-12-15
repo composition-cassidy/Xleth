@@ -13,7 +13,7 @@ import { getTransportState } from '../../transportStore.js'
 import styles from './Inspector.module.css'
 
 // Stretch methods in the order the clip menu always listed them.
-const STRETCH_METHODS = [1, 2, 3, 5, 4]
+const STRETCH_METHODS = [1, 2, 3, 5, 4, 6, 7, 8, 9]
 
 function Row({ label, children }) {
   return (

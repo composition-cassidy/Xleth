@@ -21,6 +21,17 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+### Added
+
+- **Four XLETH voice engines for stretching and pitch-shifting.** XLETH Mono and
+  XLETH Speech are classic time-domain voice shifters with their rough, twangy
+  character kept on purpose. XLETH Mono+ and XLETH Speech+ are the cleaned-up
+  versions: each pitch cycle morphs into the next instead of repeating or
+  jumping, attacks are never doubled, and Speech+ can hold formants. Pick them
+  in the clip stretch menu, the project's global stretch setting, the sampler's
+  Prep algorithm and the Pitch Shifter's Clip Method. Existing projects keep
+  their methods.
+
 ---
 
 ## 1.3.2-beta

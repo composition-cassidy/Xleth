@@ -27,6 +27,10 @@ export const PREP_ALGOS = [
   { value: 1, label: 'TD-PSOLA' },
   { value: 5, label: 'WORLD' },
   { value: 4, label: 'Phase Vocoder' },
+  { value: 6, label: 'XLETH Mono' },
+  { value: 7, label: 'XLETH Speech' },
+  { value: 8, label: 'XLETH Mono+' },
+  { value: 9, label: 'XLETH Speech+' },
 ]
 
 // SampleLoopMode: 0 = Forward, 1 = Ping-pong, 2 = Reverse.
