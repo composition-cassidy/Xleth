@@ -21,7 +21,21 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+---
+
+## 1.3.1-beta
+
+Released 2026-12-16. Everything since 1.3.0-beta: this section and the
+2026-12-04 test builds below it.
+
 ### Added
+
+- **"+" in the Patterns list.** A plus under the last pattern makes a new one
+  and opens it in the Piano Roll, without needing a pattern track.
+
+- **Piano Roll sample list in order.** Swapped samples still come first; the
+  rest now sit under their labels (Kick, Snare, HiHat, …) in the Samples tab's
+  order, and names count up (Pitch 2 before Pitch 12).
 
 - **Sampler pitch engines: formant-kept glides on pattern tracks.** Each sampler
   slot has a new Pitch > Engine choice: Resample (the classic sampler) or XLETH
@@ -41,12 +55,36 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   Prep algorithm and the Pitch Shifter's Clip Method. Existing projects keep
   their methods.
 
+### Changed
+
+- **Hold Last Frame starts off on fullscreen layers.** Making a track
+  fullscreen (or switching grid snapshots) no longer turns it on for you.
+  Saved projects keep their setting.
+
+- **UniFlange now runs the Flangus+ engine.** The stacked flanger is rebuilt on
+  a model fitted to black-box recordings: one delay line per channel with
+  several modulated taps per side, the measured Order, Depth, Speed, Delay and
+  Spread laws, the Cross matrix, and the automatic wet turn-down. The controls,
+  ranges and presets are unchanged, so projects still load, but they sound
+  different. Dry and Wet follow the measured level law (100% is unity). Mode
+  switches the tap read between linear and cubic.
+
+- **Smaller setup and portable builds.** The packages no longer carry a second
+  copy of Node, `ffprobe.exe` (`ffmpeg.exe` reads durations now), the developer
+  engine harness, unused Chromium languages, or npm and Python files the app
+  never loads.
+
+### Fixed
+
+- **Packaging no longer fails at random on a locked FFmpeg DLL.** Two packaging
+  rules copied the same DLLs to the same place at once.
+
 ---
 
-## 1.3.2-beta
+## Earlier in 1.3.1-beta
 
-Built 2026-12-04 (commit `4dbc14c`). Also covers the two 1.3.1-beta test builds
-made earlier the same day, which were never logged separately.
+The 2026-12-04 test builds (commit `4dbc14c`). One of them was misnamed
+1.3.2-beta; there is no 1.3.2-beta.
 
 ### Added
 
