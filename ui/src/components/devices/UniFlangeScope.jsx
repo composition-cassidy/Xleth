@@ -7,9 +7,8 @@ import styles from './UniFlangeScope.module.css'
 //
 // Backed by the same per-effect dynamics-visualization pipeline as the
 // Compressor and Limiter (engine DynamicsVizCollector, the UniFlangeBucket
-// consumer). Dry is the raw pre-effect mono input tap; wet is the post
-// cross-mix ensemble tap (before the dry/wet gain blend): literally the two
-// signals the Dry and Wet knobs blend. Each bucket carries signed linear
+// consumer). Dry is the raw pre-effect mono input tap; wet is the ensemble
+// after the cross mix and the Wet level (output minus the dry part). Each bucket carries signed linear
 // min/max excursion over ~64 samples; the larger-magnitude of the two is drawn
 // per bucket. Refreshed from the shared 30 Hz drain loop.
 //

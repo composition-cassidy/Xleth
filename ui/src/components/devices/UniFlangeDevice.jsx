@@ -33,7 +33,7 @@ const WELL_W = 200
 const VIEWS = [
   { value: 'both', label: 'Both', hint: 'Dry input over the wet ensemble' },
   { value: 'dry', label: 'Dry', hint: 'The raw input before the effect' },
-  { value: 'wet', label: 'Wet', hint: 'The ensemble before the dry/wet blend' },
+  { value: 'wet', label: 'Wet', hint: 'The ensemble as heard, after the Wet level' },
 ]
 
 // Signal order: display (hero) -> Voices -> Modulation -> Stereo -> Output.
