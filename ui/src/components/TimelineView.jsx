@@ -2751,8 +2751,8 @@ export default function TimelineView({
   }, [setCurrentPatternIdByTrack, fetchTracks])
 
   const handleNewPatternForTrack = useCallback(async (trackId) => {
-    const track = tracks.find(t => t.id === trackId)
-    if (!track || track.type !== 'Pattern') return
+    // No trackId: the Patterns list's "+", which belongs to no track.
+    if (trackId != null && tracks.find(t => t.id === trackId)?.type !== 'Pattern') return
     // Seed the new pattern's regionId:
     // 1) the sample highlighted in the Sample Selector, or
     // 2) the track's currently-active pattern, or
@@ -2780,7 +2780,7 @@ export default function TimelineView({
         regionId: seedRegionId,
         lengthTicks: PPQ * 4,
       })
-      if (patternId != null && patternId >= 0) {
+      if (trackId != null && patternId != null && patternId >= 0) {
         setCurrentPatternIdByTrack(prev => ({ ...prev, [trackId]: patternId }))
       }
       await fetchPatterns()
@@ -2788,7 +2788,7 @@ export default function TimelineView({
       if (patternId != null && patternId >= 0) {
         timelineEvents.dispatchEvent(new CustomEvent('open-piano-roll', { detail: { patternId } }))
       }
-      console.log(`[Timeline] New pattern "${name}" (id=${patternId}) created for track ${trackId}`)
+      console.log(`[Timeline] New pattern "${name}" (id=${patternId}) created for track ${trackId ?? '(none)'}`)
     } catch (err) {
       console.error('[Timeline] addPattern failed:', err)
     }
@@ -4874,6 +4874,7 @@ export default function TimelineView({
                 timelineEvents.dispatchEvent(new CustomEvent('open-piano-roll', { detail: { patternId } }))
               }}
               onRename={handlePatternRename}
+              onNewPattern={() => handleNewPatternForTrack()}
             />
 
             {/* Left: track headers (Edit view) or the property tree (Motion view,

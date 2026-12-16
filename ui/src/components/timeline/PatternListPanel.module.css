@@ -61,6 +61,12 @@
     overflow-y: auto;
   }
 
+  .add {
+    display: flex;
+    justify-content: center;
+    padding: var(--space-1) 0;
+  }
+
   .empty {
     padding: var(--space-3) var(--space-2);
     color: var(--ui-ink-2);
@@ -131,17 +137,5 @@
     flex: none;
     display: block;
     background: var(--ui-g1);
-  }
-
-  .footer {
-    flex: none;
-    padding: var(--space-1);
-    border-top: 1px solid var(--ui-g4);
-    background: var(--ui-g2);
-  }
-
-  .newBtn {
-    width: 100%;
-    justify-content: center;
   }
 }

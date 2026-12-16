@@ -635,8 +635,8 @@ int main() {
         backdrop.placement = FullscreenLayerPlacement::BehindGrid;
         tl.setFullscreenLayers({backdrop});
         REQUIRE(tl.getTrackMutable(trkId) != nullptr, "backdrop track exists");
-        CHECK(tl.getTrackMutable(trkId)->videoHoldLastFrame,
-              "assigning a track as BehindGrid auto-enables hold-last-frame");
+        CHECK(!tl.getTrackMutable(trkId)->videoHoldLastFrame,
+              "assigning a track as BehindGrid leaves hold-last-frame off");
 
         // User explicitly turns it off.
         REQUIRE(tl.setTrackVideoHoldLastFrame(trkId, false),

@@ -110,19 +110,19 @@ describe('Piano Roll toolbar', () => {
     expect(container.textContent).not.toContain('Length')
   })
 
-  it('lists swapped samples first, under their own header, and the rest after', () => {
+  it('lists swapped samples first, then the rest by label, names counting up', () => {
     const regions = [
-      { id: 1, name: 'Kick' },
-      { id: 2, name: 'Vox', hasSwappedAudio: true },
-      { id: 3, name: 'Hat' },
-      { id: 4, name: 'Clip', hasSwappedVideo: true },
+      { id: 1, name: 'Pitch 12', label: 'Pitch' },
+      { id: 2, name: 'Pitch 2', label: 'Pitch' },
+      { id: 3, name: 'Riser', label: 'FX' },
+      { id: 4, name: 'Kick 1', label: 'Kick' },
+      { id: 5, name: 'Pitch 8', label: 'Pitch', hasSwappedAudio: true },
+      { id: 6, name: 'Snare 2', label: 'Snare', hasSwappedVideo: true },
     ]
-    const opts = sampleOptions(regions)
-    expect(opts.map((o) => [o.value, o.group])).toEqual([
-      [-1, undefined], [2, 'Swapped'], [4, 'Swapped'], [1, 'Samples'], [3, 'Samples'],
+    expect(sampleOptions(regions).map((o) => [o.value, o.group])).toEqual([
+      [-1, undefined], [6, 'Swapped'], [5, 'Swapped'],
+      [4, 'Kick'], [2, 'Pitch'], [1, 'Pitch'], [3, 'FX'],
     ])
-    // With nothing swapped the list is flat, as before.
-    expect(sampleOptions(regions.slice(0, 1)).every((o) => o.group === undefined)).toBe(true)
   })
 
   it('tells the Sample Selector which sample the pointer is on, and clears it when the list closes', () => {

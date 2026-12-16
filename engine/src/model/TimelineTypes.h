@@ -1910,8 +1910,7 @@ struct TrackInfo {
 
     // When true: if a note sustains past the sample's trimmed video length,
     // hold the last frame of the trim region until note-off. When false
-    // (default): cell goes transparent (gap). Auto-enabled when a track is
-    // assigned as the chorus track.
+    // (default): cell goes transparent (gap).
     bool videoHoldLastFrame = false;
 
     // Upper bound on how long videoHoldLastFrame may keep re-serving a held
@@ -2113,11 +2112,9 @@ struct GridSlot {
 // for draw order.
 //
 // `placement` is retained but demoted to a behavioral/semantic label only: it
-// still drives (a) hold-through-gap behavior (BehindGrid layers persist their
+// still drives hold-through-gap behavior (BehindGrid layers persist their
 // last frame through gaps when the track has videoHoldLastFrame; InFrontOfGrid
-// layers are transient), and (b) the setFullscreenLayers auto-enable of
-// videoHoldLastFrame for BehindGrid tracks. It no longer decides compositing
-// order. Old project files (no per-layer zOrder) and the legacy bulk
+// layers are transient). It no longer decides compositing order. Old project files (no per-layer zOrder) and the legacy bulk
 // setFullscreenLayers bridge path derive zOrder from placement + array position
 // via assignCanonicalFullscreenZOrders() so their rendering is unchanged.
 

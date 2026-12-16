@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { timelineEvents } from '../../timelineEvents.js'
 import { ticksToBeats } from '../../constants/timeline.js'
-import { Button, IconButton, THIN_SPACE } from '../../ui-kit'
+import { IconButton, THIN_SPACE } from '../../ui-kit'
 import { tokenValue } from '../../theming/tokenValue.ts'
 import { useThemeEpoch } from '../../theming/useThemeEpoch.js'
 import useTrackIdentityColors from '../inspector/useTrackIdentityColors.js'
@@ -217,75 +217,78 @@ export default function PatternListPanel({
         </IconButton>
       </div>
 
-      <div className={`pattern-list-body ${styles.body}`} role="listbox" aria-label="Patterns">
-        {sortedPatterns.length === 0 ? (
-          <div className={styles.empty}>No patterns yet</div>
-        ) : (
-          sortedPatterns.map((p) => {
-            const isEditing = editingId === p.id
-            const label = p.name || `Pattern ${p.id}`
-            const selected = selectedPatternId === p.id
-            const color = ownerColors[p.id] || null
-            const noteCount = p.notes?.length || 0
-            return (
-              <div
-                key={p.id}
-                role="option"
-                aria-selected={selected}
-                tabIndex={0}
-                className={`pattern-list-row ${styles.row}${hoverId === p.id ? ' is-hover' : ''}`}
-                data-selected={selected ? 'true' : 'false'}
-                draggable={!isEditing}
-                onDragStart={(e) => handleDragStart(e, p)}
-                onDragEnd={handleDragEnd}
-                onClick={() => { if (!isEditing) handleClick(p.id) }}
-                onKeyDown={(e) => {
-                  if (isEditing || e.target !== e.currentTarget) return
-                  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClick(p.id) }
-                  else if (e.key === 'F2') { e.preventDefault(); startEdit(p) }
-                }}
-                onMouseEnter={() => setHoverId(p.id)}
-                onMouseLeave={() => setHoverId(null)}
-                data-hint={`${label}: ${patternStepsLabel(p.lengthTicks)}, ${noteCount} ${noteCount === 1 ? 'note' : 'notes'}${color ? '' : ', not placed'}`}
-                data-hint-mods="Click: open in the Piano Roll · Drag onto a pattern track · Double-click or F2: rename"
-              >
-                {/* The owning track's colour (the thread from lane to strip to here); the value
-                    colour while the pattern is not placed on any track. */}
-                <span className={styles.swatch} style={{ background: color || 'var(--ui-value)' }} aria-hidden="true" />
-                {isEditing ? (
-                  <input
-                    ref={inputRef}
-                    className={styles.nameInput}
-                    value={nameInput}
-                    onChange={(e) => setNameInput(e.target.value)}
-                    onBlur={commitEdit}
-                    onKeyDown={onEditKeyDown}
-                    onClick={(e) => e.stopPropagation()}
-                    aria-label="Pattern name"
-                    autoFocus
-                  />
-                ) : (
-                  <span
-                    className={`pattern-list-row-name ${styles.name}`}
-                    onDoubleClick={(e) => { e.stopPropagation(); startEdit(p) }}
-                  >
-                    {label}
-                  </span>
-                )}
-                {/* What is in it, not how long it is: the length moved to the hint. */}
-                <PatternRowPreview pattern={p} color={color} />
-              </div>
-            )
-          })
+      <div className={`pattern-list-body ${styles.body}`}>
+        <div role="listbox" aria-label="Patterns">
+          {sortedPatterns.length === 0 ? (
+            <div className={styles.empty}>No patterns yet</div>
+          ) : (
+            sortedPatterns.map((p) => {
+              const isEditing = editingId === p.id
+              const label = p.name || `Pattern ${p.id}`
+              const selected = selectedPatternId === p.id
+              const color = ownerColors[p.id] || null
+              const noteCount = p.notes?.length || 0
+              return (
+                <div
+                  key={p.id}
+                  role="option"
+                  aria-selected={selected}
+                  tabIndex={0}
+                  className={`pattern-list-row ${styles.row}${hoverId === p.id ? ' is-hover' : ''}`}
+                  data-selected={selected ? 'true' : 'false'}
+                  draggable={!isEditing}
+                  onDragStart={(e) => handleDragStart(e, p)}
+                  onDragEnd={handleDragEnd}
+                  onClick={() => { if (!isEditing) handleClick(p.id) }}
+                  onKeyDown={(e) => {
+                    if (isEditing || e.target !== e.currentTarget) return
+                    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClick(p.id) }
+                    else if (e.key === 'F2') { e.preventDefault(); startEdit(p) }
+                  }}
+                  onMouseEnter={() => setHoverId(p.id)}
+                  onMouseLeave={() => setHoverId(null)}
+                  data-hint={`${label}: ${patternStepsLabel(p.lengthTicks)}, ${noteCount} ${noteCount === 1 ? 'note' : 'notes'}${color ? '' : ', not placed'}`}
+                  data-hint-mods="Click: open in the Piano Roll · Drag onto a pattern track · Double-click or F2: rename"
+                >
+                  {/* The owning track's colour (the thread from lane to strip to here); the value
+                      colour while the pattern is not placed on any track. */}
+                  <span className={styles.swatch} style={{ background: color || 'var(--ui-value)' }} aria-hidden="true" />
+                  {isEditing ? (
+                    <input
+                      ref={inputRef}
+                      className={styles.nameInput}
+                      value={nameInput}
+                      onChange={(e) => setNameInput(e.target.value)}
+                      onBlur={commitEdit}
+                      onKeyDown={onEditKeyDown}
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label="Pattern name"
+                      autoFocus
+                    />
+                  ) : (
+                    <span
+                      className={`pattern-list-row-name ${styles.name}`}
+                      onDoubleClick={(e) => { e.stopPropagation(); startEdit(p) }}
+                    >
+                      {label}
+                    </span>
+                  )}
+                  {/* What is in it, not how long it is: the length moved to the hint. */}
+                  <PatternRowPreview pattern={p} color={color} />
+                </div>
+              )
+            })
+          )}
+        </div>
+        {/* Under the last row, scrolling with it; outside the listbox, which holds only options. */}
+        {onNewPattern && (
+          <div className={styles.add}>
+            <IconButton size="sm" label="New pattern" onClick={onNewPattern} hint="Create a new pattern">
+              <IcPlus size={14} />
+            </IconButton>
+          </div>
         )}
       </div>
-
-      {onNewPattern && (
-        <div className={styles.footer}>
-          <Button size="sm" className={styles.newBtn} glyph={<IcPlus size={14} />} onClick={onNewPattern} hint="Create a new pattern">
-            New pattern
-          </Button>
-        </div>
-      )}    </div>
+    </div>
   )
 }

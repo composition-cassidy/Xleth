@@ -160,4 +160,11 @@ describe('patterns column', () => {
     act(() => { row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
     expect(onOpenPianoRoll).toHaveBeenCalledWith(1)
   })
+
+  it('creates a pattern from the "+" under the last row', () => {
+    const onNewPattern = vi.fn()
+    act(() => { root.render(<PatternListPanel patterns={patterns} onNewPattern={onNewPattern} onToggleCollapsed={vi.fn()} />) })
+    act(() => { container.querySelector('[aria-label="New pattern"]').click() })
+    expect(onNewPattern).toHaveBeenCalledTimes(1)
+  })
 })

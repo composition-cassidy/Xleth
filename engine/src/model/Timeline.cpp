@@ -1811,21 +1811,7 @@ void Timeline::materializeActive() {
         }
     }
     m_activeSnapshotName = it->name;
-    std::set<int> oldBehindGrid;
-    for (const auto& layer : m_gridLayout.fullscreenLayers)
-        if (layer.placement == FullscreenLayerPlacement::BehindGrid && layer.trackId >= 0)
-            oldBehindGrid.insert(layer.trackId);
     applyGridSnapshot(m_gridLayout, *it);
-    // Same "newly BehindGrid" guard as setFullscreenLayers() — switching
-    // snapshots must not re-force hold-last-frame on a track that was
-    // already playing that role (and may have been explicitly turned off).
-    for (const auto& layer : m_gridLayout.fullscreenLayers) {
-        if (layer.placement != FullscreenLayerPlacement::BehindGrid
-            || layer.trackId < 0) continue;
-        if (oldBehindGrid.count(layer.trackId)) continue;
-        auto track = m_tracks.find(layer.trackId);
-        if (track != m_tracks.end()) track->second.videoHoldLastFrame = true;
-    }
 }
 
 std::string Timeline::createGridSnapshot(bool cloneActive, const std::string& name) {
@@ -2333,25 +2319,8 @@ Timeline::PlacementKind Timeline::setPlacementZOrder(int trackId, int zOrder) {
 }
 
 void Timeline::setFullscreenLayers(std::vector<FullscreenLayer> layers) {
-    std::set<int> oldBehindGrid;
-    for (const auto& fl : m_gridLayout.fullscreenLayers)
-        if (fl.placement == FullscreenLayerPlacement::BehindGrid && fl.trackId >= 0)
-            oldBehindGrid.insert(fl.trackId);
     m_gridLayout.fullscreenLayers = std::move(layers);
     syncActiveToVector();
-    // Auto-enable hold-last-frame the moment a track newly becomes a
-    // BehindGrid layer — every Sparta Remix expects a fresh backdrop to
-    // persist through gaps. Tracks that were already BehindGrid are left
-    // alone so a user's explicit "off" survives further layer edits instead
-    // of being re-forced on every call.
-    for (const auto& fl : m_gridLayout.fullscreenLayers) {
-        if (fl.placement != FullscreenLayerPlacement::BehindGrid) continue;
-        if (fl.trackId < 0) continue;
-        if (oldBehindGrid.count(fl.trackId)) continue;
-        auto it = m_tracks.find(fl.trackId);
-        if (it != m_tracks.end())
-            it->second.videoHoldLastFrame = true;
-    }
     std::cout << "[Timeline] Set fullscreen layers count="
               << m_gridLayout.fullscreenLayers.size() << "\n";
 }
@@ -2370,23 +2339,8 @@ void Timeline::removeFullscreenLayersForTrack(int trackId) {
 void Timeline::restoreFullscreenLayer(size_t index, const FullscreenLayer& layer) {
     auto& v = m_gridLayout.fullscreenLayers;
     if (index > v.size()) index = v.size();
-    // Same "newly BehindGrid" guard as setFullscreenLayers(): only default
-    // hold-last-frame on if the track isn't already playing that role
-    // elsewhere in the layer list (e.g. duplicate restore).
-    const bool alreadyBehindGrid = layer.placement == FullscreenLayerPlacement::BehindGrid
-        && layer.trackId >= 0
-        && std::any_of(v.begin(), v.end(), [&](const FullscreenLayer& fl) {
-               return fl.trackId == layer.trackId
-                   && fl.placement == FullscreenLayerPlacement::BehindGrid;
-           });
     v.insert(v.begin() + static_cast<std::ptrdiff_t>(index), layer);
     syncActiveToVector();
-    if (!alreadyBehindGrid && layer.placement == FullscreenLayerPlacement::BehindGrid
-        && layer.trackId >= 0) {
-        auto it = m_tracks.find(layer.trackId);
-        if (it != m_tracks.end())
-            it->second.videoHoldLastFrame = true;
-    }
 }
 
 void Timeline::setPreviewFps(int fps) {
@@ -3782,12 +3736,9 @@ bool Timeline::fromJSON(const nlohmann::json& j) {
             }
 
             // ── Post-processing shared by both formats ────────────────────────
-            // Restore each BehindGrid track's saved videoHoldLastFrame value —
-            // materializeActive() (called above for the snapshot-container
-            // format) may have force-enabled it while projecting a snapshot,
-            // which must not override what the user actually saved. Files
-            // that predate this field (no explicit key) still get the
-            // BehindGrid migration default of on, matching legacy behavior.
+            // Each BehindGrid track keeps its saved videoHoldLastFrame value.
+            // Files that predate this field (no explicit key) still get the
+            // BehindGrid migration default of on, matching how they rendered.
             for (const auto& fl : m_gridLayout.fullscreenLayers) {
                 if (fl.placement != FullscreenLayerPlacement::BehindGrid) continue;
                 if (fl.trackId < 0) continue;

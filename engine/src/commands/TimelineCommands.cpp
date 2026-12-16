@@ -1899,16 +1899,6 @@ SetFullscreenLayersCommand::SetFullscreenLayersCommand(std::vector<FullscreenLay
     : oldLayers_(timeline.getFullscreenLayers()),
       newLayers_(std::move(newLayers))
 {
-    // Snapshot pre-execute videoHoldLastFrame for every track that a new
-    // BehindGrid layer will auto-enable. First writer wins so that if the same
-    // track appears multiple times we only capture its true pre-command value.
-    for (const auto& fl : newLayers_) {
-        if (fl.placement != FullscreenLayerPlacement::BehindGrid) continue;
-        if (fl.trackId < 0) continue;
-        if (oldHoldByTrackId_.count(fl.trackId)) continue;
-        if (const TrackInfo* t = timeline.getTrack(fl.trackId))
-            oldHoldByTrackId_[fl.trackId] = t->videoHoldLastFrame;
-    }
 }
 
 void SetFullscreenLayersCommand::execute(Timeline& timeline) {
@@ -1917,19 +1907,6 @@ void SetFullscreenLayersCommand::execute(Timeline& timeline) {
 
 void SetFullscreenLayersCommand::undo(Timeline& timeline) {
     timeline.setFullscreenLayers(oldLayers_);
-    // Restore videoHoldLastFrame on tracks the command auto-enabled — but only
-    // for tracks that aren't BehindGrid in the restored layer set (those should
-    // remain hold-enabled to preserve the setFullscreenLayers invariant).
-    std::unordered_set<int> stillBehind;
-    for (const auto& fl : oldLayers_) {
-        if (fl.placement == FullscreenLayerPlacement::BehindGrid && fl.trackId >= 0)
-            stillBehind.insert(fl.trackId);
-    }
-    for (const auto& [tid, oldHold] : oldHoldByTrackId_) {
-        if (stillBehind.count(tid)) continue;
-        if (TrackInfo* t = timeline.getTrackMutable(tid))
-            t->videoHoldLastFrame = oldHold;
-    }
 }
 
 std::string SetFullscreenLayersCommand::describe() const {

@@ -442,8 +442,8 @@ public:
     // that references the track. Returns which placement was affected (None if
     // the track has no video placement). Undo-tracked via SetPlacementZOrderCommand.
     PlacementKind setPlacementZOrder(int trackId, int zOrder);
-    // Bulk-replace the fullscreen layer stack. Auto-enables videoHoldLastFrame
-    // on every BehindGrid layer's track (preserves chorus continuity semantic).
+    // Bulk-replace the fullscreen layer stack. Leaves every track's
+    // videoHoldLastFrame as it is.
     void   setFullscreenLayers(std::vector<FullscreenLayer> layers);
     // Strip every layer pointing at the supplied trackId. Used by
     // RemoveTrackCommand cascade.

@@ -7,6 +7,7 @@ import {
 } from '../../ui-kit'
 import { slotDisplayName } from '../sampler/SlotTabs.jsx'
 import useSampleHoverStore from '../../stores/sampleHoverStore.js'
+import { DEFAULT_LABELS } from '../../constants/labels.js'
 import TrackContextMenu from '../timeline/TrackContextMenu.jsx'
 import { buildPianoRollMenu, buildScaleMenu, shortModeLabel } from './pianoRollMenu.js'
 import styles from './PianoRoll.module.css'
@@ -73,17 +74,20 @@ export const SNAP_OPTIONS = [
 
 /**
  * The sample list: "No sample", then the samples whose audio or video has been swapped (the ones
- * being worked on), under their own header, then the rest in the engine's order.
+ * being worked on), under their own header, then the rest under their labels. Both parts follow
+ * the Samples tab's label order, and names count up (Pitch 2 before Pitch 12).
  */
 export function sampleOptions(regions) {
   const all = Array.isArray(regions) ? regions : []
   const isSwapped = (r) => !!(r.hasSwappedAudio || r.hasSwappedVideo)
-  const swapped = all.filter(isSwapped)
-  const group = (name) => (swapped.length ? { group: name } : {})
+  const labelOf = (r) => r.label || 'Custom'
+  const labels = [...new Set([...DEFAULT_LABELS, ...all.map(labelOf)])]
+  const sorted = [...all].sort((a, b) => labels.indexOf(labelOf(a)) - labels.indexOf(labelOf(b))
+    || String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
   return [
     { value: -1, label: 'No sample' },
-    ...swapped.map((r) => ({ value: r.id, label: r.name, ...group('Swapped') })),
-    ...all.filter((r) => !isSwapped(r)).map((r) => ({ value: r.id, label: r.name, ...group('Samples') })),
+    ...sorted.filter(isSwapped).map((r) => ({ value: r.id, label: r.name, group: 'Swapped' })),
+    ...sorted.filter((r) => !isSwapped(r)).map((r) => ({ value: r.id, label: r.name, group: labelOf(r) })),
   ]
 }
 

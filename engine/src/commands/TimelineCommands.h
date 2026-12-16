@@ -801,9 +801,7 @@ private:
 };
 
 // ─── SetFullscreenLayersCommand ───────────────────────────────────────────────
-// Atomically replaces the entire fullscreenLayers vector. Snapshots the prior
-// videoHoldLastFrame state of every track touched by a new BehindGrid layer so
-// undo() can restore the flag for tracks the command auto-enabled.
+// Atomically replaces the entire fullscreenLayers vector.
 
 class SetFullscreenLayersCommand : public Command {
 public:
@@ -815,7 +813,6 @@ public:
 private:
     std::vector<FullscreenLayer>  oldLayers_;
     std::vector<FullscreenLayer>  newLayers_;
-    std::unordered_map<int, bool> oldHoldByTrackId_;  // pre-execute videoHoldLastFrame, keyed by trackId
 };
 
 // ─── SetPlacementZOrderCommand ────────────────────────────────────────────────
