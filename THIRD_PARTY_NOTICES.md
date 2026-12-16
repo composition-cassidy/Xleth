@@ -4,7 +4,7 @@ XLETH is licensed under **AGPL-3.0-or-later** (see [LICENSE](LICENSE)). It inclu
 alongside the third-party components below, each under its own license. Nothing here changes the license of
 those components. The full audit behind this file is `docs/LICENSE_AUDIT.md`.
 
-**JUCE and the "or later" wording.** The XLETH binaries (`XlethEngine.exe`, `xleth_native.node`,
+**JUCE and the "or later" wording.** The XLETH binaries (`xleth_native.node`,
 `xleth-editor-host.exe`, `xleth-plugin-scanner.exe`) include JUCE 8.0.6 under **AGPL-3.0**. JUCE's source
 headers offer the AGPLv3 without an "or later" option, so those combined binaries are distributed under
 AGPL-3.0. XLETH's own source code remains available under AGPL-3.0-or-later.
@@ -49,7 +49,7 @@ Source code for XLETH: https://github.com/composition-cassidy/Xleth
 
 | Component | Version | License | Notes |
 |---|---|---|---|
-| FFmpeg command-line tools `ffmpeg.exe`, `ffprobe.exe` (gyan.dev "full" static build) | 2026-04-26, git `4867d251ad` | **GPL-3.0** (`--enable-gpl --enable-version3`; includes libx264, libx265 and other libraries) | Run as separate processes. License text and build configuration ship in `resources/ffmpeg/` (`LICENSE`, `README.txt`). Corresponding source: https://github.com/FFmpeg/FFmpeg/commit/4867d251ad and the component sources listed on https://www.gyan.dev/ffmpeg/builds/. |
+| FFmpeg command-line tool `ffmpeg.exe` (gyan.dev "full" static build) | 2026-04-26, git `4867d251ad` | **GPL-3.0** (`--enable-gpl --enable-version3`; includes libx264, libx265 and other libraries) | Run as separate processes. License text and build configuration ship in `resources/ffmpeg/` (`LICENSE`, `README.txt`). Corresponding source: https://github.com/FFmpeg/FFmpeg/commit/4867d251ad and the component sources listed on https://www.gyan.dev/ffmpeg/builds/. |
 | Node.js (`node.exe`) | 24.11.1 | MIT, plus its bundled third-party licenses | https://nodejs.org |
 | Electron (application shell, Chromium, V8) | 41.x | MIT; Chromium and bundled libraries under BSD, MIT, LGPL and others | The full list ships with the app as `LICENSES.chromium.html` and `LICENSE.electron.txt`. |
 | Python (python-build-standalone) | 3.12.14, build 20260901 | PSF-2.0, plus bundled OpenSSL 3 (Apache-2.0), libffi (MIT), SQLite (public domain), expat (MIT) and others | Shipped as the separation sidecar runtime; its `LICENSE.txt` ships beside it. |
@@ -93,18 +93,21 @@ https://github.com/libsndfile/libsndfile.
 - `xleth_separation/graphs/*.onnx`: graph structure only, generated from the MIT code above. They contain no
   checkpoint weights.
 
-## 3. JavaScript packages in the app bundle (production dependencies of `ui/`)
+## 3. JavaScript packages in the app bundle
+
+License texts of the packages Vite compiles into the UI bundle ship in `resources/licenses/`; `archiver` and its
+dependencies ship as packages in `app.asar` with their own license files.
 
 Direct dependencies: `react` 18.3.1 (MIT), `react-dom` 18.3.1 (MIT), `zustand` 5.0.12 (MIT),
-`@xyflow/react` 12.10.2 (MIT), `archiver` 7.0.1 (MIT), and the three font packages in section 4. All 102
-packages in the production dependency tree are under these licenses:
+`@xyflow/react` 12.10.2 (MIT), `archiver` 7.0.1 (MIT), and the three font packages in section 4. They and
+their dependencies are under these licenses:
 
 | License | Examples |
 |---|---|
 | MIT | @xyflow/system, archiver-utils, compress-commons, crc32-stream, zip-stream, tar-stream, readable-stream, streamx, async, lodash, classcat, use-sync-external-store, zustand 4.5.7, string-width, wrap-ansi, strip-ansi, cross-spawn |
 | ISC | d3-color, d3-dispatch, d3-drag, d3-interpolate, d3-selection, d3-timer, d3-transition, d3-zoom, glob, graceful-fs, inherits, lru-cache, signal-exit, which |
 | BSD-3-Clause | d3-ease |
-| Apache-2.0 | crc-32, readdir-glob, bare-events, bare-fs, bare-os, bare-path, bare-stream, bare-url |
+| Apache-2.0 | crc-32, readdir-glob |
 | BlueOak-1.0.0 | isexe, jackspeak, minimatch, minipass, package-json-from-dist, path-scurry |
 
 `@phosphor-icons/core` 2.1.1 (MIT, https://github.com/phosphor-icons/core) is used at build time and its icon
@@ -117,9 +120,9 @@ Font files ship as separate data files, each with its license text.
 | Font | Copyright | Files |
 |---|---|---|
 | **Barlow** (brand font; Light 300, Regular 400, Medium 500, SemiBold 600, Bold 700) | Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow) | `ui/assets/fonts/Barlow/*.ttf`, license text in `ui/assets/fonts/Barlow/OFL.txt` |
-| Inter | Copyright (c) The Inter Project Authors (https://github.com/rsms/inter) | `@fontsource/inter` |
-| Noto Sans | Copyright (c) The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic) | `@fontsource/noto-sans` |
-| IBM Plex Mono | Copyright (c) IBM Corp. (https://github.com/IBM/plex) | `@fontsource/ibm-plex-mono` |
+| Inter | Copyright (c) The Inter Project Authors (https://github.com/rsms/inter) | `@fontsource/inter`, license text in `resources/licenses/` |
+| Noto Sans | Copyright (c) The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic) | `@fontsource/noto-sans`, license text in `resources/licenses/` |
+| IBM Plex Mono | Copyright (c) IBM Corp. (https://github.com/IBM/plex) | `@fontsource/ibm-plex-mono`, license text in `resources/licenses/` |
 
 Barlow was taken from https://github.com/google/fonts (`ofl/barlow/`, commit
 `c30b221beb0c1da59d563feb91ec8656a1fa972a`). The commercial typeface previously used (Neuzeit Grotesk) is

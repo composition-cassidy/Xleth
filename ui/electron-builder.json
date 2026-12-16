@@ -1,10 +1,11 @@
 {
   "appId": "com.xleth.app",
   "productName": "XLETH",
-  "files": ["dist/**/*", "src/plugin-ui/layouts/*.json", "src/fx-presets/factory/**/*.json", "main.js", "electron-main/**/*", "preload.js", "rpc-manifest.js", "runtimePaths.js", "update-checker.js", "splash.html", "splash-preload.js", "welcome.html", "welcome-preload.js", "xleth.svg", "assets/icon.ico", "assets/fonts/Barlow/*.ttf", "assets/fonts/Barlow/OFL.txt"],
+  "files": ["dist/**/*", "src/plugin-ui/layouts/*.json", "src/fx-presets/factory/**/*.json", "main.js", "electron-main/**/*", "!electron-main/**/*.test.js", "preload.js", "rpc-manifest.js", "runtimePaths.js", "update-checker.js", "splash.html", "splash-preload.js", "welcome.html", "welcome-preload.js", "xleth.svg", "assets/icon.ico", "assets/fonts/Barlow/*.ttf", "assets/fonts/Barlow/OFL.txt", "!node_modules/bare-*/**"],
   "directories": {
     "output": "../dist"
   },
+  "electronLanguages": ["en-US"],
   "asar": true,
   "asarUnpack": ["**/*.node"],
   "compression": "normal",
@@ -14,7 +15,6 @@
       "to": "bridge",
       "filter": [
         "xleth_native.node",
-        "*.dll",
         "xleth-editor-host.exe",
         "xleth-plugin-scanner.exe"
       ]
@@ -43,14 +43,20 @@
       "to": "THIRD_PARTY_NOTICES.md"
     },
     {
-      "from": "../build/engine/XlethEngine_artefacts/Release",
-      "to": "engine",
-      "filter": ["XlethEngine.exe", "*.dll"]
+      "from": "node_modules",
+      "to": "licenses",
+      "filter": [
+        "{react,react-dom,scheduler,zustand,classcat,use-sync-external-store,loose-envify,js-tokens}/LICENSE*",
+        "d3-*/LICENSE",
+        "@xyflow/{react,system}/LICENSE",
+        "@fontsource/*/LICENSE",
+        "@phosphor-icons/core/LICENSE"
+      ]
     },
     {
       "from": "../vendor/ffmpeg/bin",
       "to": "ffmpeg",
-      "filter": ["ffmpeg.exe", "ffprobe.exe", "*.dll"]
+      "filter": ["ffmpeg.exe"]
     },
     {
       "from": "../vendor/ffmpeg",
@@ -60,7 +66,7 @@
     {
       "from": "../vendor/node",
       "to": "node",
-      "filter": ["node.exe", "xleth-host/node.exe"]
+      "filter": ["xleth-host/node.exe"]
     },
     {
       "from": "../tools/separation_sidecar",
@@ -85,7 +91,15 @@
     {
       "from": "../tools/separation_sidecar/runtime",
       "to": "separation_sidecar/runtime",
-      "filter": ["**/*"]
+      "filter": [
+        "**/*",
+        "!libs/**/*",
+        "!DLLs/_test*.pyd",
+        "!**/__pycache__/**/*",
+        "!**/*.pyi",
+        "!Lib/site-packages/numpy/**/tests/**/*",
+        "!Lib/site-packages/onnxruntime/{transformers,quantization,tools}/**/*"
+      ]
     },
     {
       "from": "addon-worker.js",

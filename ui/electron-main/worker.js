@@ -94,7 +94,9 @@ function resolveSystemNodeExe() {
   const branded = brandedEngineHost();
   if (branded) return branded;
   if (app.isPackaged) {
-    return runtimeResource('node', process.platform === 'win32' ? 'node.exe' : 'node');
+    // The branded copy is the only Node that ships; return its path even when
+    // missing so the fork error names the real file.
+    return runtimeResource('node', 'xleth-host', 'node.exe');
   }
   try {
     const { execFileSync } = require('child_process');

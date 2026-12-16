@@ -35,11 +35,6 @@ if not exist "vendor\ffmpeg\bin\ffmpeg.exe" (
     exit /b 1
 )
 
-if not exist "vendor\ffmpeg\bin\ffprobe.exe" (
-    echo [build-portable] Missing vendor\ffmpeg\bin\ffprobe.exe
-    exit /b 1
-)
-
 if not exist "vendor\node\node.exe" (
     echo [build-portable] Missing vendor\node\node.exe
     exit /b 1

@@ -42,6 +42,10 @@ try { fs.mkdirSync(path.dirname(logPath), { recursive: true }); } catch {}
 // fresh startup.log continues, so disk use stays under ~2x the cap and the
 // most recent lines are always in startup.log. stdout is unaffected.
 const LOG_ROTATE_BYTES = 20 * 1024 * 1024;
+// Keep the last session's log (and its rotated chunk): after a crash, relaunching
+// used to truncate the only copy of the lines leading up to it.
+try { fs.renameSync(logPath, userDataPath('startup.prev.log')); } catch {}
+try { fs.renameSync(userDataPath('startup.1.log'), userDataPath('startup.prev.1.log')); } catch {}
 let logStream = fs.createWriteStream(logPath, { flags: 'w' });
 let logBytes = 0;
 let logRotations = 0;
@@ -232,16 +236,12 @@ const { pluginIdSafe, validateLayoutStructure, parseImportedPluginUiLayout } = p
 const { DECAL_ASSET_MAX_BYTES, _decalMagicCheck, _ensureDecalAssetDir, _readDecalAssetIndex, _writeDecalAssetIndex, _decalAssetFilePath } = decals;
 const _crypto = require('crypto');
 
+const { parseFfmpegDuration } = require('./electron-main/ffmpegDuration');
+
 function ffmpegExecutable() {
   const exe = runtimeResource('ffmpeg', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
   if (app.isPackaged || fs.existsSync(exe)) return exe;
   return 'ffmpeg';
-}
-
-function ffprobeExecutable() {
-  const exe = runtimeResource('ffmpeg', process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe');
-  if (app.isPackaged || fs.existsSync(exe)) return exe;
-  return 'ffprobe';
 }
 
 // Same id as electron-builder's appId, so the taskbar groups XLETH windows (and
@@ -1310,19 +1310,10 @@ function probeMediaDuration(filePath) {
       resolve(null)
       return
     }
-    execFile(ffprobeExecutable(), [
-      '-v', 'error',
-      '-show_entries', 'format=duration',
-      '-of', 'default=noprint_wrappers=1:nokey=1',
-      filePath,
-    ], { timeout: 6000 }, (err, stdout) => {
-      if (err) {
-        resolve(null)
-        return
-      }
-      const value = Number.parseFloat(String(stdout || '').trim())
-      resolve(Number.isFinite(value) && value >= 0 ? value : null)
-    })
+    // `ffmpeg -i` with no output always exits 1, so the error is expected; the
+    // banner on stderr is the answer. Saves shipping ffprobe.exe (224 MB).
+    execFile(ffmpegExecutable(), ['-hide_banner', '-nostdin', '-i', filePath],
+      { timeout: 6000 }, (_err, _stdout, stderr) => resolve(parseFfmpegDuration(stderr)))
   })
 }
 
