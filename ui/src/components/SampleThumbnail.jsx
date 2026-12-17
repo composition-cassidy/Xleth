@@ -417,17 +417,17 @@ const WAVE_W = 240   // backing store; CSS scales it
 const WAVE_H = 135
 const WAVE_COLS = 120
 
-function drawPeaks(canvas, peaks, colorHex) {
-  canvas.width = WAVE_W
-  canvas.height = WAVE_H
+function drawPeaks(canvas, peaks, colorHex, W, H) {
+  canvas.width = W
+  canvas.height = H
   const ctx = canvas.getContext('2d')
   if (!ctx) return
-  ctx.clearRect(0, 0, WAVE_W, WAVE_H)
+  ctx.clearRect(0, 0, W, H)
   if (!peaks || peaks.length === 0) return
   const stride = 3
   const cols   = Math.floor(peaks.length / stride)
-  const colW   = WAVE_W / cols
-  const mid    = WAVE_H / 2
+  const colW   = W / cols
+  const mid    = H / 2
   ctx.fillStyle = colorHex
   for (let i = 0; i < cols; i++) {
     const minV = peaks[i * stride + 0]
@@ -440,7 +440,8 @@ function drawPeaks(canvas, peaks, colorHex) {
   }
 }
 
-function WaveformThumb({ filePath, startTime, endTime, colorHex, onReady }) {
+// Also drawn under each row in the Browser's waveform list (SampleRow).
+export function WaveformThumb({ filePath, startTime, endTime, colorHex, onReady, width = WAVE_W, height = WAVE_H, className = 'sample-thumbnail-waveform' }) {
   const canvasRef = useRef(null)
 
   useEffect(() => {
@@ -450,7 +451,7 @@ function WaveformThumb({ filePath, startTime, endTime, colorHex, onReady }) {
 
     const key = `${filePath}|${startTime}|${endTime}`
     if (peaksCache.has(key)) {
-      drawPeaks(canvas, peaksCache.get(key), colorHex)
+      drawPeaks(canvas, peaksCache.get(key), colorHex, width, height)
       onReady?.()
       return undefined
     }
@@ -464,7 +465,7 @@ function WaveformThumb({ filePath, startTime, endTime, colorHex, onReady }) {
         // `ready: false` means the mipmap is still building — don't pin an
         // empty waveform for the rest of the session.
         if (peaks || raw?.ready !== false) rememberPeaks(key, peaks)
-        drawPeaks(canvas, peaks, colorHex)
+        drawPeaks(canvas, peaks, colorHex, width, height)
         onReady?.()
       } catch (e) {
         if (cancelled) return
@@ -474,7 +475,7 @@ function WaveformThumb({ filePath, startTime, endTime, colorHex, onReady }) {
     })()
 
     return () => { cancelled = true }
-  }, [filePath, startTime, endTime, colorHex, onReady])
+  }, [filePath, startTime, endTime, colorHex, onReady, width, height])
 
-  return <canvas ref={canvasRef} className="sample-thumbnail-waveform" />
+  return <canvas ref={canvasRef} className={className} />
 }

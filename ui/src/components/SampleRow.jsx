@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useSyncExternalStore } from 'react'
-import { labelColor, midiToNoteName } from '../constants/labels.js'
+import { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react'
+import { labelColor, labelHexColor, midiToNoteName } from '../constants/labels.js'
+import { WaveformThumb } from './SampleThumbnail.jsx'
 import { tokenValue } from '../theming/tokenValue.ts'
 import { formatSampleDuration } from './browser/browserFormat.js'
 import {
@@ -50,8 +51,20 @@ export default function SampleRow({
   sourceName,
   sourceFilePath,
   rootNote,
+  showWave = false,
 }) {
   const [mediaPort, setMediaPort] = useState(null)
+  const rowRef = useRef(null)
+  const [inView, setInView] = useState(false)
+  const waveHex = useMemo(() => labelHexColor(region.label), [region.label])
+
+  // Fetch peaks only once the row scrolls near the viewport (there can be hundreds).
+  useEffect(() => {
+    if (!showWave || inView || !rowRef.current) return undefined
+    const obs = new IntersectionObserver(([e]) => { if (e.isIntersecting) setInView(true) }, { rootMargin: '200px' })
+    obs.observe(rowRef.current)
+    return () => obs.disconnect()
+  }, [showWave, inView])
   const isPlaying = useSyncExternalStore(subscribePreview, getActivePreviewId) === region.id
 
   const dur = Math.abs(region.endTime - region.startTime)
@@ -130,7 +143,9 @@ export default function SampleRow({
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <div
+      ref={rowRef}
       className={`${styles.row} sample-row`}
+      data-wave={showWave ? '' : undefined}
       data-browser-row=""
       data-selected={isActive ? 'true' : 'false'}
       data-region-id={region.id}
@@ -194,6 +209,23 @@ export default function SampleRow({
 
       {/* Duration */}
       <span className={styles.duration}>{formatSampleDuration(dur)}</span>
+
+      {/* Waveform strip on its own line (waveform list view), FL-browser style */}
+      {showWave && (
+        <div className={styles.rowWave} aria-hidden="true">
+          {inView && sourceFilePath && (
+            <WaveformThumb
+              filePath={sourceFilePath}
+              startTime={region.startTime}
+              endTime={region.endTime}
+              colorHex={waveHex}
+              width={480}
+              height={36}
+              className={styles.rowWaveCanvas}
+            />
+          )}
+        </div>
+      )}
     </div>
   )
 }

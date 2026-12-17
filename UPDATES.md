@@ -21,6 +21,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+### Added
+
+- **Waveform list view in the Samples panel**: a third view-mode button shows each sample's waveform under its row, FL-browser style, in the label colour. Peaks load as rows scroll into view and share the grid tiles' cache.
+
 ---
 
 ## 1.3.1-beta

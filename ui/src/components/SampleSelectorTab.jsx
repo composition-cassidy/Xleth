@@ -21,6 +21,7 @@ const IcArrowCounterClockwise = iconComponent('arrow-counter-clockwise')
 const IcExport = iconComponent('export')
 const IcPalette = iconComponent('palette')
 const IcList = iconComponent('list')
+const IcWaveform = iconComponent('waveform')
 const IcPencilSimpleLine = iconComponent('pencil-simple-line')
 const IcSpeakerSimpleHigh = iconComponent('speaker-simple-high')
 const IcSquaresFour = iconComponent('squares-four')
@@ -590,6 +591,7 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
           onChange={setViewMode}
           options={[
             { value: 'list', label: <IcList size={14} aria-hidden="true" />, ariaLabel: 'List view', hint: 'List view' },
+            { value: 'waves', label: <IcWaveform size={14} aria-hidden="true" />, ariaLabel: 'Waveform list view', hint: 'List view with each sample\'s waveform' },
             { value: 'thumbnails', label: <IcSquaresFour size={14} aria-hidden="true" />, ariaLabel: 'Thumbnail view', hint: 'Thumbnail view' },
           ]}
         />

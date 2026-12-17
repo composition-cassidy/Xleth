@@ -320,6 +320,34 @@
     padding-left: var(--space-2);
   }
 
+  /* Waveform list view: the row wraps and the peaks strip takes the second line. */
+  .row[data-wave] {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: var(--row-h);
+    row-gap: 0;
+    padding-top: 2px;
+    padding-bottom: var(--space-1);
+  }
+
+  /* Zero basis so a long name ellipsizes instead of wrapping the duration down. */
+  .row[data-wave] .name {
+    flex-basis: 0;
+  }
+
+  .rowWave {
+    flex: 0 0 100%;
+    box-sizing: border-box;
+    height: 18px;
+    padding-left: calc(var(--space-4) + var(--space-1));
+  }
+
+  .rowWaveCanvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
   .typeGlyph {
     flex: none;
     display: inline-flex;

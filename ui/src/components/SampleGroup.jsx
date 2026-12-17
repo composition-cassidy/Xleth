@@ -121,6 +121,7 @@ export default function SampleGroup({
                   sourceName={src?.name || '?'}
                   sourceFilePath={src?.filePath || ''}
                   rootNote={rootNotes[region.sourceId] ?? null}
+                  showWave={viewMode === 'waves'}
                 />
               )
             })}

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-const VALID_MODES = ['list', 'thumbnails']
+const VALID_MODES = ['list', 'waves', 'thumbnails']
 const DEFAULT_MODE = 'list'
 const SETTINGS_KEY = 'sampleSelectorViewMode'
 
