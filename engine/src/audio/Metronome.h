@@ -61,7 +61,7 @@ public:
 
     /// Sample index of beat `k` (0-based) at this tempo. The single definition
     /// of the grid - process() and the tests both use it.
-    static int64_t beatSample(int64_t k, double samplesPerBeat);
+    static int64_t beatSample(int64_t k, double bpm, double sampleRate);
 
     /// AUDIO THREAD. Mixes (adds) clicks into `channels[0..numChannels)` for the
     /// `numSamples`-long chunk that starts at timeline sample `chunkStart`

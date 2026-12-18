@@ -326,8 +326,7 @@ int64_t tickToSample(int64_t tick, double bpm, double sampleRate)
 {
     if (!isFinite(bpm) || bpm <= 0.0 || !isFinite(sampleRate) || sampleRate <= 0.0)
         return 0;
-    const double seconds = (static_cast<double>(tick) / kTicksPerQuarter) * (60.0 / bpm);
-    return static_cast<int64_t>(seconds * sampleRate);
+    return TickTime{ tick }.toSamples(bpm, sampleRate);
 }
 
 ResolvedGate resolveActiveGateAtSample(const EnvelopeGateView& gates,

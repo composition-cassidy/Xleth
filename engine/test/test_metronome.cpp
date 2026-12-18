@@ -121,15 +121,18 @@ static void testChunkInvariance()
     CHECK(ra == rc, "64 vs 4096 identical");
 
     // Exactly one onset per beat over the window (no dropped / doubled clicks).
-    const double spb = 48000.0 * 60.0 / bpm;
     int onsets = 0;
     for (int64_t k = 0; ; ++k)
     {
-        const int64_t at = Metronome::beatSample(k, spb);
+        const int64_t at = Metronome::beatSample(k, bpm, 48000.0);
         if (at >= 12345 + total) break;
         if (at >= 12345) ++onsets;
     }
     CHECK(onsets >= 13 && onsets <= 15, "expected ~13.7 beats, got " << onsets);
+
+    // Beats sit on the clip/note sample grid (truncated, not rounded): beat 2 at
+    // 140 BPM / 48 kHz is 41142.857 -> 41142, where llround said 41143.
+    CHECK(Metronome::beatSample(2, 140.0, 48000.0) == 41142, "beat lands on the note grid");
 }
 
 static void testGating()

@@ -75,42 +75,64 @@ static std::vector<float> wsolaStretch(
 
     const double analysisHopF = (double)kSynthHop / stretchRatio;
 
-    double analysisPos = 0.0;
-    int    synthPos    = 0;
+    // Each grain is placed so its window CENTRE maps output time t to input
+    // time t / stretchRatio. Lining up grain STARTS instead shifted everything
+    // by 512 * (stretchRatio - 1) samples: early when stretching or pitching
+    // up, late the other way. The first grain is centred on sample 0 (it starts
+    // one hop before the output), so the clip's attack is kept at any ratio.
+    const double half = 0.5 * kWindowSize;
+    int    synthPos    = -kSynthHop;
+    double analysisPos = (synthPos + half) / stretchRatio - half;
+    bool   havePrev    = false;
+    int    prevAnalysisStart = 0;
 
     while (synthPos < outN) {
         const int expectedPos = (int)std::round(analysisPos);
 
         // ── Find best analysis offset via NCC ────────────────────────────
-        // First-frame guard: no output tail yet → skip search, use nominal pos.
+        // The grain is matched against the NATURAL CONTINUATION of the previous
+        // grain (the input one hop after where that grain was read), which is
+        // the audio its tail is about to cross-fade with. Matching against the
+        // already-written output tail instead made every transient re-read the
+        // hop it had just played, landing it ~512 samples late.
+        // First frame: nothing to continue, use the nominal position.
         int bestOffset = 0;
 
-        if (synthPos >= kSynthHop) {
-            float  bestNCC   = -2.0f;
-            const int tailStart = synthPos - kSynthHop; // always >= 0 here
+        if (havePrev && prevAnalysisStart + kSynthHop >= 0
+            && prevAnalysisStart + 2 * kSynthHop <= N) {
+            const float* ref = input + prevAnalysisStart + kSynthHop;
+            float nccAt[2 * kTolerance + 1];
+            float bestNCC = -2.0f;
 
             for (int d = -kTolerance; d <= kTolerance; ++d) {
+                float& ncc = nccAt[d + kTolerance];
+                ncc = -2.0f;
                 const int candidateStart = expectedPos + d;
                 if (candidateStart < 0 || candidateStart + kSynthHop > N)
                     continue;
 
-                // NCC over the overlap zone (kSynthHop samples).
-                // Compares the already-synthesized tail against the candidate.
                 double corr = 0.0, normA = 0.0, normB = 0.0;
                 for (int n = 0; n < kSynthHop; ++n) {
-                    const float a = output[tailStart + n];
+                    const float a = ref[n];
                     const float b = input[candidateStart + n];
                     corr  += (double)a * b;
                     normA += (double)a * a;
                     normB += (double)b * b;
                 }
                 const double denom = std::sqrt(normA * normB);
-                const float  ncc   = (denom > 1e-10) ? (float)(corr / denom) : 0.0f;
+                ncc = (denom > 1e-10) ? (float)(corr / denom) : 0.0f;
+                bestNCC = std::max(bestNCC, ncc);
+            }
 
-                if (ncc > bestNCC) {
-                    bestNCC    = ncc;
-                    bestOffset = d;
-                }
+            // Of the near-best matches take the one CLOSEST to the nominal
+            // position. The exact continuation always scores 1.0 and would be
+            // chosen every time, walking the read point out to the tolerance
+            // edge (content up to 512 samples early or late). On pitched sound
+            // a match one period away is just as good and keeps the timing.
+            // Silence ties at 0, so it stays on the nominal position too.
+            for (int k = 0; k <= 2 * kTolerance; ++k) {
+                const int d = (k & 1) ? -((k + 1) / 2) : (k / 2);
+                if (nccAt[d + kTolerance] >= bestNCC - 0.02f) { bestOffset = d; break; }
             }
         }
 
@@ -121,12 +143,15 @@ static std::vector<float> wsolaStretch(
             const int outIdx = synthPos + n;
             const int inIdx  = analysisStart + n;
             if (outIdx >= outN) break;
+            if (outIdx < 0) continue;
             if (inIdx  <  0 || inIdx >= N) continue;
             output[outIdx] += input[inIdx] * hannWindow[n];
             wsum  [outIdx] += hannWindow[n];
         }
 
         // ── Advance — ALWAYS by nominal hop, never carry bestOffset ──────
+        prevAnalysisStart = analysisStart;
+        havePrev = true;
         analysisPos += analysisHopF;
         synthPos    += kSynthHop;
     }

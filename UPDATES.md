@@ -37,6 +37,12 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 - **Waveform list view in the Samples panel**: a third view-mode button shows each sample's waveform under its row, FL-browser style, in the label colour. Peaks load as rows scroll into view and share the grid tiles' cache.
 
+### Fixed
+
+- **Clips and pattern notes on the same tick now start on the same sample**: clips were converted to samples with floating-point maths that came out one sample early at about a quarter of positions at 44.1 kHz, while pattern notes were exact. Clips, pattern blocks, envelope gates, the metronome and export range edges now share one exact clock.
+- **Metronome clicks sit on the note grid**: at tempos where a beat is not a whole number of samples (140 BPM at 48 kHz, for example) about half the clicks were one sample late.
+- **WSOLA clips no longer play late**: every attack came out about 512 samples (12 ms) late and pitched or stretched content drifted by up to 28 ms. Timing is now within about 3 ms for ordinary shifts.
+
 ---
 
 ## 1.3.1-beta

@@ -1,5 +1,6 @@
 #pragma once
 #include "LensRoam.h"
+#include "TickClock.h"
 #include "Clone.h"
 #include "ColorGrade.h"
 #include "ParamTrack.h"
@@ -39,8 +40,9 @@ struct TickTime {
         return (ticks / 960.0) * (60.0 / bpm);
     }
 
+    // Exact; see TickClock.h.
     int64_t toSamples(double bpm, double sampleRate) const {
-        return static_cast<int64_t>(toSeconds(bpm) * sampleRate);
+        return tickToSampleExact(ticks, bpm, sampleRate);
     }
 
     bool operator<(const TickTime& o)  const { return ticks <  o.ticks; }

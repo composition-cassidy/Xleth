@@ -5,6 +5,8 @@
 // Fail:  prints "FAILED: <reason>" and exits 1
 
 #include "audio/MixEngine.h"
+#include "render/RenderClock.h"
+#include <sstream>
 #include "audio/SlotBakeCache.h"
 #include "audio/TrackMixer.h"
 #include "audio/XlethEQEffect.h"
@@ -1600,6 +1602,313 @@ static void testRealtimeVstReverbTailDrain()
     }
 }
 
+// ─── Test: a clip and a pattern note on the same tick start on the same sample ─
+// Clips converted tick->sample in double math (truncated), pattern notes through
+// the integer RenderClock, so a clip could start one sample before a note placed
+// on the very same tick (720 ticks @ 140 BPM / 44.1 kHz is exactly sample 14175;
+// the double said 14174.99...).
+
+static int renderImpulseOnset(bool asPattern, int64_t tick, double bpm, double sampleRate,
+                              const juce::File& impulseWav, int totalSamples)
+{
+    Timeline timeline(bpm, sampleRate);
+    TrackInfo track; track.name = "T";
+    if (asPattern) track.type = TrackInfo::Type::Pattern;
+    const int trackId = timeline.addTrack(track);
+    SampleRegion region; region.name = "Impulse"; region.label = SampleLabel::Custom;
+    const int regionId = timeline.addRegion(region);
+
+    if (asPattern)
+    {
+        Pattern pattern; pattern.regionId = regionId;
+        pattern.length = TickTime{ tick + 960 };
+        PatternNote note; note.position = TickTime{ tick }; note.duration = TickTime{ 480 };
+        note.pitch = 60; note.velocity = 1.0f;
+        pattern.notes.push_back(note);
+        PatternBlock block; block.trackId = trackId;
+        block.patternId = timeline.addPattern(pattern);
+        block.position = TickTime{ 0 }; block.duration = pattern.length;
+        timeline.addPatternBlock(block);
+    }
+    else
+    {
+        Clip clip; clip.trackId = trackId; clip.regionId = regionId;
+        clip.position = TickTime{ tick }; clip.duration = TickTime{ 480 };
+        timeline.addClip(clip);
+    }
+
+    SampleBank bank;
+    const int sampleId = bank.loadSample(impulseWav, sampleRate);
+    MixEngine engine;
+    engine.setTimeline(&timeline);
+    engine.setSampleBank(&bank);
+    engine.mapRegionToSample(regionId, sampleId);
+    engine.rebuildAllSamplers();
+    engine.prepare(sampleRate, 512);
+    engine.setNonRealtime(true);
+
+    Transport transport;
+    transport.setSampleRate(sampleRate);
+    transport.setBPM(bpm);
+    auto out = offlineRender(engine, transport, totalSamples, 512);
+    return out.getMagnitude(0, 0, totalSamples) > 0.01f ? findPeakIndex(out, 0) : -1;
+}
+
+static void testClipAndPatternNoteStartOnSameSample()
+{
+    std::cout << "[clip vs pattern] same tick lands on the same sample\n";
+    // The two tick->sample conversions must agree everywhere, not just below.
+    int clockMismatches = 0;
+    for (double b : { 105.0, 120.0, 134.0, 135.0, 140.0, 142.0, 175.0, 140.00014 })
+        for (double r : { 44100.0, 48000.0, 96000.0 })
+            for (int64_t t = 0; t < 960 * 4000; t += 30)
+                if (TickTime{ t }.toSamples(b, r)
+                    != RenderClock::ppqToSample(t, static_cast<int>(r), b, AV_ROUND_ZERO))
+                    ++clockMismatches;
+    CHECK(clockMismatches == 0, "TickTime::toSamples matches the note clock on every tick");
+    constexpr int impulseIndex = 256;   // clear of any declick fade-in
+    auto tempDir = makeTempTestDir("xleth_test_clip_vs_pattern");
+
+    struct Case { double bpm; double sr; int64_t tick; };
+    const Case cases[] = {
+        { 140.0, 44100.0, 720 }, { 140.0, 44100.0, 2160 }, { 140.0, 44100.0, 5520 },
+        { 135.0, 48000.0, 2520 }, { 175.0, 44100.0, 360 }, { 105.0, 44100.0, 600 },
+        { 140.0, 48000.0, 240 },   // control: both conversions always agreed here
+    };
+    for (const Case& c : cases)
+    {
+        auto wav = generateImpulseWav(tempDir, "impulse", c.sr, 2048, impulseIndex, 0.5f);
+        const int64_t exact = RenderClock::ppqToSample(c.tick, static_cast<int>(c.sr), c.bpm, AV_ROUND_ZERO);
+        const int total = static_cast<int>(exact) + 4096;
+        const int clipAt = renderImpulseOnset(false, c.tick, c.bpm, c.sr, wav, total);
+        const int noteAt = renderImpulseOnset(true,  c.tick, c.bpm, c.sr, wav, total);
+        std::cout << "    bpm=" << c.bpm << " sr=" << c.sr << " tick=" << c.tick
+                  << "  exact=" << exact << "  clip=" << (clipAt - impulseIndex)
+                  << "  note=" << (noteAt - impulseIndex) << "\n";
+        CHECK(clipAt == exact + impulseIndex, "clip starts on the exact sample of its tick");
+        CHECK(noteAt == exact + impulseIndex, "pattern note starts on the exact sample of its tick");
+    }
+    tempDir.deleteRecursively();
+}
+
+// ─── Test: clip vs pattern note through latency effects, live block sizes, pitch ─
+// One clip track and one pattern track carry the same impulse on the same tick.
+// If the two paths agree the mix holds ONE spike; any offset shows up as two.
+
+struct DuoResult { int first = -1; int last = -1; int latency = 0; };
+
+static DuoResult renderClipAndNoteTogether(int64_t tick, double bpm, double sampleRate,
+                                           const juce::File& impulseWav, int totalSamples,
+                                           int blockSize, bool realtime, int effectOn /*0 none,1 clip,2 pattern*/)
+{
+    Timeline timeline(bpm, sampleRate);
+    TrackInfo clipTrack; clipTrack.name = "Clip";
+    TrackInfo patTrack;  patTrack.name = "Pattern"; patTrack.type = TrackInfo::Type::Pattern;
+    const int clipTrackId = timeline.addTrack(clipTrack);
+    const int patTrackId  = timeline.addTrack(patTrack);
+    SampleRegion ra; ra.name = "A"; ra.label = SampleLabel::Custom;
+    SampleRegion rb; rb.name = "B"; rb.label = SampleLabel::Custom;
+    const int clipRegionId = timeline.addRegion(ra);
+    const int patRegionId  = timeline.addRegion(rb);
+
+    Clip clip; clip.trackId = clipTrackId; clip.regionId = clipRegionId;
+    clip.position = TickTime{ tick }; clip.duration = TickTime{ 480 };
+    timeline.addClip(clip);
+
+    Pattern pattern; pattern.regionId = patRegionId; pattern.length = TickTime{ tick + 960 };
+    PatternNote note; note.position = TickTime{ tick }; note.duration = TickTime{ 480 };
+    pattern.notes.push_back(note);
+    PatternBlock block; block.trackId = patTrackId; block.patternId = timeline.addPattern(pattern);
+    block.position = TickTime{ 0 }; block.duration = pattern.length;
+    timeline.addPatternBlock(block);
+
+    SampleBank bank;
+    const int sampleId = bank.loadSample(impulseWav, sampleRate);
+    MixEngine engine;
+    engine.setTimeline(&timeline);
+    engine.setSampleBank(&bank);
+    engine.mapRegionToSample(clipRegionId, sampleId);
+    engine.mapRegionToSample(patRegionId, sampleId);
+    engine.rebuildAllSamplers();
+    engine.prepare(sampleRate, blockSize);
+    engine.setNonRealtime(!realtime);
+    if (effectOn != 0)
+    {
+        const int trackId = effectOn == 1 ? clipTrackId : patTrackId;
+        const int rsNode = engine.addEffect(trackId, "resonancesuppressor", 0);
+        configureHighQualityResonanceSuppressor(engine, trackId, rsNode, 1, 100.0f, false, 0.0f);
+        engine.prepare(sampleRate, blockSize);
+        engine.setNonRealtime(!realtime);
+    }
+
+    Transport transport;
+    transport.setSampleRate(sampleRate);
+    transport.setBPM(bpm);
+    auto out = offlineRender(engine, transport, totalSamples, blockSize);
+
+    DuoResult r;
+    r.latency = engine.getMaxAudibleTrackLatencySamples();
+    const float gate = 0.25f * out.getMagnitude(0, 0, totalSamples);
+    if (gate <= 0.0f) return r;
+    for (int i = 0; i < totalSamples; ++i)
+        if (std::abs(out.getSample(0, i)) > gate) { if (r.first < 0) r.first = i; r.last = i; }
+    return r;
+}
+
+static void testClipAndPatternNoteStayTogether()
+{
+    std::cout << "[clip vs pattern] latency effects, live block sizes, pitched notes\n";
+    constexpr int impulseIndex = 256;
+    const double bpm = 140.0, sr = 44100.0;
+    const int64_t tick = 720;
+    const int exact = static_cast<int>(RenderClock::ppqToSample(tick, static_cast<int>(sr), bpm, AV_ROUND_ZERO));
+    auto tempDir = makeTempTestDir("xleth_test_clip_vs_pattern_duo");
+    auto wav = generateImpulseWav(tempDir, "impulse", sr, 2048, impulseIndex, 0.5f);
+
+    struct Case { const char* name; int block; bool realtime; int effectOn; };
+    const Case cases[] = {
+        { "offline, no effects",           512, false, 0 },
+        { "live, block 480",               480, true,  0 },
+        { "live, block 441",               441, true,  0 },
+        { "live, block 127",               127, true,  0 },
+        { "live, block 1024",             1024, true,  0 },
+        { "latency effect on clip track",  512, false, 1 },
+        { "latency effect on pattern trk", 512, false, 2 },
+        { "live + effect on clip track",   480, true,  1 },
+        { "live + effect on pattern trk",  480, true,  2 },
+    };
+    for (const Case& c : cases)
+    {
+        const DuoResult r = renderClipAndNoteTogether(tick, bpm, sr, wav, exact + 8192,
+                                                      c.block, c.realtime, c.effectOn);
+        std::cout << "    " << c.name << ": spike " << r.first << ".." << r.last
+                  << "  expected " << (exact + impulseIndex + r.latency)
+                  << "  (pdc " << r.latency << ")\n";
+        CHECK(r.first == r.last, "clip and pattern note land on one sample");
+        CHECK(r.first == exact + impulseIndex + r.latency, "and that sample is the tick's exact sample");
+    }
+    tempDir.deleteRecursively();
+}
+
+// ─── Measurement: where a pitched / stretched clip's sound actually begins ────
+// The source is silence then a tone, so the tone's first loud sample marks the
+// onset. Printed only when XLETH_MEASURE_ONSETS is set (the voice engines are slow).
+
+struct ToneEdges { int rise = -999999; int fall = -999999; int step = -999999; };
+
+static ToneEdges measureProcessedClipOnset(int pitchSemis, double stretch, int method,
+                                     const juce::File& wav, double bpm, double sr, int64_t tick)
+{
+    Timeline timeline(bpm, sr);
+    TrackInfo track; track.name = "T";
+    const int trackId = timeline.addTrack(track);
+    SampleRegion region; region.name = "Tone"; region.label = SampleLabel::Custom;
+    const int regionId = timeline.addRegion(region);
+    Clip clip; clip.trackId = trackId; clip.regionId = regionId;
+    clip.position = TickTime{ tick }; clip.duration = TickTime{ 960 };
+    clip.pitchOffset = pitchSemis; clip.stretchRatio = stretch;
+    clip.stretchMethod = static_cast<StretchMethod>(method);
+    const int clipId = timeline.addClip(clip);
+
+    SampleBank bank;
+    const int sampleId = bank.loadSample(wav, sr);
+    MixEngine engine;
+    engine.prepare(sr, 512);
+    engine.setTimeline(&timeline);
+    engine.setSampleBank(&bank);
+    engine.mapRegionToSample(regionId, sampleId);
+    engine.setNonRealtime(true);
+    if (pitchSemis != 0 || stretch != 1.0)
+    {
+        engine.invalidateClipCache(clipId, "onset_measure");
+        for (int i = 0; i < 10000 && !engine.isClipCacheReady(clipId); ++i)
+            juce::Thread::sleep(2);
+    }
+    Transport transport;
+    transport.setSampleRate(sr);
+    transport.setBPM(bpm);
+    const int exact = static_cast<int>(RenderClock::ppqToSample(tick, static_cast<int>(sr), bpm, AV_ROUND_ZERO));
+    const int total = exact + 24000;
+    auto out = offlineRender(engine, transport, total, 512);
+    ToneEdges e;
+    const float gate = 0.5f * out.getMagnitude(0, 0, total);
+    if (gate < 0.01f) return e;
+    for (int i = 0; i < total; ++i)
+        if (std::abs(out.getSample(0, i)) > gate) { if (e.rise == -999999) e.rise = i - exact; e.fall = i - exact; }
+    // Mid-tone loudness step (source sample 8192): where a one-period RMS crosses
+    // halfway between the quiet and loud levels. Unlike the attack, this sits in
+    // steady voiced sound, so it reads an engine's delay rather than its attack.
+    const auto rms = [&](int centre, int half) {
+        double acc = 0.0; int n = 0;
+        for (int i = std::max(0, centre - half); i < std::min(total, centre + half); ++i)
+        { const double v = out.getSample(0, i); acc += v * v; ++n; }
+        return n > 0 ? std::sqrt(acc / n) : 0.0;
+    };
+    const double lo = rms(exact + static_cast<int>(6000 * stretch), 400);
+    const double hi = rms(exact + static_cast<int>(11000 * stretch), 400);
+    const double mid = 0.5 * (lo + hi);
+    for (int i = exact + static_cast<int>(6000 * stretch); i < exact + static_cast<int>(11000 * stretch); ++i)
+        if (rms(i, 100) > mid) { e.step = i - exact; break; }
+    return e;
+}
+
+static void measureProcessedClipOnsets()
+{
+    std::cout << "[measure] onset of pitched / stretched clips (samples after the clip's tick)\n";
+    const double bpm = 140.0, sr = 44100.0;
+    constexpr int lead = 4096;
+    auto tempDir = makeTempTestDir("xleth_measure_onsets");
+    juce::AudioBuffer<float> buf(1, 22050);
+    buf.clear();
+    constexpr int toneEnd = 12288;   // tone occupies [lead, toneEnd)
+    for (int i = lead; i < toneEnd; ++i)   // 220 Hz voice-like tone (3 harmonics)
+    {
+        const double ph = 2.0 * juce::MathConstants<double>::pi * 220.0 * (i - lead) / sr;
+        const double amp = i < 8192 ? 0.4 : 1.0;
+        buf.setSample(0, i, static_cast<float>(amp * (0.3 * std::sin(ph) + 0.15 * std::sin(2 * ph) + 0.08 * std::sin(3 * ph))));
+    }
+    juce::File wav = tempDir.getChildFile("tone.wav");
+    {
+        juce::WavAudioFormat fmt;
+        auto os = std::unique_ptr<juce::FileOutputStream>(wav.createOutputStream());
+        std::unique_ptr<juce::AudioFormatWriter> w(fmt.createWriterFor(os.get(), sr, 1, 16, {}, 0));
+        os.release();
+        w->writeFromAudioSampleBuffer(buf, 0, buf.getNumSamples());
+    }
+    // rise/fall = first/last loud sample. A pure delay moves both the same way;
+    // a soft attack moves them in opposite directions. Shown as error vs where
+    // the plain clip puts them (scaled by the stretch ratio).
+    const ToneEdges base = measureProcessedClipOnset(0, 1.0, 0, wav, bpm, sr, 720);
+    std::cout << "    plain clip: rise " << base.rise << " fall " << base.fall << " step " << base.step << "\n";
+    {
+        // Always on: WSOLA used to play every attack one hop (512 samples) late
+        // and drift up to ~1200 samples on pitched clips.
+        const ToneEdges w = measureProcessedClipOnset(3, 1.0, 3, wav, bpm, sr, 720);
+        CHECK(std::abs(w.step - base.step) <= 128, "WSOLA +3 st keeps a mid-clip event within 3 ms, off by "
+              << (w.step - base.step));
+    }
+    // The full table is slow (voice engines); print it only on request.
+    if (std::getenv("XLETH_MEASURE_ONSETS") == nullptr) { tempDir.deleteRecursively(); return; }
+    const char* names[] = { "", "PSOLA", "Rubber", "WSOLA", "PhaseVoc", "WORLD",
+                            "XlethMono", "XlethSpeech", "XlethMono+", "XlethSpeech+" };
+    struct P { int pitch; double stretch; };
+    for (int m : { 1, 2, 3, 4, 5, 6, 7, 8, 9 })
+    {
+        std::ostringstream line;
+        line << "    ONSET " << names[m] << ":";
+        for (const P& q : { P{ 3, 1.0 }, P{ -5, 1.0 }, P{ 12, 1.0 }, P{ 0, 1.25 }, P{ 0, 0.8 }, P{ 4, 1.25 } })
+        {
+            const ToneEdges e = measureProcessedClipOnset(q.pitch, q.stretch, m, wav, bpm, sr, 720);
+            line << "  [p" << q.pitch << " x" << q.stretch << "] rise "
+                 << e.rise - static_cast<int>(std::lround(base.rise * q.stretch)) << " fall "
+                 << e.fall - static_cast<int>(std::lround(base.fall * q.stretch)) << " step "
+                 << e.step - static_cast<int>(std::lround(base.step * q.stretch));
+        }
+        std::cout << line.str() << "\n";
+    }
+    tempDir.deleteRecursively();
+}
+
 // ─── main ────────────────────────────────────────────────────────────────────
 
 static void testTrackPdcTwoTrackImpulseAlignment()
@@ -2673,6 +2982,9 @@ int main()
     testMute();
     testSolo();
     testPatternStopDoesNotLeakPlaybackSamplers();
+    testClipAndPatternNoteStartOnSameSample();
+    testClipAndPatternNoteStayTogether();
+    measureProcessedClipOnsets();
     testSettleSlotBakesMatchesRebuiltSamplers();
     testSettleVoiceAnalysesWaitsForEngine();
     testEQTailNoClick();

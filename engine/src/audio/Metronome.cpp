@@ -1,4 +1,5 @@
 #include "Metronome.h"
+#include "../model/TickClock.h"
 
 #include <algorithm>
 #include <cmath>
@@ -38,9 +39,11 @@ double Metronome::playbackRatio(double clickRate, double deviceRate, bool accent
                   : base;
 }
 
-int64_t Metronome::beatSample(int64_t k, double samplesPerBeat)
+int64_t Metronome::beatSample(int64_t k, double bpm, double sampleRate)
 {
-    return static_cast<int64_t>(std::llround(static_cast<double>(k) * samplesPerBeat));
+    // Same clock as clips and pattern notes: llround(k * samplesPerBeat) put
+    // about half the clicks a sample late at tempos with a fractional beat.
+    return tickToSampleExact(k * 960, bpm, sampleRate);
 }
 
 int Metronome::activeVoices() const
@@ -129,14 +132,14 @@ void Metronome::process(float* const* channels, int numChannels, int numSamples,
         const int64_t perBar   = getBeatsPerBar();
         const int64_t chunkEnd = chunkStart + numSamples;
 
-        // Start one beat early: llround(k*spb) can land on either side of
+        // Start one beat early: beatSample(k) can land on either side of
         // chunkStart for the beat straddling it. Every beat falls in exactly
         // one contiguous chunk because beatSample() is a pure function of k.
         int64_t k = static_cast<int64_t>(std::floor(static_cast<double>(chunkStart) / spb)) - 1;
         if (k < 0) k = 0;
         for (;; ++k)
         {
-            const int64_t at = beatSample(k, spb);
+            const int64_t at = beatSample(k, bpm, sr);
             if (at >= chunkEnd) break;
             if (at < chunkStart) continue;
 

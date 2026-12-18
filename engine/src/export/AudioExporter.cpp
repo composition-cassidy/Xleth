@@ -750,8 +750,18 @@ bool AudioExporter::exportAudio(const Timeline& timeline,
     const int    fileSr = config.sampleRate > 0 ? config.sampleRate : 44100;
     const int    sr     = config.renderRate();
     const double samplesPerBeat = static_cast<double>(sr) * 60.0 / bpm;
-    const int64_t startSample = static_cast<int64_t>(startBeat * samplesPerBeat);
-    const int64_t endSample   = static_cast<int64_t>(endBeat   * samplesPerBeat);
+    // A bound that sits on a tick goes through the tick clock, so it lands on
+    // the same sample as the clips and notes on that tick (the double product
+    // can come out one low there). Bounds between ticks keep the double math.
+    const auto beatToSample = [&](double beat) -> int64_t {
+        const double ticks = beat * 960.0;
+        const double whole = std::round(ticks);
+        return std::abs(ticks - whole) < 1.0e-6
+            ? TickTime{ static_cast<int64_t>(whole) }.toSamples(bpm, sr)
+            : static_cast<int64_t>(beat * samplesPerBeat);
+    };
+    const int64_t startSample = beatToSample(startBeat);
+    const int64_t endSample   = beatToSample(endBeat);
     const int totalSamples = static_cast<int>(endSample - startSample);
 
     if (totalSamples <= 0) {
