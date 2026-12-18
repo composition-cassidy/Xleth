@@ -94,6 +94,57 @@ export function parseOffset(text) {
   return Number.isFinite(n) ? n : null
 }
 
+// ── Tune: one box for octave + semitone + coarse + fine ───────────────────────
+// The engine sums octave*12 + semitone + coarse + fine/100 (Sampler::setSlotTuning).
+// The slot bar shows that sum in one box; an edit writes it all to coarse + fine,
+// so old projects keep their pitch and need no migration.
+
+export const TUNE_RANGE = 48
+
+export function slotTune(slot) {
+  const n = (f) => Number(slot?.[f]) || 0
+  return n('octave') * 12 + n('semitone') + n('coarse') + n('fine') / 100
+}
+
+/** The slot fields for a tune in semitones: whole semitones to coarse, the rest to fine (cents). */
+export function tunePatch(t) {
+  const cents = Math.round((Number(t) || 0) * 100)
+  const coarse = Math.max(-TUNE_RANGE, Math.min(TUNE_RANGE, Math.round(cents / 100)))
+  const fine = Math.max(-100, Math.min(100, cents - coarse * 100))
+  return { octave: 0, semitone: 0, coarse, fine }
+}
+
+/** "7 st", "−3.25 st": cents show only when there are some. */
+export function formatTune(t) {
+  const cents = Math.round((Number(t) || 0) * 100)
+  return formatOffset(cents / 100, 'st', cents % 100 === 0 ? 0 : 2)
+}
+
+const TUNE_UNIT = 'st|semi|semis|semitones?|ct|cents?|c|oct|octaves?'
+// A number with an optional unit, then optionally a second number that must name its unit.
+const TUNE_RE = new RegExp(String.raw`^(${NUM})\s*(${TUNE_UNIT})?(?:\s*(${NUM})\s*(${TUNE_UNIT}))?$`)
+const tuneUnit = (n, u) => (/^c/.test(u || '') ? n / 100 : (/^o/.test(u || '') ? n * 12 : n))
+
+/** "7", "+7.25", "-25 ct", "1 oct", "7 st 25 ct". Semitones; null when it is not a tune. */
+export function parseTune(text) {
+  const m = TUNE_RE.exec(normalise(text))
+  if (!m) return null
+  const v = tuneUnit(Number(m[1]), m[2]) + (m[3] != null ? tuneUnit(Number(m[3]), m[4]) : 0)
+  return Number.isFinite(v) ? v : null
+}
+
+// ── Note length (PPQ ticks) ────────────────────────────────────────────────────
+
+/** 240 → "1/16", 960 → "1/4", 7680 → "2 bars", 1440 → "1.5 beats" (4/4, 960 PPQ). */
+export function noteLengthLabel(ticks) {
+  const t = Math.round(Number(ticks) || 0)
+  if (t <= 0) return '—'
+  const whole = 3840
+  if (t % whole === 0) return t === whole ? '1 bar' : `${t / whole} bars`
+  if (whole % t === 0) return `1/${whole / t}`
+  return `${Number((t / 960).toFixed(2))} beats`
+}
+
 // ── Root note (MIDI 0..127, C4 = 60 like the piano roll) ──────────────────────
 
 const PITCH_CLASS = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }

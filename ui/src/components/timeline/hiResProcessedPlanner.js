@@ -25,12 +25,11 @@
 //   so every other RPC issued meanwhile — a transport poll, or a user's
 //   timeline_pasteClipsBatch — waits behind the whole burst.
 //
-// Three independent problems, three helpers below:
+// Two of the three problems are handled below:
 //   1. No cap            → prioritiseProcessedJobs (viewport-centre-first)
 //   2. No margin padding → padClipWindow (a 1px pan must not invalidate it)
-//   3. ready:false never cached, so a clip whose processed buffer is not
-//      resident in the engine's ClipRenderCache is re-requested on EVERY
-//      settle, forever, with no backoff → shouldRetryNotReady / pruneNotReady
+// The third, re-asking every settle for a buffer the engine does not hold, is
+// waveformStore's blockedUntil.
 
 /**
  * Pad a clip-local [start, end] window by `marginSec` on each side, clamped
@@ -88,48 +87,4 @@ export function prioritiseProcessedJobs(jobs, maxJobs) {
   return [...jobs]
     .sort((a, b) => (a.centreDistPx - b.centreDistPx) || (a.clipId - b.clipId))
     .slice(0, maxJobs)
-}
-
-/**
- * Should a clip whose last getClipPeaks answered `ready:false` be retried?
- *
- * `ready:false` means the engine has no rendered buffer for that clip right
- * now (ClipRenderCache miss — it may still be building, or have been GC'd
- * when its last subscriber left). The renderer only ever wrote the cache on
- * `ready === true`, so a not-ready clip left NO trace: the next settle pass
- * saw an empty cache slot and asked again, every pass, indefinitely. In a
- * project where most stretched clips' buffers aren't resident, that alone
- * reproduces the full burst on every single scroll.
- *
- * A timestamp-gated retry bounds that without giving up: the clip is asked
- * again after `backoffMs`, so a buffer that finishes rendering still gets
- * picked up — just on the next eligible pass instead of every pass.
- *
- * @param {number|undefined} stamp  ms timestamp of the last not-ready answer
- * @param {number} now
- * @param {number} backoffMs
- * @returns {boolean} true when the clip may be fetched again
- */
-export function shouldRetryNotReady(stamp, now, backoffMs) {
-  if (stamp == null) return true
-  return (now - stamp) >= backoffMs
-}
-
-/**
- * Drop not-ready timestamps older than `maxAgeMs`, in place.
- *
- * The map is keyed by clip and only ever grows as the user visits more of the
- * timeline; entries for clips that have long since become ready (or been
- * deleted) are dead weight. Pruning on the settle pass keeps it bounded
- * without needing to hook clip deletion.
- *
- * @param {Map<string, number>} map
- * @param {number} now
- * @param {number} maxAgeMs
- */
-export function pruneNotReady(map, now, maxAgeMs) {
-  if (!map) return
-  for (const [key, stamp] of map) {
-    if ((now - stamp) >= maxAgeMs) map.delete(key)
-  }
 }

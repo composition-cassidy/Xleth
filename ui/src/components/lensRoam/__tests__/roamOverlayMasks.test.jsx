@@ -562,7 +562,7 @@ describe('parented cell', () => {
     store.tracks[1].parentTrackId = 3
     store.roam[3] = { ...ROAM, scale: 2 }
     await mount()
-    expect(parent.getAttribute('data-hint')).toMatch(/its grid box as its parent Bass carries it/)
+    expect(parent.getAttribute('data-hint')).toMatch(/its rest box as its parent Bass carries it/)
     // Carried centre: (160 + 2 * 320, 90 + 2 * 180) = (800, 450); size 640 x 360.
     // The old place of the cell (420, 300) is no longer inside it: nothing to grab there.
     await drag([420, 300], [452, 300])

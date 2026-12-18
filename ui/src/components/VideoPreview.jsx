@@ -1,14 +1,14 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
 import { createPortal } from 'react-dom'
-import GridEditorOverlay from './GridEditorOverlay.jsx'
 import RoamOverlayCanvas from './lensRoam/RoamOverlayCanvas.jsx'
-import GridEditorDock from './GridEditorDock.jsx'
-import GridEditToolbar from './grid/GridEditToolbar.jsx'
+import PanCropStage from './lensRoam/PanCropStage.jsx'
+import LayersRail from './layers/LayersRail.jsx'
+import LayerToolsRail from './layers/LayerToolsRail.jsx'
 import GridEditFlyout from './grid/GridEditFlyout.jsx'
 import PreviewHeader from './PreviewHeader.jsx'
 import ProxyBatchBadge from './ProxyBatchBadge.jsx'
 import { tokenValue } from '../theming/tokenValue.ts'
-import useGridEditStore from '../stores/useGridEditStore.js'
+import useLayerToolStore from '../stores/useLayerToolStore.js'
 import { usePanelVisibility } from '../windowing/contexts/PanelVisibilityContext'
 import { uiCanvasFont } from '../styles/typography.js'
 import { getPickerPath, openFilePicker } from './filePicker/filePickerService.js'
@@ -144,11 +144,11 @@ function hexToGlColor(hex) {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
-// Below this Preview width the Edit Grid rails cannot sit beside the picture;
+// Below this Preview width the layer rails cannot sit beside the picture;
 // they open in a flyout beside the panel instead (GridEditFlyout).
 export const GRID_RAILS_MIN_WIDTH = 560
 
-/** Tracks whether the Preview is too narrow for the Edit Grid rails. */
+/** Tracks whether the Preview is too narrow for the layer rails. */
 function useNarrow(ref, threshold) {
   const [narrow, setNarrow] = useState(false)
   useEffect(() => {
@@ -170,8 +170,9 @@ function useNarrow(ref, threshold) {
 // headerSlot: a floating/maximized Preview's titlebar slot; when given, the
 // header's controls are portaled there instead of taking a row of their own.
 export default function VideoPreview({ headerActions = null, headerSlot = null } = {}) {
-  const gridEditMode = useGridEditStore((s) => s.gridEditMode)
-  const setGridEditMode = useGridEditStore((s) => s.setGridEditMode)
+  const railsOpen = useLayerToolStore((s) => s.railsOpen)
+  const layerTool = useLayerToolStore((s) => s.tool)
+  const setRailsOpen = useLayerToolStore((s) => s.setRailsOpen)
   const { isVisible, useOnVisibilityChange } = usePanelVisibility()
   const runningRef = useRef(true)
   const tickRef = useRef(null)
@@ -1071,8 +1072,8 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
   const narrow = useNarrow(containerRef, GRID_RAILS_MIN_WIDTH)
   // Rails beside the picture when they fit; otherwise a flyout beside the panel,
   // and the picture keeps the whole stage.
-  const railsInStage = gridEditMode && !narrow
-  const railsInFlyout = gridEditMode && narrow
+  const railsInStage = railsOpen && !narrow
+  const railsInFlyout = railsOpen && narrow
 
   const header = (
       <PreviewHeader
@@ -1086,8 +1087,8 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
         onEffectsToggle={handleEffectsBypassToggle}
         posterMode={posterMode}
         onPosterToggle={handlePosterModeToggle}
-        gridEditMode={gridEditMode}
-        onGridEditChange={(next) => setGridEditMode?.(next)}
+        railsOpen={railsOpen}
+        onRailsChange={setRailsOpen}
         importing={importing}
         onImport={handleImport}
         headerActions={headerActions}
@@ -1099,7 +1100,7 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
     <div className={styles.root} ref={containerRef}>
       {headerSlot ? createPortal(header, headerSlot) : header}
       <div className={styles.stage} data-grid-editing={railsInStage ? 'true' : undefined} ref={wrapperRef}>
-        {railsInStage && <GridEditorDock />}
+        {railsInStage && <LayersRail />}
         <div className={styles.area} data-grid-editing={railsInStage ? 'true' : undefined} ref={canvasAreaRef}>
           <canvas ref={canvasRef} width={960} height={540} className={styles.canvas} />
           {!hasFrame && (
@@ -1107,12 +1108,10 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
               {mode === 'no-shm' || mode === 'shm-error' ? 'Preview unavailable' : 'No frame yet'}
             </div>
           )}
-          {/* Roam handles for the selected track. A canvas of its own over the picture;
-              the grid editor's overlay (DOM) takes over while Edit Grid is on. */}
-          {!gridEditMode && (
-            <RoamOverlayCanvas aspect={outputDims.w > 0 && outputDims.h > 0 ? outputDims.w / outputDims.h : 16 / 9} />
-          )}
-          {gridEditMode && <GridEditorOverlay />}
+          {/* Track Motion handles for the selected layer: a canvas of its own over the picture. */}
+          {layerTool === 'pancrop'
+            ? <PanCropStage />
+            : <RoamOverlayCanvas aspect={outputDims.w > 0 && outputDims.h > 0 ? outputDims.w / outputDims.h : 16 / 9} />}
 
           {/* Poster prepass loading overlay. Shown while the engine holds the
               video compositor to warm the one-poster-per-source cache. Audio
@@ -1174,12 +1173,12 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
             </div>
           )}
         </div>
-        {railsInStage && <GridEditToolbar />}
+        {railsInStage && <LayerToolsRail />}
       </div>
       {railsInFlyout && (
-        <GridEditFlyout anchorRef={containerRef} onClose={() => setGridEditMode?.(false)}>
-          <GridEditorDock />
-          <GridEditToolbar />
+        <GridEditFlyout anchorRef={containerRef} onClose={() => setRailsOpen(false)}>
+          <LayersRail />
+          <LayerToolsRail />
         </GridEditFlyout>
       )}
     </div>

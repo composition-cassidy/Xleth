@@ -22,6 +22,7 @@ import { usePanelVisibility } from '../../windowing/contexts/PanelVisibilityCont
 import { usePanelRegistry } from '../../windowing/registry/PanelRegistry.ts'
 import useQuickNotationStore from '../../stores/quickNotationStore.js'
 import useNoteSelectionStore, { sameIdSet } from '../../stores/useNoteSelectionStore.js'
+import usePianoRollStore from '../../stores/usePianoRollStore.js'
 import { useToast } from '../Toast.jsx'
 import { DEFAULT_SCALE, nextScalePitch } from './scales.js'
 import * as Edits from './pianoRollEdits.js'
@@ -181,6 +182,7 @@ export default function PianoRoll({
   const [activeTool, setActiveTool] = useState('pencil')
   const [slideMode, setSlideMode] = useState(false)
   const [stickyNoteLength, setStickyNoteLength] = useState(240) // 1/16: what a new note is until a touched or resized note sets it (adoptNoteProps)
+  useEffect(() => { usePianoRollStore.setState({ noteTicks: stickyNoteLength }) }, [stickyNoteLength])
   const [stickyVelocity, setStickyVelocity] = useState(1.0)
   // Slide bezier control point of the last-touched note (the toggle itself is
   // slideMode). Only ever read when a pencil click draws a new note.

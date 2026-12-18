@@ -116,7 +116,19 @@
 //         track; an unknown "cloneKind" (newer build) also loads as one;
 //       - a pattern note MAY carry "voicePin" (int >= 0; absent = Auto).
 //     No migration step.
-inline constexpr int XLETH_PROJECT_SCHEMA_VERSION = 10;
+// v11: Free layers. Video is placed by Track Motion (Roam) alone: no grid cells,
+//     no snapshots, no cues, no Landings.
+//       - gridLayout.snapshots holds ONE snapshot with no slots; every placed
+//         track is a fullscreenLayers entry, which MAY carry "box" [x, y, w, h]
+//         (canvas-normalized rest rect; absent = the whole canvas);
+//       - Roam offsets are canvas fractions (were cell units), and Roam gains
+//         "opacity" (base, written when != 1) and the keyable "opacity" channel.
+//     MIGRATION (Timeline::migrateToFreeLayers, run once for a pre-v11 file):
+//     a cell becomes a boxed layer at its drawn rect, each cue becomes Hold keys
+//     on offset / scale / opacity at its tick, each Landing an eased pair of
+//     keys over its lead-in, slot and layer opacity move into Roam opacity, and
+//     draw order is renumbered 0..n-1. A static project renders as before.
+inline constexpr int XLETH_PROJECT_SCHEMA_VERSION = 11;
 
 class ProjectManager {
 public:

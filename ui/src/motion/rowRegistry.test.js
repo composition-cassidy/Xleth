@@ -18,29 +18,29 @@ describe('row registry', () => {
     expect(PROVIDERS.map((p) => p.id)).toEqual(['lens', 'trail', 'roam', 'sweep', 'fx'])
   })
 
-  it('order per track: Lens, Roam (props, Masks > Mask n), Sweep; depth and 24 px rows', () => {
+  it('order per track: PanCrop, Track Motion (props, Masks > Mask n), Sweep; depth and 24 px rows', () => {
     const expanded = new Set(['t:1', 't:1/roam', 't:1/roam/masks', 't:1/mask:1'])
     const L = buildMotionRows({ tracks: [tracks[0]], data, expanded, trackRowHeight: 30 })
     expect(L.rows.map((r) => `${r.depth}:${r.label}`)).toEqual([
-      '0:Lead', '1:Lens', '1:Roam',
-      '2:Offset X', '2:Offset Y', '2:Scale', '2:Link scale', '2:Rotation',
-      '2:Crop left', '2:Crop right', '2:Crop top', '2:Crop bottom', '2:Bounds', '2:Layer', '2:Project blur',
+      '0:Lead', '1:PanCrop', '1:Track Motion',
+      '2:Position X', '2:Position Y', '2:Size', '2:Lock aspect', '2:Rotation',
+      '2:Crop left', '2:Crop right', '2:Crop top', '2:Crop bottom', '2:Opacity', '2:Bounds', '2:Layer', '2:Project blur',
       '2:Masks', '3:Mask 1', '4:Shape', '4:Feather', '4:Expansion', '4:Opacity', '4:Mode', '4:Invert',
       '1:Sweep',
     ])
     expect(L.rows[0].height).toBe(30)
     expect(L.rows.slice(1).every((r) => r.height === MOTION_ROW_HEIGHT)).toBe(true)
     expect(L.rows[3].y).toBe(30 + 2 * 24)
-    expect(L.totalHeight).toBe(30 + 23 * 24)
+    expect(L.totalHeight).toBe(30 + 24 * 24)
     expect(MOTION_INDENT).toBe(14)
     const feather = L.byKey.get('t:1/mask:1/mask.feather')
     expect(feather).toMatchObject({ kind: 'prop', trackId: 1, target: { kind: 'mask', maskId: 1 } })
     expect(feather.parentKey).toBe('t:1/mask:1')
   })
 
-  it('a Clip track has Lens and Roam, no Sweep', () => {
+  it('a Clip track has PanCrop and Track Motion, no Sweep', () => {
     const L = buildMotionRows({ tracks: [tracks[1]], data, expanded: new Set(['t:2']) })
-    expect(L.rows.map((r) => r.label)).toEqual(['Chorus', 'Lens', 'Roam'])
+    expect(L.rows.map((r) => r.label)).toEqual(['Chorus', 'PanCrop', 'Track Motion'])
   })
 
   it('row lookup by y and the visible range', () => {

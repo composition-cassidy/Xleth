@@ -161,7 +161,7 @@ export function adjacentTick(ticks, tick, dir) {
 }
 
 /** The read-through motion blur rows (R1): what the setting is. */
-export const MOTION_BLUR_HINT = 'Motion blur: one project setting, Lens, Roam and Sweep blur on every track'
+export const MOTION_BLUR_HINT = 'Motion blur: one project setting, PanCrop, Track Motion and Sweep blur on every track'
 export const MOTION_BLUR_MODS = 'Not undoable, the same setting as Settings > Motion blur'
 
 /** A plan-write label: 'Key Offset X', 'Set Scale'... */

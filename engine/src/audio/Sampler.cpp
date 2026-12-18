@@ -125,6 +125,13 @@ void Sampler::refreshVoiceTicket(int slotIndex)
     s.publishTicket(std::move(t));
 }
 
+bool Sampler::voiceAnalysisPending(int slotIndex) const
+{
+    if (slotIndex < 0 || slotIndex >= MAX_SAMPLE_SLOTS) return false;
+    auto t = slots_[static_cast<size_t>(slotIndex)].voiceTicket.load(std::memory_order_acquire);
+    return t && !t->result.load(std::memory_order_acquire);
+}
+
 bool Sampler::debugWaitVoiceAnalysis(int slotIndex, int timeoutMs) const
 {
     if (slotIndex < 0 || slotIndex >= MAX_SAMPLE_SLOTS) return false;

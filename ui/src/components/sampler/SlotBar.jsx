@@ -2,23 +2,24 @@ import { useRef, useState } from 'react'
 import {
   Icon, IconButton, Menu, MenuItem, MenuSeparator, NumberBox, Pearl, isHeard,
 } from '../../ui-kit'
+import FieldSelect from './FieldSelect.jsx'
 import { ModNumberBox } from './kitMod.jsx'
+import { PITCH_ENGINES } from './SamplerMainView.jsx'
 import {
-  formatGainDb, formatOffset, formatPan, noteName, parseGainDb, parseNote, parseOffset, parsePan,
-  slotColorVar,
+  TUNE_RANGE, formatGainDb, formatPan, formatTune, noteName, parseGainDb, parseNote, parsePan, parseTune,
+  slotColorVar, slotTune, tunePatch,
 } from './samplerFormat.js'
 import { slotDisplayName } from './SlotTabs.jsx'
-import {
-  TARGET_SLOT_VOLUME, TARGET_SLOT_PAN, TARGET_SLOT_SEM, TARGET_SLOT_FINE, TARGET_SLOT_COARSE,
-} from './modulation/modTargets.js'
+import { TARGET_SLOT_VOLUME, TARGET_SLOT_PAN, TARGET_SLOT_COARSE } from './modulation/modTargets.js'
 import styles from './Sampler.module.css'
 
 // ── Slot bar ────────────────────────────────────────────────────────────────
 // The selected slot's level and pitch, on one row directly under its tab and
 // shown in every view: the controls reached for most are never a view switch
 // away, and a modulation source can be dropped on them from the Modulation view
-// without leaving it. Level first, then pitch from coarse to fine, then the
-// slot's mute, solo and menu.
+// without leaving it. Level first, then pitch: the root, one Tune box (the sum
+// of the octave, semitone, coarse and fine fields the engine adds up) and the
+// pitch engine. Then the slot's mute, solo and menu.
 
 const round = (v) => Math.round(v)
 
@@ -64,7 +65,7 @@ function SlotMenu({ slotIndex, slotCount, maxSlots, busy, canPaste, actions }) {
 }
 
 export default function SlotBar({
-  slots, slotIndex, maxSlots, rootNote, busy, canPaste, actions,
+  slots, slotIndex, maxSlots, rootNote, pitchEngine = 0, analysing = false, busy, canPaste, actions,
 }) {
   const slot = slots[slotIndex] || {}
   const n = slotIndex + 1
@@ -110,18 +111,37 @@ export default function SlotBar({
         hint="Root note: the key that plays this slot at its own pitch. Type a note (C4) or drag."
         data-field="rootNote"
       />
-      {/* Octave is deliberately not a modulation target: the engine has none. */}
-      {box('octave', 92, { label: 'Octave', min: -4, max: 4, step: 1, quantize: round, defaultValue: 0, bipolar: true,
-        format: (x) => formatOffset(x, 'oct'), parse: parseOffset, pxPerRange: 160, hint: 'Transpose this slot by octaves' })}
-      {box('semitone', 80, { label: 'Semi', min: -12, max: 12, step: 1, quantize: round, defaultValue: 0, bipolar: true,
-        format: (x) => formatOffset(x, 'st'), parse: parseOffset, pxPerRange: 192, modTarget: reg(TARGET_SLOT_SEM),
-        hint: 'Transpose this slot in semitones' })}
-      {box('fine', 88, { label: 'Fine', min: -100, max: 100, step: 1, defaultValue: 0, bipolar: true,
-        format: (x) => formatOffset(x, 'ct'), parse: parseOffset, modTarget: reg(TARGET_SLOT_FINE),
-        hint: 'Fine tune this slot in cents' })}
-      {box('coarse', 96, { label: 'Coarse', min: -48, max: 48, step: 1, quantize: round, defaultValue: 0, bipolar: true,
-        format: (x) => formatOffset(x, 'st'), parse: parseOffset, pxPerRange: 384, modTarget: reg(TARGET_SLOT_COARSE),
-        hint: 'Coarse tune this slot in semitones (±4 octaves)' })}
+      <ModNumberBox
+        label="Tune"
+        width={112}
+        disabled={busy}
+        value={slotTune(slot)}
+        min={-TUNE_RANGE} max={TUNE_RANGE} step={0.01} defaultValue={0} bipolar
+        quantize={(x) => Math.round(x * 100) / 100}
+        pxPerRange={384}
+        format={formatTune} parse={parseTune}
+        modTarget={reg(TARGET_SLOT_COARSE)}
+        onChange={(x) => actions.previewSlotField(slotIndex, tunePatch(x))}
+        onCommit={(x) => actions.commitSlotField(slotIndex, tunePatch(x))}
+        hint="Transpose this slot in semitones, ±4 octaves. Type 7, -3.5, 25 ct, 1 oct or 7 st 25 ct."
+        data-slot-field="tune"
+      />
+      <FieldSelect
+        label="Engine"
+        width={128}
+        value={pitchEngine}
+        options={PITCH_ENGINES}
+        disabled={busy}
+        onChange={(x) => actions.commitField('pitchEngine', Number(x))}
+        hint="How this slot changes pitch per note. The XLETH engines keep the sample's speed, so portamento and slides glide without speeding it up (Mono and Mono+ also keep its formants)."
+        data-field="pitchEngine"
+      />
+      {analysing ? (
+        <span
+          className={styles.caption} role="status" data-field="analysing"
+          data-hint="The engine is analysing this sample (once per sample). Until it is done the slot plays as Resample and Stretch does not apply. Export waits for it."
+        >Analysing…</span>
+      ) : null}
 
       <span className={styles.spacer} />
 

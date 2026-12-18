@@ -19,7 +19,6 @@ import { drawLengthForSnap, adoptDrawLength, resetDrawLength } from './timeline/
 import { tokenValue } from '../theming/tokenValue.ts'
 import TimelineRuler from './timeline/TimelineRuler.jsx'
 import LoopRegionBar, { loopRegionOverlayClassName } from './timeline/LoopRegionBar.jsx'
-import SnapshotCueLane, { SnapshotCueLaneHeader, hasCueLaneContent, useSnapshotCues } from './timeline/SnapshotCueLane.jsx'
 import TimelineScrollbar from './timeline/TimelineScrollbar.jsx'
 import TimelineToolbar from './timeline/TimelineToolbar.jsx'
 import Fader from './controls/Fader.jsx'
@@ -55,16 +54,10 @@ import {
   pixelToBeat, snapBeatToGrid, snapTickToGrid, beatsToTicks, ticksToBeats, regionDurationToTicks,
   GRANULARITY_BEATS, MAX_PPB, ZOOM_FACTOR,
 } from '../constants/timeline.js'
-import { currentRegime } from './timeline/waveformRegime.js'
 import { reconcileById } from './timeline/listReconcile.js'
 import { anchoredScrollX, scrollSpringWriteback } from './timeline/viewportAnchor.js'
 import { contentEndBeats, fitBeatsFor, minPpbFor, maxScrollFor, wheelZoomSteps } from './timeline/zoomFit.js'
-import { hiResCoversWindow } from './timeline/hiResCoverage.js'
-import { findCoveringEntry, insertEntry } from './timeline/hiResRegionCache.js'
-import { planRegionFetches } from './timeline/hiResFetchPlanner.js'
-import {
-  padClipWindow, prioritiseProcessedJobs, shouldRetryNotReady, pruneNotReady,
-} from './timeline/hiResProcessedPlanner.js'
+import { clipHasProcessing, createWaveformStore } from './timeline/waveformStore.js'
 import { createHiResRedrawScheduler } from './timeline/hiResRedrawScheduler.js'
 import { getRegionPlaybackDurationSec } from './timeline/regionDuration.js'
 import { mergeClipModulationPatch } from './timeline/clipModulationPatch.js'
@@ -86,6 +79,7 @@ import {
 import {
   closeAllClipFxEditors, reconcileClipFxEditors,
 } from './timeline/clipFxEditorOpeners.js'
+import { useThemeEpoch } from '../theming/useThemeEpoch.js'
 import { getClipRegionWaveformStartSec, resolveTimelinePalette } from './timeline/timelineDrawing.js'
 import {
   buildTimelineClipboard,
@@ -115,11 +109,13 @@ import useQuickNotationStore from '../stores/quickNotationStore.js'
 import useLoopRegionStore from '../stores/loopRegionStore.js'
 import usePianoRollStore from '../stores/usePianoRollStore.js'
 import useMixerStore from '../stores/mixerStore.js'
+import { openTrackFromHeader } from './timeline/openTrackFromHeader.js'
 import { useToast } from './Toast.jsx'
 import { showConfirm } from './ConfirmDialog.jsx'
 import { usePanelVisibility } from '../windowing/contexts/PanelVisibilityContext'
 import { usePanelRegistry } from '../windowing/registry/PanelRegistry.ts'
 import useInspectorStore, { revealInspector, deriveInspectorSelection } from '../stores/useInspectorStore.js'
+import { copyClipPanCrop, pasteClipPanCrop, usePanCropClipboard } from '../lensRoam/panCropClipboard.js'
 import { register as registerKeyboardBinding } from '../windowing/managers/KeyboardManager'
 import { registerEditorCommand } from '../windowing/managers/EditorCommandRegistry'
 import {
@@ -489,56 +485,6 @@ export default function TimelineView({
   const dropPreviewRef = useRef(null)
   const loadedRegionAudioRef = useRef(new Set()) // track which regions have audio loaded
   const [sources, setSources] = useState({})     // { [id]: source }
-  const waveformCacheRef = useRef({})             // { [regionId]: { peaks, stride, peakWidth } }
-  const waveformLruRef = useRef([])               // LRU order: most-recent at end
-  const WAVEFORM_CACHE_MAX = 128                  // max cached regions before eviction
-  // { ["c"+clipId]: { peaks?, samples?, startSec, endSec, ... } } for processed
-  // (per-clip, collision-free) entries, but
-  // { [regionId]: Array<{ peaks?, samples?, startSec, endSec, ... }> } for
-  // unprocessed ones — an ARRAY, not a single slot, because many clips
-  // routinely reference DIFFERENT sub-ranges of the same source region (a
-  // syllable-chopped region is the common case). A single slot meant one
-  // clip's fetch silently discarded every other clip's already-cached
-  // window, every settle pass — see hiResFetchPlanner.js / hiResRegionCache.js.
-  const hiResCacheRef = useRef({})
-  const hiResFetchTimer = useRef(null)            // debounce timer for hi-res fetches
-  // Bumped once per settle-pass fetch batch. A batch's async jobs check this
-  // before writing a result into the cache — if a NEWER batch has already
-  // started (the user kept panning before the old one finished), the old
-  // batch's in-flight results are discarded instead of landing after the
-  // fact and briefly showing data for a viewport the user has already left.
-  // The old effect had no such guard at all: its cleanup only cleared the
-  // (by-then-already-fired) setTimeout, so overlapping gestures could run
-  // two full fetch passes concurrently, doubling IPC traffic for no benefit.
-  const hiResFetchGenerationRef = useRef(0)
-  // { ["c"+clipId]: ms timestamp } — last time getClipPeaks answered
-  // ready:false for that clip (engine has no rendered buffer for it right
-  // now). Without this a non-resident clip left no trace in hiResCacheRef and
-  // was refetched on EVERY settle pass forever. See hiResProcessedPlanner.js.
-  const hiResNotReadyRef = useRef(new Map())
-  // Tuning knobs for the coalesced hi-res fetch below. Distances are in
-  // PIXELS (converted to seconds at fetch time via the current zoom) so they
-  // scale with zoom instead of being a fixed number of seconds that would be
-  // huge relative to the viewport when zoomed in and tiny when zoomed out.
-  const HIRES_MARGIN_PX = 150            // pad merged fetch windows by this much on each side
-  const HIRES_MERGE_GAP_PX = 300         // batch clip requests within this many px of each other
-  const HIRES_MAX_ENTRIES_PER_REGION = 12 // cap on distinct cached windows per region (FIFO evict)
-  const HIRES_MAX_FETCHES_PER_REGION = 6  // cap merged fetches issued per region per settle pass
-  // Cap on per-clip processed-buffer fetches per settle pass, across ALL
-  // regions. Processed clips can't be merged (no two clips share a processed
-  // buffer) so a cap is the only bound available — and it was missing: a
-  // stretch-heavy viewport issued one fetch per visible processed clip, 118 of
-  // them at once on the real BFDIA 9 project, all serialised on the engine
-  // worker's single JS thread ahead of every other RPC. Nearest-the-viewport-
-  // centre clips win the budget; the rest keep the low-res fallback until a
-  // later pass. See hiResProcessedPlanner.js for the measurements.
-  const HIRES_MAX_PROCESSED_FETCHES = 24
-  const HIRES_NOT_READY_BACKOFF_MS = 1500  // don't re-ask for a not-ready clip buffer sooner than this
-  const HIRES_NOT_READY_MAX_AGE_MS = 30000 // prune not-ready stamps older than this
-  const regionSampleRates = useRef({})            // { [regionId]: sampleRate } — learned from getRegionPeaks
-  const clipPeakCacheRef = useRef({})             // { [clipId]: { peaks, stride, peakWidth, pitchOffset, pitchOffsetCents, reversed, stretchRatio } }
-  const clipPeakRetryRef = useRef({})             // { [clipId]: retryCount } — resets on param change or success
-
   // ── Pattern state ──────────────────────────────────────────────────────────
   const [patternBlocks, setPatternBlocks] = useState([])
   // Latest-value mirror, the same pattern timelineKeyHandlerRef uses below.
@@ -613,9 +559,6 @@ export default function TimelineView({
   const isPlayingRef = useRef(false)
   const playheadBeatRef = useRef(0)
   // Snapshots cue lane, pinned under the ruler on the arrangement's own scale.
-  const cueLaneRef = useRef(null)
-  const snapshotCues = useSnapshotCues(playheadBeatRef)
-  const showCueLane = hasCueLaneContent(snapshotCues)
   const bpmRef = useRef(140)
   const stoppedPreviewSeekSchedulerRef = useRef(null)
 
@@ -665,6 +608,18 @@ export default function TimelineView({
     })
   }
   useEffect(() => () => hiResRedrawRef.current?.cancel(), [])
+  const dprEpoch = useThemeEpoch()  // a new devicePixelRatio wants finer peaks
+  const [waveformEpoch, setWaveformEpoch] = useState(0)  // bumped when base peaks land
+  const waveformStoreRef = useRef(null)
+  if (!waveformStoreRef.current) {
+    waveformStoreRef.current = createWaveformStore({
+      api: () => window.xleth?.waveform,
+      redraw: () => hiResRedrawRef.current?.request(),
+      onBase: () => setWaveformEpoch((n) => n + 1),
+    })
+  }
+  const waveformCacheRef = useRef(waveformStoreRef.current.base)
+  const hiResCacheRef = useRef(waveformStoreRef.current.detail)
   const rulerRef = useRef(null)     // TimelineRuler imperative handle
   // DOM overlays that sit on top of / beside those canvases. They are NOT
   // canvases, but their placement is the same function of (pixelsPerBeat,
@@ -694,7 +649,6 @@ export default function TimelineView({
     // canvases while the animator eases.
     canvasRef.current?.repositionFxBadges()
     loopRegionBarRef.current?.applyView()
-    cueLaneRef.current?.applyView()
     scrollbarRef.current?.applyView()
     // Motion view's key area reads the same refs (5.2): same frame, same zoom.
     motionViewRef.current?.redraw()
@@ -1206,6 +1160,7 @@ export default function TimelineView({
         if (cancelled.current) break
         if (sampleId != null && sampleId >= 0) {
           loadedRegionAudioRef.current.add(region.id)
+          waveformStoreRef.current.refreshRegion(region.id)
           console.log(`[Timeline] Audio mapped: region=${region.id} → sample=${sampleId}${region.hasSwappedAudio ? ' (swapped)' : ''}`)
         }
       } catch (e) {
@@ -1291,7 +1246,9 @@ export default function TimelineView({
       }
     }
     const onRegionAudioLoaded = (e) => {
-      if (e.detail?.regionId != null) loadedRegionAudioRef.current.add(e.detail.regionId)
+      if (e.detail?.regionId == null) return
+      loadedRegionAudioRef.current.add(e.detail.regionId)
+      waveformStoreRef.current.refreshRegion(e.detail.regionId)
     }
     timelineEvents.addEventListener('timeline-tracks-changed', onTracksChanged)
     timelineEvents.addEventListener('timeline-regions-changed', onRegionsChanged)
@@ -1385,224 +1342,20 @@ export default function TimelineView({
     prevTrackIdsRef.current = ids
   }, [tracks, setFocusedTrackId])
 
-  // ── Fetch waveform peaks for clip rendering (via WaveformMipmap) ─────────────
+  // ── Waveform peaks (see timeline/waveformStore.js) ───────────────────────────
   useEffect(() => {
-    if (Object.keys(regions).length === 0 || Object.keys(sources).length === 0) return
-
-    let cancelled = false
-
-    // LRU helpers
-    function lruTouch(id) {
-      const lru = waveformLruRef.current
-      const idx = lru.indexOf(id)
-      if (idx !== -1) lru.splice(idx, 1)
-      lru.push(id)
-    }
-    function lruEvict() {
-      const lru = waveformLruRef.current
-      while (lru.length > WAVEFORM_CACHE_MAX) {
-        const evictId = lru.shift()
-        delete waveformCacheRef.current[evictId]
-      }
-    }
-
-    async function fetchWaveforms() {
-      const PEAKS_PER_SECOND = 200
-      const MIN_PEAKS = 800
-      const MAX_PEAKS = 16000
-
-      for (const region of Object.values(regions)) {
-        if (cancelled) break
-        if (waveformCacheRef.current[region.id]) {
-          lruTouch(region.id)
-          continue
-        }
-
-        const source = sources[region.sourceId]
-        if (!source?.filePath || region.startTime == null || region.endTime == null) continue
-
-        try {
-          // Swap-aware: extend fetch span past video range when swapped audio is longer.
-          const durSec = getRegionPlaybackDurationSec(region)
-          const peakWidth = Math.max(MIN_PEAKS, Math.min(MAX_PEAKS,
-            Math.round(durSec * PEAKS_PER_SECOND)))
-
-          // Use mipmap-backed N-API binding (replaces 8kHz FFmpeg pipeline)
-          const data = await window.xleth?.waveform?.getRegionPeaks(
-            region.id, 0, durSec, peakWidth, -1
-          )
-          if (cancelled) break
-
-          if (data && data.ready && data.peaks?.length > 0) {
-            // Store in cache format compatible with timelineDrawing.js
-            // peaks is [min,max,rms, min,max,rms, ...] — 3 values per column
-            waveformCacheRef.current[region.id] = { peaks: data.peaks, stride: 3, peakWidth }
-            // Remember engine sample rate for spp computation
-            if (data.sampleRate) regionSampleRates.current[region.id] = data.sampleRate
-            lruTouch(region.id)
-            lruEvict()
-            canvasRef.current?.redrawContent('waveform')
-          } else if (data && !data.ready) {
-            // Mipmap still generating — retry after a short delay
-            setTimeout(() => {
-              if (!cancelled) {
-                delete waveformCacheRef.current[region.id]
-                fetchWaveforms()
-              }
-            }, 150)
-            return  // stop iterating, will retry all pending
-          }
-        } catch (e) {
-          console.warn(`[Timeline] Waveform fetch failed for region ${region.id}:`, e.message)
-        }
-      }
-    }
-
-    fetchWaveforms()
-    return () => { cancelled = true }
-  }, [regions, sources])
-
-  // ── Fetch waveform peaks for processed clips (stretch/pitch/reverse) ─────────
-  // Runs whenever clips change. Fetches from ClipRenderCache via waveform_getClipPeaks.
-  // Invalidates stale entries when a clip's processing params have changed.
-  useEffect(() => {
-    if (clips.length === 0) return
-    let cancelled = false
-
-    async function fetchClipPeaks() {
-      const PEAKS_PER_SECOND = 200
-      // Lower floor than the per-REGION fetch below deliberately. A region's
-      // peak array is shared by every clip cut from it, so paying for 800
-      // columns there is amortised; this array belongs to ONE clip, and
-      // syllable-chopped projects routinely have clips well under 100 ms —
-      // at an 800 floor that is >13,000 peaks/second, an array three times
-      // larger than the clip can ever display, serialised through IPC per
-      // clip. 256 still exceeds the ~2 columns/pixel the renderer will draw
-      // (see decimatePeaks) at any zoom this fallback covers; past that the
-      // viewport hi-res path takes over.
-      const MIN_PEAKS = 256
-      const MAX_PEAKS = 16000
-      const bpm = bpmRef.current || 120
-
-      for (const clip of clips) {
-        if (cancelled) break
-
-        const hasProcessing = (clip.pitchOffset ?? 0) !== 0
-                           || (clip.pitchOffsetCents ?? 0) !== 0
-                           || clip.reversed
-                           || ((clip.stretchRatio ?? 1.0) !== 1.0)
-        if (!hasProcessing) {
-          // Clip no longer processed — evict stale clip-peak entry
-          if (clipPeakCacheRef.current[clip.id]) {
-            delete clipPeakCacheRef.current[clip.id]
-            delete hiResCacheRef.current[`c${clip.id}`]
-          }
-          continue
-        }
-
-        // Invalidate cache if params have changed since last fetch
-        const cached = clipPeakCacheRef.current[clip.id]
-        if (cached) {
-          if (cached.pitchOffset      === (clip.pitchOffset ?? 0) &&
-              cached.pitchOffsetCents === (clip.pitchOffsetCents ?? 0) &&
-              cached.reversed         === !!clip.reversed &&
-              cached.stretchRatio     === (clip.stretchRatio ?? 1.0) &&
-              cached.regionOffsetTicks === (clip.regionOffsetTicks ?? 0) &&
-              cached.syllableIndex    === (clip.syllableIndex ?? -1) &&
-              cached.durationTicks     === clip.durationTicks) {
-            continue  // still valid
-          }
-          // Params changed — evict and refetch, reset retry counter
-          delete clipPeakCacheRef.current[clip.id]
-          delete hiResCacheRef.current[`c${clip.id}`]
-          clipPeakRetryRef.current[clip.id] = 0
-        }
-
-        const clipDurSec = (clip.durationTicks / PPQ) / (bpm / 60)
-        if (clipDurSec <= 0) continue
-
-        const peakWidth = Math.max(MIN_PEAKS, Math.min(MAX_PEAKS,
-          Math.round(clipDurSec * PEAKS_PER_SECOND)))
-
-        try {
-          const data = await window.xleth?.waveform?.getClipPeaks(
-            clip.id, 0, clipDurSec, peakWidth)
-          if (cancelled) break
-
-          if (data?.ready && data.peaks?.length > 0) {
-            clipPeakCacheRef.current[clip.id] = {
-              peaks: data.peaks, stride: 3, peakWidth,
-              pitchOffset:      clip.pitchOffset ?? 0,
-              pitchOffsetCents: clip.pitchOffsetCents ?? 0,
-              reversed:         !!clip.reversed,
-              stretchRatio:     clip.stretchRatio ?? 1.0,
-              regionOffsetTicks: clip.regionOffsetTicks ?? 0,
-              syllableIndex:     clip.syllableIndex ?? -1,
-              durationTicks:     clip.durationTicks,
-            }
-            canvasRef.current?.redrawContent('waveform')
-          } else if (data && !data.ready) {
-            // Cache miss — exponential backoff, max 4 retries (150→300→600→1200ms), then fall back
-            const RETRY_DELAYS = [150, 300, 600, 1200]
-            const retryCount = clipPeakRetryRef.current[clip.id] ?? 0
-            if (retryCount < RETRY_DELAYS.length) {
-              clipPeakRetryRef.current[clip.id] = retryCount + 1
-              setTimeout(() => {
-                if (!cancelled) {
-                  delete clipPeakCacheRef.current[clip.id]
-                  fetchClipPeaks()
-                }
-              }, RETRY_DELAYS[retryCount])
-              return
-            } else {
-              // Max retries — fall back to raw region waveform and stop requesting
-              console.warn(`[Timeline] Clip ${clip.id} cache not ready after ${RETRY_DELAYS.length} retries, falling back to region peaks`)
-              clipPeakRetryRef.current[clip.id] = 0
-              if (clip.regionId != null) {
-                try {
-                  const fallback = await window.xleth?.waveform?.getRegionPeaks(
-                    clip.regionId, 0, clipDurSec, peakWidth, -1)
-                  if (!cancelled && fallback?.ready && fallback.peaks?.length > 0) {
-                    clipPeakCacheRef.current[clip.id] = {
-                      peaks: fallback.peaks, stride: 3, peakWidth,
-                      pitchOffset:      clip.pitchOffset ?? 0,
-                      pitchOffsetCents: clip.pitchOffsetCents ?? 0,
-                      reversed:         !!clip.reversed,
-                      stretchRatio:     clip.stretchRatio ?? 1.0,
-                      regionOffsetTicks: clip.regionOffsetTicks ?? 0,
-                      syllableIndex:     clip.syllableIndex ?? -1,
-                      durationTicks:     clip.durationTicks,
-                    }
-                    canvasRef.current?.redrawContent('waveform')
-                  }
-                } catch (fe) {
-                  console.warn(`[Timeline] Fallback region peaks failed for clip ${clip.id}:`, fe.message)
-                }
-              }
-            }
-          }
-        } catch (e) {
-          console.warn(`[Timeline] Clip peak fetch failed for clip ${clip.id}:`, e.message)
-        }
-      }
-    }
-
-    fetchClipPeaks()
-    return () => { cancelled = true }
-  }, [clips])
+    waveformStoreRef.current.sync(clips, regions, bpmRef.current || 120)
+  }, [clips, regions])
+  useEffect(() => () => waveformStoreRef.current.dispose(), [])
 
   // ── Waveform cache invalidation (e.g. after swap/revert audio) ─────────────
   useEffect(() => {
     const handler = (e) => {
       const regionId = e.detail?.regionId
       if (regionId == null) return
-      delete waveformCacheRef.current[regionId]
-      delete hiResCacheRef.current[regionId]
-      const lru = waveformLruRef.current
-      const lruIdx = lru.indexOf(regionId)
-      if (lruIdx !== -1) lru.splice(lruIdx, 1)
       // Drop the JS-side "already loaded" flag so rebuildAudioMappings re-runs
-      // for this region and picks up the new swapped/original audio.
+      // for this region and picks up the new swapped/original audio, then
+      // refreshes its peaks.
       loadedRegionAudioRef.current.delete(regionId)
       // Force waveform + audio remap effects to re-run by refetching regions.
       fetchRegions()
@@ -1627,278 +1380,34 @@ export default function TimelineView({
     return () => timelineEvents.removeEventListener('timeline-video-invalidate', handler)
   }, [fetchRegions])
 
-  // ── ON-SETTLE: viewport-aware hi-res waveform fetch (for waveform-line &
-  // sample regimes). Computes which clips are visible, determines the zoom
-  // regime, and fetches viewport-appropriate data. The visible time window
-  // shrinks as zoom increases, keeping data volume bounded by viewport pixel
-  // width. Deps are the (now trailing-debounced) pixelsPerBeat/scrollOffset
-  // state, so this no longer re-fires on every wheel tick — only once,
-  // ~100ms after a zoom/scroll gesture stops. It must NOT run per-frame: an
-  // IPC round-trip per wheel tick would stall the redraw path this whole
-  // refactor exists to keep off the render/JS thread. The 80ms setTimeout
-  // below is a separate, pre-existing debounce for the async fetch itself
-  // (kept as-is — it also covers the clips/regions/canvasWidth deps, which
-  // aren't part of the zoom/scroll hot path).
+  // Close zooms need finer peaks than the base tier holds. Runs off the trailing
+  // zoom/scroll state, never per frame: each fetch is an engine round trip.
   useEffect(() => {
-    // Gate: only relevant at zoom levels beyond envelope mode
-    const ppb = pixelsPerBeatRef.current
     const bpm = bpmRef.current || 120
-    const DEFAULT_SR = 48000
-    const pixelsPerSecond = ppb * (bpm / 60)
-    const spp = DEFAULT_SR / pixelsPerSecond
-    // Same shared hysteresis-aware tracker drawClips uses — the fetcher and
-    // the drawer MUST agree on the regime or the fetcher populates data the
-    // drawer never reads. See waveformRegime.js.
-    const regime = currentRegime(spp)
-
-    if (regime === 'envelope') {
-      // Clear any stale hi-res data when zoomed back out
-      if (Object.keys(hiResCacheRef.current).length > 0) {
-        hiResCacheRef.current = {}
-      }
-      // The not-ready stamps go with it: they only gate fetches that can't
-      // happen in this regime anyway, and keeping them would make the first
-      // pass after zooming back in skip clips for up to the backoff window.
-      hiResNotReadyRef.current.clear()
-      return
-    }
-
-    // Debounce: only fetch after scroll/zoom settles (80ms)
-    if (hiResFetchTimer.current) clearTimeout(hiResFetchTimer.current)
-    hiResFetchTimer.current = setTimeout(async () => {
-      // Supersede any still-in-flight batch from a PREVIOUS settle (the old
-      // code had no such guard — its cleanup only cleared the by-then-
-      // already-fired setTimeout, so a fast pan-then-pan-again could run two
-      // full fetch passes concurrently, doubling IPC traffic for a viewport
-      // the user had already left). Every write below checks this before
-      // touching the cache.
-      const myGeneration = ++hiResFetchGenerationRef.current
+    const ppb = pixelsPerBeatRef.current
+    const secPerPx = 60 / bpm / ppb
+    const w = canvasWidth || 800
+    const visible = () => {
       const scroll = scrollOffsetRef.current
-      const w = canvasWidth || 800
-      const pixelsPerSecond = ppb * (bpm / 60)
-      const marginSec = HIRES_MARGIN_PX / pixelsPerSecond
-      const mergeGapSec = HIRES_MERGE_GAP_PX / pixelsPerSecond
-      // One clock read for the whole pass: every not-ready decision below must
-      // compare against the same instant, or a long pass could let an early
-      // clip through on a backoff a later clip is still inside.
-      const nowMs = Date.now()
-      pruneNotReady(hiResNotReadyRef.current, nowMs, HIRES_NOT_READY_MAX_AGE_MS)
-
-      // ── Pass 1: classify every visible clip's need ──────────────────────
-      // Unprocessed clips in trace/waveform regime are collected per-region
-      // instead of fetched immediately — they're the case that used to cost
-      // one serial IPC round-trip PER CLIP even when many clips on the same
-      // region wanted the same or nearby windows (see hiResFetchPlanner.js).
-      // Processed clips and sample-regime raw-sample requests stay per-clip
-      // (a processed buffer belongs to exactly one clip; raw sample arrays
-      // are large enough that merging scattered small requests would often
-      // fetch far more data than any clip actually needs).
-      const regionPeakRequests = new Map()   // regionId -> [{start,end}]
-      const regionMaxSec = new Map()         // regionId -> region duration, for clamping
-      const sampleJobs = []
-      const processedJobs = []
-
+      const out = []
       for (const clip of clips) {
-        const region = regions[clip.regionId]
-        if (!region) continue
-        // Swap-aware: extend draw span past video range when swapped audio is longer.
-        const regionDurSec = getRegionPlaybackDurationSec(region)
-        if (regionDurSec <= 0) continue
-
-        const beatPos = clip.positionTicks / PPQ
-        const beatDur = clip.durationTicks / PPQ
-        const x = (beatPos - scroll) * ppb
-        const clipW = beatDur * ppb
-
-        // Skip off-screen clips
-        if (x + clipW < 0 || x > w) continue
-
-        // Visible pixel range (clip ∩ viewport)
+        const x = (ticksToBeats(clip.positionTicks) - scroll) * ppb
         const visL = Math.max(0, x)
-        const visR = Math.min(w, x + clipW)
-        if (visR <= visL) continue
-
-        const clipDurSec = (clip.durationTicks / PPQ) / (bpm / 60)
-        const regionOffsetSec = getClipRegionWaveformStartSec(clip, region, bpm)
-        const secPerPx = clipDurSec / clipW
-        const visStartSec = regionOffsetSec + (visL - x) * secPerPx
-        const visEndSec   = regionOffsetSec + (visR - x) * secPerPx
-        const sr = regionSampleRates.current[clip.regionId] || DEFAULT_SR
-
-        const hasProcessing = (clip.pitchOffset ?? 0) !== 0
-                           || (clip.pitchOffsetCents ?? 0) !== 0
-                           || clip.reversed
-                           || ((clip.stretchRatio ?? 1.0) !== 1.0)
-
-        if (hasProcessing && regime !== 'sample') {
-          // Processed clip: use clip-local time coords (0 = start of processed buffer).
-          // Keyed by "c"+clipId so multiple clips on the same region don't collide.
-          //
-          // Padded by the same margin the region path uses. Unpadded, a clip
-          // straddling a viewport edge cached EXACTLY its visible sub-range,
-          // so the next settle after any pan found it uncovered and refetched
-          // unconditionally — see hiResProcessedPlanner.js.
-          const { start: clipLocalStart, end: clipLocalEnd } = padClipWindow(
-            (visL - x) * secPerPx, (visR - x) * secPerPx, marginSec, clipDurSec)
-          const hiResKey = `c${clip.id}`
-          const cachedClip = hiResCacheRef.current[hiResKey]
-          if (cachedClip?.peaks && hiResCoversWindow(cachedClip.startSec, cachedClip.endSec, clipLocalStart, clipLocalEnd)) continue
-          // The engine had no rendered buffer for this clip recently — don't
-          // re-ask every 80ms settle. It gets another chance after the backoff.
-          if (!shouldRetryNotReady(hiResNotReadyRef.current.get(hiResKey), nowMs, HIRES_NOT_READY_BACKOFF_MS)) continue
-          // secPerPx is clip-local seconds per PIXEL, so its reciprocal sizes
-          // the padded window in pixels — the padded window is wider than the
-          // visible one and must be sampled at matching resolution, or the
-          // extra margin would cost resolution inside the visible part.
-          const pxWidth = Math.ceil((clipLocalEnd - clipLocalStart) / secPerPx)
-          processedJobs.push({
-            clipId: clip.id, hiResKey, clipLocalStart, clipLocalEnd,
-            visPxWidth: Math.max(1, pxWidth),
-            centreDistPx: Math.abs((visL + visR) / 2 - w / 2),
-          })
-          continue
-        }
-
-        if (regime === 'sample') {
-          sampleJobs.push({ regionId: clip.regionId, visStartSec, visEndSec, sr })
-          continue
-        }
-
-        // Unprocessed, trace/waveform regime → collect for per-region coalescing.
-        const list = regionPeakRequests.get(clip.regionId) || []
-        list.push({ start: visStartSec, end: visEndSec })
-        regionPeakRequests.set(clip.regionId, list)
-        if (!regionMaxSec.has(clip.regionId)) regionMaxSec.set(clip.regionId, regionDurSec)
-      }
-
-      // ── Pass 2: plan merged peak fetches per region ─────────────────────
-      const peakFetchJobs = []  // { regionId, start, end }
-      for (const [regionId, requests] of regionPeakRequests) {
-        const existing = hiResCacheRef.current[regionId] || []
-        const planned = planRegionFetches(requests, existing, {
-          marginSec, mergeGapSec,
-          maxSec: regionMaxSec.get(regionId),
-          maxFetches: HIRES_MAX_FETCHES_PER_REGION,
+        const visR = Math.min(w, x + ticksToBeats(clip.durationTicks) * ppb)
+        if (!(visR > visL) || !regions[clip.regionId]) continue
+        const clipStartSec = clipHasProcessing(clip)
+          ? 0 : getClipRegionWaveformStartSec(clip, regions[clip.regionId], bpm)
+        out.push({
+          clip,
+          startSec: clipStartSec + (visL - x) * secPerPx,
+          endSec: clipStartSec + (visR - x) * secPerPx,
+          centreDistPx: Math.abs((visL + visR) / 2 - w / 2),
         })
-        for (const win of planned) peakFetchJobs.push({ regionId, start: win.start, end: win.end })
       }
-
-      // ── Pass 2b: cap processed-clip fetches, viewport-centre first ───────
-      // Merging is genuinely inapplicable here (no two clips share a processed
-      // buffer), but a cap is not — and without one a stretch-heavy viewport
-      // issued one fetch per visible processed clip (118 on BFDIA 9), every
-      // one of them ahead of the user's next paste/transport RPC in the engine
-      // worker's single-threaded queue. See hiResProcessedPlanner.js.
-      const cappedProcessedJobs = prioritiseProcessedJobs(processedJobs, HIRES_MAX_PROCESSED_FETCHES)
-
-      // ── Pass 3: dedupe sample-regime jobs (no merging — see above) ──────
-      const dedupedSampleJobs = []
-      const plannedSampleWindows = new Map() // regionId -> [{start,end}] already queued this pass
-      for (const job of sampleJobs) {
-        const existing = hiResCacheRef.current[job.regionId] || []
-        if (findCoveringEntry(existing, job.visStartSec, job.visEndSec)) continue
-        const already = plannedSampleWindows.get(job.regionId) || []
-        if (already.some((win) => hiResCoversWindow(win.start, win.end, job.visStartSec, job.visEndSec))) continue
-        already.push({ start: job.visStartSec, end: job.visEndSec })
-        plannedSampleWindows.set(job.regionId, already)
-        dedupedSampleJobs.push(job)
-      }
-
-      // ── Pass 4: dispatch everything concurrently ─────────────────────────
-      // Concurrent, not serial-awaited: the old for-loop awaited one clip's
-      // IPC round-trip before even STARTING the next, so N visible clips on
-      // a busy region meant N round-trips stacked end to end. Each job below
-      // re-reads hiResCacheRef.current[key] fresh AFTER its own await and
-      // writes immediately after (no further await in between) — that keeps
-      // the read-modify-write atomic relative to every other concurrently
-      // resolving job, so two jobs landing for the same region never lose
-      // one another's insert.
-      const tasks = []
-
-      for (const job of peakFetchJobs) {
-        tasks.push((async () => {
-          try {
-            const targetPixels = Math.max(1, Math.round((job.end - job.start) * pixelsPerSecond))
-            const data = await window.xleth?.waveform?.getRegionPeaks(
-              job.regionId, job.start, job.end, targetPixels, -1)
-            if (hiResFetchGenerationRef.current !== myGeneration) return
-            if (data?.ready && data.peaks?.length > 0) {
-              const existing = hiResCacheRef.current[job.regionId] || []
-              hiResCacheRef.current[job.regionId] = insertEntry(existing, {
-                peaks: data.peaks,
-                stride: 3,
-                startSec: job.start,
-                endSec: job.end,
-                sampleRate: data.sampleRate || (regionSampleRates.current[job.regionId] || DEFAULT_SR),
-              }, HIRES_MAX_ENTRIES_PER_REGION)
-              hiResRedrawRef.current?.request()
-            }
-          } catch (e) {
-            console.warn(`[Timeline] Hi-res fetch failed for region ${job.regionId}:`, e.message)
-          }
-        })())
-      }
-
-      for (const job of dedupedSampleJobs) {
-        tasks.push((async () => {
-          try {
-            const startSample = Math.floor(job.visStartSec * job.sr)
-            const endSample   = Math.ceil(job.visEndSec * job.sr)
-            const data = await window.xleth?.waveform?.getRawSamples(
-              job.regionId, startSample, endSample, -1)
-            if (hiResFetchGenerationRef.current !== myGeneration) return
-            if (data?.samples?.length > 0) {
-              const existing = hiResCacheRef.current[job.regionId] || []
-              hiResCacheRef.current[job.regionId] = insertEntry(existing, {
-                samples: data.samples,
-                startSample,
-                endSample,
-                startSec: job.visStartSec,
-                endSec: job.visEndSec,
-                sampleRate: data.sampleRate || job.sr,
-              }, HIRES_MAX_ENTRIES_PER_REGION)
-              hiResRedrawRef.current?.request()
-            }
-          } catch (e) {
-            console.warn(`[Timeline] Hi-res raw-sample fetch failed for region ${job.regionId}:`, e.message)
-          }
-        })())
-      }
-
-      for (const job of cappedProcessedJobs) {
-        tasks.push((async () => {
-          try {
-            const data = await window.xleth?.waveform?.getClipPeaks(
-              job.clipId, job.clipLocalStart, job.clipLocalEnd, job.visPxWidth)
-            if (hiResFetchGenerationRef.current !== myGeneration) return
-            if (data?.ready && data.peaks?.length > 0) {
-              hiResCacheRef.current[job.hiResKey] = {
-                peaks: data.peaks,
-                stride: 3,
-                startSec: job.clipLocalStart,
-                endSec:   job.clipLocalEnd,
-              }
-              hiResNotReadyRef.current.delete(job.hiResKey)
-              hiResRedrawRef.current?.request()
-            } else {
-              // ready:false = ClipRenderCache miss (buffer building, or GC'd
-              // when its last subscriber left). Stamp it so the next settle
-              // passes skip it instead of re-asking every 80ms forever.
-              hiResNotReadyRef.current.set(job.hiResKey, Date.now())
-            }
-          } catch (e) {
-            console.warn(`[Timeline] Hi-res clip peak fetch failed for clip ${job.clipId}:`, e.message)
-          }
-        })())
-      }
-
-      await Promise.allSettled(tasks)
-    }, 80)
-
-    return () => {
-      if (hiResFetchTimer.current) clearTimeout(hiResFetchTimer.current)
+      return out
     }
-  }, [pixelsPerBeat, scrollOffset, clips, regions, canvasWidth])
+    waveformStoreRef.current.fetchDetail({ visible, secPerPx, dpr: window.devicePixelRatio || 1 })
+  }, [pixelsPerBeat, scrollOffset, clips, regions, canvasWidth, waveformEpoch, dprEpoch])
 
   // ── Transport polling (control state only — position comes from PlayheadClock)
 
@@ -2305,7 +1814,7 @@ export default function TimelineView({
 
   const handleOpenTrackInMixer = useCallback((trackId) => {
     setFocusedTrackId(trackId)
-    usePanelRegistry.getState().openPanel('mixer')
+    openTrackFromHeader(trackId)
   }, [setFocusedTrackId])
 
   const handleAddFolder = useCallback(async () => {
@@ -4690,6 +4199,17 @@ export default function TimelineView({
   const contextMenuClip = contextMenu?.type === 'clip'
     ? clipsRef.current.find(c => c.id === contextMenu.clipId)
     : null
+  const panCropCopied = usePanCropClipboard((s) => s.copied)
+  // PanCrop paste goes to the whole clip selection when the right-clicked clip is in it.
+  const clipHasPicture = (clip) => {
+    const source = sources[regions[clip?.regionId]?.sourceId]
+    return !!source && source.hasVideo !== false
+  }
+  const panCropTargets = contextMenuClip
+    ? (selectedClipIds.has(contextMenuClip.id)
+        ? clipsRef.current.filter(c => selectedClipIds.has(c.id) && clipHasPicture(c)).map(c => c.id)
+        : (clipHasPicture(contextMenuClip) ? [contextMenuClip.id] : []))
+    : []
 
   // ── Inspector: publish the arrangement's selection ────────────────────────
   // Selection stays local (the canvas tools own it); the Inspector, in another
@@ -4796,6 +4316,17 @@ export default function TimelineView({
               onClick: () => handleReverseClip(contextMenu.clipId),
             },
             { type: 'separator' },
+            {
+              label: 'Copy PanCrop',
+              disabled: !clipHasPicture(contextMenuClip),
+              onClick: () => copyClipPanCrop(contextMenu.clipId, regions[contextMenuClip?.regionId]?.name || 'a clip'),
+            },
+            {
+              label: panCropTargets.length > 1 ? `Paste PanCrop to ${panCropTargets.length} clips` : 'Paste PanCrop',
+              disabled: !panCropCopied || panCropTargets.length === 0,
+              onClick: () => pasteClipPanCrop(panCropTargets),
+            },
+            { type: 'separator' },
             // Stretch method, formant and clip modulation live in the Inspector.
             { label: 'Properties…', onClick: () => { openClipInInspector(contextMenu.clipId); closeClipContextMenu() } },
             { type: 'separator' },
@@ -4898,12 +4429,6 @@ export default function TimelineView({
                 onViewportWheel={handleWheel}
                 onSeekTick={(tick) => handleSeek(ticksToBeats(tick))}
                 reveal={motionReveal}
-                pinnedHeader={showCueLane ? (
-                  <SnapshotCueLaneHeader
-                    onAddCue={snapshotCues.addCueAtPlayhead}
-                    disabled={!snapshotCues.activeSnapshotId}
-                  />
-                ) : null}
               />
             ) : (
             <TrackHeaderList
@@ -4947,12 +4472,6 @@ export default function TimelineView({
               onDeleteAutomationLane={handleDeleteAutomationLane}
               onAddClipTrack={() => handleAddTrack('Clip')}
               onAddPatternTrack={() => handleAddTrack('Pattern')}
-              pinnedHeader={showCueLane ? (
-                <SnapshotCueLaneHeader
-                  onAddCue={snapshotCues.addCueAtPlayhead}
-                  disabled={!snapshotCues.activeSnapshotId}
-                />
-              ) : null}
             />
             )}
 
@@ -4985,23 +4504,6 @@ export default function TimelineView({
                   rulerHeight={RULER_HEIGHT}
                 />
               </div>
-              {showCueLane ? <SnapshotCueLane
-                ref={cueLaneRef}
-                pixelsPerBeatRef={pixelsPerBeatRef}
-                scrollOffsetRef={scrollOffsetRef}
-                cues={snapshotCues.cues}
-                snapshots={snapshotCues.snapshots}
-                defaultSnapshotId={snapshotCues.defaultSnapshotId}
-                totalBeats={totalBeats}
-                snapGranularity={snapGranularity}
-                onMoveCue={snapshotCues.moveCue}
-                onRemoveCue={snapshotCues.removeCue}
-                onRepointCue={snapshotCues.repointCue}
-                onSetCueTransition={snapshotCues.setCueTransition}
-                tracks={tracks}
-                onSetCueLandings={snapshotCues.setCueLandings}
-                onReflowCueLandings={snapshotCues.reflowCueLandings}
-              /> : null}
               {isMotionView ? (
                 <div className={motionKeyHostClassName} ref={setMotionKeyHost} data-testid="motion-key-host" />
               ) : (
@@ -5038,7 +4540,6 @@ export default function TimelineView({
                   dropPreviewRef={dropPreviewRef}
                   waveformCacheRef={waveformCacheRef}
                   hiResCacheRef={hiResCacheRef}
-                  clipPeakCacheRef={clipPeakCacheRef}
                   bpmRef={bpmRef}
                   activeTool={activeTool}
                   stickyNoteLength={stickyNoteLength}

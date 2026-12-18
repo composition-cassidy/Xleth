@@ -474,6 +474,10 @@ public:
                                        frameGrid.columns, frameGrid.rows,
                                        static_cast<float>(projectSeconds), frameGrid.gapScale);
         }
+        // Master video channel: over the finished picture (the preview runs this same call).
+        xleth::renderMasterFx(
+            xleth::resolveMasterFx(timeline_.getMasterFx(), static_cast<double>(projectFrameTick)),
+            compositor_);
         const auto tComposited = SteadyClock::now();
 
         // ── Readback straight into the encoder's own buffer ─────────────────
@@ -857,10 +861,24 @@ std::unordered_map<int, std::string> OfflineRenderer::buildRenderProxyPlan(
     // the largest. (Gaps/gapScale only shrink cells, so ignoring them is safe —
     // it can only over-size, never under-size.)
     std::unordered_map<int, double> baseHeightByTrack;
+    // A free layer (boxed): its box height times the largest Track Motion scale
+    // it reaches (base and keys; a layout switch keyed on scale can outgrow
+    // the box). Bezier overshoot between keys is not counted.
     for (const auto& fl : grid.fullscreenLayers) {
         if (fl.trackId < 0) continue;
+        double h = static_cast<double>(H_out);
+        if (fl.hasBox) {
+            double peak = 1.0;
+            if (const TrackInfo* trk = timeline_.getTrack(fl.trackId)) {
+                peak = std::max<double>({ 1.0, trk->roam.base.scaleXEff(), trk->roam.base.scaleYEff() });
+                for (const RoamKey& k : trk->roam.keys)
+                    if (k.channel == RoamChannel::Scale || k.channel == RoamChannel::ScaleY)
+                        peak = std::max(peak, k.value);
+            }
+            h = std::min(h * 4.0, h * fl.boxH * peak);
+        }
         double& b = baseHeightByTrack[fl.trackId];
-        b = std::max(b, static_cast<double>(H_out));
+        b = std::max(b, h);
     }
     for (const auto& slot : grid.slots) {
         if (slot.trackId < 0) continue;

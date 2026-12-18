@@ -1,0 +1,39 @@
+/* Master effects, a section of the layer tools rail. Same neutral chrome. */
+@layer kit {
+  .section {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+  }
+
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2) 0;
+  }
+
+  .fx {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-bottom: var(--space-1);
+    border-bottom: 1px solid var(--ui-g4);
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .nb {
+    width: auto;
+  }
+
+  .note {
+    margin: 0;
+    color: var(--ui-ink-3);
+    font-size: var(--type-11);
+  }
+}

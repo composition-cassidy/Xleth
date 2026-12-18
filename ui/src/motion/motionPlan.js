@@ -50,9 +50,10 @@ import { fxKeysToWire } from './fxModel.js'
 import { withSharedUndoGroup } from '../components/timeline/undoGroup.js'
 import { setCloneSettings } from '../clones/cloneApi.js'
 import { clonePatchToWire } from './cloneMotion.js'
+import { useMasterFxStore } from '../masterFx/masterFxStore.js'
 
-const PATCH_KINDS = new Set(['roamBase', 'clipLens', 'trackLens', 'hitCurve', 'cloneSettings'])
-const PATCH_FIELD = { hitCurve: 'curve', cloneSettings: 'patch' }
+const PATCH_KINDS = new Set(['roamBase', 'clipLens', 'trackLens', 'hitCurve', 'cloneSettings', 'masterFx'])
+const PATCH_FIELD = { hitCurve: 'curve', cloneSettings: 'patch', masterFx: 'patches' }
 
 const isId = (v) => Number.isInteger(v)
 
@@ -93,6 +94,12 @@ const KINDS = {
     target: (w) => `cloneSettings:${w.trackId}`,
     check: (w) => isId(w.trackId) && isPatch(w.patch) && Object.keys(w.patch).length > 0,
     send: (w) => setCloneSettings(w.trackId, clonePatchToWire(w.patch)),
+  },
+  // Master video channel: { [fxId]: fields } laid over the list, sent as one setMasterFx.
+  masterFx: {
+    target: () => 'masterFx',
+    check: (w) => isPatch(w.patches) && Object.keys(w.patches).length > 0,
+    send: (w) => useMasterFxStore.getState().patch(w.patches),
   },
 }
 

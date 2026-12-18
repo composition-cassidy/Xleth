@@ -7,7 +7,7 @@ import { Menu, MenuCustom, MenuItem, MenuSeparator } from '../ui-kit'
  *
  * Props:
  *   x, y        – position (page coords from e.clientX/Y)
- *   items       – [{ label, onClick, icon?: icon component | element, danger?: bool, checked?: bool }]
+ *   items       – [{ label, onClick, icon?: icon component | element, danger?: bool, checked?: bool, disabled?: bool }]
  *                 or { type: 'separator' } / { type: 'custom', content, key? }
  *   onClose     – called on outside click, Escape, or after an item runs
  *   label       – optional accessible name of the menu
@@ -21,7 +21,7 @@ export default function ContextMenu({ x, y, items, onClose, label = 'Context men
         const Icon = item.icon
         const icon = Icon ? (isValidElement(Icon) ? Icon : <Icon size={14} />) : undefined
         return (
-          <MenuItem key={item.label} icon={icon} danger={item.danger} checked={item.checked} onSelect={() => item.onClick?.()}>
+          <MenuItem key={item.label} icon={icon} danger={item.danger} checked={item.checked} disabled={item.disabled} onSelect={() => item.onClick?.()}>
             {item.label}
           </MenuItem>
         )

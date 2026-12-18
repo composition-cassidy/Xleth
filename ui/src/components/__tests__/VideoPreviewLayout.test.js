@@ -34,18 +34,18 @@ describe('Preview picture and placeholder', () => {
     expect(jsx).toMatch(/setHasFrame\(true\)/)
   })
 
-  // Edit Grid mode (DESIGN.md 8.2): rails beside the picture, not rows above and
-  // below it. The rows took 152px of a 346px panel and left black gutters.
-  it('puts the track rail, the picture and the settings rail in one row, in that order', () => {
+  // The layer rails (DESIGN.md 8.2): beside the picture, not rows above and
+  // below it. Rows took 152px of a 346px panel and left black gutters.
+  it('puts the layer rail, the picture and the tools rail in one row, in that order', () => {
     const stage = jsx.slice(jsx.indexOf('<div className={styles.stage}'))
-    const dock = stage.indexOf('<GridEditorDock />')
+    const dock = stage.indexOf('<LayersRail />')
     const area = stage.indexOf('<div className={styles.area}')
-    const toolbar = stage.indexOf('<GridEditToolbar />')
+    const toolbar = stage.indexOf('<LayerToolsRail />')
     expect(dock).toBeGreaterThan(-1)
     expect(dock).toBeLessThan(area)
     expect(area).toBeLessThan(toolbar)
     // Nothing between the header and the stage any more.
-    expect(jsx.slice(0, jsx.indexOf('<div className={styles.stage}'))).not.toMatch(/<GridEditToolbar/)
+    expect(jsx.slice(0, jsx.indexOf('<div className={styles.stage}'))).not.toMatch(/<LayerToolsRail/)
   })
 
   it('lets the picture take the full height at the project aspect, and the rails the rest', () => {
@@ -63,14 +63,14 @@ describe('Preview picture and placeholder', () => {
   it('opens the rails in a flyout beside a narrow Preview instead of squeezing them in', () => {
     expect(jsx).toMatch(/GRID_RAILS_MIN_WIDTH = 560/)
     const flyout = jsx.slice(jsx.indexOf('<GridEditFlyout'))
-    expect(flyout.indexOf('<GridEditorDock />')).toBeGreaterThan(-1)
-    expect(flyout.indexOf('<GridEditorDock />')).toBeLessThan(flyout.indexOf('<GridEditToolbar />'))
-    expect(jsx).toMatch(/railsInStage && <GridEditorDock \/>/)
-    expect(jsx).toMatch(/railsInStage && <GridEditToolbar \/>/)
+    expect(flyout.indexOf('<LayersRail />')).toBeGreaterThan(-1)
+    expect(flyout.indexOf('<LayersRail />')).toBeLessThan(flyout.indexOf('<LayerToolsRail />'))
+    expect(jsx).toMatch(/railsInStage && <LayersRail \/>/)
+    expect(jsx).toMatch(/railsInStage && <LayerToolsRail \/>/)
     // No narrow band layout left for the rails to fall into.
     expect(css).not.toMatch(/@container pv-root/)
-    expect(read('src/components/GridEditorDock.module.css')).not.toMatch(/@container pv-root/)
-    expect(read('src/components/grid/GridEditToolbar.module.css')).not.toMatch(/@container pv-root/)
+    expect(read('src/components/layers/LayersRail.module.css')).not.toMatch(/@container pv-root/)
+    expect(read('src/components/layers/LayerToolsRail.module.css')).not.toMatch(/@container pv-root/)
   })
 
   it('portals the header controls into a floating Preview titlebar slot', () => {

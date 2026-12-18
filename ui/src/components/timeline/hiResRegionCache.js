@@ -1,5 +1,3 @@
-import { hiResCoversWindow } from './hiResCoverage.js'
-
 // Storage operations for the hi-res waveform cache's per-region SLOT ARRAY.
 //
 // Each region key used to hold exactly one cache entry. That is fine when
@@ -18,16 +16,6 @@ import { hiResCoversWindow } from './hiResCoverage.js'
 // keeps getting reused survives eviction longer than one that was fetched
 // once and never needed again — call it from the fetch effect (which runs
 // at most once per ~100ms settle), never from the per-frame draw path.
-
-/** Find an existing entry that fully covers [startSec, endSec), or null. */
-export function findCoveringEntry(entries, startSec, endSec) {
-  if (!entries) return null
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i]
-    if (hiResCoversWindow(e.startSec, e.endSec, startSec, endSec)) return e
-  }
-  return null
-}
 
 /**
  * Append a new entry, evicting the oldest if over `maxEntries`. Returns a

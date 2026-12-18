@@ -19,6 +19,8 @@ import { adjacentTick, uniqueTicks } from '../../motion/providers/common.js'
 import { nextMaskId } from '../../motion/maskModel.js'
 import { formatValue } from '../../motion/schema.js'
 import { runMotionPlan } from '../../motion/motionPlan.js'
+import { MASTER_TRACK_ID } from '../../masterFx/masterFxModel.js'
+import { useMasterFx } from '../../masterFx/masterFxStore.js'
 import { formatDelay, isClone, isTrailClone } from '../../clones/cloneModel.js'
 import { resolveAutoTrackColor, normalizeTrackPalette, TRACK_PALETTE_FALLBACK } from '../timeline/trackColorResolver.js'
 import { RULER_HEIGHT, TIMELINE_HSCROLL_HEIGHT } from '../../constants/timeline.js'
@@ -55,13 +57,13 @@ export const motionKeyHostClassName = styles.keyHost
 export const MOTION_BOTTOM_PAD = 24
 const SCROLL_SAVE_MS = 200
 
-const CHANNEL_LABELS = { offsetX: 'Offset X', offsetY: 'Offset Y', scale: 'Scale', rotationDeg: 'Rotation' }
+const CHANNEL_LABELS = { offsetX: 'Position X', offsetY: 'Position Y', scale: 'Size', rotationDeg: 'Rotation' }
 const REJECTED = {
   self: 'A track cannot follow itself',
   cycle: 'That track already follows this one: a parent loop is not allowed',
   too_deep: 'That would make a chain deeper than 4 parents',
   unknown_track: 'That track is gone',
-  trail_clone: 'A Trail clone has no cell of its own: it cannot have a Parent or be one',
+  trail_clone: 'A Trail clone has no layer of its own: it cannot have a Parent or be one',
 }
 
 /**
@@ -73,11 +75,11 @@ export function parentResultNote(res, keepOnScreen) {
   if (res.rejected) return `Parent not changed: ${REJECTED[res.rejected] ?? res.rejected}`
   if (!res.changed) return null
   if (!keepOnScreen) return null
-  if (res.keepOnScreenSkipped === 'not_placed') return 'Parent set. The track has no cell at the playhead, so nothing was kept on screen'
+  if (res.keepOnScreenSkipped === 'not_placed') return 'Parent set. The track has no layer at the playhead, so nothing was kept on screen'
   const un = Array.isArray(res.uncompensated) ? res.uncompensated : []
-  if (un.length === 0) return 'Parent set: the cell kept its place on screen'
+  if (un.length === 0) return 'Parent set: the layer kept its place on screen'
   const names = []
-  if (un.includes('offsetX') || un.includes('offsetY')) names.push('Offset X, Y')
+  if (un.includes('offsetX') || un.includes('offsetY')) names.push('Position X, Y')
   for (const ch of ['scale', 'rotationDeg']) if (un.includes(ch)) names.push(CHANNEL_LABELS[ch])
   const plural = un.length > 1
   return `Parent set. ${names.join(' and ')} ${plural ? 'are' : 'is'} keyed: ${plural ? 'they keep their keys' : 'it keeps its keys'} and may jump`
@@ -107,6 +109,9 @@ export function keyAreaHint(hit, data) {
   }
   if (row.kind === 'track') {
     const t = row.track
+    if (t.id === MASTER_TRACK_ID) {
+      return { hint: 'Master video: effects over the whole picture', mods: 'Twirl the row open for each effect and its Intensity keys' }
+    }
     const c = isClone(t) ? data?.cloneOf?.(t.id) : null
     const src = isClone(t) ? (data?.cloneSourceOf?.(t.id)?.name ?? 'its source') : null
     const what = !isClone(t)
@@ -151,7 +156,7 @@ const NO_TRACKS = Object.freeze([])
 const MotionView = forwardRef(function MotionView({
   tracks = NO_TRACKS,
   allTracks = tracks,
-  data,
+  data: trackData,
   refresh,
   adopt,
   keyHost = null,
@@ -170,6 +175,13 @@ const MotionView = forwardRef(function MotionView({
   const expanded = useMotionViewStore((s) => s.expanded)
   const trackRowHeight = useMotionViewStore((s) => s.motion.trackRowHeight)
   const selectedRows = useMotionViewStore((s) => s.selectedRows)
+
+  // The master video channel rides along on the data every row reads.
+  const masterFx = useMasterFx()
+  const data = useMemo(
+    () => (trackData && masterFx.length ? { ...trackData, masterFx } : trackData),
+    [trackData, masterFx],
+  )
 
   const layout = useMemo(
     () => buildMotionRows({ tracks, data, expanded, trackRowHeight }),
@@ -253,7 +265,7 @@ const MotionView = forwardRef(function MotionView({
       adopt: (r) => l.adopt?.(r),
       hint,
       openMenu,
-      onFocusTrack: (id) => l.onFocusTrack?.(id),
+      onFocusTrack: (id) => { if (id !== MASTER_TRACK_ID) l.onFocusTrack?.(id) },
       canvas: {
         view: () => keyCanvasRef.current?.view?.() ?? null,
         redraw: () => keyCanvasRef.current?.redraw(),
@@ -282,7 +294,7 @@ const MotionView = forwardRef(function MotionView({
         if (e?.button !== undefined && e.button !== 0) return
         const mode = selectionMode(e ?? {})
         st().selectRow(row.key, mode)
-        live.current.onFocusTrack?.(row.trackId)
+        if (row.trackId !== MASTER_TRACK_ID) live.current.onFocusTrack?.(row.trackId)
         const maskId = row.target?.kind === 'mask' ? row.target.maskId : null
         if (maskId !== null) st().setSelectedMask({ trackId: row.trackId, maskId })
         else if (mode === 'replace') st().setSelectedMask(null)
@@ -632,7 +644,7 @@ const MotionView = forwardRef(function MotionView({
       <div
         className={styles.spacer}
         style={{ height: RULER_HEIGHT }}
-        data-hint="Motion view: every track's Lens, Roam, Masks and Sweep. Twirl a row open to see its keys"
+        data-hint="Motion view: every track's PanCrop, Track Motion, Masks and Sweep. Twirl a row open to see its keys"
         data-hint-mods="`: back to the Edit view · G: graph editor"
       >
         <span className={styles.spacerLabel}>Property</span>

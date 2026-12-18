@@ -27,7 +27,8 @@ describe('Sampler header', () => {
     expect([...slots.querySelectorAll('[role="tab"]')].map((t) => t.getAttribute('aria-label')))
       .toEqual(['Slot 1: Layer 1', 'Slot 2: Second'])
     const views = h.container.querySelector('[role="tablist"][aria-label="Sampler views"]')
-    expect([...views.querySelectorAll('[role="tab"]')].map((t) => t.textContent.trim())).toEqual(['Sample', 'Envelope', 'Playback', 'Modulation'])
+    // No Envelope view: Env 1 is drawn on the waveform and edited in Modulation.
+    expect([...views.querySelectorAll('[role="tab"]')].map((t) => t.textContent.trim())).toEqual(['Sample', 'Playback', 'Modulation'])
     expect(h.container.querySelector('[aria-label="Sampler patch"]')).toBeTruthy()
   })
 
@@ -38,14 +39,15 @@ describe('Sampler header', () => {
     expect(tab.getAttribute('data-silent')).toBe('true')
   })
 
-  it('the slot bar (level, pitch, mute, solo, menu) stays in every view', async () => {
+  it('the slot bar (level, pitch, engine, mute, solo, menu) stays in every view', async () => {
     await h.mount()
-    for (const view of ['Sample', 'Envelope', 'Playback', 'Modulation']) {
+    for (const view of ['Sample', 'Playback', 'Modulation']) {
       await h.view(view)
       const bar = h.container.querySelector('[role="group"][aria-label^="Slot 1 level and pitch"]')
       expect(bar, view).toBeTruthy()
       expect([...bar.querySelectorAll('[role="slider"]')].map((b) => b.getAttribute('aria-label')), view)
-        .toEqual(['Volume', 'Pan', 'Root', 'Octave', 'Semi', 'Fine', 'Coarse'])
+        .toEqual(['Volume', 'Pan', 'Root', 'Tune'])
+      expect(bar.querySelector('[data-field="pitchEngine"]'), view).toBeTruthy()
       // Mute and solo are one output pearl (click = on/off, right-click = solo).
       expect(bar.querySelector('[aria-label="Slot 1 output"]'), view).toBeTruthy()
       expect(bar.querySelector('[aria-label="Slot 1 actions"]'), view).toBeTruthy()
@@ -54,22 +56,22 @@ describe('Sampler header', () => {
 
   it('selecting a slot rebinds the slot bar and the Sample view to that layer', async () => {
     await h.mount([makeSlot({ semitone: 0 }), makeSlot({ name: 'Two', semitone: -5 })])
-    expect(h.slider('Semi').getAttribute('aria-valuenow')).toBe('0')
+    expect(h.slider('Tune').getAttribute('aria-valuenow')).toBe('0')
     const tab = h.container.querySelector('[role="tab"][aria-label^="Slot 2"]')
     await act(async () => { tab.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) })
     await h.settle()
-    expect(h.slider('Semi').getAttribute('aria-valuenow')).toBe('-5')
+    expect(h.slider('Tune').getAttribute('aria-valuenow')).toBe('-5')
   })
 })
 
 describe('Sample view layout', () => {
-  it('puts what is drawn on the waveform first: Trim and Loop, then Mode, Pitch, Time stretch, Process', async () => {
+  it('puts what is drawn on the waveform first: Trim and Loop, then Notes, Time stretch, Process', async () => {
     await h.mount()
     const order = [...h.container.querySelectorAll('[data-view="main"] [data-section]')].map((e) => e.getAttribute('data-section'))
-    expect(order).toEqual(['trim', 'loop', 'mode', 'pitch-engine', 'prep', 'process'])
+    expect(order).toEqual(['trim', 'loop', 'notes', 'prep', 'process'])
     const titles = [...h.container.querySelectorAll('[data-view="main"] [data-section] [role="heading"]')]
       .map((e) => e.firstChild.textContent.trim())
-    expect(titles).toEqual(['Trim', 'Loop', 'Mode', 'Pitch', 'Time stretch', 'Process'])
+    expect(titles).toEqual(['Trim', 'Loop', 'Notes', 'Time stretch', 'Process'])
   })
 
   it('names the loaded file over the waveform and offers Replace there', async () => {
@@ -81,17 +83,25 @@ describe('Sample view layout', () => {
     expect(h.calls.some((c) => c.name === 'swapRegionAudio')).toBe(false)
   })
 
-  it('labels crossfadeEnabled by what it does (One-shot / Sustained), never as a crossfade toggle', async () => {
+  it('labels crossfadeEnabled by what releasing a key does, never as a crossfade toggle', async () => {
     await h.mount()
     const labels = await h.options('crossfadeEnabled')
-    expect(labels).toEqual(['One-shot', 'Sustained'])
-    expect(h.container.querySelector('[data-field="crossfadeEnabled"]').getAttribute('aria-label')).toBe('Notes')
+    expect(labels).toEqual(['Stops note', 'Ignored'])
+    expect(h.container.querySelector('[data-field="crossfadeEnabled"]').getAttribute('aria-label')).toBe('Key up')
+  })
+
+  it('answers "past the end of the sample" with one control: Stop, Loop or Stretch', async () => {
+    await h.mount()
+    expect(await h.options('noteBehaviour')).toEqual(['Stop', 'Loop', 'Stretch'])
+    expect(h.container.querySelector('[data-field="noteBehaviour"]').getAttribute('aria-label')).toBe('Past the end')
+    // No second owner: the Loop section has no on/off of its own, the pitch engine no "Long notes".
+    expect(h.container.querySelector('[data-field="loopEnabled"]')).toBeNull()
+    expect(h.container.querySelector('[data-field="longNoteMode"]')).toBeNull()
   })
 
   it('shows every value with its unit, and no inline font styling', async () => {
     await h.mount()
-    expect(h.slider('Semi').getAttribute('aria-valuetext')).toBe('Semi, 0 st')
-    expect(h.slider('Fine').getAttribute('aria-valuetext')).toBe('Fine, 0 ct')
+    expect(h.slider('Tune').getAttribute('aria-valuetext')).toBe('Tune, 0 st')
     expect(h.slider('Volume').getAttribute('aria-valuetext')).toBe('Volume, 0.0 dB')
     expect(h.slider('Pan').getAttribute('aria-valuetext')).toBe('Pan, C')
     expect(h.slider('Root').getAttribute('aria-valuetext')).toBe('Root, C4')
@@ -110,15 +120,14 @@ describe('Sample view layout', () => {
   })
 })
 
-describe('Envelope view', () => {
-  it('is the amp envelope (Env 1) on the kit editor, and a stage edit commits the modulation config', async () => {
+describe('Amp envelope (Env 1)', () => {
+  it('is edited once, in the Modulation view, and a stage edit commits the modulation config', async () => {
     await h.mount([makeSlot()], {}, {
       envPresent: [true, false, false, false, false, false],
       envs: [{ tempoSync: false, attack: { ms: 10 }, decay: { ms: 100 }, release: { ms: 50 }, sustainPct: 80 }],
     })
-    await h.view('Envelope')
-    const view = h.container.querySelector('[data-view="envelope"]')
-    expect(view.querySelector('[data-section="amp"] [role="heading"]').textContent).toContain('Amp envelope')
+    await h.view('Modulation')
+    const view = h.container.querySelector('[data-view="modulation"]')
     expect(view.querySelector('[data-editor="env"]')).toBeTruthy()
     expect(h.slider('Sustain').getAttribute('aria-valuetext')).toMatch(/^Sustain, 80\s%$/)
     await h.key(h.slider('Sustain'), 'ArrowDown')
@@ -130,9 +139,9 @@ describe('Envelope view', () => {
       envPresent: [true, false, false, false, false, false],
       envs: [{ tempoSync: false, attack: { ms: 10 }, decay: { ms: 100 }, release: { ms: 50 }, sustainPct: 80 }],
     })
-    await h.view('Envelope')
+    await h.view('Modulation')
     const canvas = h.container.querySelector('[data-env-canvas]')
-    expect(canvas.getAttribute('aria-label')).toBe('Amp envelope shape, drawn to scale')
+    expect(canvas.getAttribute('aria-label')).toBe('Env 1 shape, drawn to scale')
     // Span defaults to a fixed 1 s, shared by every envelope and LFO display.
     expect(h.container.querySelector('[data-mod-field="span"]').textContent).toContain('1 s')
 
@@ -165,11 +174,16 @@ describe('Envelope view', () => {
 })
 
 describe('Sample view wiring (one commit per gesture, same payload as before)', () => {
-  it('pitch boxes commit the whole slot list (the engine undo unit)', async () => {
-    await h.mount()
-    await h.key(h.slider('Semi'), 'ArrowUp')
-    const c = h.lastCommit('slots')
-    expect(c.payload.slots[0].semitone).toBe(1)
+  it('Tune shows the sum the engine plays and commits it to coarse + fine in one slot-list write', async () => {
+    // 1 oct + 2 st + 3 st + 50 ct = 17.5 st
+    await h.mount([makeSlot({ octave: 1, semitone: 2, coarse: 3, fine: 50 })])
+    expect(h.slider('Tune').getAttribute('aria-valuetext')).toBe('Tune, 17.50 st')
+    const before = h.commits.length
+    await h.key(h.slider('Tune'), 'ArrowUp')
+    expect(h.commits.length).toBe(before + 1)
+    const sl = h.lastCommit('slots').payload.slots[0]
+    expect({ octave: sl.octave, semitone: sl.semitone }).toEqual({ octave: 0, semitone: 0 })
+    expect(sl.coarse + sl.fine / 100).toBeGreaterThan(17.5)
   })
 
   it('volume reads in dB and still commits linear gain', async () => {
@@ -179,16 +193,17 @@ describe('Sample view wiring (one commit per gesture, same payload as before)', 
     expect(h.lastCommit('slots').payload.slots[0].volume).toBeCloseTo(1.99)
   })
 
-  it('Mode commits crossfadeEnabled', async () => {
+  it('Key up commits crossfadeEnabled', async () => {
     await h.mount()
-    await h.choose('crossfadeEnabled', 'oneshot')
+    await h.choose('crossfadeEnabled', 'ignore')
     expect(h.lastCommit('crossfadeEnabled').payload).toMatchObject({ crossfadeEnabled: false, slotIndex: 0 })
   })
 
-  it('in One-shot the Loop strip says it needs Sustained', async () => {
-    await h.mount([makeSlot()], { crossfadeEnabled: false })
-    const loop = h.container.querySelector('[data-section="loop"]')
-    expect(loop.textContent).toContain('Needs Sustained')
+  it('with Key up ignored, a Loop slot\'s loop section says Off, and why', async () => {
+    await h.mount([makeSlot({ loopEnabled: true })], { crossfadeEnabled: false })
+    const status = h.container.querySelector('[data-section="loop"] [role="status"]')
+    expect(status.textContent).toBe('Off')
+    expect(status.getAttribute('data-hint')).toContain('Key up is Ignored')
   })
 
   it('trim knobs commit sample indices on the selected slot', async () => {
@@ -207,10 +222,10 @@ describe('Sample view wiring (one commit per gesture, same payload as before)', 
     expect(h.container.querySelector('[data-field="normalized"]').getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('loop on/off, direction and exit-on-release commit their fields', async () => {
+  it('Loop, direction and exit-on-release commit their fields', async () => {
     await h.mount()
-    await h.click(h.container.querySelector('[data-field="loopEnabled"]'))
-    expect(h.lastCommit('loopEnabled').payload.loopEnabled).toBe(true)
+    await h.choose('noteBehaviour', 'loop')
+    expect(h.lastCommit('loopEnabled').payload).toMatchObject({ loopEnabled: true, longNoteMode: 0, slotIndex: 0 })
     expect(await h.options('loopMode')).toEqual(['Forward', 'Ping-pong', 'Reverse'])
     await h.choose('loopMode', 1)
     expect(h.lastCommit('loopMode').payload.loopMode).toBe(1)
@@ -218,15 +233,51 @@ describe('Sample view wiring (one commit per gesture, same payload as before)', 
     expect(h.lastCommit('exitLoopOnRelease').payload.exitLoopOnRelease).toBe(true)
   })
 
-  it('pitch engine and long-note mode commit per slot; Long notes waits for an engine', async () => {
+  it('the pitch engine commits per slot from the slot bar; Stretch waits for an engine', async () => {
     await h.mount()
-    expect(h.container.querySelector('[data-field="longNoteMode"]').disabled).toBe(true)
+    const stretchDisabled = async () => {
+      await act(async () => { h.container.querySelector('[data-field="noteBehaviour"]').click() })
+      const opt = document.querySelector('[role="listbox"] [role="option"][data-value="stretch"]')
+      const off = opt.disabled
+      await act(async () => { h.container.querySelector('[data-field="noteBehaviour"]').click() })
+      return off
+    }
+    expect(await stretchDisabled()).toBe(true)
     expect(await h.options('pitchEngine')).toEqual(['Resample', 'XLETH Mono', 'XLETH Speech', 'XLETH Mono+', 'XLETH Speech+'])
     await h.choose('pitchEngine', 8)
     expect(h.lastCommit('pitchEngine').payload).toMatchObject({ pitchEngine: 8, slotIndex: 0 })
-    expect(h.container.querySelector('[data-field="longNoteMode"]').disabled).toBe(false)
-    await h.choose('longNoteMode', 1)
-    expect(h.lastCommit('longNoteMode').payload.longNoteMode).toBe(1)
+    expect(await stretchDisabled()).toBe(false)
+    await h.choose('noteBehaviour', 'stretch')
+    // Stretch skips the loop, so it turns the loop off in the same write.
+    expect(h.lastCommit('longNoteMode').payload).toMatchObject({ longNoteMode: 1, loopEnabled: false })
+  })
+
+  it('reads lengths off the file, not the bake, on a baked slot', async () => {
+    // The engine reports the 125 % bake (60000 smp) with the file's 48000 beside it.
+    h.nextAudioInfo = { prepared: true, numSamples: 60000, duration: 1.25, rawNumSamples: 48000 }
+    await h.mount([makeSlot({ prepStretch: 1.25 })])
+    expect(h.container.textContent).toContain('48.00\u2009kHz · 1.00\u2009s')
+    await h.view('Playback')
+    expect(h.container.textContent).toContain('1.00\u2009s → 1.25\u2009s')
+  })
+
+  it('says the bake and the pitch engine run in that order', async () => {
+    await h.mount([makeSlot({ prepStretch: 1.5, pitchEngine: 8 })])
+    const chain = h.container.querySelector('[data-field="prepChain"]')
+    expect(chain.textContent).toBe('Bake → XLETH Mono+')
+    expect(chain.getAttribute('data-hint')).toContain('Rubber Band bakes the slot once')
+  })
+
+  it('shows when the engine is still analysing the selected slot', async () => {
+    await h.mount([makeSlot({ pitchEngine: 8 })])
+    window.xleth.timeline.getSlotBakeStatus = async () => ({ pending: [], changed: false, analysing: [0] })
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
+    await h.settle()
+    expect(h.container.querySelector('[data-field="analysing"]')?.textContent).toBe('Analysing…')
+    window.xleth.timeline.getSlotBakeStatus = async () => ({ pending: [], changed: false, analysing: [] })
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
+    await h.settle()
+    expect(h.container.querySelector('[data-field="analysing"]')).toBeNull()
   })
 
   it('Auto runs the engine analysis on the selected slot and remembers its result', async () => {
@@ -268,9 +319,20 @@ describe('Audition bar', () => {
     const on = h.calls.find((c) => c.name === 'previewNote')
     expect(on.args[1]).toBe(60)
     expect(on.args[2]).toBeCloseTo(101 / 127)
+    // A key has no drawn length: it stands in the Piano Roll's (1/16 until set) at 140 BPM.
+    expect(on.args[3]).toBeCloseTo((240 / 960) * 60 / 140)
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyZ', key: 'z', bubbles: true })) })
     expect(h.calls.some((c) => c.name === 'previewNoteOff')).toBe(true)
     await h.click(h.container.querySelector('[data-field="playRoot"]'))
     expect(h.calls.filter((c) => c.name === 'previewNote').at(-1).args[1]).toBe(60)
+  })
+
+  it('says how long a key plays when a slot stretches to the note, and only then', async () => {
+    await h.mount()
+    const bar = () => h.container.querySelector('[role="group"][aria-label="Audition"]')
+    expect(bar().querySelector('[data-field="stretchKeys"]')).toBeNull()
+    await h.unmount()
+    await h.mount([makeSlot({ pitchEngine: 8, longNoteMode: 1 })])
+    expect(bar().querySelector('[data-field="stretchKeys"]').textContent).toBe('Keys stretch as 1/16')
   })
 })

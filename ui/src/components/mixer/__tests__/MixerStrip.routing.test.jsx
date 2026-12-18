@@ -1,8 +1,6 @@
 /**
  * @vitest-environment jsdom
  */
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -36,7 +34,7 @@ async function renderStrip(Component, trackId, props = {}) {
   document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => {
-    root.render(<Component trackId={trackId} index={trackId} color="#58B2CE" insertsOpen {...props} />)
+    root.render(<Component trackId={trackId} index={trackId} color="#58B2CE" {...props} />)
   })
   return { container, root }
 }
@@ -99,14 +97,13 @@ describe('MixerStrip', () => {
 
     expect(container.querySelector('[data-testid="mixer-strip-1"]').getAttribute('aria-label')).toBe('Track 1 Track A')
     expect(container.textContent).toContain('Track A')
-    expect(container.querySelector('[data-testid="mixer-inserts"]').getAttribute('aria-label')).toBe('Track A inserts: No FX')
     expect(container.querySelector('button[aria-haspopup="listbox"][aria-label^="Output"]')).toBeNull()
     // Nothing selected: the arrow has no source to route.
     expect(arrowOf(container, 1).getAttribute('aria-disabled')).toBe('true')
     await unmountRoot(root)
   })
 
-  it('loads its own chain on mount, so an untouched, unselected track names its real inserts', async () => {
+  it('loads its own chain on mount, so the chain cache is filled for an unselected track', async () => {
     const getEffectChain = vi.fn(async () => [
       { nodeId: 5, pluginId: 'distortion', position: 0, bypassed: false },
       { nodeId: 6, pluginId: 'xletheq', position: 1, bypassed: false },
@@ -118,9 +115,7 @@ describe('MixerStrip', () => {
     const { container, root } = await renderStrip(MixerStrip, 1)
 
     expect(getEffectChain).toHaveBeenCalledWith(1)
-    const rows = Array.from(container.querySelectorAll('[data-testid="mixer-inserts"] [role="option"]')).map((r) => r.textContent)
-    expect(rows).toEqual(['Distortion', 'Param. EQ'])
-    expect(container.querySelector('[data-testid="mixer-inserts"]').getAttribute('aria-label')).toBe('Track A inserts: FX 2')
+    expect(container.querySelector('[data-testid="mixer-inserts"]')).toBeNull()
     expect(useMixerStore.getState().selectedChainKey).toBeNull()
     await unmountRoot(root)
   })
@@ -307,95 +302,10 @@ describe('MixerStrip', () => {
     await unmountRoot(root)
   })
 
-  it('opens the Devices tab on this strip from an empty insert list', async () => {
-    const { MixerStrip, useMixerStore, usePanelRegistry } = await loadMixerStripFixture()
-    seedMixer(useMixerStore)
-    usePanelRegistry.getState().closePanel('devices')
 
-    const { container, root } = await renderStrip(MixerStrip, 2)
-    await click(container.querySelector('[data-testid="mixer-inserts"] [data-insert-row="0"]'))
 
-    expect(useMixerStore.getState().selectedChainKey).toBe('2')
-    expect(usePanelRegistry.getState().panels.devices.hidden).toBe(false)
-    await unmountRoot(root)
-  })
 
-  it('an insert row opens Devices on that device; a long chain ends in "+N more"; a bypassed insert is marked', async () => {
-    const chain = ['xletheq', 'compressor', 'uniflange', 'delay', 'reverb', 'limiter', 'apex']
-      .map((pluginId, i) => ({ nodeId: 10 + i, pluginId, position: i, bypassed: i === 1 }))
-    window.xleth.audio.getEffectChain = vi.fn(async () => chain)
-    const { MixerStrip, useMixerStore, usePanelRegistry } = await loadMixerStripFixture()
-    const { default: useDeviceRevealStore } = await import('../../devices/deviceRevealStore.js')
-    seedMixer(useMixerStore)
-    usePanelRegistry.getState().closePanel('devices')
 
-    const { container, root } = await renderStrip(MixerStrip, 1)
-    const rows = Array.from(container.querySelectorAll('[data-testid="mixer-inserts"] [role="option"]'))
-    expect(rows.map((r) => r.textContent)).toEqual(['Param. EQ', 'Compressor', 'UniFlange', 'Delay', '+3 more'])
-    expect(rows[1].getAttribute('data-off')).toBe('true')
-    expect(rows[1].getAttribute('title')).toBe('Compressor (bypassed)')
-    // The row prints the short name; its tooltip spells the device out.
-    expect(rows[0].getAttribute('title')).toBe('Parametric EQ')
-
-    await click(rows[2])
-    expect(useMixerStore.getState().selectedChainKey).toBe('1')
-    expect(usePanelRegistry.getState().panels.devices.hidden).toBe(false)
-    expect(useDeviceRevealStore.getState().request).toMatchObject({ chainKey: '1', index: 2 })
-
-    // "+3 more" opens the first device that is not listed.
-    await click(rows[4])
-    expect(useDeviceRevealStore.getState().request).toMatchObject({ chainKey: '1', index: 4 })
-    await unmountRoot(root)
-  })
-
-  it('closed, a strip shows one "N FX" cell that still opens its chain', async () => {
-    const chain = ['xletheq', 'compressor', 'delay'].map((pluginId, i) => ({ nodeId: 40 + i, pluginId }))
-    window.xleth.audio.getEffectChain = vi.fn(async () => chain)
-    const { MixerStrip, useMixerStore, usePanelRegistry } = await loadMixerStripFixture()
-    seedMixer(useMixerStore)
-    usePanelRegistry.getState().closePanel('devices')
-
-    const { container, root } = await renderStrip(MixerStrip, 1, { insertsOpen: false })
-    const cell = container.querySelector('[data-testid="mixer-inserts"]')
-    expect(cell.getAttribute('data-closed')).toBe('true')
-    expect(cell.querySelectorAll('[role="option"]')).toHaveLength(0)
-    expect(cell.textContent).toBe('3 FX')
-    await click(cell)
-    expect(useMixerStore.getState().selectedChainKey).toBe('1')
-    expect(usePanelRegistry.getState().panels.devices.hidden).toBe(false)
-    await unmountRoot(root)
-  })
-
-  it('a short dock shows three insert rows', async () => {
-    const chain = ['xletheq', 'compressor', 'delay', 'reverb'].map((pluginId, i) => ({ nodeId: 20 + i, pluginId }))
-    window.xleth.audio.getEffectChain = vi.fn(async () => chain)
-    const { MixerStrip, useMixerStore } = await loadMixerStripFixture()
-    seedMixer(useMixerStore)
-
-    const { container, root } = await renderStrip(MixerStrip, 1, { insertRowCount: 3 })
-    const rows = Array.from(container.querySelectorAll('[data-testid="mixer-inserts"] [role="option"]')).map((r) => r.textContent)
-    expect(rows).toEqual(['Param. EQ', 'Compressor', '+2 more'])
-    await unmountRoot(root)
-  })
-
-  it('the insert list is one keyboard control: arrows move, Enter opens the active row', async () => {
-    const chain = ['xletheq', 'compressor'].map((pluginId, i) => ({ nodeId: 30 + i, pluginId }))
-    window.xleth.audio.getEffectChain = vi.fn(async () => chain)
-    const { MixerStrip, useMixerStore } = await loadMixerStripFixture()
-    const { default: useDeviceRevealStore } = await import('../../devices/deviceRevealStore.js')
-    seedMixer(useMixerStore)
-
-    const { container, root } = await renderStrip(MixerStrip, 1)
-    const list = container.querySelector('[data-testid="mixer-inserts"]')
-    expect(list.getAttribute('role')).toBe('listbox')
-    expect(list.getAttribute('tabindex')).toBe('0')
-    const key = (k) => act(async () => { list.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) })
-    await key('ArrowDown')
-    expect(list.querySelector('[aria-selected="true"]').textContent).toBe('Compressor')
-    await key('Enter')
-    expect(useDeviceRevealStore.getState().request).toMatchObject({ chainKey: '1', index: 1 })
-    await unmountRoot(root)
-  })
 
   it('prints no "Pan" or "Width" word and no knob readout; the knobs keep their names and values; positive gain is signed', async () => {
     const { MixerStrip, useMixerStore } = await loadMixerStripFixture()
@@ -429,7 +339,7 @@ describe('MixerStrip', () => {
     await unmountRoot(root)
   })
 
-  it('writes the name once, up the side of the meter, and keeps only the number in the head', async () => {
+  it('writes the name once, in its own row under the head, with no insert list', async () => {
     const { MixerStrip, useMixerStore } = await loadMixerStripFixture()
     seedMixer(useMixerStore)
 
@@ -440,24 +350,12 @@ describe('MixerStrip', () => {
     expect(names[0].getAttribute('title')).toBe('Track A')
     // Decoration for the eye: the strip's group label already names the track.
     expect(names[0].getAttribute('aria-hidden')).toBe('true')
-    // It sits in the fader row, after the meter (next to it), not in the head.
-    const row = names[0].parentElement
-    expect(row.querySelector('[role="group"][aria-label="Track A meter"]')).not.toBeNull()
-    expect(row.lastElementChild).toBe(names[0])
-    expect(names[0].previousElementSibling.getAttribute('aria-label')).toBe('Track A meter')
+    // Its own row, right under the head (where the insert list was).
+    expect(names[0].previousElementSibling.className).toMatch(/head/)
+    expect(names[0].parentElement.getAttribute('data-testid')).toBe('mixer-strip-1')
     await unmountRoot(root)
   })
 
-  it('the name reads top to bottom in bold: plain vertical-rl, and a muted strip does not dim it', () => {
-    const css = readFileSync(path.resolve(process.cwd(), 'src/components/mixer/MixerStrip.module.css'), 'utf8')
-    const vtext = /\.vtext\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
-    expect(vtext).toMatch(/writing-mode:\s*vertical-rl/)
-    expect(vtext).not.toMatch(/transform:\s*rotate/)
-    expect(vtext).toMatch(/font-weight:\s*var\(--weight-semibold\)/)
-    // The fader row is exempt from the strip-wide mute dimming; only its fader and meter dim.
-    expect(css).toMatch(/\[data-muted="true"\]\s*>\s*:not\(\.toggles\):not\(\.head\):not\(\.faderRow\)/)
-    expect(css).toMatch(/\[data-muted="true"\]\s*>\s*\.faderRow\s*>\s*:not\(\.vname\)/)
-  })
 
   it('does not render send or sidechain controls', async () => {
     const { MixerStrip, useMixerStore } = await loadMixerStripFixture()

@@ -1,193 +1,155 @@
 // @vitest-environment jsdom
 //
 // Unit tests for the shared video-placement module: pure helpers (placement
-// read / sort / next-free-cell / reorder-zorder math) and the IPC actions
-// (assign / make-fullscreen / unplace / reorder). The load-bearing guarantee:
-// these write ONLY placement zOrder / grid / fullscreen state and NEVER call
-// setTrackOrder (the Audio/mixer arrangement order).
+// read / sort / reorder-zorder math / auto-arrange) and the IPC actions (add /
+// remove / hold / auto-arrange / reorder). The load-bearing guarantee: these
+// write ONLY placement and Track Motion state and NEVER call setTrackOrder (the
+// Audio/mixer arrangement order).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   getTrackPlacement,
   partitionAndSortTracks,
-  nextFreeCell,
   computeReorderCommits,
-  assignTrackToGrid,
-  makeTrackFullscreen,
-  setFullscreenPlacementMode,
-  convertToFullscreen,
-  convertToGridCell,
+  withTracksAdded,
+  placeTrack,
+  setLayerHold,
   unplaceTrack,
+  autoArrange,
   commitReorder,
   buildPlacementMenuItems,
-  SUB_UNITS_PER_COLUMN,
-  SUB_UNITS_PER_ROW,
+  placementBadgeLabel,
 } from './trackPlacement.js'
+import { resetSharedUndoGrouper } from './undoGroup.js'
 
-// A 2×2 grid: two grid slots (z 0 and 10), one fullscreen-behind layer (z -1),
-// one fullscreen-front layer (z 11). Track 5 has no placement.
+// Three layers: a boxed one (z 0), a whole-canvas one (z 1), a boxed non-holding one (z 5).
 const LAYOUT = {
-  columns: 2, rows: 2,
-  slots: [
-    { trackId: 1, gridX: 0, gridY: 0, spanX: 8, spanY: 8, opacity: 1, zOrder: 0 },
-    { trackId: 2, gridX: 8, gridY: 8, spanX: 8, spanY: 8, opacity: 1, zOrder: 10 },
-  ],
+  canvasWidth: 1920, canvasHeight: 1080, columns: 2, rows: 2, slots: [],
   fullscreenLayers: [
-    { trackId: 3, placement: 'behind', opacity: 1,   zOrder: -1 },
-    { trackId: 4, placement: 'front',  opacity: 0.7, zOrder: 11 },
+    { trackId: 1, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 0, y: 0, w: 0.5, h: 0.5 } },
+    { trackId: 2, placement: 'behind', opacity: 1, zOrder: 1 },
+    { trackId: 3, placement: 'front',  opacity: 1, zOrder: 5, box: { x: 0.5, y: 0.5, w: 0.5, h: 0.5 } },
   ],
 }
-const TRACKS = [1, 2, 3, 4, 5].map(id => ({ id, name: `T${id}` }))
+const TRACKS = [1, 2, 3, 4].map(id => ({ id, name: `T${id}` }))
 
 describe('trackPlacement — pure helpers', () => {
-  it('getTrackPlacement reads grid / fullscreen / unplaced', () => {
-    expect(getTrackPlacement(1, LAYOUT)).toMatchObject({ kind: 'grid', zOrder: 0, cell: { col: 0, row: 0 } })
-    expect(getTrackPlacement(2, LAYOUT)).toMatchObject({ kind: 'grid', zOrder: 10, cell: { col: 1, row: 1 } })
-    expect(getTrackPlacement(3, LAYOUT)).toMatchObject({ kind: 'behind', zOrder: -1 })
-    expect(getTrackPlacement(4, LAYOUT)).toMatchObject({ kind: 'front', zOrder: 11 })
-    expect(getTrackPlacement(5, LAYOUT)).toMatchObject({ kind: 'unplaced', zOrder: null })
+  it('getTrackPlacement reads layer / unplaced', () => {
+    expect(getTrackPlacement(1, LAYOUT)).toMatchObject({ kind: 'layer', zOrder: 0, hold: true, box: { w: 0.5 } })
+    expect(getTrackPlacement(2, LAYOUT)).toMatchObject({ kind: 'layer', box: { x: 0, y: 0, w: 1, h: 1 } })
+    expect(getTrackPlacement(3, LAYOUT)).toMatchObject({ kind: 'layer', zOrder: 5, hold: false })
+    expect(getTrackPlacement(4, LAYOUT)).toMatchObject({ kind: 'unplaced', zOrder: null })
   })
 
   it('partitionAndSortTracks orders placed by zOrder DESC (frontmost first) and separates unplaced', () => {
     const { placed, unplaced } = partitionAndSortTracks(TRACKS, LAYOUT)
-    expect(placed.map(e => e.track.id)).toEqual([4, 2, 1, 3]) // z 11, 10, 0, -1
-    expect(unplaced.map(t => t.id)).toEqual([5])
-  })
-
-  it('nextFreeCell walks row-major and returns fine-grid coords', () => {
-    // (0,0) and (1,1) are occupied → first free is (1,0).
-    const cell = nextFreeCell(LAYOUT)
-    expect(cell).toMatchObject({
-      col: 1, row: 0,
-      gridX: 1 * SUB_UNITS_PER_COLUMN, gridY: 0,
-      spanX: SUB_UNITS_PER_COLUMN, spanY: SUB_UNITS_PER_ROW,
-    })
+    expect(placed.map(e => e.track.id)).toEqual([3, 2, 1])
+    expect(unplaced.map(t => t.id)).toEqual([4])
   })
 
   it('computeReorderCommits assigns descending integers, only for changed tracks', () => {
-    // New top→bottom order: [4, 3, 2, 1] → z should become [3, 2, 1, 0].
-    // Track 4: 11→3 (changed), 3: -1→2 (changed), 2: 10→1 (changed), 1: 0→0 (unchanged).
-    const commits = computeReorderCommits([4, 3, 2, 1], LAYOUT)
-    expect(commits).toEqual([
-      { trackId: 4, zOrder: 3 },
-      { trackId: 3, zOrder: 2 },
-      { trackId: 2, zOrder: 1 },
+    expect(computeReorderCommits([1, 3, 2], LAYOUT)).toEqual([
+      { trackId: 1, zOrder: 2 }, { trackId: 3, zOrder: 1 }, { trackId: 2, zOrder: 0 },
     ])
+    expect(computeReorderCommits([3, 2, 1], { ...LAYOUT, fullscreenLayers: LAYOUT.fullscreenLayers.map(
+      (l, i) => ({ ...l, zOrder: i })) })).toEqual([])
   })
 
-  it('buildPlacementMenuItems: unplaced → assign/single make-fullscreen', () => {
-    const unplacedItems = buildPlacementMenuItems({ id: 5 }, LAYOUT).map(i => i.label)
-    expect(unplacedItems).toEqual(['Assign to Grid Cell', 'Make Fullscreen'])
+  it('withTracksAdded puts new tracks on top, filling the canvas, and keeps the rest', () => {
+    const next = withTracksAdded(LAYOUT, [TRACKS[3]]).fullscreenLayers
+    expect(next.slice(0, 3)).toEqual(LAYOUT.fullscreenLayers)
+    expect(next[3]).toEqual({ trackId: 4, placement: 'behind', opacity: 1, zOrder: 6, box: { x: 0, y: 0, w: 1, h: 1 } })
   })
 
-  it('buildPlacementMenuItems: grid-slotted track → Convert to Fullscreen + Unplace', () => {
-    const items = buildPlacementMenuItems({ id: 1 }, LAYOUT).map(i => i.label)
-    expect(items).toEqual(['Convert to Fullscreen', 'Remove from Video (Unplace)'])
-  })
-
-  it('buildPlacementMenuItems: fullscreen track (behind or front) → Convert to Grid Cell + Unplace', () => {
-    expect(buildPlacementMenuItems({ id: 3 }, LAYOUT).map(i => i.label))
-      .toEqual(['Convert to Grid Cell', 'Remove from Video (Unplace)'])
-    expect(buildPlacementMenuItems({ id: 4 }, LAYOUT).map(i => i.label))
-      .toEqual(['Convert to Grid Cell', 'Remove from Video (Unplace)'])
+  it('menu and badge follow the placement', () => {
+    expect(buildPlacementMenuItems(TRACKS[3], LAYOUT).map(i => i.label)).toEqual(['Add to Video'])
+    expect(buildPlacementMenuItems(TRACKS[0], LAYOUT).map(i => i.label)).toEqual(['Remove from Video'])
+    expect(placementBadgeLabel(getTrackPlacement(1, LAYOUT))).toBe('Layer')
+    expect(placementBadgeLabel(getTrackPlacement(4, LAYOUT))).toBe('Unplaced')
   })
 })
 
 describe('trackPlacement — IPC actions never touch setTrackOrder', () => {
-  let timeline
+  let tl
+  let undo
   beforeEach(() => {
-    timeline = {
-      assignTrackToGridWithZOrder: vi.fn().mockResolvedValue(true),
-      setFullscreenLayers: vi.fn().mockResolvedValue(true),
-      removeTrackFromGrid: vi.fn().mockResolvedValue(true),
-      setPlacementZOrder: vi.fn().mockResolvedValue(true),
-      setTrackOrder: vi.fn().mockResolvedValue(true),
+    resetSharedUndoGrouper()
+    tl = {
+      setFullscreenLayers: vi.fn(async () => {}),
+      setPlacementZOrder: vi.fn(async () => {}),
+      setTrackOrder: vi.fn(async () => {}),
+      setTrackRoam: vi.fn(async () => ({ changed: true, roam: {} })),
+      setTrackRoamKeys: vi.fn(async () => ({ changed: true, roam: {}, keys: [] })),
+      getLensRoam: vi.fn(async () => ({ tracks: [
+        { trackId: 1, roam: { scale: 1, scaleLinked: true }, keys: [] },
+      ] })),
     }
-    window.xleth = { timeline }
+    undo = { beginGroup: vi.fn(async () => 7), endGroup: vi.fn(async () => true) }
+    window.xleth = { timeline: tl, undo }
   })
-  afterEach(() => { vi.restoreAllMocks(); delete window.xleth })
+  afterEach(() => { delete window.xleth })
 
-  it('assignTrackToGrid → next free cell + zOrder = maxGrid+1', async () => {
-    await assignTrackToGrid({ id: 5 }, LAYOUT)
-    expect(timeline.assignTrackToGridWithZOrder).toHaveBeenCalledWith(5, 8, 0, 8, 8, 11) // maxGrid(10)+1
-    expect(timeline.setTrackOrder).not.toHaveBeenCalled()
-  })
-
-  it('makeTrackFullscreen always defaults to behind, zOrder = maxGrid+1', async () => {
-    await makeTrackFullscreen({ id: 5 }, LAYOUT)
-    const layers = timeline.setFullscreenLayers.mock.calls.at(-1)[0]
-    const added = layers.find(l => l.trackId === 5)
-    expect(added).toMatchObject({ trackId: 5, placement: 'behind', zOrder: 11 }) // maxGrid(10)+1
-    expect(timeline.setTrackOrder).not.toHaveBeenCalled()
+  it('placeTrack adds a whole-canvas layer on top that floats, as one undo step', async () => {
+    await placeTrack(TRACKS[3], LAYOUT)
+    const next = tl.setFullscreenLayers.mock.calls[0][0]
+    expect(next).toHaveLength(4)
+    expect(next[3]).toEqual({ trackId: 4, placement: 'behind', opacity: 1, zOrder: 6, box: { x: 0, y: 0, w: 1, h: 1 } })
+    expect(tl.setTrackRoam).toHaveBeenCalledWith(4, { bounds: 'Float' })
+    expect(undo.beginGroup).toHaveBeenCalledTimes(1)
+    expect(undo.endGroup).toHaveBeenCalledWith(7)
+    expect(tl.setTrackOrder).not.toHaveBeenCalled()
   })
 
-  it('setFullscreenPlacementMode flips placement only, zOrder untouched', async () => {
-    await setFullscreenPlacementMode({ id: 3 }, LAYOUT, 'front')
-    const layers = timeline.setFullscreenLayers.mock.calls.at(-1)[0]
-    expect(layers.find(l => l.trackId === 3)).toMatchObject({ placement: 'front', zOrder: -1 })
-    expect(layers.find(l => l.trackId === 4)).toMatchObject({ placement: 'front', zOrder: 11 }) // untouched
-    expect(timeline.setTrackOrder).not.toHaveBeenCalled()
+  it('setLayerHold flips the hold flag only', async () => {
+    await setLayerHold(TRACKS[2], LAYOUT, true)
+    const next = tl.setFullscreenLayers.mock.calls[0][0]
+    expect(next.find(l => l.trackId === 3)).toMatchObject({ placement: 'behind', zOrder: 5 })
+    expect(next.find(l => l.trackId === 1)).toEqual(LAYOUT.fullscreenLayers[0])
   })
 
-  it('convertToFullscreen removes the grid slot and re-adds as fullscreen with the SAME zOrder', async () => {
-    await convertToFullscreen({ id: 2 }, LAYOUT) // grid slot, zOrder 10
-    expect(timeline.removeTrackFromGrid).toHaveBeenCalledWith(2)
-    const layers = timeline.setFullscreenLayers.mock.calls.at(-1)[0]
-    expect(layers.find(l => l.trackId === 2)).toMatchObject({ placement: 'behind', zOrder: 10 })
-    expect(timeline.setTrackOrder).not.toHaveBeenCalled()
+  it('unplaceTrack removes the layer', async () => {
+    await unplaceTrack(TRACKS[0], LAYOUT)
+    expect(tl.setFullscreenLayers.mock.calls[0][0].map(l => l.trackId)).toEqual([2, 3])
+    await unplaceTrack(TRACKS[3], LAYOUT)
+    expect(tl.setFullscreenLayers).toHaveBeenCalledTimes(1)
   })
 
-  it('convertToGridCell removes the fullscreen layer and re-assigns to the next free cell with the SAME zOrder', async () => {
-    await convertToGridCell({ id: 4 }, LAYOUT) // fullscreen-front, zOrder 11
-    const layers = timeline.setFullscreenLayers.mock.calls.at(-1)[0]
-    expect(layers.find(l => l.trackId === 4)).toBeUndefined()
-    // (1,1) and (0,0) occupied by slots 1 and 2 → next free is (1,0).
-    expect(timeline.assignTrackToGridWithZOrder).toHaveBeenCalledWith(
-      4, SUB_UNITS_PER_COLUMN, 0, SUB_UNITS_PER_COLUMN, SUB_UNITS_PER_ROW, 11)
-    expect(timeline.setTrackOrder).not.toHaveBeenCalled()
+  it('autoArrange writes each placed layer\'s Track Motion and never its box, in one undo step', async () => {
+    await autoArrange([TRACKS[0], TRACKS[1], TRACKS[3]], LAYOUT, { columns: 2, rows: 1, gap: 0 })
+    expect(tl.setFullscreenLayers).not.toHaveBeenCalled()
+    expect(tl.setTrackRoam).toHaveBeenCalledTimes(2)   // the unplaced track is skipped
+    // Track 1 rests in the top-left quarter; the left half is twice as tall and its centre is 0.25 lower.
+    const [, a] = tl.setTrackRoam.mock.calls.find(([id]) => id === 1)
+    expect(a).toMatchObject({ offsetX: 0, offsetY: 0.25, scale: 1, scaleY: 2, scaleLinked: false })
+    // Track 2 rests on the whole canvas; the right half is half as wide.
+    const [, b] = tl.setTrackRoam.mock.calls.find(([id]) => id === 2)
+    expect(b).toMatchObject({ offsetX: 0.25, offsetY: 0, scale: 0.5, scaleY: 1, scaleLinked: false })
+    expect(undo.beginGroup).toHaveBeenCalledTimes(1)
+    expect(tl.setTrackOrder).not.toHaveBeenCalled()
   })
 
-  it('unplaceTrack removes a grid slot via removeTrackFromGrid', async () => {
-    await unplaceTrack({ id: 1 }, LAYOUT)
-    expect(timeline.removeTrackFromGrid).toHaveBeenCalledWith(1)
-    expect(timeline.setFullscreenLayers).not.toHaveBeenCalled()
-    expect(timeline.setTrackOrder).not.toHaveBeenCalled()
+  it('autoArrange can add the unplaced tracks first, floating', async () => {
+    await autoArrange([TRACKS[3]], LAYOUT, { columns: 1, rows: 1, gap: 0, addUnplaced: true })
+    expect(tl.setFullscreenLayers.mock.calls[0][0].find(l => l.trackId === 4)).toMatchObject({ zOrder: 6 })
+    expect(tl.setTrackRoam).toHaveBeenCalledWith(4, { bounds: 'Float' })
+    expect(tl.setTrackRoam.mock.calls.at(-1)).toEqual([4, { offsetX: 0, offsetY: 0, scale: 1, scaleY: 1, scaleLinked: true }])
+    expect(undo.beginGroup).toHaveBeenCalledTimes(1)
   })
 
-  it('unplaceTrack removes a fullscreen layer via setFullscreenLayers filter', async () => {
-    await unplaceTrack({ id: 3 }, LAYOUT)
-    const layers = timeline.setFullscreenLayers.mock.calls.at(-1)[0]
-    expect(layers.find(l => l.trackId === 3)).toBeUndefined()
-    expect(layers.find(l => l.trackId === 4)).toBeTruthy() // other layer preserved
-    expect(timeline.setTrackOrder).not.toHaveBeenCalled()
+  it('autoArrange with a tick writes Hold keys there instead', async () => {
+    await autoArrange([TRACKS[0]], LAYOUT, { columns: 1, rows: 1, gap: 0, keyAtTick: 1920 })
+    expect(tl.setFullscreenLayers).not.toHaveBeenCalled()
+    expect(tl.setTrackRoam).toHaveBeenCalledWith(1, { scaleLinked: false, scaleY: 1 })
+    const keys = tl.setTrackRoamKeys.mock.calls[0][1]
+    const at = (ch) => keys.find(k => k.channel === ch)
+    expect(keys).toHaveLength(4)
+    expect(at('offsetX')).toMatchObject({ pos: 1920, value: 0.25, interp: 'Hold' })   // box centre 0.25 -> 0.5
+    expect(at('scale').value).toBeCloseTo(2)
+    expect(at('scaleY').value).toBeCloseTo(2)
   })
 
   it('commitReorder writes setPlacementZOrder once per changed track, never setTrackOrder', async () => {
-    // Interleave the fullscreen-front track (4) BETWEEN two grid tracks:
-    // new order top→bottom [2, 4, 1, 3] → z [3, 2, 1, 0].
-    await commitReorder([2, 4, 1, 3], LAYOUT)
-    const calls = timeline.setPlacementZOrder.mock.calls
-    expect(calls).toEqual([
-      [2, 3], // grid track top
-      [4, 2], // fullscreen-front now interleaved between grid cells
-      [1, 1], // grid track
-      [3, 0], // fullscreen-behind bottom
-    ])
-    expect(timeline.setTrackOrder).not.toHaveBeenCalled()
-  })
-
-  it('commitReorder skips writes when nothing changed', async () => {
-    // Current order is z 11,10,-1,0 → top→bottom [4,2,3,1]. Reindex → 3,2,1,0.
-    // 1 is already 0 (unchanged); the rest change. Feed the SAME dense order back
-    // so all match → no writes.
-    const dense = { ...LAYOUT,
-      slots: [{ ...LAYOUT.slots[0], zOrder: 0 }, { ...LAYOUT.slots[1], zOrder: 1 }],
-      fullscreenLayers: [
-        { ...LAYOUT.fullscreenLayers[0], zOrder: 3 }, // track 3 top
-        { ...LAYOUT.fullscreenLayers[1], zOrder: 2 }, // track 4
-      ],
-    }
-    // order top→bottom [3,4,2,1] → z 3,2,1,0 which already matches dense.
-    await commitReorder([3, 4, 2, 1], dense)
-    expect(timeline.setPlacementZOrder).not.toHaveBeenCalled()
+    await commitReorder([1, 3, 2], LAYOUT)
+    expect(tl.setPlacementZOrder.mock.calls).toEqual([[1, 2], [3, 1], [2, 0]])
+    expect(tl.setTrackOrder).not.toHaveBeenCalled()
   })
 })

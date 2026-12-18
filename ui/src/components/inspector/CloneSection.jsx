@@ -29,8 +29,8 @@ const NOTE_EVENTS = Object.freeze([
 ])
 
 const LENS_OPTIONS = [
-  { value: 'Linked', label: 'Linked', hint: "Play the source's Track Lens and hit curve: edit them once, every voice follows." },
-  { value: 'Own', label: 'Own', hint: "Give this Voice clone its own Track Lens, starting from a copy of the source's." },
+  { value: 'Linked', label: 'Linked', hint: "Play the source's Track PanCrop and hit curve: edit them once, every voice follows." },
+  { value: 'Own', label: 'Own', hint: "Give this Voice clone its own Track PanCrop, starting from a copy of the source's." },
 ]
 
 /**
@@ -89,19 +89,19 @@ function VoiceBody({ track, tracks, sourceName }) {
       <TRow label="Voice">
         <span className={t.value} data-testid="clone-voice">{`Voice ${voice ?? '?'} · ${playsText(count)}`}</span>
       </TRow>
-      <TRow label="Lens">
+      <TRow label="PanCrop">
         <SegmentedControl
-          size="sm" label="Clone Lens" value={mode} options={LENS_OPTIONS} onChange={setMode}
+          size="sm" label="Clone PanCrop" value={mode} options={LENS_OPTIONS} onChange={setMode}
           hint={mode === 'Own'
-            ? `Its own Track Lens: edit it in Motion view (its Lens rows) or on its notes. Linked goes back to ${sourceName}'s.`
-            : `Plays ${sourceName}'s Track Lens and hit curve. Own gives it its own, starting from a copy.`}
+            ? `Its own Track PanCrop: edit it in Motion view (its PanCrop rows) or on its notes. Linked goes back to ${sourceName}'s.`
+            : `Plays ${sourceName}'s Track PanCrop and hit curve. Own gives it its own, starting from a copy.`}
           data-testid="clone-lens-mode"
         />
       </TRow>
       <p className={t.note}>
         {mode === 'Own'
-          ? 'Its own Track Lens and hit curve. Per-note Lens keys still travel with each note.'
-          : `Uses ${sourceName}'s Track Lens and hit curve. Per-note Lens keys travel with each note.`}
+          ? 'Its own Track PanCrop and hit curve. Per-note PanCrop keys still travel with each note.'
+          : `Uses ${sourceName}'s Track PanCrop and hit curve. Per-note PanCrop keys travel with each note.`}
       </p>
     </>
   )
@@ -172,14 +172,14 @@ export default function CloneSection({ track, tracks }) {
   const c = normalizeClone(track.clone)
   const summary = trail
     ? `Follows ${sourceName}, ${c ? delayText(c.delayTicks) : ''} behind`
-    : `Voice ${voiceNumberOf(tracks, track) ?? '?'} of ${sourceName} · Lens ${c?.lensMode === 'Own' ? 'own' : 'linked'}`
+    : `Voice ${voiceNumberOf(tracks, track) ?? '?'} of ${sourceName} · PanCrop ${c?.lensMode === 'Own' ? 'own' : 'linked'}`
   return (
     <TrackSection
       id={trail ? 'trailClone' : 'voiceClone'} title="Clone" testId="xleth-inspector-clone"
       summary={summary}
       hint={trail
         ? `Trail clone: replays ${sourceName}'s whole picture a set time later, tinted and faded. Video only.`
-        : `Voice clone: plays the notes ${sourceName} cannot, in its own cell. Video only; every note still sounds from ${sourceName}.`}
+        : `Voice clone: plays the notes ${sourceName} cannot, in its own layer. Video only; every note still sounds from ${sourceName}.`}
     >
       {trail
         ? <TrailBody track={track} sourceName={sourceName} />

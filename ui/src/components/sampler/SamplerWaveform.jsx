@@ -7,8 +7,13 @@ import { uiCanvasFont } from '../../styles/typography.js'
 import { snapToZeroCrossing } from './zeroCrossing.js'
 import { hintAttrs } from '../../ui-kit'
 import { formatTime, sampleCountText } from './samplerFormat.js'
+import { crossfadeLength, seamColumn } from './loopSeam.js'
+import { envLevelAt, envShape } from './modulation/modTime.js'
+import useSamplerModulationStore from '../../stores/samplerModulationStore.js'
 
 const HANDLE_HIT = 8
+// About 40 s at 48 kHz: the most audio held for the crossfade preview.
+const SEAM_MAX_SAMPLES = 2_000_000
 
 // ── View window ─────────────────────────────────────────────────────────────
 // The editor used to map the WHOLE sample onto the canvas, permanently. At a
@@ -66,7 +71,7 @@ const PEAKS_MAX_ATTEMPTS = 25          // ~10.5s total before giving up
 export default function SamplerWaveform({
   regionId,
   slotIndex = 0, numSamples,
-  loopEnabled, loopStart, loopEnd,
+  loopEnabled, loopStart, loopEnd, loopMode = 0,
   onCommitLoopPoints,
   smpStart = 0, smpLength = 0, declickMs = 1.5,
   fadeInMs = 0, fadeOutMs = 0, sampleRate = 48000,
@@ -79,6 +84,8 @@ export default function SamplerWaveform({
   playPosition = null,
   // The slot's identity colour, as a CSS custom property NAME (resolved at draw time).
   colorVar = '--ui-value',
+  // Project tempo, for a tempo-synced amp envelope.
+  bpm = 140,
 }) {
   const canvasRef = useRef(null)
   const [responsiveWidth, setResponsiveWidth] = useState(0)
@@ -115,6 +122,39 @@ export default function SamplerWaveform({
   const viewLen = view.len > 0 ? view.len : numSamples
   const viewStart = Math.max(0, Math.min(view.start, Math.max(0, numSamples - 1)))
   const zoomed = numSamples > 0 && viewLen < numSamples
+
+  // ── Amp envelope (Env 1) ───────────────────────────────────────────────────
+  // Every note's level follows it, so the waveform is drawn through it: the
+  // shaped signal over a ghost of the raw one, and the envelope as a line, from
+  // the trim start to the end of the first pass (the loop end when a loop plays,
+  // else the trim end), key held. Null when it is flat (level 1 throughout).
+  const ampEnvCfg = useSamplerModulationStore((st) => st.config?.envs?.[0])
+  const ampShape = useMemo(() => {
+    if (!ampEnvCfg) return null
+    const sh = envShape(ampEnvCfg, bpm)
+    return (sh.delaySec <= 0 && sh.attackSec <= 0 && sh.sustain >= 1) ? null : sh
+  }, [ampEnvCfg, bpm])
+
+  // ── Loop seam audio ────────────────────────────────────────────────────────
+  // The crossfade zone of a Forward loop shows what plays there: the two reads
+  // mixed (loopSeam.js). The whole slot is held here, so the picture follows a
+  // crossfade, loop or trim drag with no fetch in between.
+  // shortcut: slots over SEAM_MAX_SAMPLES draw the curves without the mixed
+  // audio; fetch only the two windows if long loops ever need it.
+  const wantSeam = loopEnabled && loopMode === 0 && numSamples > 0 && numSamples <= SEAM_MAX_SAMPLES
+  const [seam, setSeam] = useState(null)
+  const [audioEpoch, setAudioEpoch] = useState(0)
+  useEffect(() => {
+    if (!regionId || !wantSeam) { setSeam(null); return undefined }
+    let cancelled = false
+    Promise.resolve(window.xleth?.waveform?.getRawSamples?.(regionId, 0, numSamples, -1, slotIndex))
+      .then((res) => {
+        if (cancelled) return
+        setSeam(res?.samples?.length === numSamples ? res.samples : null)
+      })
+      .catch(() => { if (!cancelled) setSeam(null) })
+    return () => { cancelled = true }
+  }, [regionId, slotIndex, wantSeam, numSamples, audioEpoch])
 
   useEffect(() => {
     if (!responsive || typeof ResizeObserver === 'undefined') return undefined
@@ -218,6 +258,7 @@ export default function SamplerWaveform({
       // restartFetch, not a fresh local token: the audio changed, so whatever
       // the previous chain is still polling for is stale anyway.
       fetchPeaks(restartFetch())
+      setAudioEpoch((n) => n + 1)
     }
     timelineEvents.addEventListener('timeline-sampler-changed', onChanged)
     return () => timelineEvents.removeEventListener('timeline-sampler-changed', onChanged)
@@ -334,13 +375,36 @@ export default function SamplerWaveform({
     const cols = Math.floor(ds.length / 3)
     const mid  = waveH / 2
 
-    drawEnvelope(
-      ctx, ds,
-      0, 0, width, waveH,
-      0, cols,
-      withAlpha(slotCol, 0.45),  // envelope
-      slotCol,                   // RMS body
-    )
+    // Amp envelope level at a sample index, key held: along the sample until the
+    // end of the first pass (the loop end when a loop plays), then held at the
+    // level the note gets there with (the tail after a loop is only reached
+    // later, on release). 1 outside the trim.
+    const envStart = smpDrag?.start ?? smpStart
+    const envTrimEnd = smpDrag != null ? smpDrag.end : (smpLength > 0 ? smpStart + smpLength : numSamples)
+    const envEnd = loopEnabled ? Math.min(envTrimEnd, loopDrag?.end ?? (loopEnd || numSamples)) : envTrimEnd
+    const levelAt = (smp) => (ampShape && smp >= envStart && smp < envTrimEnd && effRate > 0
+      ? envLevelAt(ampShape, (Math.min(smp, envEnd) - envStart) / effRate) : 1)
+
+    if (ampShape && cols > 0) {
+      // The raw signal as a neutral ghost; in the slot colour, what the envelope leaves of it.
+      drawEnvelope(ctx, ds, 0, 0, width, waveH, 0, cols, withAlpha(ink, 0.08), withAlpha(ink, 0.14))
+      const shaped = new Float32Array(ds.length)
+      for (let j = 0; j < cols; j++) {
+        const g = levelAt(viewStart + ((j + 0.5) / cols) * viewLen)
+        shaped[j * 3] = ds[j * 3] * g
+        shaped[j * 3 + 1] = ds[j * 3 + 1] * g
+        shaped[j * 3 + 2] = ds[j * 3 + 2] * g
+      }
+      drawEnvelope(ctx, shaped, 0, 0, width, waveH, 0, cols, withAlpha(slotCol, 0.45), slotCol)
+    } else {
+      drawEnvelope(
+        ctx, ds,
+        0, 0, width, waveH,
+        0, cols,
+        withAlpha(slotCol, 0.45),  // envelope
+        slotCol,                   // RMS body
+      )
+    }
 
     // Centre line
     ctx.strokeStyle = g4
@@ -456,14 +520,13 @@ export default function SamplerWaveform({
       // equal-power quarter-sine: the outgoing audio by cos(p·π/2), the incoming
       // audio, read from [loopStart, loopStart + N], by sin(p·π/2); the wrap then
       // lands at loopStart + N. N is clamped like the engine clamps it.
-      if (crossfadeSamples > 0) {
-        const trimStart = smpDrag?.start ?? smpStart
-        const trimEnd = (smpDrag != null ? smpDrag.end
-          : (smpLength > 0 ? smpStart + smpLength : numSamples))
-        const loopLen = Math.max(0, leSamples - lsSamples)
-        let xfSrc = Math.min(crossfadeSamples, Math.floor(loopLen / 2))
-        xfSrc = Math.min(xfSrc, Math.max(0, leSamples - trimStart))
-        xfSrc = Math.min(xfSrc, Math.max(0, trimEnd - lsSamples))
+      // Ping-pong reflects at the ends instead, so it has no crossfade to draw.
+      {
+        const xfSrc = crossfadeLength({
+          crossfadeSamples, loopStart: lsSamples, loopEnd: leSamples, loopMode,
+          trimStart: smpDrag?.start ?? smpStart,
+          trimEnd: smpDrag != null ? smpDrag.end : (smpLength > 0 ? smpStart + smpLength : numSamples),
+        })
         if (xfSrc > 0) {
           const xfPx = xfSrc * (viewLen > 0 ? width / viewLen : 0)
           const aStartX = xEnd - xfPx
@@ -475,6 +538,32 @@ export default function SamplerWaveform({
           // The crossfade zone and its two gain curves (top = full level).
           ctx.fillStyle = withAlpha(value, 0.12)
           ctx.fillRect(aStartX, 0, xfPx, waveH)
+          // What plays there (Forward): the two reads mixed, on the waveform's
+          // own columns and drawn by the same routine, so the zone reads as one
+          // more stretch of waveform (through the amp envelope like the rest).
+          if (seam && cols > 0 && lsSamples + xfSrc <= seam.length) {
+            const zone = new Float32Array(ds.length)
+            const smpPerCol = viewLen / cols
+            for (let j = 0; j < cols; j++) {
+              const s0 = viewStart + j * smpPerCol
+              const c = seamColumn(seam, lsSamples, leSamples, xfSrc, s0, s0 + smpPerCol)
+              if (!c) continue
+              const g = levelAt(s0)
+              zone[j * 3] = c[0] * g
+              zone[j * 3 + 1] = c[1] * g
+              zone[j * 3 + 2] = c[2] * g
+            }
+            ctx.beginPath()
+            ctx.rect(aStartX, 0, xfPx, waveH)
+            ctx.clip()
+            ctx.fillStyle = g0
+            ctx.fillRect(aStartX, 0, xfPx, waveH)
+            ctx.fillStyle = withAlpha(value, 0.22)
+            ctx.fillRect(aStartX, 0, xfPx, waveH)
+            drawEnvelope(ctx, zone, 0, 0, width, waveH, 0, cols, withAlpha(slotCol, 0.45), slotCol)
+            ctx.restore()
+            ctx.save()
+          }
           const steps = Math.max(8, Math.min(96, Math.round(xfPx / 2)))
           ctx.lineWidth = 1.5
           ctx.strokeStyle = value
@@ -506,6 +595,26 @@ export default function SamplerWaveform({
           ctx.setLineDash([])
           ctx.restore()
         }
+      }
+    }
+
+    // ── Amp envelope line (top = full level, like the crossfade curves) ─────────
+    if (ampShape && numSamples > 0 && envEnd > envStart && effRate > 0) {
+      const x0 = Math.max(0, sampleToX(envStart))
+      const x1 = Math.min(width, sampleToX(envEnd))
+      if (x1 > x0) {
+        ctx.strokeStyle = ink
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        for (let x = x0, first = true; x <= x1; x += 2, first = false) {
+          const y = (1 - levelAt(viewStart + (x / width) * viewLen)) * (waveH - 2) + 1
+          if (first) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+        }
+        ctx.stroke()
+        ctx.fillStyle = ink2
+        ctx.font = uiCanvasFont('10px')
+        ctx.textAlign = 'left'
+        ctx.fillText('Env 1', x0 + 4, 12)
       }
     }
 
@@ -559,7 +668,7 @@ export default function SamplerWaveform({
       smpStart, smpLength, declickMs, smpDrag,
       fadeInMs, fadeOutMs, effRate,
       crossfadeSamples, sampleToX, viewStart, viewLen,
-      playPosition, colorVar,
+      playPosition, colorVar, loopMode, ampShape, seam,
       numSamples, themeEpoch])
 
   // ── Shared helpers ──────────────────────────────────────────────────────────

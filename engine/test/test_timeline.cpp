@@ -1605,10 +1605,196 @@ static void testTransitionResolver() {
     CHECK(firstSlotTrack(rt.layoutB) == tB, "layoutB is the incoming snapshot (Alt/B)");
 }
 
+// Free layers (schema v11): cells, a fullscreen layer, a cue and a Landing
+// become boxed layers and Track Motion (Roam) keys.
+// Cue transitions: a whole-picture effect becomes a master effect with Intensity
+// keys; a picture-to-picture one becomes fades on the layers the cue changed.
+static void testCueTransitionMigration() {
+    std::cout << "[FREE] cue transition migration\n";
+    Timeline tl(140.0, 48000.0);
+    TrackInfo a; a.name = "A"; const int tA = tl.addTrack(a);
+    TrackInfo b; b.name = "B"; const int tB = tl.addTrack(b);
+    auto slot = [](int trackId, int col) {
+        GridSlot s;
+        s.trackId = trackId;
+        s.gridX = col * kGridSubUnitsPerColumn;  s.gridY = 0;
+        s.spanX = kGridSubUnitsPerColumn;        s.spanY = kGridSubUnitsPerRow;
+        return s;
+    };
+    GridLayout gl = tl.getGridLayout();
+    gl.columns = 3;  gl.rows = 1;  gl.gapScale = 0.0f;
+    gl.slots = { slot(tA, 0), slot(tB, 1) };
+    gl.fullscreenLayers.clear();
+    tl.setGridLayout(gl);
+    const std::string baseId = tl.getActiveSnapshotId();
+    const std::string altId = tl.createGridSnapshot(false, "Alt");   // A moves, B goes
+    gl.slots = { slot(tA, 2) };
+    tl.setGridLayout(gl);
+    CHECK(tl.setActiveGridSnapshot(baseId), "back to Base");
+
+    tl.addGridCue(TickTime{1920}, altId);
+    SnapshotTransition fade;
+    fade.enabled = true;  fade.type = SnapshotTransition::Type::Crossfade;
+    fade.startOffsetTicks = 480;  fade.endOffsetTicks = 480;
+    tl.setCueTransition(TickTime{1920}, fade);
+
+    tl.addGridCue(TickTime{3840}, baseId);
+    SnapshotTransition pix;
+    pix.enabled = true;  pix.type = SnapshotTransition::Type::Pixelate;
+    pix.startOffsetTicks = 240;  pix.endOffsetTicks = 240;  pix.pixelateMaxBlockPx = 48;
+    tl.setCueTransition(TickTime{3840}, pix);
+
+    const Timeline::FreeLayerMigration m = tl.migrateToFreeLayers();
+    CHECK(m.transitions == 2 && tl.getGridCues().empty(), "both transitions migrated, cues gone");
+
+    auto opacity = [&](int id, double tick) { return lensroam::roamAtTick(tl.getTrack(id)->roam, tick).opacity; };
+    CHECK_NEAR(opacity(tB, 1440), 1.0, 1e-6, "B: full until the crossfade starts");
+    CHECK_NEAR(opacity(tB, 1920), 0.5, 1e-6, "B: half gone on the cue");
+    CHECK_NEAR(opacity(tB, 2400), 0.0, 1e-6, "B: gone when the crossfade ends");
+    CHECK_NEAR(opacity(tA, 1440), 1.0, 1e-6, "A: full until the crossfade starts");
+    CHECK(opacity(tA, 1700) < 1.0f && opacity(tA, 1700) > 0.0f, "A: fading out where it was");
+    CHECK_NEAR(opacity(tA, 1920), 0.0, 1e-6, "A: unseen on the tick it jumps");
+    CHECK_NEAR(opacity(tA, 2400), 1.0, 1e-6, "A: back in where it landed");
+    CHECK_NEAR(lensroam::roamAtTick(tl.getTrack(tA)->roam, 1920).offsetX, 2.0 / 3.0, 1e-5, "A: two cells right");
+
+    const std::vector<MasterFx>& fx = tl.getMasterFx();
+    CHECK(fx.size() == 1 && fx[0].id > 0, "one master effect");
+    if (fx.size() != 1) return;
+    CHECK(fx[0].params.type == SnapshotTransition::Type::Pixelate && fx[0].params.pixelateMaxBlockPx == 48,
+          "it is the cue's pixelate, with its settings");
+    CHECK_NEAR(masterFxIntensityAt(fx[0], 0),    0.0, 1e-6, "master: off before the window");
+    CHECK_NEAR(masterFxIntensityAt(fx[0], 3600), 0.0, 1e-6, "master: 0 at the window start");
+    CHECK_NEAR(masterFxIntensityAt(fx[0], 3720), 0.5, 1e-6, "master: rising into the cue");
+    CHECK_NEAR(masterFxIntensityAt(fx[0], 3840), 1.0, 1e-6, "master: full on the cue");
+    CHECK_NEAR(masterFxIntensityAt(fx[0], 4080), 0.0, 1e-6, "master: off at the window end");
+    CHECK_NEAR(masterFxIntensityAt(fx[0], 9000), 0.0, 1e-6, "master: stays off");
+
+    Timeline loaded;
+    CHECK(loaded.fromJSON(tl.toJSON()), "migrated timeline reloads");
+    CHECK(loaded.getMasterFx().size() == 1
+          && loaded.getMasterFx()[0].id == fx[0].id
+          && loaded.getMasterFx()[0].params.pixelateMaxBlockPx == 48,
+          "master effect round-trips");
+    if (loaded.getMasterFx().size() == 1)
+        CHECK_NEAR(masterFxIntensityAt(loaded.getMasterFx()[0], 3720), 0.5, 1e-6, "its keys round-trip");
+
+    // setMasterFx hands out ids and refuses nothing it can fix.
+    std::vector<MasterFx> two = tl.getMasterFx();
+    MasterFx blur;
+    blur.params.type = SnapshotTransition::Type::BlurThrough;
+    blur.intensity = 2.0f;
+    two.push_back(blur);
+    tl.setMasterFx(two);
+    CHECK(tl.getMasterFx().size() == 2 && tl.getMasterFx()[1].id != tl.getMasterFx()[0].id
+          && tl.getMasterFx()[1].id > 0, "a new effect gets its own id");
+    CHECK(tl.getMasterFx()[1].intensity == 1.0f, "intensity held to 0..1");
+}
+
+static void testFreeLayerMigration() {
+    std::cout << "[FREE] free layer migration\n";
+    using xleth::keycurve::Interp;
+
+    Timeline tl(140.0, 48000.0);
+    TrackInfo a; a.name = "A"; const int tA = tl.addTrack(a);
+    TrackInfo b; b.name = "B"; const int tB = tl.addTrack(b);
+    TrackInfo c; c.name = "C"; const int tC = tl.addTrack(c);
+    tl.getTrackMutable(tA)->roam.base.offsetX = 1.0f;     // one cell to the right
+
+    auto slot = [](int trackId, int col, int row, int z, float opacity) {
+        GridSlot s;
+        s.trackId = trackId;
+        s.gridX = col * kGridSubUnitsPerColumn;  s.gridY = row * kGridSubUnitsPerRow;
+        s.spanX = kGridSubUnitsPerColumn;        s.spanY = kGridSubUnitsPerRow;
+        s.zOrder = z;  s.opacity = opacity;
+        return s;
+    };
+    FullscreenLayer back;
+    back.trackId = tC;  back.zOrder = -1;
+
+    // Base: A top-left, B top-right at half opacity, C behind everything.
+    GridLayout gl = tl.getGridLayout();
+    gl.columns = 2;  gl.rows = 2;  gl.gapScale = 0.0f;
+    gl.slots = { slot(tA, 0, 0, 0, 1.0f), slot(tB, 1, 0, 1, 0.5f) };
+    gl.fullscreenLayers = { back };
+    tl.setGridLayout(gl);
+    const std::string baseId = tl.getActiveSnapshotId();
+
+    // Alt: A bottom-right, B gone, C still behind.
+    const std::string altId = tl.createGridSnapshot(false, "Alt");
+    gl.slots = { slot(tA, 1, 1, 0, 1.0f) };
+    tl.setGridLayout(gl);
+    CHECK(tl.setActiveGridSnapshot(baseId), "back to Base");
+    tl.addGridCue(TickTime{1920}, altId);
+    TrackLanding land;
+    land.trackId = tA;  land.leadInTicks = 480;  land.from = TrackLanding::From::WhereItWas;
+    tl.setCueLandings(TickTime{1920}, { land });
+
+    const Timeline::FreeLayerMigration m = tl.migrateToFreeLayers();
+    CHECK(m.layers == 3 && m.cues == 1 && m.landings == 1 && m.snapshots == 2, "migration counts");
+    CHECK(tl.getGridSnapshots().size() == 1 && tl.getGridCues().empty(), "one snapshot, no cues");
+    const GridLayout& out = tl.getGridLayout();
+    CHECK(out.slots.empty() && out.fullscreenLayers.size() == 3, "no slots, three layers");
+
+    auto layerOf = [&](int trackId) -> const FullscreenLayer* {
+        for (const FullscreenLayer& fl : out.fullscreenLayers) if (fl.trackId == trackId) return &fl;
+        return nullptr;
+    };
+    const FullscreenLayer* la = layerOf(tA);
+    const FullscreenLayer* lb = layerOf(tB);
+    const FullscreenLayer* lc = layerOf(tC);
+    CHECK(la && lb && lc, "every placed track has a layer");
+    if (!(la && lb && lc)) return;
+    CHECK(lc->zOrder == 0 && la->zOrder == 1 && lb->zOrder == 2, "draw order renumbered back to front");
+    CHECK(!lc->hasBox, "a fullscreen layer stays the whole canvas");
+    CHECK(la->hasBox && la->boxX == 0.0f && la->boxY == 0.0f && la->boxW == 0.5f && la->boxH == 0.5f,
+          "cell A becomes a box at its rect");
+    CHECK(lb->hasBox && lb->boxX == 0.5f && lb->boxW == 0.5f && lb->opacity == 1.0f,
+          "cell B box; its opacity moved to Track Motion");
+
+    const RoamTrack& ra = tl.getTrack(tA)->roam;
+    auto at = [&](const RoamTrack& r, double tick) { return lensroam::roamAtTick(r, tick); };
+    CHECK_NEAR(at(ra, 0).offsetX,    0.5, 1e-6, "A: one cell right = half a canvas");
+    CHECK_NEAR(at(ra, 1439).offsetX, 0.5, 1e-6, "A: held until the Landing starts");
+    CHECK_NEAR(at(ra, 1920).offsetX, 1.0, 1e-6, "A: on the cue it sits in the new cell (x)");
+    CHECK_NEAR(at(ra, 1920).offsetY, 0.5, 1e-6, "A: on the cue it sits in the new cell (y)");
+    const float mid = at(ra, 1680).offsetY;
+    CHECK(mid > 0.0f && mid < 0.5f, "A: the Landing eases between the two");
+    CHECK_NEAR(at(ra, 5000).offsetY, 0.5, 1e-6, "A: stays after the cue");
+    CHECK(at(ra, 1920).scale == 1.0f && ra.base.scaleLinked, "A: same size, still linked, no scale keys");
+    CHECK(ra.base.bounds == RoamBounds::Float, "A leaves its box, so it floats");
+    bool landingBezier = false;
+    for (const RoamKey& k : ra.keys)
+        if (k.channel == RoamChannel::OffsetY && k.pos == 1440.0 && k.interp == Interp::Bezier) landingBezier = true;
+    CHECK(landingBezier, "A: the Landing start is a Bezier key at pin - lead-in");
+
+    const RoamTrack& rb = tl.getTrack(tB)->roam;
+    CHECK_NEAR(at(rb, 0).opacity,    0.5, 1e-6, "B: cell opacity is its Track Motion opacity");
+    CHECK_NEAR(at(rb, 1919).opacity, 0.5, 1e-6, "B: held up to the cue");
+    CHECK(at(rb, 1920).opacity == 0.0f, "B: hidden from the cue that does not place it");
+    CHECK(rb.base.bounds == RoamBounds::Float, "B sat still under Clip: it floats now");
+
+    const RoamTrack& rc = tl.getTrack(tC)->roam;
+    CHECK(rc.keys.empty() && rc.base.offsetX == 0.0f && rc.base.scale == 1.0f && rc.base.opacity == 1.0f,
+          "C: no keys, at rest");
+
+    // The box round-trips through save / load.
+    Timeline loaded;
+    CHECK(loaded.fromJSON(tl.toJSON()), "migrated timeline reloads");
+    const GridLayout& lg = loaded.getGridLayout();
+    bool boxKept = false;
+    for (const FullscreenLayer& fl : lg.fullscreenLayers)
+        if (fl.trackId == tA && fl.hasBox && fl.boxW == 0.5f && fl.boxH == 0.5f) boxKept = true;
+    CHECK(boxKept && lg.fullscreenLayers.size() == 3, "layer boxes round-trip");
+    CHECK_NEAR(lensroam::roamAtTick(loaded.getTrack(tB)->roam, 0).opacity, 0.5, 1e-6,
+               "Track Motion opacity round-trips");
+}
+
 int main() {
     std::cout << "=== Xleth Timeline Test Suite (Phase 1) ===\n\n";
 
     testTrackFolders();
+    testFreeLayerMigration();
+    testCueTransitionMigration();
 
     // ── [1] TickTime math ─────────────────────────────────────────────────────
     testTickTimeMath();

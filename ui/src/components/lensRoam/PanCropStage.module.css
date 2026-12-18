@@ -1,0 +1,48 @@
+/* The viewer's PanCrop tool: covers the picture with the source and its
+ * framing box. Neutral surround, like the picture's own. */
+@layer kit {
+  .stage {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--ui-g0);
+    color: var(--ui-ink);
+    font-family: var(--ui-font);
+    font-size: var(--type-12);
+  }
+
+  .top {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2) 0;
+  }
+
+  .label {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--ui-ink-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .well {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .well > div {
+    height: calc(100% - 2 * var(--space-1));
+  }
+
+  .note {
+    margin: auto;
+    padding: var(--space-2);
+    color: var(--ui-ink-3);
+    text-align: center;
+  }
+}

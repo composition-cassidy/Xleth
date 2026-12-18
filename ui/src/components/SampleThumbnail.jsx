@@ -415,7 +415,7 @@ export default memo(SampleThumbnail)
 // every parent render.
 const WAVE_W = 240   // backing store; CSS scales it
 const WAVE_H = 135
-const WAVE_COLS = 120
+const WAVE_COLS = 480  // one per pixel of the widest user, the Browser's list row
 
 function drawPeaks(canvas, peaks, colorHex, W, H) {
   canvas.width = W

@@ -4,9 +4,13 @@ import { playheadClock } from '../services/PlayheadClock.js'
 import styles from './PreviewHeader.module.css'
 import { iconComponent } from '../ui-kit/icons'
 import PreviewGradeControls from './colorGrade/PreviewGradeControls.jsx'
+import useLayerToolStore from '../stores/useLayerToolStore.js'
+import useInspectorStore, { revealInspector, selectedTrackIdOf } from '../stores/useInspectorStore.js'
 
 const IcCaretDown = iconComponent('caret-down')
-const IcGridNine = iconComponent('grid-nine')
+const IcStack = iconComponent('stack')
+const IcMagnet = iconComponent('magnet')
+const IcCrop = iconComponent('frame-corners')
 const IcInfo = iconComponent('info')
 const IcTrayArrowDown = iconComponent('tray-arrow-down')
 
@@ -18,7 +22,7 @@ export const RESOLUTION_CHOICES = [
   { value: '0.25', label: '25%' },
 ]
 
-export const POSTER_CHIP_HINT = 'Poster frames: grid cells show one still frame per sample, so the preview is faster but not frame-accurate. Exports are always full-fidelity.'
+export const POSTER_CHIP_HINT = 'Poster frames: layers show one still frame per sample, so the preview is faster but not frame-accurate. Exports are always full-fidelity.'
 
 /** What the renderer is, in words. WebGL is the default, so only the others become a chip. */
 export function rendererLabel(mode) {
@@ -59,7 +63,7 @@ function StateChip({ label, hint }) {
 /**
  * The Preview's header. Right: FPS (only while playing), state chips (only when a
  * state differs from the default), the View menu (renderer, resolution, quality),
- * then FX, Edit (grid) and Import.
+ * then FX, the layer tools (Layers rails, PanCrop, the snapping magnet) and Import.
  *
  * inTitlebar: a floating or maximized Preview has a window titlebar, so the
  * controls are portaled into it (PreviewPanel owns the slot) instead of taking
@@ -76,14 +80,19 @@ export default function PreviewHeader({
   onEffectsToggle,
   posterMode,
   onPosterToggle,
-  gridEditMode,
-  onGridEditChange,
+  railsOpen,
+  onRailsChange,
   importing,
   onImport,
   headerActions = null,
   inTitlebar = false,
 }) {
   const playing = usePlaying()
+  const snapEnabled = useLayerToolStore((s) => s.snapEnabled)
+  const setSnapEnabled = useLayerToolStore((s) => s.setSnapEnabled)
+  const selectedTrack = useInspectorStore((s) => selectedTrackIdOf(s.selection))
+  const tool = useLayerToolStore((s) => s.tool)
+  const setTool = useLayerToolStore((s) => s.setTool)
   const [menu, setMenu] = useState(null)
   const closeMenu = useCallback(() => setMenu(null), [])
 
@@ -141,18 +150,41 @@ export default function PreviewHeader({
         >
           FX
         </Toggle>
-        {/* "Edit" then the grid glyph: it reads as "Edit grid" in five letters. */}
         <Toggle
           size="sm"
-          on={gridEditMode}
-          onChange={onGridEditChange}
-          glyph={<IcGridNine aria-hidden="true" />}
-          glyphEnd
-          aria-label="Edit grid"
-          hint="Edit the grid layout on the picture"
+          on={railsOpen}
+          onChange={onRailsChange}
+          glyph={<IcStack aria-hidden="true" />}
+          aria-label="Layers"
+          hint="Layers: the layer order, Auto-arrange and snap settings beside the picture. Drag a layer on the picture to place it (Track Motion)."
         >
-          <span className={styles.label}>Edit</span>
+          <span className={styles.label}>Layers</span>
         </Toggle>
+        <Toggle
+          size="sm"
+          on={tool === 'pancrop'}
+          onChange={(next) => { setTool(next ? 'pancrop' : 'motion'); if (next) revealInspector() }}
+          glyph={<IcCrop aria-hidden="true" />}
+          aria-label="PanCrop"
+          disabled={selectedTrack == null && tool !== 'pancrop'}
+          hint={selectedTrack == null && tool !== 'pancrop'
+            ? 'PanCrop: select a layer first'
+            : tool === 'pancrop'
+              ? 'PanCrop tool on: the viewer shows the source with its framing box. Click to go back to placing layers (Track Motion).'
+              : 'PanCrop tool: frame the source inside the selected layer, here in the viewer. Its numbers are in the Inspector.'}
+        >
+          <span className={styles.label}>PanCrop</span>
+        </Toggle>
+        <Toggle
+          size="sm"
+          on={snapEnabled}
+          onChange={setSnapEnabled}
+          glyph={<IcMagnet aria-hidden="true" />}
+          aria-label="Snapping"
+          hint={snapEnabled
+            ? 'Snapping on: a dragged layer catches the canvas, the snap grid and the other layers; a PanCrop frame catches the source and the snap grid. Hold Alt to place it freely.'
+            : 'Snapping off: layers go exactly where you drag them'}
+        />
         <Button
           size="sm"
           glyph={<IcTrayArrowDown />}

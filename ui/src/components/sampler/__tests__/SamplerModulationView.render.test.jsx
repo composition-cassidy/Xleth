@@ -11,7 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import useSamplerModDragStore from '../../../stores/samplerModDragStore.js'
 import useSamplerModulationStore from '../../../stores/samplerModulationStore.js'
 import { LFO_SOURCE_0 } from '../modulation/modConstants.js'
-import { TARGET_ENV_STAGE_TIME, TARGET_SLOT_SEM, TARGET_SRC_AMOUNT } from '../modulation/modTargets.js'
+import {
+  TARGET_SLOT_COARSE, TARGET_SLOT_MANGLE_AMOUNT, TARGET_SLOT_SEM, TARGET_SRC_AMOUNT,
+} from '../modulation/modTargets.js'
 import { createHarness, makeSlot, stubCanvas } from './samplerHarness.jsx'
 
 const h = createHarness()
@@ -126,37 +128,37 @@ describe('drag-to-route', () => {
 
   it('drops a source on the slot bar without leaving the Modulation view', async () => {
     await mount()
-    const semi = h.slider('Semi')
-    expect(semi, 'the slot bar is shown in the Modulation view').toBeTruthy()
+    const tune = h.slider('Tune')
+    expect(tune, 'the slot bar is shown in the Modulation view').toBeTruthy()
     aimAt(null)
     await act(async () => { sourceTab('LFO 1').dispatchEvent(mouse('pointerdown')) })
-    aimAt(semi)
+    aimAt(tune)
     await act(async () => { window.dispatchEvent(mouse('pointermove', { clientX: 61, clientY: 6 })) })
     await act(async () => { window.dispatchEvent(mouse('pointerup', { clientX: 61, clientY: 6 })) })
     await h.settle()
     expect(h.container.querySelector('[data-view="modulation"]')).toBeTruthy()
-    expect(lastSet().routes[0]).toMatchObject({ source: LFO_SOURCE_0, target: TARGET_SLOT_SEM, index: 0 })
+    expect(lastSet().routes[0]).toMatchObject({ source: LFO_SOURCE_0, target: TARGET_SLOT_COARSE, index: 0 })
     // The routed box now draws its modulated range.
-    expect(h.slider('Semi').querySelector('[data-mod-ring]')).not.toBeNull()
+    expect(h.slider('Tune').querySelector('[data-mod-ring]')).not.toBeNull()
   })
 
-  it('holding a drag over the Envelope tab opens that view, where the source can be dropped', async () => {
+  it('holding a drag over the Playback tab opens that view, where the source can be dropped', async () => {
     await mount()
     aimAt(null)
     await act(async () => { sourceTab('LFO 1').dispatchEvent(mouse('pointerdown')) })
-    aimAt(h.tab('Envelope'))
+    aimAt(h.tab('Playback'))
     await act(async () => { window.dispatchEvent(mouse('pointermove', { clientX: 60, clientY: 5 })) })
     await act(async () => { await new Promise((r) => setTimeout(r, 450)) })
     await h.settle()
-    const view = h.container.querySelector('[data-view="envelope"]')
-    expect(view, 'Envelope view should have opened').toBeTruthy()
+    const view = h.container.querySelector('[data-view="playback"]')
+    expect(view, 'Playback view should have opened').toBeTruthy()
     expect(h.container.querySelector('[data-view="modulation"]')).toBeNull()
-    const attack = view.querySelector('[data-env-stage="attack"]')
-    aimAt(attack)
+    const amount = view.querySelector('[data-mangle-row="0"] [data-mangle="amount"]')
+    aimAt(amount)
     await act(async () => { window.dispatchEvent(mouse('pointermove', { clientX: 61, clientY: 6 })) })
     await act(async () => { window.dispatchEvent(mouse('pointerup', { clientX: 61, clientY: 6 })) })
     await h.settle()
-    expect(lastSet().routes[0]).toMatchObject({ source: LFO_SOURCE_0, target: TARGET_ENV_STAGE_TIME })
+    expect(lastSet().routes[0]).toMatchObject({ source: LFO_SOURCE_0, target: TARGET_SLOT_MANGLE_AMOUNT, index: 0, stage: 0 })
   })
 
   it('creates nothing when released over empty space', async () => {

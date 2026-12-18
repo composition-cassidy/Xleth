@@ -27,7 +27,7 @@ import { channelKeys, clampFor, removeOriginKeyAt, sortInstances } from './commo
 const MASK_PROPS = propertiesOfGroup('mask')
 const NO_MASKS = Object.freeze([])
 
-export const MASKS_GROUP_HINT = 'Masks cut what the cell shows, top to bottom (Add, Subtract, Intersect). They move with the cell.'
+export const MASKS_GROUP_HINT = 'Masks cut what the layer shows, top to bottom (Add, Subtract, Intersect). They move with the layer.'
 export const maskGroupHint = (mask) => `${mask.name}: a ${mask.kind.toLowerCase()} mask. Its shape is edited on the viewer`
 
 export const masksOf = (data, trackId) => (data.roamOf?.(trackId) ?? data.roamByTrack?.get(trackId))?.masks ?? NO_MASKS
@@ -268,8 +268,8 @@ export const maskProvider = {
     const p = row.prop
     switch (p.channel) {
       case 'shape': return { hint: 'Shape: the mask\'s path. Drag its points on the viewer; animated, each key stores every point', mods: '' }
-      case 'feather': return { hint: 'Feather: the soft edge, in units of the cell\'s shorter side', mods: '' }
-      case 'expansion': return { hint: 'Expansion: grows (+) or shrinks (−) the shape, in units of the cell\'s shorter side', mods: '' }
+      case 'feather': return { hint: 'Feather: the soft edge, in units of the layer\'s shorter side', mods: '' }
+      case 'expansion': return { hint: 'Expansion: grows (+) or shrinks (−) the shape, in units of the layer\'s shorter side', mods: '' }
       case 'opacity': return { hint: 'Opacity: how strongly this mask applies; 0 % = no effect', mods: '' }
       case 'mode': return { hint: 'Mode: Add shows inside it, Subtract cuts it out, Intersect keeps the overlap', mods: '' }
       case 'invert': return { hint: 'Invert: use the outside of the shape', mods: '' }

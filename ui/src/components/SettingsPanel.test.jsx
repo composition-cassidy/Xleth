@@ -231,7 +231,7 @@ describe('SettingsPanel consolidated shell', () => {
       await act(async () => {
         root.render(<SettingsPanel initialCategory="project" onClose={() => {}} />)
       })
-      expect(container.textContent).toContain('Lens and Roam motion blur')
+      expect(container.textContent).toContain('PanCrop and Track Motion motion blur')
       expect(container.textContent).toContain('270°')
       // The ZPR one is per track and says so.
       expect(container.textContent).toContain('Zoom/pan/rot has its own motion blur')

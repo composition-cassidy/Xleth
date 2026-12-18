@@ -7,10 +7,10 @@ import EnvCanvas from './EnvCanvas.jsx'
 import SpanSelect from './SpanSelect.jsx'
 import { useBoxSize } from './useBoxSize.js'
 import {
-  NOTE_VALUES, modTimeSeconds,
+  NOTE_VALUES,
   STAGE_DELAY, STAGE_ATTACK, STAGE_HOLD, STAGE_DECAY, STAGE_RELEASE,
 } from './modConstants.js'
-import { nearestNoteValue, useModSpanStore } from './modTime.js'
+import { envShape, nearestNoteValue, useModSpanStore } from './modTime.js'
 import { TARGET_ENV_STAGE_TIME, TARGET_SRC_AMOUNT } from './modTargets.js'
 import styles from '../Sampler.module.css'
 
@@ -48,15 +48,7 @@ export default function EnvEditor({ env, color, bpm, preview, commit, source = n
   const live = (key, patch) => preview({ [key]: { ...env[key], ...patch } })
   const done = (key, patch) => { preview({ [key]: { ...env[key], ...patch } }); commit() }
 
-  const secOf = (key) => modTimeSeconds(env[key], sync, bpm)
-  const shape = {
-    delaySec: secOf('delay'), attackSec: secOf('attack'), holdSec: secOf('hold'),
-    decaySec: secOf('decay'), releaseSec: secOf('release'),
-    sustain: (env.sustainPct ?? 100) / 100,
-    attackTension: env.attackTension || 0,
-    decayTension: env.decayTension || 0,
-    releaseTension: env.releaseTension || 0,
-  }
+  const shape = envShape(env, bpm)
 
   // A drag on the display, as a config patch in this envelope's own time unit.
   const onCanvasDrag = useCallback((change) => {

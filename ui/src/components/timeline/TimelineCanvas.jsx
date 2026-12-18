@@ -50,7 +50,7 @@ const DRAW_STATS_SIZE = 120
 const TimelineCanvas = forwardRef(function TimelineCanvas(
   {
     trackCount, pixelsPerBeatRef, scrollOffsetRef, playheadBeatRef, onWheel,
-    clips, regions, tracks, selectedClipIds, dropPreviewRef, waveformCacheRef, hiResCacheRef, clipPeakCacheRef, bpmRef,
+    clips, regions, tracks, selectedClipIds, dropPreviewRef, waveformCacheRef, hiResCacheRef, bpmRef,
     patternBlocks, patterns, selectedBlockIds, setSelectedBlockIds,
     currentPatternIdByTrack,
     onCreatePatternBlock, onMovePatternBlocks, onDuplicatePatternBlocks, onResizePatternBlock, onResizePatternBlockLeft, onDeletePatternBlock, onSplitPatternBlock,
@@ -352,7 +352,6 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
       bpm: bpmRef?.current,
       waveformCache: waveformCacheRef?.current,
       hiResCache: hiResCacheRef?.current,
-      clipPeakCache: clipPeakCacheRef?.current,
       activeClipControl: clipControlDraftRef.current,
       hoveredClipControl: hoveredClipControlRef.current,
       clipControlSpec: clipControlSpecRef.current,

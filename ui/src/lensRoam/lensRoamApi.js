@@ -2,7 +2,8 @@
 //
 // Lens frames the video inside its grid cell (fit, centerX, centerY, zoom,
 // rotationDeg, flip). Roam moves the cell itself (offsetX, offsetY, scale,
-// rotationDeg, bounds, layer). Names are final; never "Pan/Crop" or "Track Motion".
+// rotationDeg, bounds, layer). In the UI Lens is called PanCrop and Roam is Track Motion;
+// the code and the engine keep the names Lens and Roam.
 //
 // Every setter and reset is ONE engine UndoManager command, so Ctrl+Z / undo.undo()
 // restores it. `params` is a patch: fields left out keep their value. The engine
@@ -26,7 +27,7 @@ const TAG = '[LensBridge]'
 
 export const LENS_FIELDS = ['fit', 'centerX', 'centerY', 'zoom', 'rotationDeg', 'flip']
 export const ROAM_FIELDS = ['offsetX', 'offsetY', 'scale', 'rotationDeg', 'bounds', 'layer',
-  'scaleY', 'scaleLinked', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom']
+  'scaleY', 'scaleLinked', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'opacity']
 
 function timelineFn(name) {
   const fn = window.xleth?.timeline?.[name]

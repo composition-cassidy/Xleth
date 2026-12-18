@@ -3,13 +3,13 @@ import { IconButton } from '../../ui-kit'
 import useTrackIdentityColors from '../inspector/useTrackIdentityColors.js'
 import styles from './VideoTrackList.module.css'
 import { timelineEvents } from '../../timelineEvents.js'
-import useInspectorStore, { revealInspector } from '../../stores/useInspectorStore.js'
+import useInspectorStore, { revealInspector, selectedTrackIdOf } from '../../stores/useInspectorStore.js'
 import TrackContextMenu from './TrackContextMenu.jsx'
 import {
   partitionAndSortTracks,
   buildPlacementMenuItems,
-  placementBadgeLabel,
   commitReorder,
+  placeTrack,
 } from './trackPlacement.js'
 import {
   HOLD_THRESHOLD_PRESETS,
@@ -21,24 +21,24 @@ import { isTrailClone } from '../../clones/cloneModel.js'
 
 const IcDotsSixVertical = iconComponent('dots-six-vertical')
 const IcSlidersHorizontal = iconComponent('sliders-horizontal')
+const IcPlus = iconComponent('plus')
 
 const notifyTracks = () => timelineEvents.dispatchEvent(new Event('timeline-tracks-changed'))
 
 /**
  * Flat, drag-reorderable list of EVERY track in the project, sorted by real
- * compositing zOrder. Replaces the old dropdown-driven "Fullscreen Layers"
- * manager. Rows visually echo the Audio-tab TrackHeader (color stripe + name +
- * badge). Placed tracks form the ordered stack (frontmost at the top); unplaced
- * tracks sit in a clearly-separated section below.
+ * compositing zOrder. Rows visually echo the Audio-tab TrackHeader (color stripe
+ * + name). The tracks in the video form the ordered layer stack (frontmost at
+ * the top); the others sit in a clearly-separated section below, each with a +
+ * that adds it to the video. A click selects the layer on the picture.
  *
  * Reorder is drag-buffered locally and committed once on drop via
  * setPlacementZOrder (never setTrackOrder). Right-click opens the shared
- * TrackContextMenu with the video-relevant items + the shared placement-mode
- * actions.
+ * TrackContextMenu with the video-relevant items + add to / remove from video.
  *
  * Props:
  *   tracks – array of track objects (getTracks order)
- *   layout – current grid layout (slots + fullscreenLayers)
+ *   layout – current layout (its fullscreenLayers are the layers)
  *   identity – optional { [trackId]: hex } identity colours (computed here if absent)
  *
  * The vtl-* class names are test/hook names only; styling is the CSS module.
@@ -48,6 +48,7 @@ export default function VideoTrackList({ tracks = [], layout, identity: identity
   const identity = identityProp ?? ownIdentity
   // Edit = select the track in the arrangement and show it in the Inspector.
   const requestTrackSelection = useInspectorStore((s) => s.requestTrackSelection)
+  const selectedTrack = useInspectorStore((s) => selectedTrackIdOf(s.selection))
   const openTrackVideoProperties = useCallback((trackId) => {
     requestTrackSelection(trackId)
     revealInspector()
@@ -55,9 +56,9 @@ export default function VideoTrackList({ tracks = [], layout, identity: identity
 
   const [menu, setMenu] = useState(null) // { track, x, y }
 
-  // A Trail clone has no grid cell of its own (it always draws under its source,
+  // A Trail clone has no layer of its own (it always draws under its source,
   // docs/XLETH_CLONE_SPEC.md), so it is neither listed nor placeable here. A Voice
-  // clone owns a cell like any track.
+  // clone owns a layer like any track.
   const { placed, unplaced } = useMemo(
     () => partitionAndSortTracks((tracks ?? []).filter((t) => !isTrailClone(t)), layout),
     [tracks, layout]
@@ -186,15 +187,19 @@ export default function VideoTrackList({ tracks = [], layout, identity: identity
         className={`vtl-row ${styles.row}`}
         style={{ '--track-color': identity[track.id] }}
         data-draggable={draggable || undefined}
+        aria-current={selectedTrack === track.id ? 'true' : undefined}
         role="listitem"
         tabIndex={0}
         onMouseEnter={draggable ? () => handleDragOver(dragIdx) : undefined}
+        onClick={() => requestTrackSelection(track.id)}
         onDoubleClick={() => openTrackVideoProperties(track.id)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') openTrackVideoProperties(track.id)
         }}
         onContextMenu={(e) => openMenu(track, e)}
-        title="Double-click to show in the Inspector. Right-click for placement."
+        data-hint={draggable
+          ? `${track.name}: click to select it on the picture, double-click to show it in the Inspector, drag the grip to reorder.`
+          : `${track.name}: not in the video. Press + to add it as a layer.`}
       >
         <span
           className={`vtl-row-handle ${styles.handle}`}
@@ -206,9 +211,19 @@ export default function VideoTrackList({ tracks = [], layout, identity: identity
           <IcDotsSixVertical size={14} aria-hidden="true" />
         </span>
         <span className={`vtl-row-name ${styles.name}`} title={track.name}>{track.name}</span>
-        <span className={`vtl-row-badge ${styles.badge}`} data-kind={placement.kind}>
-          {placementBadgeLabel(placement, { short: compact })}
-        </span>
+        {placement.kind === 'unplaced' && (
+          <IconButton
+            size="sm"
+            className="vtl-row-add"
+            label={`Add ${track.name} to the video`}
+            onClick={(e) => {
+              e.stopPropagation()
+              placeTrack(track, layout)
+            }}
+          >
+            <IcPlus aria-hidden="true" />
+          </IconButton>
+        )}
         <IconButton
           size="sm"
           className="vtl-row-edit"
@@ -227,12 +242,12 @@ export default function VideoTrackList({ tracks = [], layout, identity: identity
   return (
     <div className={styles.root} data-compact={compact || undefined}>
       <div className={styles.listHeader}>
-        <span className={styles.count}>{placed.length} placed, frontmost first</span>
+        <span className={styles.count}>{placed.length} {placed.length === 1 ? 'layer' : 'layers'}, frontmost first</span>
       </div>
 
       <div className={`vtl-list ${styles.list}`} role="list" aria-label="Placed video tracks">
         {displayPlaced.length === 0 && (
-          <p className={styles.empty}>No tracks placed in the video yet.</p>
+          <p className={styles.empty}>No layers yet. Add a track with +, or use Auto-arrange.</p>
         )}
         {displayPlaced.map((entry, idx) =>
           renderRow(entry.track, entry.placement, true, idx))}
@@ -241,7 +256,7 @@ export default function VideoTrackList({ tracks = [], layout, identity: identity
       {unplaced.length > 0 && (
         <>
           <div className={styles.listHeader}>
-            <span>Unplaced</span>
+            <span>Not in the video</span>
             <span className={styles.count}>{unplaced.length}</span>
           </div>
           <div className={`vtl-list vtl-list--unplaced ${styles.list}`} role="list" aria-label="Unplaced tracks">

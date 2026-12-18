@@ -19,9 +19,7 @@ const TRACK_FS   = { id: 3, name: 'T3', type: 'Clip' }
 
 const LAYOUT = {
   columns: 2, rows: 2, gapScale: 0,
-  slots: [
-    { trackId: 1, gridX: 0, gridY: 0, spanX: 8, spanY: 8, opacity: 1, zOrder: 0 },
-  ],
+  slots: [],
   fullscreenLayers: [
     { trackId: 3, placement: 'behind', opacity: 1, zOrder: -1 },
   ],
@@ -54,12 +52,12 @@ describe('TrackVideoProperties — fullscreen hold-last-frame-between-notes chec
   })
   afterEach(() => { act(() => root.unmount()); container.remove(); vi.restoreAllMocks(); delete window.xleth })
 
-  it('is hidden for a grid-slotted track', async () => {
+  it('is hidden for a track that is not in the video', async () => {
     await render(1)
     expect(findHoldGapCheckbox()).toBeNull()
   })
 
-  it('is shown for a fullscreen track, checked when placement is behind', async () => {
+  it('is shown for a layer, checked when it holds', async () => {
     await render(3)
     const checkbox = findHoldGapCheckbox()
     expect(checkbox).toBeTruthy()

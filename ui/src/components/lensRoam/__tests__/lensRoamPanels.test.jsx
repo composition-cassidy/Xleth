@@ -16,7 +16,7 @@ const LENS = { fit: 'Cover', centerX: 0.5, centerY: 0.5, zoom: 1, rotationDeg: 0
 const ROAM = { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0, bounds: 'Clip', layer: 'GridOrder' }
 const LAYOUT = {
   columns: 3, rows: 3, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0,
-  slots: [{ trackId: 7, gridX: 8, gridY: 8, spanX: 8, spanY: 8 }], fullscreenLayers: [],
+  slots: [], fullscreenLayers: [{ trackId: 7, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 0, y: 0, w: 1, h: 1 } }],
 }
 
 let container
@@ -82,7 +82,7 @@ describe('LensPanel', () => {
 
   it('has every control the spec lists, each with hint text for the info bar', async () => {
     await mount()
-    for (const name of ['Zoom', 'Center X', 'Center Y', 'Rotate', 'Lens fit', 'Lens flip']) {
+    for (const name of ['Zoom', 'Center X', 'Center Y', 'Rotate', 'PanCrop fit', 'PanCrop flip']) {
       const el = byLabel(name)
       expect(el, name).not.toBeNull()
       expect(hintOf(el), `${name} hint`).toBeTruthy()
@@ -90,7 +90,7 @@ describe('LensPanel', () => {
     expect(container.querySelector('[data-testid="lens-frame-canvas"]').getAttribute('data-hint')).toBeTruthy()
     expect([...container.querySelectorAll('button')].some((b) => b.textContent === 'Reset')).toBe(true)
     // P9: the Simple | Advanced toggle, Simple by default; Simple shows nothing of the Advanced block.
-    const mode = byLabel('Lens panel mode')
+    const mode = byLabel('PanCrop panel mode')
     expect(mode).not.toBeNull()
     expect(hintOf(mode)).toBeTruthy()
     expect([...mode.querySelectorAll('[role="radio"]')].map((r) => `${r.textContent}:${r.getAttribute('aria-checked')}`)).toEqual(['Simple:true', 'Advanced:false'])
@@ -147,59 +147,66 @@ describe('RoamPanel', () => {
     await flush()
   }
 
-  it('has Units, Offset X/Y, Scale, Rotate, Bounds, Layer and Back to grid box, each with a hint', async () => {
+  it('has Units, Position X/Y, Width, Height, Rotate, Opacity, Bounds, Layer and Reset, each with a hint', async () => {
     await mount()
-    for (const name of ['Roam units', 'Offset X', 'Offset Y', 'Scale', 'Rotate', 'Roam bounds', 'Roam layer']) {
+    for (const name of ['Track Motion units', 'Position X', 'Position Y', 'Width', 'Height', 'Lock aspect', 'Rotate', 'Opacity', 'Track Motion bounds', 'Track Motion layer']) {
       const el = byLabel(name)
       expect(el, name).not.toBeNull()
       expect(hintOf(el), `${name} hint`).toBeTruthy()
     }
-    const back = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Back to grid box')
+    const back = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Reset')
     expect(back).toBeTruthy()
     expect(back.getAttribute('data-hint')).toBeTruthy()
   })
 
-  it('stores offset in cells whichever unit is shown', async () => {
+  it('shows where the layer is on the canvas, in percent or pixels, and stores the same offset either way', async () => {
     await mount()
     store.roam = { ...ROAM, offsetX: 0.5 }
     await act(async () => { timelineEvents.dispatchEvent(new Event('timeline-grid-changed')) })
     await flush()
-    expect(byLabel('Offset X').getAttribute('aria-valuetext')).toContain('0.50')
+    // The layer rests on the whole canvas, so half a canvas right of rest is 50 % right of the middle.
+    expect(byLabel('Position X').getAttribute('aria-valuetext')).toContain('50.0')
+    expect(byLabel('Width').getAttribute('aria-valuetext')).toContain('100.0')
     const px = [...container.querySelectorAll('[role="radio"]')].find((r) => r.textContent === 'Pixels')
     await act(async () => { px.click() })
     await flush()
-    // 0.5 cell of a 3x3 on a 1920 canvas = 320 px, display only.
-    expect(byLabel('Offset X').getAttribute('aria-valuetext')).toContain('320')
+    // Half of a 1920 canvas = 960 px, display only.
+    expect(byLabel('Position X').getAttribute('aria-valuetext')).toContain('960')
+    expect(byLabel('Height').getAttribute('aria-valuetext')).toContain('1080')
     expect(timeline.setTrackRoam).not.toHaveBeenCalled()
   })
 
   it('Layer only applies when Bounds is Float', async () => {
     await mount()
-    expect(byLabel('Roam layer').disabled).toBe(true)
+    expect(byLabel('Track Motion layer').disabled).toBe(true)
     const float = [...container.querySelectorAll('[role="radio"]')].find((r) => r.textContent === 'Float')
     await act(async () => { float.click() })
     await flush()
     expect(timeline.setTrackRoam).toHaveBeenCalledWith(7, { bounds: 'Float' })
-    expect(byLabel('Roam layer').disabled).toBe(false)
+    expect(byLabel('Track Motion layer').disabled).toBe(false)
   })
 
-  it('Back to grid box is one resetTrackRoam, enabled only once the cell has moved', async () => {
+  it('Reset is one setTrackRoam back to rest that keeps Bounds, enabled only once the layer has moved', async () => {
     await mount()
-    const back = () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Back to grid box')
+    const back = () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Reset')
     expect(back().disabled).toBe(true)
     store.roam = { ...ROAM, offsetX: 1, scale: 1.5 }
     await act(async () => { timelineEvents.dispatchEvent(new Event('timeline-grid-changed')) })
     await flush()
     await act(async () => { back().click() })
     await flush()
-    expect(timeline.resetTrackRoam).toHaveBeenCalledTimes(1)
-    expect(timeline.resetTrackRoam).toHaveBeenCalledWith(7)
+    expect(timeline.resetTrackRoam).not.toHaveBeenCalled()
+    expect(timeline.setTrackRoam).toHaveBeenCalledTimes(1)
+    const [, patch] = timeline.setTrackRoam.mock.calls[0]
+    expect(patch).toMatchObject({ offsetX: 0, scale: 1, opacity: 1 })
+    expect(patch).not.toHaveProperty('bounds')
   })
 
   it('a draft from the viewer overlay shows in the inspector without touching the engine', async () => {
+    window.localStorage?.removeItem('xleth.roam.units')
     await mount()
     await act(async () => { useRoamDraftStore.getState().setDraft(7, { scale: 2 }) })
-    expect(byLabel('Scale').getAttribute('aria-valuetext')).toContain('2.00')
+    expect(byLabel('Width').getAttribute('aria-valuetext')).toContain('200.0')
     expect(timeline.setTrackRoam).not.toHaveBeenCalled()
   })
 })

@@ -869,22 +869,6 @@ TrackLayout layoutWithCloneLast(const Timeline& timeline, const TrackLayout& in,
     return out;
 }
 
-// First free whole cell of the active arrangement, row by row; false = full.
-bool firstFreeCell(const GridLayout& g, int& gx, int& gy) {
-    for (int r = 0; r < g.rows; ++r) {
-        for (int c = 0; c < g.columns; ++c) {
-            const int x = c * kGridSubUnitsPerColumn, y = r * kGridSubUnitsPerRow;
-            bool free = true;
-            for (const GridSlot& s : g.slots) {
-                if (s.trackId < 0) continue;
-                if (x < s.gridX + s.spanX && s.gridX < x + kGridSubUnitsPerColumn
-                    && y < s.gridY + s.spanY && s.gridY < y + kGridSubUnitsPerRow) { free = false; break; }
-            }
-            if (free) { gx = x; gy = y; return true; }
-        }
-    }
-    return false;
-}
 } // namespace
 
 AddCloneCommand::AddCloneCommand(TrackInfo clone, bool autoPlace, const Timeline& timeline)
@@ -902,18 +886,22 @@ void AddCloneCommand::execute(Timeline& timeline) {
         newLayout_ = layoutWithCloneLast(timeline, timeline.getTrackLayout(),
                                          clone_.cloneOf, clone_.id);
         if (autoPlace_ && clone_.cloneKind == CloneKind::Voice) {
-            int gx = 0, gy = 0;
+            // A new layer on top, at rest where its source rests (the whole canvas
+            // when the source is not in the video). Track Motion places it from there.
             const GridLayout& g = timeline.getGridLayout();
-            if (firstFreeCell(g, gx, gy)) {
-                slot_.trackId = clone_.id;
-                slot_.gridX = gx;  slot_.gridY = gy;
-                slot_.spanX = kGridSubUnitsPerColumn;
-                slot_.spanY = kGridSubUnitsPerRow;
-                slot_.zOrder = 0;
-                for (const GridSlot& s : g.slots)
-                    if (s.trackId == clone_.cloneOf) { slot_.zOrder = s.zOrder; break; }
-                placed_ = true;
+            layer_.trackId = clone_.id;
+            layer_.placement = FullscreenLayerPlacement::BehindGrid;
+            layer_.zOrder = 0;
+            for (const FullscreenLayer& l : g.fullscreenLayers) {
+                layer_.zOrder = std::max(layer_.zOrder, l.zOrder + 1);
+                if (l.trackId == clone_.cloneOf) {
+                    layer_.hasBox = l.hasBox;
+                    layer_.boxX = l.boxX; layer_.boxY = l.boxY;
+                    layer_.boxW = l.boxW; layer_.boxH = l.boxH;
+                }
             }
+            for (const GridSlot& sl : g.slots) layer_.zOrder = std::max(layer_.zOrder, sl.zOrder + 1);
+            placed_ = true;
         }
         firstExecute_ = false;
     } else {
@@ -921,12 +909,11 @@ void AddCloneCommand::execute(Timeline& timeline) {
     }
     timeline.restoreTrackLayout(newLayout_);
     if (placed_)
-        timeline.assignTrackToGridWithZOrder(slot_.trackId, slot_.gridX, slot_.gridY,
-                                             slot_.spanX, slot_.spanY, slot_.zOrder);
+        timeline.restoreFullscreenLayer(timeline.getGridLayout().fullscreenLayers.size(), layer_);
 }
 
 void AddCloneCommand::undo(Timeline& timeline) {
-    if (placed_) timeline.removeTrackFromGrid(clone_.id);
+    if (placed_) timeline.removeFullscreenLayersForTrack(clone_.id);
     timeline.removeTrack(clone_.id);
     timeline.restoreTrackLayout(oldLayout_);
 }
@@ -1911,6 +1898,27 @@ void SetFullscreenLayersCommand::undo(Timeline& timeline) {
 
 std::string SetFullscreenLayersCommand::describe() const {
     return "Set Fullscreen Layers (count=" + std::to_string(newLayers_.size()) + ")";
+}
+
+// ─── SetMasterFxCommand ───────────────────────────────────────────────────────
+
+SetMasterFxCommand::SetMasterFxCommand(std::vector<MasterFx> next, const Timeline& timeline)
+    : old_(timeline.getMasterFx()), new_(std::move(next)) {}
+
+bool SetMasterFxCommand::changesAnything() const {
+    // An effect without an id is new, so the lists differ whatever else they hold.
+    return masterFxToJson(old_) != masterFxToJson(new_);
+}
+
+void SetMasterFxCommand::execute(Timeline& timeline) {
+    timeline.setMasterFx(new_);
+    new_ = timeline.getMasterFx();   // keep the ids it handed out, so redo gives the same ones
+}
+
+void SetMasterFxCommand::undo(Timeline& timeline) { timeline.setMasterFx(old_); }
+
+std::string SetMasterFxCommand::describe() const {
+    return "Set master video effects (count=" + std::to_string(new_.size()) + ")";
 }
 
 // ─── SetPlacementZOrderCommand ────────────────────────────────────────────────

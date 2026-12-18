@@ -147,6 +147,9 @@ struct RoamParams {
     float      cropRight   = 0.0f;
     float      cropTop     = 0.0f;
     float      cropBottom  = 0.0f;
+    // The layer's opacity, 0..1, multiplied into the placement's own. Keyable
+    // (RoamChannel::Opacity), so a layer can be switched or faded on the timeline.
+    float      opacity     = 1.0f;
     RoamBounds bounds      = RoamBounds::Clip;
     RoamLayer  layer       = RoamLayer::GridOrder;
 
@@ -159,7 +162,7 @@ struct RoamParams {
     bool isIdentity() const {
         return offsetX == 0.0f && offsetY == 0.0f
             && scale == 1.0f && scaleYEff() == 1.0f && rotationDeg == 0.0f
-            && !hasCrop()
+            && !hasCrop() && opacity == 1.0f
             && bounds == RoamBounds::Clip && layer == RoamLayer::GridOrder;
     }
 
@@ -171,6 +174,7 @@ struct RoamParams {
             && rotationDeg == o.rotationDeg
             && cropLeft == o.cropLeft && cropRight == o.cropRight
             && cropTop == o.cropTop && cropBottom == o.cropBottom
+            && opacity == o.opacity
             && bounds == o.bounds && layer == o.layer;
     }
     bool operator!=(const RoamParams& o) const { return !(*this == o); }
@@ -214,10 +218,11 @@ enum class LensChannel : uint8_t { CenterX = 0, CenterY = 1, Zoom = 2, RotationD
 enum class RoamChannel : uint8_t {
     OffsetX = 0, OffsetY = 1, Scale = 2, RotationDeg = 3,
     ScaleY = 4, CropLeft = 5, CropRight = 6, CropTop = 7, CropBottom = 8,
+    Opacity = 9,   // 0..1
 };
 // Slots in a ChannelRuns: sized for the widest enum (Roam). Lens, Sweep and the
 // Mask scalars use the first four (or three) and leave the rest empty.
-inline constexpr int kLensRoamChannels = 9;
+inline constexpr int kLensRoamChannels = 10;
 inline constexpr int kLensChannelCount = 4;   // LensChannel has exactly four
 
 template <typename Channel>

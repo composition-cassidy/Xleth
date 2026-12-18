@@ -81,11 +81,11 @@ describe('ranges and value <-> y', () => {
   })
 
   it('a linear range never narrower than a tenth of the schema range', () => {
-    const r = fitGraphRange(propertyById('roam.offsetX'), [0, 1])
+    const r = fitGraphRange(propertyById('roam.offsetX'), [0.4, 0.6])
     expect(r.log).toBe(false)
-    // [0, 1] is under 1.6 (a tenth of -8..8): widened to 1.6 around 0.5, then 8 % padding.
-    expect(r.min).toBeCloseTo(0.5 - 0.8 - 1.6 * 0.08, 9)
-    expect(r.max).toBeCloseTo(0.5 + 0.8 + 1.6 * 0.08, 9)
+    // [0.4, 0.6] is under 0.4 (a tenth of -2..2): widened to 0.4 around 0.5, then 8 % padding.
+    expect(r.min).toBeCloseTo(0.5 - 0.2 - 0.4 * 0.08, 9)
+    expect(r.max).toBeCloseTo(0.5 + 0.2 + 0.4 * 0.08, 9)
   })
 
   it('value -> y -> value round trips, linear and log; the band leaves room top and bottom', () => {

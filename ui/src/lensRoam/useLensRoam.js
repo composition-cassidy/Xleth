@@ -18,7 +18,7 @@ import {
   LENS_FIELDS, changedFields, getLensRoam, resetClipLens, resetTrackLens, resetTrackRoam,
   setClipLens, setTrackLens, setTrackRoam, setTrackRoamKeys,
 } from './lensRoamApi.js'
-import { LENS_IDENTITY, ROAM_IDENTITY, cellGeometry, normalizeRoam } from './lensRoamModel.js'
+import { LENS_IDENTITY, ROAM_IDENTITY, cellGeometry, normalizeRoam, roamQuad } from './lensRoamModel.js'
 import {
   TICKS_PER_BEAT, compileRoamKeys, keyedChannels, planRoamEdit, resolveRoamAt,
 } from './roamKeyModel.js'
@@ -394,7 +394,7 @@ export function useRoamPose(trackId) {
 
 // ── Every track's Roam keys, for the arrangement's key lanes ─────────────────
 
-const EMPTY_LANE_DATA = Object.freeze({ placed: new Set(), byTrack: new Map() })
+const EMPTY_LANE_DATA = Object.freeze({ placed: new Set(), byTrack: new Map(), layout: null })
 
 /**
  * { placed: Set<trackId>, byTrack: Map<trackId, {base, keys}> } for these tracks.
@@ -438,7 +438,7 @@ export function useRoamLaneData(trackIds) {
     // row layout (which depends on it) is not rebuilt by every refetch.
     setState((s) => {
       const same = s.placed.size === placed.size && [...placed].every((id) => s.placed.has(id))
-      return { placed: same ? s.placed : placed, byTrack }
+      return { placed: same ? s.placed : placed, byTrack, layout: layout ?? null }
     })
   }, [idsKey])
 
@@ -455,7 +455,7 @@ export function useRoamLaneData(trackIds) {
         base: base ?? byTrack.get(trackId)?.base ?? ROAM_IDENTITY, keys,
         sweep: byTrack.get(trackId)?.sweep ?? NO_KEYS,
       })
-      return { placed: s.placed, byTrack }
+      return { ...s, byTrack }
     })
   }, [])
   // The same for a Sweep write (the lane, the Lens panel): the engine's post-state at once.
@@ -465,7 +465,7 @@ export function useRoamLaneData(trackIds) {
       const byTrack = new Map(s.byTrack)
       const cur = byTrack.get(trackId)
       byTrack.set(trackId, { base: cur?.base ?? ROAM_IDENTITY, keys: cur?.keys ?? NO_KEYS, sweep })
-      return { placed: s.placed, byTrack }
+      return { ...s, byTrack }
     })
   }, [])
   // Any Roam write (the lane, the viewer's dots, the inspector) announces its post-state
@@ -480,7 +480,7 @@ export function useRoamLaneData(trackIds) {
     return () => timelineEvents.removeEventListener('lens-roam-changed', on)
   }, [applyKeys])
   return useMemo(
-    () => ({ placed: state.placed, byTrack: state.byTrack, applyKeys, applySweepKeys }),
+    () => ({ placed: state.placed, byTrack: state.byTrack, layout: state.layout, applyKeys, applySweepKeys }),
     [state, applyKeys, applySweepKeys],
   )
 }
@@ -515,6 +515,42 @@ export function useTrackGeometry(trackId) {
   useEffect(() => { refresh() }, [refresh])
   useRefreshOn(GEOMETRY_EVENTS, refresh)
   return state
+}
+
+// ── Every layer's rect on the canvas (the viewer: click to select, the magnet) ──
+
+/**
+ * rectsAt(tick) -> [{ trackId, zOrder, rect }] for every placed layer, frontmost
+ * first: where Track Motion puts each one at that tick (canvas-UV, before
+ * rotation; a parent's carry is not applied). Kept current like the lanes.
+ */
+export function useLayerRects() {
+  const [tracks, setTracks] = useState(NO_KEYS)
+  const refresh = useCallback(async () => {
+    try {
+      const list = await window.xleth?.timeline?.getTracks?.()
+      setTracks(Array.isArray(list) ? list : NO_KEYS)
+    } catch (err) {
+      console.error('[LensBridge] layer rects refresh failed:', err?.message ?? err)
+    }
+  }, [])
+  useEffect(() => { refresh() }, [refresh])
+  useRefreshOn(GEOMETRY_EVENTS, refresh)
+  const ids = useMemo(() => tracks.map((t) => t.id), [tracks])
+  const { byTrack, layout } = useRoamLaneData(ids)
+  return useCallback((tick) => {
+    const out = []
+    for (const track of tracks) {
+      const geo = cellGeometry(layout, track)
+      if (!geo) continue
+      const r = byTrack.get(track.id)
+      const keys = r?.keys ?? NO_KEYS
+      const roam = keys.length ? resolveRoamAt(r.base, keys, tick, compileRoamKeys(keys)) : (r?.base ?? ROAM_IDENTITY)
+      const layer = (layout?.fullscreenLayers ?? []).find((l) => l.trackId === track.id)
+      out.push({ trackId: track.id, zOrder: layer?.zOrder ?? 0, rect: roamQuad(roam, geo).rect })
+    }
+    return out.sort((a, b) => b.zOrder - a.zOrder)
+  }, [tracks, byTrack, layout])
 }
 
 export { LENS_IDENTITY, ROAM_IDENTITY }

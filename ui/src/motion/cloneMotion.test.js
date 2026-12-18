@@ -76,7 +76,7 @@ describe('rows per Clone kind', () => {
     expect(layout.rows.map((r) => [r.key, r.depth])).toEqual([['t:1', 0], ['t:5', 1], ['t:6', 1], ['t:2', 0]])
   })
 
-  it('Trail: a Trail group (Delay, Tint, Opacity) and "Roam · added" (Offset X, Y); no Lens, Masks or Sweep', () => {
+  it('Trail: a Trail group (Delay, Tint, Opacity) and "Track Motion · added" (Position X, Y); no PanCrop, Masks or Sweep', () => {
     const data = dataFor()
     const layout = buildMotionRows({ tracks: data.tracks, data, expanded: expandAll(data) })
     const trailRows = layout.rows.filter((r) => r.trackId === 6).map((r) => [r.key, r.label, r.depth])
@@ -86,17 +86,17 @@ describe('rows per Clone kind', () => {
       ['t:6/trail/trail.delay', 'Delay', 3],
       ['t:6/trail/trail.tint', 'Tint', 3],
       ['t:6/trail/trail.opacity', 'Opacity', 3],
-      ['t:6/roam', 'Roam · added', 2],
-      ['t:6/roam/roam.offsetX', 'Offset X', 3],
-      ['t:6/roam/roam.offsetY', 'Offset Y', 3],
+      ['t:6/roam', 'Track Motion · added', 2],
+      ['t:6/roam/roam.offsetX', 'Position X', 3],
+      ['t:6/roam/roam.offsetY', 'Position Y', 3],
     ])
   })
 
-  it('Linked Voice clone: one read-only "Lens · linked to Lead" line, then Roam (with Masks) and Sweep', () => {
+  it('Linked Voice clone: one read-only "PanCrop · linked to Lead" line, then Track Motion (with Masks) and Sweep', () => {
     const data = dataFor()
     const layout = buildMotionRows({ tracks: data.tracks, data, expanded: expandAll(data) })
     const lens = rowOf(layout, 't:5/lens')
-    expect(lens.label).toBe('Lens · linked to Lead')
+    expect(lens.label).toBe('PanCrop · linked to Lead')
     expect(lens.expandable).toBe(false)
     expect(lens.expanded).toBe(false)
     const groups = layout.rows.filter((r) => r.trackId === 5 && r.kind === 'group').map((r) => r.key)

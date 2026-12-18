@@ -1,20 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Fader, Meter, NumberBox, dbTaperScale, formatValue } from '../../ui-kit'
 import useMixerStore from '../../stores/mixerStore.js'
-import useEffectChainStore, { resolveFxMode } from '../../stores/effectChainStore.js'
+import useEffectChainStore from '../../stores/effectChainStore.js'
 import useFxChainDragStore from '../../stores/fxChainDragStore.js'
-import InsertList from './InsertList.jsx'
 import RouteArrow from './RouteArrow.jsx'
 import { METER_FLOOR_DB, subscribeMeter } from './mixerMeterBus.js'
 import { GAIN_FORMAT, dbToGain, gainToDb } from './mixerMath.js'
-import { VerticalName, openDevicesFor, useFxDropState, useMeterSubscribe } from './MixerStrip.jsx'
+import { StripName, useFxDropState, useMeterSubscribe } from './MixerStrip.jsx'
 import styles from './MixerStrip.module.css'
 
-const EMPTY_CHAIN = []
 const MASTER_FX_KEY = 'master'
 const NO_PEAK = '—'
-/** The master's meter prints numerals (a track's prints ticks), so the name beside it needs this much more than a strip. */
-const MASTER_NAME_W = 16
 
 /** "−3.2 dB", or a dash while nothing has been measured. */
 export function peakText(db) {
@@ -71,20 +67,18 @@ function MasterPeak() {
   )
 }
 
-export default function MasterStrip({ stripW = 72, insertRowCount = 5, insertsOpen = false }) {
+export default function MasterStrip({ stripW = 72 }) {
   const masterVolume = useMixerStore(s => s.master.volume)
   const setMasterVolume = useMixerStore(s => s.setMasterVolume)
   const selected = useMixerStore(s => s.selectedChainKey === MASTER_FX_KEY)
   const setSelectedChainKey = useMixerStore(s => s.setSelectedChainKey)
-  const chain = useEffectChainStore(s => s.chains[MASTER_FX_KEY] ?? EMPTY_CHAIN)
-  const fxMode = useEffectChainStore(s => resolveFxMode(s.fxModes, MASTER_FX_KEY))
   const fetchChain = useEffectChainStore(s => s.fetchChain)
   const openFxChainMenu = useFxChainDragStore(s => s.openMenu)
   const fxDrop = useFxDropState(MASTER_FX_KEY)
   const subscribe = useMeterSubscribe(MASTER_FX_KEY)
-  const masterW = stripW + MASTER_NAME_W
+  const masterW = stripW
 
-  // Fill the chain cache for this strip's own insert list (see MixerStrip).
+  // Fill the chain cache for this strip (see MixerStrip).
   useEffect(() => {
     fetchChain(MASTER_FX_KEY)
   }, [fetchChain])
@@ -105,7 +99,6 @@ export default function MasterStrip({ stripW = 72, insertRowCount = 5, insertsOp
     e.stopPropagation()
     openFxChainMenu(MASTER_FX_KEY, e.clientX, e.clientY)
   }, [openFxChainMenu])
-  const handleOpenInsert = useCallback((deviceIndex) => openDevicesFor(MASTER_FX_KEY, null, deviceIndex), [])
 
   return (
     <div
@@ -127,7 +120,7 @@ export default function MasterStrip({ stripW = 72, insertRowCount = 5, insertsOp
         </span>
       </div>
 
-      <InsertList name="Master" chain={chain} fxMode={fxMode} rows={insertRowCount} expanded={insertsOpen} onOpen={handleOpenInsert} />
+      <StripName name="Master" />
 
       {/* Where a track has M / S / V and pan + width. The master has neither; the same two
           rows hold its peak readout, so its fader and meter line up with every strip's. */}
@@ -149,7 +142,6 @@ export default function MasterStrip({ stripW = 72, insertRowCount = 5, insertsOp
         {/* The same tick set, at the same y, as every strip: same rows, same scale. Numerals
             are printed here too (the gutter is at the far left of a long mixer). */}
         <Meter label="Master" channels={2} tone="audio" clipLatch="latched" subscribe={subscribe} hint="Master level, in dB" />
-        <VerticalName name="Master" />
       </div>
       <div className={styles.cableSpace} aria-hidden="true" />
       <RouteArrow targetTrackId={-1} targetName="Master" />

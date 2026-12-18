@@ -12,8 +12,8 @@ const ROAM_MODS = 'Drag: move / scale / rotate · Shift: fine move, 15° steps �
 export const HINT_BLOCKED = 'This parameter is keyed, so it follows its keys. Turn on Auto-key to write a key at the playhead, edit its keys in Motion view, or drag a dot on the path.'
 
 export function roamBaseHint(name, parentName) {
-  const home = parentName ? `its grid box as its parent ${parentName} carries it` : 'its grid box'
-  return `Roam handles for ${name}: drag the cell to move it, a corner square to scale, the round grip to rotate. The dashed box is ${home}. Dots on the dotted line are position keys: drag one to move it.`
+  const home = parentName ? `its rest box as its parent ${parentName} carries it` : 'its rest box'
+  return `Track Motion handles for ${name}: drag the layer to move it, a corner square to resize, the round grip to rotate. The dashed box is ${home}. Dots on the dotted line are position keys: drag one to move it.`
 }
 
 const keyedSuffix = (mask) => (isShapeAnimated(mask) ? ' Its shape is keyed: an edit writes a shape key at the playhead.' : '')

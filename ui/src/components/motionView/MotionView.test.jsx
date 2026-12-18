@@ -228,7 +228,7 @@ describe('Motion view shell', () => {
     mount()
     const res = await act(async () => ref.current.api().chooseParent(2, 3, { keepOnScreen: true }))
     expect(tl.setTrackParent).toHaveBeenCalledWith(2, 3, { keepOnScreen: true, tick: TICK })
-    expect(parentResultNote(res.results[0], true)).toBe('Parent set. Offset X, Y are keyed: they keep their keys and may jump')
+    expect(parentResultNote(res.results[0], true)).toBe('Parent set. Position X, Y are keyed: they keep their keys and may jump')
   })
 
   it('Add mask: a rectangle is one masks write; the new mask opens and is selected', async () => {
@@ -411,7 +411,7 @@ describe('tree pieces', () => {
     const L = buildMotionRows({ tracks: fixtureTracks(), data, expanded: new Set(['t:1', 't:1/roam']), trackRowHeight: 28 })
     const row = L.byKey.get('t:1/roam/roam.offsetX')
     const k = { value: 1, interp: 'EaseOut', hollow: false }
-    expect(keyAreaHint({ row, key: k }, data).hint).toBe(`Offset X key, ${formatValue(row.prop, 1)}, Ease out`)
+    expect(keyAreaHint({ row, key: k }, data).hint).toBe(`Position X key, ${formatValue(row.prop, 1)}, Ease out`)
     expect(keyAreaHint({ row: L.byKey.get('t:1') }, data).hint).toContain('notes, for reference')
     expect(keyAreaHint(null, data)).toBeNull()
   })
@@ -420,7 +420,7 @@ describe('tree pieces', () => {
     expect(parentResultNote({ changed: false, rejected: 'cycle' }, true)).toMatch(/loop/)
     expect(parentResultNote({ changed: true, uncompensated: [] }, true)).toMatch(/kept its place/)
     expect(parentResultNote({ changed: true, uncompensated: ['rotationDeg'] }, true)).toBe('Parent set. Rotation is keyed: it keeps its keys and may jump')
-    expect(parentResultNote({ changed: true, keepOnScreenSkipped: 'not_placed' }, true)).toMatch(/no cell/)
+    expect(parentResultNote({ changed: true, keepOnScreenSkipped: 'not_placed' }, true)).toMatch(/no layer/)
     expect(parentResultNote({ changed: true }, false)).toBeNull()
   })
 })

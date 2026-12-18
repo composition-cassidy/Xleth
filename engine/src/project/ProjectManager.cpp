@@ -232,6 +232,8 @@ bool ProjectManager::saveProject(const Timeline& timeline,
     // Master Color Grade. Same rule: whitelisted here AND below. Written only
     // when the timeline wrote one (it omits a default grade).
     if (tl.contains("masterColorGrade")) j["masterColorGrade"] = tl.at("masterColorGrade");
+    // Master video channel. Whitelisted here AND below, like the grade.
+    if (tl.contains("masterFx")) j["masterFx"] = tl.at("masterFx");
     j["custom_labels"]  = customLabels;
     // Master fader gain. Always written (unlike the master effect chain, which is
     // omitted when empty) so loading a project always restores a definite value
@@ -461,6 +463,7 @@ std::optional<Timeline> ProjectManager::loadProject(const std::string& projectDi
     tl["globalStretchMethod"] = j.value("globalStretchMethod", 1);
     if (j.contains("motionBlur")) tl["motionBlur"] = j["motionBlur"];
     if (j.contains("masterColorGrade")) tl["masterColorGrade"] = j.at("masterColorGrade");
+    if (j.contains("masterFx")) tl["masterFx"] = j.at("masterFx");
 
     // Compute nextId = max(all entity ids) + 1 so the timeline counter is correct
     int maxId = 0;
@@ -493,6 +496,16 @@ std::optional<Timeline> ProjectManager::loadProject(const std::string& projectDi
                   << " pattern source lens(es) loaded as fit=Stretch (identity)\n";
         std::cout << "[Roam] schema v" << loadedSchemaVersion_ << " project: "
                   << m.tracks << " track(s) loaded with identity Roam\n";
+    }
+
+    // v10 -> v11: free layers. Cells, fullscreen layers, snapshots, cues and
+    // Landings become layers placed by Track Motion; see the v11 entry in
+    // ProjectManager.h.
+    if (loadedSchemaVersion_ < 11) {
+        const Timeline::FreeLayerMigration m = timeline.migrateToFreeLayers();
+        std::cout << "[FreeLayers] schema v" << loadedSchemaVersion_ << " project: "
+                  << m.layers << " layer(s) from " << m.snapshots << " snapshot(s), "
+                  << m.cues << " cue(s) and " << m.landings << " Landing(s) turned into Track Motion keys\n";
     }
 
     // Stash effect chain JSON for the caller (bridge) to apply after track routing

@@ -128,8 +128,13 @@ export const displayChain = (chain) =>
 
 /** One line saying what the chain does, in the order the AUDIO travels. */
 export function mangleChainHint(chain) {
-  const live = displayChain(chain).filter(mangleInstanceActive)
-  if (live.length === 0) return 'Bypassed: the slot plays untouched'
+  const rows = displayChain(chain)
+  const live = rows.filter(mangleInstanceActive)
+  if (live.length === 0) {
+    return rows.some((mi) => (mi?.mode ?? 0) !== MANGLE_OFF)
+      ? 'Every instance is bypassed or mixed out: the slot plays untouched'
+      : 'Pick a mode to mangle each note of this slot'
+  }
   if (live.length === 1) {
     return MANGLE_HINTS[live[0].mode] || `${mangleModeLabel(live[0].mode)}: Amount drives, Mix blends`
   }

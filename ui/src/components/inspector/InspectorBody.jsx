@@ -6,6 +6,7 @@ import { useNoteSource } from '../../lensRoam/useLensKeys.js'
 import TrackVideoProperties from '../timeline/TrackVideoProperties.jsx'
 import ClipInspector from './ClipInspector.jsx'
 import PatternSourceInspector from './PatternSourceInspector.jsx'
+import MultiClipPanCrop from '../lensRoam/MultiClipPanCrop.jsx'
 import styles from './Inspector.module.css'
 
 function Message({ children, testId = 'xleth-inspector-empty' }) {
@@ -67,6 +68,10 @@ export default function InspectorBody() {
         Pattern blocks have no properties here; select the track to edit its video settings.
       </Message>
     )
+  }
+
+  if (selection.kind === 'multi' && selection.noun === 'clips' && selection.clipIds?.length) {
+    return <MultiClipPanCrop clipIds={selection.clipIds} />
   }
 
   if (selection.kind === 'multi') {

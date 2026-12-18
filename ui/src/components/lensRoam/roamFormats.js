@@ -17,14 +17,17 @@ export const cropFmt = {
     return Number.isFinite(n) ? n / 100 : n
   },
 }
+// A value already in percent (a layer's position or size, in percent of the canvas).
+export const pctFmt = {
+  format: (v) => `${formatValue(v, 'dB', { unitless: true, decimals: 1 })}${THIN_SPACE}%`,
+  parse: (t) => parseValue(String(t).replace(/%/g, ''), 'dB'),
+}
 export const degFmt = {
   format: (v) => `${formatValue(v, 'dB', { unitless: true, decimals: 1 })}${THIN_SPACE}°`,
   parse: (t) => parseValue(String(t).replace(/°/g, ''), 'dB'),
 }
-export const cellFmt = {
-  format: (v) => `${formatValue(v, 'dB', { unitless: true, decimals: 2 })}${THIN_SPACE}cells`,
-  parse: (t) => parseValue(String(t).replace(/cells?/gi, ''), 'dB'),
-}
+// A Track Motion offset is stored as a fraction of the canvas and shown as a percentage, like a crop edge.
+export const cellFmt = cropFmt
 export const pxFmt = {
   format: (v) => `${formatValue(Math.round(v), 'dB', { unitless: true, decimals: 0 })}${THIN_SPACE}px`,
   parse: (t) => parseValue(String(t).replace(/px/gi, ''), 'dB'),

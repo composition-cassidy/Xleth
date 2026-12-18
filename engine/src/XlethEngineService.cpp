@@ -1355,6 +1355,27 @@ static int waitForClipCachesReady(int timeoutMs)
     return static_cast<int>(notReady);
 }
 
+// Sampler state that lands asynchronously and changes what a note sounds like:
+// PREP bakes (buildSamplerForRegion loads the RAW audio and queues the bake) and
+// the XLETH voice-engine analysis (a slot plays classic resample until it
+// lands). Settle both so an export's output never depends on how far those
+// background jobs got. Bakes first: publishing a baked buffer starts a fresh
+// analysis of it. Message thread, before the render thread spawns.
+static void settleSamplersForExport()
+{
+    if (!audioEngine) return;
+    auto& mix = audioEngine->getMixEngine();
+    const int bakesPending = mix.settleSlotBakes(15000);
+    if (bakesPending > 0)
+        std::fprintf(stderr, "[SlotBake] export: %d PREP slot bake(s) still pending "
+                     "after 15000ms - those slots render RAW\n", bakesPending);
+    const int analysesPending = mix.settleVoiceAnalyses(15000);
+    if (analysesPending > 0)
+        std::fprintf(stderr, "[VoiceEngine] export: %d slot analysis(es) still pending "
+                     "after 15000ms - those slots render classic resample until they land\n",
+                     analysesPending);
+}
+
 // ── WORLD processing indicator ───────────────────────────────────────────────
 
 // cache_getWorldActiveJobs() → number[]
@@ -1386,15 +1407,33 @@ JsonApi::Value Cache_GetWorldActiveJobIds(const JsonApi::CallbackInfo& info)
 
 // ── Per-slot PREP bake indicator ─────────────────────────────────────────────
 
-// timeline_getSlotBakeStatus(regionId?: number)
-//   → { pending: [{regionId, slotIndex}], changed: boolean }
+// Main-thread pump for the bake pipeline: publish every completed PREP bake into
+// the live samplers. Called from getTransportState (the always-on UI poll) and
+// from timeline_getSlotBakeStatus (the editor's poll). Before the transport poll
+// pumped it, only the editor did, so with the editor closed a bake that landed
+// after Play()'s rebuild played RAW until the next Play. Cheap when idle:
+// drainSlotBakes() returns on an empty pending map or an unchanged epoch.
 //
-// Doubles as the MAIN-THREAD PUMP for the bake pipeline: it drains completed
-// bakes into the live samplers before reporting. That is deliberate — it is the
-// one place guaranteed to run on the main thread while a bake is outstanding,
-// since the editor polls it exactly while its loading indicator is up. `changed`
-// tells the caller a buffer was just swapped in, so it can refetch the waveform
-// and the (now baked-length) sample bounds.
+// Skipped while an export owns the MixEngine: the export settled every bake
+// before it started, and swapping a buffer in mid-render would make the output
+// depend on when a late bake happened to finish. The post-export restore
+// rebuilds the samplers, which picks up anything that landed meanwhile.
+static void pumpSlotBakes()
+{
+    if (!audioEngine) return;
+    if (g_exportRunning.load() || g_audioSuspendedForExport.load()) return;
+    audioEngine->getMixEngine().drainSlotBakes();
+}
+
+// timeline_getSlotBakeStatus(regionId?: number)
+//   → { pending: [{regionId, slotIndex}], analysing: [slotIndex], changed: boolean }
+//
+// Pumps the bake pipeline (pumpSlotBakes) and reports. `changed` means a baked
+// buffer was swapped in since the previous status call - by this pump or by the
+// transport poll's - so the caller can refetch the waveform and the (now
+// baked-length) sample bounds. `analysing` (only with a regionId) lists that
+// region's slots whose XLETH voice-engine analysis is still running: they play
+// classic resample until it lands.
 //
 // Omit regionId to report every pending bake; pass one to filter.
 JsonApi::Value Timeline_GetSlotBakeStatus(const JsonApi::CallbackInfo& info)
@@ -1411,7 +1450,9 @@ JsonApi::Value Timeline_GetSlotBakeStatus(const JsonApi::CallbackInfo& info)
                            ? info[0].As<JsonApi::Number>().Int32Value() : -1;
 
     auto& mix = audioEngine->getMixEngine();
-    const bool changed = mix.drainSlotBakes();
+    pumpSlotBakes();
+    // Sticky: the transport poll may have done the publishing since our last call.
+    const bool changed = mix.consumeSlotBakeChange();
 
     const auto jobs = mix.getPendingSlotBakes();
     JsonApi::Array arr = JsonApi::Array::New(env);
@@ -1424,6 +1465,14 @@ JsonApi::Value Timeline_GetSlotBakeStatus(const JsonApi::CallbackInfo& info)
         arr.Set(n++, o);
     }
     out.Set("pending", arr);
+    JsonApi::Array analysing = JsonApi::Array::New(env);
+    if (filterRegion >= 0) {
+        uint32_t k = 0;
+        for (int slot = 0; slot < MAX_SAMPLE_SLOTS; ++slot)
+            if (mix.isVoiceAnalysisPending(filterRegion, slot))
+                analysing.Set(k++, JsonApi::Number::New(env, slot));
+    }
+    out.Set("analysing", analysing);
     out.Set("changed", JsonApi::Boolean::New(env, changed));
     return out;
 }
@@ -4176,6 +4225,15 @@ static JsonApi::Object fullscreenLayerToJs(JsonApi::Env env, const FullscreenLay
     // zOrder: the global compositing key shared with grid slots. Exposed so a
     // future Video-tab reorder UI can read/round-trip it.
     o.Set("zOrder",    JsonApi::Number::New(env, fl.zOrder));
+    // Free layer box {x, y, w, h}, canvas-normalized; absent = the whole canvas.
+    if (fl.hasBox) {
+        JsonApi::Object b = JsonApi::Object::New(env);
+        b.Set("x", JsonApi::Number::New(env, fl.boxX));
+        b.Set("y", JsonApi::Number::New(env, fl.boxY));
+        b.Set("w", JsonApi::Number::New(env, fl.boxW));
+        b.Set("h", JsonApi::Number::New(env, fl.boxH));
+        o.Set("box", b);
+    }
     return o;
 }
 
@@ -4201,6 +4259,20 @@ static FullscreenLayer jsToFullscreenLayer(const JsonApi::Object& o) {
     // A future UI that manages interleaving will pass it explicitly.
     if (o.Has("zOrder") && o.Get("zOrder").IsNumber())
         fl.zOrder = o.Get("zOrder").As<JsonApi::Number>().Int32Value();
+    // box {x, y, w, h}: all four finite and a positive size, or it is ignored.
+    if (o.Has("box") && o.Get("box").IsObject()) {
+        JsonApi::Object b = o.Get("box").As<JsonApi::Object>();
+        auto num = [&](const char* k, float& out) {
+            if (!b.Has(k) || !b.Get(k).IsNumber()) return false;
+            out = b.Get(k).As<JsonApi::Number>().FloatValue();
+            return std::isfinite(out);
+        };
+        float x, y, w, h;
+        if (num("x", x) && num("y", y) && num("w", w) && num("h", h) && w > 0.0f && h > 0.0f) {
+            fl.hasBox = true;
+            fl.boxX = x; fl.boxY = y; fl.boxW = w; fl.boxH = h;
+        }
+    }
     return fl;
 }
 
@@ -4711,7 +4783,10 @@ static void videoThreadBody()
                     // below is gated on it, so such a project takes exactly the
                     // path it took before landings existed.
                     Timeline::ResolvedLandings previewLandings;
+                    std::vector<xleth::ResolvedMasterFx> previewMasterFx;
                     if (g_timeline) {
+                        previewMasterFx = xleth::resolveMasterFx(
+                            g_timeline->getMasterFx(), static_cast<double>(frameProjectTick));
                         // Settled frames must use the snapshot resolved at this
                         // timeline tick. FrameCollector already does this for the
                         // requests; keep the compositor geometry in lockstep instead
@@ -5223,6 +5298,8 @@ static void videoThreadBody()
                                 layout.columns, layout.rows,
                                 currentTime, layout.gapScale);
                         }
+                        // Master video channel: over the finished picture.
+                        xleth::renderMasterFx(previewMasterFx, *g_previewCompositor);
                         s_compositeTimer.record(
                             tickUsBetween(tCompositeStart, TickClock::now()),
                             g_previewDiag.lastCompositeUs, g_previewDiag.avgCompositeUs,
@@ -6728,6 +6805,10 @@ JsonApi::Value GetTransportState(const JsonApi::CallbackInfo& info)
     // poll and runs on the RPC (message) thread, which is exactly the thread
     // checkDeviceHealth() requires. On a healthy device this is two atomic loads.
     audioEngine->checkDeviceHealth();
+
+    // Same reasoning for the PREP bake pump: publish bakes that finished since
+    // the last Play()/rebuild, whether or not the sampler editor is open.
+    pumpSlotBakes();
 
     Transport& t = audioEngine->getTransport();
     const double sampleRate = t.getSampleRate();
@@ -8745,6 +8826,59 @@ JsonApi::Value Timeline_GetMotionBlur(const JsonApi::CallbackInfo& info)
     return opaqueJsonToValue(env, motionBlurToJson(m));
 }
 
+// timeline_getMasterFx() -> MasterFx[]
+// The master video channel: effects over the whole picture, in draw order. Each
+// is { id, enabled, type, intensity, geomAngleDeg, zoomAmount, glitchIntensity,
+// blurRadiusPx, displacementAmount, displacementScale, pixelateMaxBlockPx,
+// glitchBlockPx, effectSeed, keys: [{ pos, value, interp, bez? }] }; `keys` are
+// the Intensity keys (pos = timeline ticks, value 0..1).
+JsonApi::Value Timeline_GetMasterFx(const JsonApi::CallbackInfo& info)
+{
+    JsonApi::Env env = info.Env();
+    if (!g_timeline) {
+        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
+    return opaqueJsonToValue(env, masterFxToJson(g_timeline->getMasterFx()));
+}
+
+// timeline_setMasterFx(list: MasterFx[]) -> MasterFx[] (post-state)
+// Replaces the whole channel in one undo step. An entry without an id is a new
+// effect and gets one. `type` must be one of pixelate, glitch, blurThrough,
+// displacement, zoom, outThenIn; a missing setting takes its default and every
+// value is held to its range. No-op = no undo entry.
+JsonApi::Value Timeline_SetMasterFx(const JsonApi::CallbackInfo& info)
+{
+    JsonApi::Env env = info.Env();
+    if (!isInitialised() || !g_timeline || !g_undoManager) {
+        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    const char* sig = "timeline_setMasterFx(list: { type, id?, enabled?, intensity?, keys?, ...settings }[])";
+    if (info.Length() < 1 || !info[0].IsArray()) {
+        JsonApi::TypeError::New(env, sig).ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    const nlohmann::json arr = valueToJson(info[0]);
+    std::vector<MasterFx> list = masterFxFromJson(arr);
+    if (list.size() != arr.size()) {
+        JsonApi::TypeError::New(env, std::string(sig)
+            + ": every entry needs a type of pixelate, glitch, blurThrough, displacement, zoom or outThenIn")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    BridgeCallLog log("timeline.setMasterFx");
+    auto cmd = std::make_unique<SetMasterFxCommand>(std::move(list), *g_timeline);
+    const bool changed = cmd->changesAnything();
+    if (changed) {
+        g_undoManager->execute(std::move(cmd), *g_timeline);
+        g_previewDirty = true;
+    }
+    log.done(changed ? "changed" : "(unchanged)");
+    return opaqueJsonToValue(env, masterFxToJson(g_timeline->getMasterFx()));
+}
+
 // timeline_setMotionBlur({ enabled?: boolean, shutterAngle?: number }) -> object
 // A render preference like declickMs, so it bypasses UndoManager. Fields left
 // out keep their current value. Written under syncEventsMutex, the lock the
@@ -9805,8 +9939,10 @@ void Timeline_SetFullscreenLayers(const JsonApi::CallbackInfo& info)
     // for clips on every referenced track. Dedup by (trackId, regionId) so a
     // shared track or shared region isn't invalidated multiple times.
     std::unordered_set<int> referencedTracks;
+    // A boxed (free) layer is cell-sized: it keeps its region proxies like a
+    // grid cell did, so moving or arranging layers never churns them.
     for (const auto& fl : layers) {
-        if (fl.trackId >= 0) referencedTracks.insert(fl.trackId);
+        if (fl.trackId >= 0 && !fl.hasBox) referencedTracks.insert(fl.trackId);
     }
     if (!referencedTracks.empty()) {
         std::unordered_set<int> seenRegions;
@@ -12307,25 +12443,26 @@ void wfbLog(const char* fmt, ...) {
 #define WFB_LOG(...) ((void)0)
 #endif
 
-// Helper: apply SampleProcessor display transforms to peak output in-place.
-// Only polarity-invert and reverse can be applied to cached peak data.
-// DC removal and normalize require the actual buffer data and cannot be
-// applied to pre-computed peaks — see TODO comments below.
+// SampleProcessor::measureLevels of a bank sample's PCM, for drawing Remove DC
+// and Normalize. Main thread (getSampleShared).
+static const SampleProcessor::LevelStats* bankLevelStats(int sampleBankId)
+{
+    // shortcut: never evicted; one small entry per bank id (ids are never reused).
+    static std::unordered_map<int, SampleProcessor::LevelStats> memo;
+    if (auto it = memo.find(sampleBankId); it != memo.end()) return &it->second;
+    auto buf = sampleBank ? sampleBank->getSampleShared(sampleBankId) : nullptr;
+    if (!buf || buf->getNumSamples() <= 0) return nullptr;
+    return &memo.emplace(sampleBankId, SampleProcessor::measureLevels(*buf)).first->second;
+}
+
+// Helper: apply SampleProcessor's polarity and reverse flags to merged peak
+// output in-place. Remove DC and Normalize go per channel, through
+// SampleProcessor::applyLevelFlagsToPeaks, before the merge.
 static void applyPeakTransforms(float* peaks, int numCols,
                                  const SampleRegion* region, int slotIndex = 0)
 {
     if (!region) return;
     const SampleSlot& slot = region->slot(slotIndex);
-
-    // TODO: DC removal shifts all samples by a constant, but the offset is
-    // computed dynamically from the full buffer (mean of all samples).  The
-    // mipmap doesn't store the DC value, so we can't adjust peaks here.
-    // The visual difference is negligible for most content.
-
-    // TODO: Normalize scales all samples by (1.0 / peakMagnitude), but the
-    // gain factor is computed dynamically.  Applying it here would require
-    // scanning the mipmap to find the global peak — possible but deferred
-    // to avoid per-query overhead.  Peaks will appear un-normalized.
 
     // Polarity invert: negate min/max and swap them.  RMS is unaffected.
     if (slot.polarityReversed) {
@@ -12447,6 +12584,15 @@ JsonApi::Value Waveform_GetRegionPeaks(const JsonApi::CallbackInfo& info)
     startSample = std::max(int64_t(0), std::min(startSample, totalSamples));
     endSample   = std::max(startSample, std::min(endSample, totalSamples));
 
+    // applyPeakTransforms flips the columns of a reversed slot; a partial window
+    // also has to be read from the mirrored end of the audio.
+    const SampleRegion* region = usingPrepared ? nullptr : g_timeline->getRegion(regionId);
+    if (region && region->slot(slotIndex).reversed) {
+        const int64_t mirroredStart = totalSamples - endSample;
+        endSample   = totalSamples - startSample;
+        startSample = mirroredStart;
+    }
+
     if (startSample >= endSample) {
         WFB_LOG("getRegionPeaks: region %d empty range after clamping (start=%lld end=%lld)",
                 regionId, (long long)startSample, (long long)endSample);
@@ -12462,17 +12608,30 @@ JsonApi::Value Waveform_GetRegionPeaks(const JsonApi::CallbackInfo& info)
     bool needsRaw = false;
     int cols = 0;
 
+    // Remove DC / Normalize for the RAW mipmap (region is null for a prepared
+    // one, which already holds the processed audio).
+    const SampleSlot* flagSlot = region ? &region->slot(slotIndex) : nullptr;
+    const SampleProcessor::Flags levelFlags{ flagSlot && flagSlot->dcOffsetRemoved,
+                                             flagSlot && flagSlot->normalized };
+    const SampleProcessor::LevelStats* lvl =
+        (levelFlags.dcOffsetRemoved || levelFlags.normalized) ? bankLevelStats(sampleBankId) : nullptr;
+    const auto level = [&](float* p, int ch) {
+        if (lvl) SampleProcessor::applyLevelFlagsToPeaks(p, cols, ch, *lvl, levelFlags);
+    };
+
     if (channel >= 0 && channel < numChannels) {
         // ── Single channel ───────────────────────────────────────────────
         cols = mm->getPeaks(channel, startSample, endSample,
                             targetPixels, outBuf, static_cast<int>(floatCount),
                             needsRaw);
+        level(outBuf, channel);
     } else {
         // ── Merge all channels (channel == -1) ───────────────────────────
         // Query ch0 into outBuf, then merge remaining channels
         cols = mm->getPeaks(0, startSample, endSample,
                             targetPixels, outBuf, static_cast<int>(floatCount),
                             needsRaw);
+        level(outBuf, 0);
 
         if (numChannels > 1 && cols > 0) {
             std::vector<float> chBuf(static_cast<size_t>(cols) * 3);
@@ -12482,6 +12641,7 @@ JsonApi::Value Waveform_GetRegionPeaks(const JsonApi::CallbackInfo& info)
                              targetPixels, chBuf.data(),
                              static_cast<int>(chBuf.size()), nr);
                 if (nr) needsRaw = true;
+                level(chBuf.data(), ch);
                 for (int c = 0; c < cols; ++c) {
                     const int idx = c * 3;
                     if (chBuf[idx]     < outBuf[idx])     outBuf[idx]     = chBuf[idx];     // min
@@ -12499,10 +12659,8 @@ JsonApi::Value Waveform_GetRegionPeaks(const JsonApi::CallbackInfo& info)
     // Only for the RAW mipmap. The destructive flags are applied to the buffer
     // BEFORE it is handed to the bake, so a prepared mipmap already has them
     // baked in — re-applying here would reverse a reversed sample back again.
-    if (!usingPrepared) {
-        const SampleRegion* region = g_timeline->getRegion(regionId);
+    if (region)
         applyPeakTransforms(outBuf, cols, region, slotIndex);
-    }
 
     // ── Return result ────────────────────────────────────────────────────
     auto result = JsonApi::Object::New(env);
@@ -12545,11 +12703,19 @@ JsonApi::Value Waveform_GetRawSamples(const JsonApi::CallbackInfo& info)
     const int     slotIndex   = (info.Length() >= 5 && info[4].IsNumber())
                               ? info[4].As<JsonApi::Number>().Int32Value() : 0;
 
-    const int sampleBankId =
-        audioEngine->getMixEngine().getSampleIdForRegionSlot(regionId, slotIndex);
-    if (sampleBankId < 0) return makeEmpty();
-
-    auto mm = g_mipmapCache->get(std::to_string(sampleBankId));
+    // Same buffer the peaks are drawn from: a PREP-baked slot reads its BAKED
+    // audio (what plays, and what trim / loop indices point into), else the raw
+    // bank sample with the slot's destructive flags applied below.
+    const std::string prepKey = ensurePreparedSlotMipmap(regionId, slotIndex);
+    int sampleBankId = -1;
+    std::shared_ptr<WaveformMipmap> mm;
+    if (!prepKey.empty()) {
+        mm = g_mipmapCache->get(prepKey);
+    } else {
+        sampleBankId = audioEngine->getMixEngine().getSampleIdForRegionSlot(regionId, slotIndex);
+        if (sampleBankId < 0) return makeEmpty();
+        mm = g_mipmapCache->get(std::to_string(sampleBankId));
+    }
     if (!mm) return makeEmpty();
 
     const int sr = mm->getSampleRate();
@@ -12557,20 +12723,30 @@ JsonApi::Value Waveform_GetRawSamples(const JsonApi::CallbackInfo& info)
     const int count = static_cast<int>(std::max(int64_t(0), endSample - startSample));
     if (count == 0) return makeEmpty();
 
+    // A reversed slot plays the buffer backwards: read the mirrored window
+    // (reversed again below), as getRegionPeaks does.
+    const SampleRegion* region = prepKey.empty() ? g_timeline->getRegion(regionId) : nullptr;
+    const SampleSlot* flagSlot = region ? &region->slot(slotIndex) : nullptr;
+    int64_t readStart = startSample, readEnd = endSample;
+    if (flagSlot && flagSlot->reversed) {
+        readStart = mm->getTotalSamples() - endSample;
+        readEnd   = mm->getTotalSamples() - startSample;
+    }
+
     auto ab = JsonApi::ArrayBuffer::New(env, static_cast<size_t>(count) * sizeof(float));
     float* outBuf = static_cast<float*>(ab.Data());
     int written = 0;
 
     if (channel >= 0 && channel < numChannels) {
-        written = mm->getRawSamples(channel, startSample, endSample,
+        written = mm->getRawSamples(channel, readStart, readEnd,
                                      outBuf, count);
     } else if (numChannels > 0) {
         // Merge: average all channels sample-by-sample
-        written = mm->getRawSamples(0, startSample, endSample, outBuf, count);
+        written = mm->getRawSamples(0, readStart, readEnd, outBuf, count);
         if (numChannels > 1 && written > 0) {
             std::vector<float> chBuf(static_cast<size_t>(written));
             for (int ch = 1; ch < numChannels; ++ch) {
-                mm->getRawSamples(ch, startSample, endSample,
+                mm->getRawSamples(ch, readStart, readEnd,
                                    chBuf.data(), written);
                 for (int i = 0; i < written; ++i)
                     outBuf[i] += chBuf[i];
@@ -12581,11 +12757,27 @@ JsonApi::Value Waveform_GetRawSamples(const JsonApi::CallbackInfo& info)
         }
     }
 
-    // Apply polarity/reverse transforms (per-slot: each layer carries its own
-    // destructive flags).
-    const SampleRegion* region = g_timeline->getRegion(regionId);
-    if (region) {
-        const SampleSlot& dispSlot = region->slot(slotIndex);
+    // The slot's destructive flags, in SampleProcessor::applyFlags order (raw
+    // buffer only; a baked one already has them). A merged read is the channel
+    // average, so its DC offset is the average of the channel means.
+    if (flagSlot && (flagSlot->dcOffsetRemoved || flagSlot->normalized)) {
+        if (const auto* lvl = bankLevelStats(sampleBankId)) {
+            float mean = 0.0f;
+            if (flagSlot->dcOffsetRemoved && !lvl->means.empty()) {
+                if (channel >= 0 && channel < static_cast<int>(lvl->means.size()))
+                    mean = lvl->means[static_cast<size_t>(channel)];
+                else {
+                    for (float m : lvl->means) mean += m;
+                    mean /= static_cast<float>(lvl->means.size());
+                }
+            }
+            const float peak = flagSlot->dcOffsetRemoved ? lvl->peakDc : lvl->peakRaw;
+            const float gain = (flagSlot->normalized && peak >= 1.0e-9f) ? 1.0f / peak : 1.0f;
+            for (int i = 0; i < written; ++i) outBuf[i] = (outBuf[i] - mean) * gain;
+        }
+    }
+    if (flagSlot) {
+        const SampleSlot& dispSlot = *flagSlot;
         if (dispSlot.polarityReversed) {
             for (int i = 0; i < written; ++i)
                 outBuf[i] = -outBuf[i];
@@ -12672,8 +12864,9 @@ JsonApi::Value Waveform_GetClipPeaks(const JsonApi::CallbackInfo& info)
     for (int col = 0; col < numPeaks; ++col) {
         const int64_t cs = startSamp + static_cast<int64_t>(col       * sampPerCol);
         const int64_t ce = startSamp + static_cast<int64_t>((col + 1) * sampPerCol);
-        const int64_t csClamped = std::max(int64_t(0), std::min(cs, static_cast<int64_t>(numSamples)));
-        const int64_t ceClamped = std::max(csClamped,  std::min(ce, static_cast<int64_t>(numSamples)));
+        // At least one sample: past sample zoom an empty column would read as silence.
+        const int64_t csClamped = std::max(int64_t(0), std::min(cs, static_cast<int64_t>(numSamples) - 1));
+        const int64_t ceClamped = std::max(csClamped + 1, std::min(ce, static_cast<int64_t>(numSamples)));
 
         float mn = 0.0f, mx = 0.0f, rmsAcc = 0.0f;
         int   count = 0;
@@ -16203,8 +16396,10 @@ void Timeline_SetNoteVelocity(const JsonApi::CallbackInfo& info)
     log.done();
 }
 
-// timeline_previewNote(regionId, pitch, velocity) — fires noteOn on the
-// region's Sampler for audition while transport is stopped. Not undoable.
+// timeline_previewNote(regionId, pitch, velocity, lengthSec?) — fires noteOn on
+// the region's Sampler for audition while transport is stopped. Not undoable.
+// lengthSec (optional, > 0) plays the note as if drawn that long, which is what a
+// slot set to stretch to the note needs to audition the way it will play.
 void Timeline_PreviewNote(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
@@ -16220,6 +16415,8 @@ void Timeline_PreviewNote(const JsonApi::CallbackInfo& info)
     int   regionId = info[0].As<JsonApi::Number>().Int32Value();
     int   pitch    = info[1].As<JsonApi::Number>().Int32Value();
     float velocity = info[2].As<JsonApi::Number>().FloatValue();
+    const double lengthSec = (info.Length() >= 4 && info[3].IsNumber())
+                           ? info[3].As<JsonApi::Number>().DoubleValue() : -1.0;
 
     auto& mix = audioEngine->getMixEngine();
     if (!mix.hasPreviewSampler(regionId)) mix.ensurePreviewSampler(regionId);
@@ -16229,7 +16426,8 @@ void Timeline_PreviewNote(const JsonApi::CallbackInfo& info)
     // fresh answer is always cheap and always correct.
     mix.refreshPreviewRoute(regionId);
     // Queued: the audio thread is the only writer of a sampler's voices.
-    mix.previewNoteOn(regionId, pitch, velocity);
+    mix.previewNoteOn(regionId, pitch, velocity,
+                      lengthSec > 0.0 ? lengthSec * mix.getPreparedSampleRate() : -1.0);
 }
 
 // sampler_getPreviewRouting() → { mode, selectedTrackId }
@@ -17249,8 +17447,12 @@ bool applyRoamPatch(const JsonApi::Object& o, RoamParams& p, std::string& err)
             else                       p.cropBottom = v;
         } else if (k == "rotationDeg") {
             if (!lensRoamReadFinite(o, "rotationDeg", p.rotationDeg, err)) return false;
+        } else if (k == "opacity") {
+            float v = 1.0f;
+            if (!lensRoamReadFinite(o, "opacity", v, err)) return false;
+            p.opacity = std::clamp(v, 0.0f, 1.0f);
         } else {
-            err = "unknown Roam field '" + k + "' (offsetX, offsetY, scale, scaleY, scaleLinked, rotationDeg, cropLeft, cropRight, cropTop, cropBottom, bounds, layer)";
+            err = "unknown Roam field '" + k + "' (offsetX, offsetY, scale, scaleY, scaleLinked, rotationDeg, cropLeft, cropRight, cropTop, cropBottom, opacity, bounds, layer)";
             return false;
         }
     }
@@ -18216,7 +18418,8 @@ JsonApi::Value Timeline_SetTrackRoamKeys(const JsonApi::CallbackInfo& info)
         else if (ch == "cropRight")   k.channel = RoamChannel::CropRight;
         else if (ch == "cropTop")     k.channel = RoamChannel::CropTop;
         else if (ch == "cropBottom")  k.channel = RoamChannel::CropBottom;
-        else { throwType(env, std::string(sig) + ": " + at + ": channel must be offsetX | offsetY | scale | scaleY | rotationDeg | cropLeft | cropRight | cropTop | cropBottom"); return env.Undefined(); }
+        else if (ch == "opacity")     k.channel = RoamChannel::Opacity;
+        else { throwType(env, std::string(sig) + ": " + at + ": channel must be offsetX | offsetY | scale | scaleY | rotationDeg | cropLeft | cropRight | cropTop | cropBottom | opacity"); return env.Undefined(); }
         if (!e.contains("anchor") || !e["anchor"].is_string() || e["anchor"].get<std::string>() != "Origin") {
             throwType(env, std::string(sig) + ": " + at + ": anchor must be 'Origin' (a Roam key is timeline ticks)");
             return env.Undefined();
@@ -18234,7 +18437,11 @@ JsonApi::Value Timeline_SetTrackRoamKeys(const JsonApi::CallbackInfo& info)
         if ((k.channel == RoamChannel::Scale || k.channel == RoamChannel::ScaleY) && !(k.value > 0.0)) {
             throwType(env, std::string(sig) + ": " + at + ": a scale value must be > 0"); return env.Undefined();
         }
-        if (k.channel >= RoamChannel::CropLeft && (k.value < 0.0 || k.value > 0.99)) {
+        if (k.channel == RoamChannel::Opacity && (k.value < 0.0 || k.value > 1.0)) {
+            throwType(env, std::string(sig) + ": " + at + ": an opacity value must be within 0..1"); return env.Undefined();
+        }
+        if (k.channel >= RoamChannel::CropLeft && k.channel <= RoamChannel::CropBottom
+            && (k.value < 0.0 || k.value > 0.99)) {
             throwType(env, std::string(sig) + ": " + at + ": a crop value must be within 0..0.99"); return env.Undefined();
         }
         {
@@ -18405,7 +18612,8 @@ JsonApi::Value Timeline_SetTrackFxKeys(const JsonApi::CallbackInfo& info)
 namespace {
 
 const char* const kRoamChannelNames[kLensRoamChannels] = {
-    "offsetX", "offsetY", "scale", "rotationDeg", "scaleY", "cropLeft", "cropRight", "cropTop", "cropBottom" };
+    "offsetX", "offsetY", "scale", "rotationDeg", "scaleY", "cropLeft", "cropRight", "cropTop", "cropBottom",
+    "opacity" };
 
 JsonApi::Array roamChannelList(JsonApi::Env env, const bool (&flags)[kLensRoamChannels]) {
     JsonApi::Array a = JsonApi::Array::New(env);
@@ -18665,7 +18873,7 @@ bool parseOpacityKeysStrict(const nlohmann::json& arr, std::vector<xleth::keycur
 // video-only (visualOnly) Pattern track named "<source> · Clone N" / "· Trail N",
 // placed directly under the source's Clones. A Voice clone starts from a copy of
 // the source's video settings (effects, flip, ZPR, note fade, grade, corner
-// radius, gap, opacity) and, with autoPlace, the first free grid cell; its Lens
+// radius, gap, opacity) and, with autoPlace, a layer of its own on top; its Lens
 // is Linked. A Trail starts 1/8 x (number of Trails + 1) behind with the next
 // tint of a fixed stack and falling opacity. One undo step.
 JsonApi::Value Timeline_AddClone(const JsonApi::CallbackInfo& info)
@@ -20085,7 +20293,7 @@ void Timeline_ModifyRegion(const JsonApi::CallbackInfo& info)
             const GridLayout& gl = g_timeline->getGridLayout();
             std::unordered_set<int> fullscreenTracks;
             for (const auto& fl : gl.fullscreenLayers) {
-                if (fl.trackId >= 0) fullscreenTracks.insert(fl.trackId);
+                if (fl.trackId >= 0 && !fl.hasBox) fullscreenTracks.insert(fl.trackId);
             }
             for (const Clip* c : g_timeline->getAllClips()) {
                 if (!c || c->regionId != id) continue;
@@ -24130,6 +24338,7 @@ JsonApi::Value Audio_ExportStart(const JsonApi::CallbackInfo& info)
         mixer.prepareSourceTransformsForExport();
         refreshAllClipCaches();
         waitForClipCachesReady(15000);
+        settleSamplersForExport();
     }
 
     g_exportThread = std::make_unique<std::thread>([cfg]() {
@@ -24495,6 +24704,7 @@ JsonApi::Value Video_ExportStart(const JsonApi::CallbackInfo& info)
         mixer.prepareSourceTransformsForExport();
         refreshAllClipCaches();
         waitForClipCachesReady(15000);
+        settleSamplersForExport();
     }
 
     // Create the renderer (destroys any prior instance — joins its thread via dtor)
@@ -25394,7 +25604,7 @@ static void reenqueueRegionProxy(int regionId, bool forceRetranscode = false) {
     const GridLayout& gl = g_timeline->getGridLayout();
     std::unordered_set<int> fullscreenTracks;
     for (const auto& fl : gl.fullscreenLayers) {
-        if (fl.trackId >= 0) fullscreenTracks.insert(fl.trackId);
+        if (fl.trackId >= 0 && !fl.hasBox) fullscreenTracks.insert(fl.trackId);
     }
     for (const Clip* c : g_timeline->getAllClips()) {
         if (!c || c->regionId != regionId) continue;

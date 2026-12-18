@@ -5,7 +5,7 @@ import VideoFlipSection from '../inspector/VideoFlipSection.jsx'
 import RowToggle from '../inspector/RowToggle.jsx'
 import { videoFxCount } from '../devices/video/videoFxCatalog.js'
 import { openVideoDevicesFor } from '../devices/video/openVideoDevices.js'
-import { getTrackPlacement, placementBadgeLabel, setFullscreenPlacementMode } from './trackPlacement.js'
+import { getTrackPlacement, placementBadgeLabel, setLayerHold } from './trackPlacement.js'
 import { HOLD_THRESHOLD_UNLIMITED } from './holdLastFrame.js'
 import useTrackIdentityColors from '../inspector/useTrackIdentityColors.js'
 import RoamPanel from '../lensRoam/RoamPanel.jsx'
@@ -14,17 +14,12 @@ import { TrackSection, TRow, trackStyles as t } from '../inspector/TrackSection.
 import CloneSection, { ClonesListSection } from '../inspector/CloneSection.jsx'
 import { cloneKindLabel, isClone, isTrailClone, sourceOf } from '../../clones/cloneModel.js'
 
-const snapZero = (v) => (Math.abs(v) < 0.025 ? 0 : v)
 // Corner radius is 0..0.5 of the cell, shown as 0..100 % (as the old widget did).
 const CORNER_FMT = {
   format: (v) => formatValue(v * 200, '%'),
   parse: (t) => { const n = parseValue(t, '%'); return n === null ? null : n / 200 },
 }
 // Gap scale is 0..0.5, shown as 0..50 %.
-const GAP_FMT = {
-  format: (v) => formatValue(v * 100, '%'),
-  parse: (t) => { const n = parseValue(t, '%'); return n === null ? null : n / 100 },
-}
 
 // Which gaps the hold fills. Smart and All/Timed are separate engine fields
 // (videoHoldSmart, videoHoldLastFrameThresholdBeats); this is one choice.
@@ -39,7 +34,6 @@ const FILL_OPTIONS = [
 ]
 
 const notify     = () => timelineEvents.dispatchEvent(new Event('timeline-tracks-changed'))
-const notifyGrid = () => timelineEvents.dispatchEvent(new Event('timeline-grid-changed'))
 
 const parseNum = (text) => {
   const n = Number(String(text).replace(/[^\d.]/g, ''))
@@ -50,8 +44,7 @@ const parseNum = (text) => {
  * A track in the Inspector. The header is identity (colour edge, name, type,
  * where it is placed) plus "Video effects (N)", which opens the Devices tab on
  * the track's picture. Then foldable sections in the order the picture is built:
- * Cell (fullscreen hold and opacity when fullscreen, corners, gap), Roam and
- * Roam keys, Hold last frame and Video flip (each switched on from its header;
+ * Layer (hold between notes, corners), Track Motion and its keys, Hold last frame and Video flip (each switched on from its header;
  * the body only exists while on). Same IPC calls as the old Video-tab detail
  * view; UI only.
  *
@@ -60,7 +53,6 @@ const parseNum = (text) => {
  */
 export default function TrackVideoProperties({ trackId }) {
   const [tracks, setTracks]   = useState([])
-  const [gapScale, setGapScale] = useState(0)
   const [layout, setLayout]   = useState(null)
   const [loaded, setLoaded]   = useState(false)
 
@@ -69,7 +61,7 @@ export default function TrackVideoProperties({ trackId }) {
       const all = await window.xleth?.timeline?.getTracks()
       if (Array.isArray(all)) setTracks(all)
       const gl = await window.xleth?.timeline?.getGridLayout()
-      if (gl) { setGapScale(gl.gapScale ?? 0); setLayout(gl) }
+      if (gl) setLayout(gl)
     } catch (e) {
       console.error('[Arrange] inspector track refresh failed:', e)
     } finally {
@@ -95,10 +87,9 @@ export default function TrackVideoProperties({ trackId }) {
   // re-fetch and broadcast so the arrangement (which mirrors these flags) follows.
   const fetchTracks = useCallback(() => { refresh(); notify() }, [refresh])
 
-  // Cell shape: one write per gesture (the old corner widget wrote on every
+  // Layer shape: one write per gesture (the old corner widget wrote on every
   // pointer move). Same setters as before.
   const [cornerDraft, setCornerDraft] = useState(null)
-  const [gapDraft, setGapDraft] = useState(null)
   const commitCorner = useCallback(async (v) => {
     try {
       await window.xleth?.timeline?.setTrackCornerRadius(trackId, v)
@@ -107,16 +98,6 @@ export default function TrackVideoProperties({ trackId }) {
       console.error('[Arrange] setTrackCornerRadius failed:', err)
     } finally {
       setCornerDraft(null)
-    }
-  }, [trackId, fetchTracks])
-  const commitGap = useCallback(async (v) => {
-    try {
-      await window.xleth?.timeline?.setTrackGapScaleOverride(trackId, v)
-      fetchTracks()
-    } catch (err) {
-      console.error('[Arrange] setTrackGapScaleOverride failed:', err)
-    } finally {
-      setGapDraft(null)
     }
   }, [trackId, fetchTracks])
 
@@ -171,37 +152,11 @@ export default function TrackVideoProperties({ trackId }) {
     else if (mode === 'timed' && thresholdIsUnlimited) await commitThreshold(4)
   }, [holdSmart, thresholdIsUnlimited, setHoldBehavior, commitThreshold])
 
-  // Fullscreen opacity — only while the track is placed fullscreen. Grid slots
-  // carry their own opacity in the grid editor.
   const placement = useMemo(
     () => (layout ? getTrackPlacement(trackId, layout) : { kind: 'unplaced' }),
     [layout, trackId]
   )
-  const isFullscreen = placement.kind === 'behind' || placement.kind === 'front'
-  const fsLayerOpacity = useMemo(() => {
-    const fl = (layout?.fullscreenLayers ?? []).find((l) => l.trackId === trackId)
-    return fl ? (fl.opacity ?? 1) : 1
-  }, [layout, trackId])
-
-  // 'behind' = hold this layer's last frame across gaps, 'front' = don't. Edits
-  // only the placement field, never zOrder (see setFullscreenPlacementMode).
-  const handleSetPlacementMode = useCallback(async (mode) => {
-    if (!track || !layout) return
-    await setFullscreenPlacementMode(track, layout, mode)
-  }, [track, layout, trackId])
-
-  const commitFsOpacity = useCallback(async (value) => {
-    if (!layout) return
-    const next = (layout.fullscreenLayers ?? []).map((l) =>
-      l.trackId === trackId ? { ...l, opacity: value } : l)
-    try {
-      await window.xleth?.timeline?.setFullscreenLayers(next)
-      notifyGrid()
-      refresh()
-    } catch (err) {
-      console.error('[Arrange] setFullscreenLayers (opacity) failed:', err)
-    }
-  }, [layout, trackId, refresh])
+  const isLayer = placement.kind === 'layer'
 
   const applyCornerRadiusToAll = useCallback(async (value) => {
     try {
@@ -236,11 +191,7 @@ export default function TrackVideoProperties({ trackId }) {
   const kindText = clone ? `${cloneKindLabel(track)} of ${sourceName}` : (isPattern ? 'Pattern track' : 'Clip track')
   const swatch = trail ? (track.clone?.tint ?? colors[track.id]) : colors[track.id]
 
-  const hasGapOverride = (track.gapScaleOverride ?? -1) >= 0
   const cornerRadius = track.cornerRadius ?? 0
-  const gapText = hasGapOverride
-    ? `Own gap ${formatValue((track.gapScaleOverride ?? 0) * 100, '%')}`
-    : `Grid gap ${formatValue((gapScale ?? 0) * 100, '%')}`
   const holdSummary = [
     GAP_OPTIONS.find((o) => o.value === gapMode)?.label,
     gapMode === 'timed' ? `${Number(thresholdBeats.toFixed(2))}${THIN_SPACE}beats` : null,
@@ -254,7 +205,7 @@ export default function TrackVideoProperties({ trackId }) {
           <span className={t.swatch} style={{ background: swatch }} aria-hidden="true" />
           <div className={t.headText}>
             <h2 className={t.title} title={track.name}>{track.name}</h2>
-            <span className={t.meta}>{`${kindText} · no cell of its own`}</span>
+            <span className={t.meta}>{`${kindText} · no layer of its own`}</span>
           </div>
         </header>
         <div className={t.body}>
@@ -291,28 +242,19 @@ export default function TrackVideoProperties({ trackId }) {
       <div className={t.body}>
         {clone ? <CloneSection track={track} tracks={tracks} /> : <ClonesListSection track={track} tracks={tracks} />}
         <TrackSection
-          id="cell" title="Cell"
-          summary={`Corners ${CORNER_FMT.format(cornerRadius)} · ${gapText}`}
-          hint="This track's cell on the picture: its corners and the gap around it"
+          id="cell" title="Layer"
+          summary={`Corners ${CORNER_FMT.format(cornerRadius)}`}
+          hint="This track's layer on the picture: its corners, and whether it stays up between notes"
         >
-          {isFullscreen && (
-            <>
-              <TRow label="Hold gaps">
-                <RowToggle
-                  label="Hold last frame between notes"
-                  on={placement.kind === 'behind'}
-                  onChange={(next) => handleSetPlacementMode(next ? 'behind' : 'front')}
-                  hint="Freeze this layer's last decoded frame across gaps instead of blinking out"
-                />
-              </TRow>
-              <TRow label="Opacity">
-                <NumberBox
-                  label="Fullscreen opacity" hideLabel width={72}
-                  value={Math.round(fsLayerOpacity * 100)} min={0} max={100} step={1} defaultValue={100} unit="%"
-                  onCommit={(x) => commitFsOpacity(Math.round(x) / 100)}
-                />
-              </TRow>
-            </>
+          {isLayer && (
+            <TRow label="Hold gaps">
+              <RowToggle
+                label="Hold last frame between notes"
+                on={placement.hold}
+                onChange={(next) => setLayerHold(track, layout, next)}
+                hint="Freeze this layer's last decoded frame across gaps instead of blinking out (with Hold last frame on)"
+              />
+            </TRow>
           )}
           <TRow label="Corners">
             <NumberBox
@@ -323,40 +265,19 @@ export default function TrackVideoProperties({ trackId }) {
               onChange={setCornerDraft}
               onCancel={() => setCornerDraft(null)}
               onCommit={commitCorner}
-              hint="Rounding of this track's cells: 100 % is a full circle on a square cell"
+              hint="Rounding of this layer's corners: 100 % is a full circle on a square layer"
             />
             <Button size="sm" onClick={() => applyCornerRadiusToAll(cornerRadius)} hint="Copy this corner radius to every track">
               Apply to all
             </Button>
           </TRow>
-          <TRow label="Own gap">
-            <RowToggle
-              label="Use this track's own gap"
-              on={hasGapOverride}
-              onChange={(next) => commitGap(next ? (gapScale ?? 0) : -1)}
-              hint="Give this track its own gap between cells instead of the grid's"
-            />
-            {hasGapOverride ? (
-              <NumberBox
-                label="Track gap" hideLabel width={72}
-                value={gapDraft ?? (track.gapScaleOverride ?? 0)} min={0} max={0.5} step={0.01} defaultValue={0}
-                quantize={(v) => Math.round(v * 100) / 100}
-                format={GAP_FMT.format} parse={GAP_FMT.parse}
-                onChange={setGapDraft}
-                onCancel={() => setGapDraft(null)}
-                onCommit={(v) => commitGap(snapZero(v))}
-              />
-            ) : (
-              <span className={t.value}>{gapText}</span>
-            )}
-          </TRow>
         </TrackSection>
 
-        <RoamPanel trackId={track.id} context={`${track.name} · moves this cell on the picture`} />
+        <RoamPanel trackId={track.id} context={`${track.name} · places this layer on the picture`} />
 
         <TrackSection
           id="color" title="Color"
-          hint="The color grade of this track's cell, and the Master grade over the whole picture"
+          hint="The color grade of this track's layer, and the Master grade over the whole picture"
           testId="xleth-inspector-track-color"
         >
           <GradeStack stack={{ layer: { id: track.id, name: track.name } }} openLabel="Open" />

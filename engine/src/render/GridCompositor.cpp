@@ -143,6 +143,7 @@ namespace {
 // Bounce is NOT part of it (grid-only, applied by the caller; a parent's pivot
 // is its home without bounce, R7).
 inline void placementHome(bool hasCanvasRect, const float* canvasRect, const float* canvasRoamUnit,
+                          bool hasBox, const float* box,
                           bool isGrid, int cellCol, int cellRow, int spanX, int spanY,
                           int gridCols, int gridRows, float gapScale, float gapScaleOverride,
                           float& rx, float& ry, float& rw, float& rh,
@@ -170,6 +171,11 @@ inline void placementHome(bool hasCanvasRect, const float* canvasRect, const flo
                               gridCols, gridRows,
                               xleth::effectiveSlotGap(gapScale, gapScaleOverride),
                               rx, ry, rw, rh);
+    } else if (hasBox) {
+        // A free layer: its box is the home; offsets stay canvas fractions.
+        rx = box[0]; ry = box[1]; rw = box[2]; rh = box[3];
+        roamUnitW = 1.0f;
+        roamUnitH = 1.0f;
     } else {
         rx = 0.0f; ry = 0.0f; rw = 1.0f; rh = 1.0f;
         roamUnitW = rw;
@@ -198,7 +204,7 @@ inline void parentHomes(const ParentChain& pc, const OutputMap& m,
         homes[k] = parentmath::Home{};
         if (!a.placed) continue;
         float hx, hy, hw, hh, uw, uh;
-        placementHome(false, nullptr, nullptr, !a.fullscreen,
+        placementHome(false, nullptr, nullptr, a.hasBox, a.box, !a.fullscreen,
                       a.cellCol, a.cellRow, a.spanX, a.spanY,
                       pc.gridCols, pc.gridRows, pc.gapScale, a.gapScaleOverride,
                       hx, hy, hw, hh, uw, uh);
@@ -1055,7 +1061,8 @@ void GridCompositor::compositeRequests(const std::vector<CellFrameRequest>& requ
         // included), or the canvas for a fullscreen layer. The same helper
         // gives every Parent ancestor its home (Motion view, design 3.4).
         float roamUnitW, roamUnitH;
-        placementHome(req.hasCanvasRect, req.canvasRect, req.canvasRoamUnit, isGrid,
+        placementHome(req.hasCanvasRect, req.canvasRect, req.canvasRoamUnit,
+                      req.hasBox, req.box, isGrid,
                       req.cellCol, req.cellRow, req.spanX, req.spanY,
                       gridCols, gridRows, gapScale, req.gapScaleOverride,
                       rx, ry, rw, rh, roamUnitW, roamUnitH);
@@ -1064,8 +1071,12 @@ void GridCompositor::compositeRequests(const std::vector<CellFrameRequest>& requ
         // before the per-note bounce squashes it; a squash then squashes the
         // framed picture, as it squashes the stretched one today). Output
         // pixels, canvas fit included, so Cover/Contain see the true shape.
-        const float lensFrameW = rw * canvasFitW_ * static_cast<float>(width_);
-        const float lensFrameH = rh * canvasFitH_ * static_cast<float>(height_);
+        // Free layers: the box AS SCALED by Track Motion (Roam scale X / Y), so
+        // a non-uniform Width / Height re-crops the picture instead of
+        // squashing it; fit Stretch still stretches. A linked scale leaves the
+        // aspect, and so the framing, exactly as it was.
+        const float lensFrameW = rw * req.roam.scaleXEff() * canvasFitW_ * static_cast<float>(width_);
+        const float lensFrameH = rh * req.roam.scaleYEff() * canvasFitH_ * static_cast<float>(height_);
 
         // Apply bounce: offset (fraction of post-gap cell size) then scale-from-center.
         // GRID-ONLY, deliberately: bounce displacement is authored as a fraction
@@ -1074,9 +1085,14 @@ void GridCompositor::compositeRequests(const std::vector<CellFrameRequest>& requ
         // which is normalized to its own rect. (A fullscreen request may still
         // CARRY bounce fields — the collector takes one animation snapshot per
         // track — they are simply not consumed here.)
-        if (isGrid) {
-            rx += req.bounceOffsetX * rw;
-            ry += req.bounceOffsetY * rh;
+        // A free layer's box is a cell-sized rect too, so it bounces the same.
+        if (isGrid || (req.hasBox && !req.hasCanvasRect)) {
+            // A free layer's throw follows the size Track Motion gives it, so
+            // a layer scaled down from a canvas-sized box does not fly off.
+            const float throwX = isGrid ? 1.0f : req.roam.scaleXEff();
+            const float throwY = isGrid ? 1.0f : req.roam.scaleYEff();
+            rx += req.bounceOffsetX * rw * throwX;
+            ry += req.bounceOffsetY * rh * throwY;
             if (req.bounceScaleX != 1.0f || req.bounceScaleY != 1.0f) {
                 float cx = rx + rw * 0.5f;
                 float cy = ry + rh * 0.5f;
@@ -1811,7 +1827,8 @@ void GridCompositor::transitionPass(ID3D11ShaderResourceView* srvA,
                                     float glitchIntensity, int glitchBlockPx,
                                     float blurRadiusPx,
                                     float displacementAmount, float displacementScale,
-                                    int effectSeed)
+                                    int effectSeed,
+                                    ID3D11RenderTargetView* targetRTV)
 {
     if (!initialized_ || !srvA || !srvB ||
         !effectShaders_.transitionPS || !effectShaders_.transitionCB) {
@@ -1820,7 +1837,7 @@ void GridCompositor::transitionPass(ID3D11ShaderResourceView* srvA,
 
     // [Safety audit: Read/write hazard] Binding the final target first releases
     // RT_A/RT_B from OM before those same textures are bound as transition SRVs.
-    ID3D11RenderTargetView* outputRTV = renderTargetRTV_.Get();
+    ID3D11RenderTargetView* outputRTV = targetRTV ? targetRTV : renderTargetRTV_.Get();
     deviceCtx_->OMSetRenderTargets(1, &outputRTV, nullptr);
 
     D3D11_VIEWPORT viewport{};

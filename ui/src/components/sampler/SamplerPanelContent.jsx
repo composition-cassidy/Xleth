@@ -6,8 +6,7 @@ import SlotTabs, { MAX_SLOTS } from './SlotTabs.jsx'
 import AuditionBar from './AuditionBar.jsx'
 import PatchBar from './PatchBar.jsx'
 import SlotBar from './SlotBar.jsx'
-import SamplerMainView from './SamplerMainView.jsx'
-import SamplerEnvelopeView from './SamplerEnvelopeView.jsx'
+import SamplerMainView, { noteBehaviour } from './SamplerMainView.jsx'
 import SamplerPlaybackView from './SamplerPlaybackView.jsx'
 import SamplerModulationView from './SamplerModulationView.jsx'
 import { ModDragGhost } from './modulation/ModDragLayer.jsx'
@@ -20,6 +19,8 @@ import {
 } from './samplerPatch.js'
 import { MANGLE_OFF, MANGLE_MAX } from './mangleModes.js'
 import useSamplerModulationStore from '../../stores/samplerModulationStore.js'
+import usePianoRollStore from '../../stores/usePianoRollStore.js'
+import { PPQ } from '../../constants/timeline.js'
 import { nudgeEventFor, applyRecordFor, autoLoopSummary } from './autoLoopTelemetry.js'
 import styles from './Sampler.module.css'
 
@@ -36,8 +37,7 @@ import styles from './Sampler.module.css'
 // (one SetSamplerSettingsCommand, one Ctrl+Z).
 
 const VIEW_TABS = [
-  { id: 'main', label: 'Sample', hint: 'The waveform, trim, loop, note mode, time stretch and process for the selected slot' },
-  { id: 'envelope', label: 'Envelope', hint: 'The amp envelope: how the level of every note rises, holds and fades' },
+  { id: 'main', label: 'Sample', hint: 'The waveform with the amp envelope drawn on it, trim, loop, notes, time stretch and process for the selected slot' },
   { id: 'playback', label: 'Playback', hint: 'Voicing, glide, arpeggiator and per-note effects' },
   { id: 'modulation', label: 'Modulation', hint: 'Envelopes, LFOs, velocity and note response, and the routes they drive' },
 ]
@@ -148,6 +148,12 @@ export default function SamplerPanelContent({ regionId, onClose }) {
   octaveShiftRef.current = octaveShift
   const velocityRef = useRef(velocity)
   velocityRef.current = velocity
+  // A key here has no drawn length, so a Stretch slot would never stretch. It
+  // plays as a note of the Piano Roll's current length (the one a new note gets),
+  // which is what the same note sounds like drawn. Engine-rate conversion is the
+  // engine's; this is seconds at the project tempo.
+  const auditionTicks = usePianoRollStore((s) => s.noteTicks)
+  const auditionSecRef = useRef(0)
 
   // Zero-crossing snap for waveform handle drags, and the waveform's current
   // zoom window — the Loop/Trim knobs scope their range to it, which is what
@@ -320,7 +326,7 @@ export default function SamplerPanelContent({ regionId, onClose }) {
       held.set(e.code, note)
       setHeldCount(held.size)
       e.preventDefault()
-      window.xleth?.timeline?.previewNote?.(regionId, note, velocityRef.current)
+      window.xleth?.timeline?.previewNote?.(regionId, note, velocityRef.current, auditionSecRef.current)
     }
     const onUp = (e) => {
       const note = held.get(e.code)
@@ -425,15 +431,18 @@ export default function SamplerPanelContent({ regionId, onClose }) {
 
   // ── Slot handlers ─────────────────────────────────────────────────────────
   // Mini-drag preview: LOCAL state only. No IPC while the pointer is down.
+  // `field` may be a patch object: the Tune box writes four fields at once.
   const previewSlotField = useCallback((slotIdx, field, value) => {
-    setSlots((prev) => prev.map((sl, i) => (i === slotIdx ? { ...sl, [field]: value } : sl)))
+    const patch = typeof field === 'object' ? field : { [field]: value }
+    setSlots((prev) => prev.map((sl, i) => (i === slotIdx ? { ...sl, ...patch } : sl)))
   }, [])
 
   // Single commit on mouseup. Sends the whole slot list so the engine's
   // undo command captures one coherent before/after pair.
   const commitSlotField = useCallback(async (slotIdx, field, value) => {
     if (regionId == null) return
-    const next = slotsRef.current.map((sl, i) => (i === slotIdx ? { ...sl, [field]: value } : sl))
+    const patch = typeof field === 'object' ? field : { [field]: value }
+    const next = slotsRef.current.map((sl, i) => (i === slotIdx ? { ...sl, ...patch } : sl))
     setSlots(next)
     try {
       await window.xleth?.timeline?.updateSamplerSettings(regionId, { slots: next })
@@ -571,7 +580,7 @@ export default function SamplerPanelContent({ regionId, onClose }) {
     if (regionId == null) return
     const note = settingsRef.current.rootNote ?? 60
     clearTimeout(previewRootNoteTimer.current)
-    window.xleth?.timeline?.previewNote?.(regionId, note, velocityRef.current)
+    window.xleth?.timeline?.previewNote?.(regionId, note, velocityRef.current, auditionSecRef.current)
     previewRootNoteTimer.current = setTimeout(() => {
       window.xleth?.timeline?.previewNoteOff?.(regionId, note)
     }, 1200)
@@ -671,6 +680,10 @@ export default function SamplerPanelContent({ regionId, onClose }) {
   const commitField = useCallback((field, val) => {
     setSettings((s) => ({ ...s, [field]: val }))
     commit({ [field]: val })
+  }, [commit])
+  const commitFields = useCallback((partial) => {
+    setSettings((s) => ({ ...s, ...partial }))
+    commit(partial)
   }, [commit])
 
   // ── MANGLE chain editing ──────────────────────────────────────────────────
@@ -789,6 +802,38 @@ export default function SamplerPanelContent({ regionId, onClose }) {
     setPrepWatch((n) => n + 1)
   }, [commit, setFields])
 
+  // ── Voice-analysis watch ──────────────────────────────────────────────────
+  // An XLETH engine analyses the slot's sample once, in the background; until it
+  // lands the slot plays as Resample and Stretch does not apply (export waits for
+  // it). Same status call as the bake watch, polled only while the selected slot
+  // has an engine and the analysis has not yet been seen to land.
+  const [analysing, setAnalysing] = useState(false)
+  const watchEngine = settings.pitchEngine ?? 0
+  const watchAudio = audioInfo?.audioFilePath ?? ''
+  useEffect(() => {
+    setAnalysing(false)
+    if (regionId == null || !watchEngine) return undefined
+    let cancelled = false
+    let idleRounds = 0
+    const timer = setInterval(async () => {
+      if (cancelled) return
+      try {
+        const st = await window.xleth?.timeline?.getSlotBakeStatus?.(regionId)
+        if (cancelled) return
+        if (st?.changed) fetchAll()
+        const busy = Array.isArray(st?.analysing) && st.analysing.includes(selectedSlot)
+        setAnalysing(busy)
+        idleRounds = busy ? 0 : idleRounds + 1
+        if (idleRounds >= 2) { cancelled = true; clearInterval(timer) }
+      } catch {
+        cancelled = true
+        clearInterval(timer)
+        setAnalysing(false)
+      }
+    }, 250)
+    return () => { cancelled = true; clearInterval(timer) }
+  }, [regionId, selectedSlot, watchEngine, watchAudio, fetchAll])
+
   const [autoBusy, setAutoBusy] = useState(false)
   const [autoResult, setAutoResult] = useState(null)
 
@@ -821,6 +866,8 @@ export default function SamplerPanelContent({ regionId, onClose }) {
         loopEnabled: true, crossfadeEnabled: true,
         loopStart: res.loopStart, loopEnd: res.loopEnd, crossfadeSamples: res.crossfadeSamples,
       })
+      // Auto plays its loop, so a slot set to Stretch (which skips the loop) goes to Loop.
+      if (s.longNoteMode === 1) commitFields({ longNoteMode: 0 })
       timelineEvents.dispatchEvent(new CustomEvent('timeline-sampler-changed', { detail: { regionId } }))
       timelineEvents.dispatchEvent(new CustomEvent('timeline-pattern-changed', { detail: {} }))
 
@@ -846,14 +893,22 @@ export default function SamplerPanelContent({ regionId, onClose }) {
     } finally {
       setAutoBusy(false)
     }
-  }, [regionId, autoBusy, audioInfo, setFields])
+  }, [regionId, autoBusy, audioInfo, setFields, commitFields])
 
   const numSamples = audioInfo?.numSamples || 0
   const sampleRate = audioInfo?.originalSampleRate || 48000
   const sourcePath = audioInfo?.audioFilePath || ''
   const sourceName = sourcePath.split(/[\\/]/).pop() || ''
-  const sourceDuration = audioInfo?.duration ?? (sampleRate > 0 ? numSamples / sampleRate : 0)
+  const bakedDuration = audioInfo?.duration ?? (sampleRate > 0 ? numSamples / sampleRate : 0)
+  // A baked slot reports the bake's length; the file row and the stretch line
+  // want the file's (rawNumSamples, same rate), or the stretch is counted twice.
+  const sourceDuration = numSamples > 0 && audioInfo?.rawNumSamples > 0
+    ? bakedDuration * audioInfo.rawNumSamples / numSamples : bakedDuration
   const prepBypassed = prepIsBypassed(settings)
+  auditionSecRef.current = bpm > 0 ? (auditionTicks / PPQ) * 60 / bpm : 0
+  const stretchKeys = slots.some((sl) => noteBehaviour(sl) === 'stretch')
+    ? { ticks: auditionTicks, sec: auditionSecRef.current }
+    : null
   // `clipboardTick` is not read: it is the dependency that re-evaluates this
   // after a copy, because the clipboard itself is module state.
   const canPaste = hasSlotClipboard() || clipboardTick < 0
@@ -875,7 +930,7 @@ export default function SamplerPanelContent({ regionId, onClose }) {
     remove: () => removeSlot(selectedSlot),
   }
   const mainActions = {
-    setField, setFields, commit, commitField, commitPrep, commitLoopPoints, commitSmpPoints,
+    setField, setFields, commit, commitField, commitFields, commitPrep, commitLoopPoints, commitSmpPoints,
     runAutoLoop,
     slot: slotActions,
   }
@@ -904,6 +959,8 @@ export default function SamplerPanelContent({ regionId, onClose }) {
           slotIndex={selectedSlot}
           maxSlots={MAX_SLOTS}
           rootNote={settings.rootNote}
+          pitchEngine={settings.pitchEngine ?? 0}
+          analysing={analysing}
           busy={slotBusy}
           canPaste={canPaste}
           actions={{
@@ -943,10 +1000,10 @@ export default function SamplerPanelContent({ regionId, onClose }) {
               waveView={waveView}
               onWaveViewChange={onWaveViewChange}
               sampleDragRange={sampleDragRange}
+              bpm={bpm}
               actions={mainActions}
             />
           )}
-          {tab === 'envelope' && <SamplerEnvelopeView bpm={bpm} />}
           {tab === 'playback' && (
             <SamplerPlaybackView
               regionId={regionId}
@@ -978,6 +1035,7 @@ export default function SamplerPanelContent({ regionId, onClose }) {
           velocity={velocity}
           onVelocity={setVelocity}
           heldCount={heldCount}
+          stretchKeys={stretchKeys}
           rootNote={settings.rootNote ?? 60}
           onPreviewRoot={previewRootNote}
           disabled={regionId == null}

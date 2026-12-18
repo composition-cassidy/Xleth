@@ -2,17 +2,13 @@ import { memo, useCallback, useEffect, useRef } from 'react'
 import { Fader, Icon, Knob, Meter, NumberBox, Pearl, Slider, hintAttrs, isHeard, dbTaperScale, motionScrollBehavior, useMotionEnter } from '../../ui-kit'
 import useMixerStore, { MASTER_OUTPUT_TARGET_ID, normalizeOutputTargetId } from '../../stores/mixerStore.js'
 import useTimelineFocusStore from '../../stores/timelineFocusStore.js'
-import useEffectChainStore, { resolveFxMode } from '../../stores/effectChainStore.js'
+import useEffectChainStore from '../../stores/effectChainStore.js'
 import useFxChainDragStore from '../../stores/fxChainDragStore.js'
-import { usePanelRegistry } from '../../windowing/registry/PanelRegistry'
-import { requestDeviceReveal } from '../devices/deviceRevealStore.js'
-import InsertList from './InsertList.jsx'
 import RouteArrow from './RouteArrow.jsx'
 import { subscribeMeter } from './mixerMeterBus.js'
 import { GAIN_FORMAT, dbToGain, formatPan, formatWidth, gainToDb, parsePan, parseWidth } from './mixerMath.js'
 import styles from './MixerStrip.module.css'
 
-const EMPTY_CHAIN = []
 /** The pan slider's drag weight: the pointer covers this many rails to sweep hard left to hard right. */
 const PAN_DRAG_WEIGHT = 1.5
 
@@ -34,31 +30,14 @@ export function useFxDropState(fxKey) {
 }
 
 /**
- * Select this strip's chain and open the Devices tab on it. With `deviceIndex`
- * (an insert row), the Devices tab also brings that device into view.
+ * The strip's name, one line under the number (an ellipsis takes the end of a long one). It is
+ * for the eye: the strip's group label already names the track, so it is hidden from assistive tech.
  */
-export function openDevicesFor(chainKey, trackId, deviceIndex = null) {
-  if (trackId != null) useTimelineFocusStore.getState().setFocusedTrackId(trackId)
-  useMixerStore.getState().setSelectedChainKey(chainKey)
-  usePanelRegistry.getState().openPanel('devices')
-  if (deviceIndex != null) requestDeviceReveal(chainKey, deviceIndex)
+export function StripName({ name }) {
+  return <div className={styles.nameCell} title={name} aria-hidden="true" data-testid="strip-name">{name}</div>
 }
 
-/**
- * The strip's name, written down the side of the meter (reads top to bottom, starts at the
- * top, an ellipsis takes the bottom of a long one). It is decoration for the eye: the strip's
- * group label already names the track, so it is hidden from assistive tech. The text sits in an
- * absolutely placed child, so a long name never lends the fader row any height.
- */
-export function VerticalName({ name }) {
-  return (
-    <span className={styles.vname} title={name} aria-hidden="true" data-testid="strip-name">
-      <span className={styles.vtext}>{name}</span>
-    </span>
-  )
-}
-
-function MixerStrip({ trackId, index, color, stripW = 72, insertRowCount = 5, insertsOpen = false, enter = false }) {
+function MixerStrip({ trackId, index, color, stripW = 72, enter = false }) {
   // Decided once, when the strip mounts: true only for a track added to a mixer already on screen.
   const enterAttrs = useMotionEnter('insert', enter)
   const fxKey = String(trackId)
@@ -74,8 +53,6 @@ function MixerStrip({ trackId, index, color, stripW = 72, insertRowCount = 5, in
   const selected = useMixerStore(s => s.selectedChainKey === fxKey)
   const setSelectedChainKey = useMixerStore(s => s.setSelectedChainKey)
   const setFocusedTrackId = useTimelineFocusStore(s => s.setFocusedTrackId)
-  const chain = useEffectChainStore(s => s.chains[fxKey] ?? EMPTY_CHAIN)
-  const fxMode = useEffectChainStore(s => resolveFxMode(s.fxModes, fxKey))
   const fetchChain = useEffectChainStore(s => s.fetchChain)
   const openFxChainMenu = useFxChainDragStore(s => s.openMenu)
   const fxDrop = useFxDropState(fxKey)
@@ -89,10 +66,8 @@ function MixerStrip({ trackId, index, color, stripW = 72, insertRowCount = 5, in
     if (selected) stripRef.current?.scrollIntoView({ behavior: motionScrollBehavior(), inline: 'nearest', block: 'nearest' })
   }, [selected])
 
-  // The insert list reads the chain cache, which only the Devices and FX Graph
-  // panels used to fill (for the selected track). Each strip fills its own entry
-  // when it mounts; edits made through the store keep it current after that, and
-  // MixerPanel refetches every strip's chain when a project loads.
+  // Each strip fills its chain-cache entry when it mounts (the FX-chain menu and drag read it);
+  // edits made through the store keep it current, and MixerPanel refetches on project load.
   useEffect(() => {
     fetchChain(fxKey)
   }, [fxKey, fetchChain])
@@ -117,7 +92,6 @@ function MixerStrip({ trackId, index, color, stripW = 72, insertRowCount = 5, in
   const handleVolume = useCallback((db) => setVolume(trackId, dbToGain(db)), [trackId, setVolume])
   const handlePan = useCallback((v) => setPan(trackId, v), [trackId, setPan])
   const handleSpread = useCallback((v) => setSpread(trackId, v), [trackId, setSpread])
-  const handleOpenInsert = useCallback((deviceIndex) => openDevicesFor(fxKey, trackId, deviceIndex), [fxKey, trackId])
 
   if (!track) return null
 
@@ -143,7 +117,6 @@ function MixerStrip({ trackId, index, color, stripW = 72, insertRowCount = 5, in
       onClick={handleSelect}
       onContextMenu={handleContextMenu}
     >
-      {/* The number alone: the name is written up the side of the meter (below), as on a hardware strip. */}
       <div className={styles.head} title={name}>
         <span className={styles.numRow}>
           <span className={styles.num}>{index}</span>
@@ -151,7 +124,7 @@ function MixerStrip({ trackId, index, color, stripW = 72, insertRowCount = 5, in
         </span>
       </div>
 
-      <InsertList name={name} chain={chain} fxMode={fxMode} rows={insertRowCount} expanded={insertsOpen} onOpen={handleOpenInsert} />
+      <StripName name={name} />
 
       <div className={styles.toggles}>
         <Pearl
@@ -210,7 +183,6 @@ function MixerStrip({ trackId, index, color, stripW = 72, insertRowCount = 5, in
           label={name} channels={2} well="panel" tone="audio" scale="ticks" clipLatch="latched"
           subscribe={subscribe} hint={`Level of ${name}, in dB. The scale is printed once, at the left of the mixer.`}
         />
-        <VerticalName name={name} />
       </div>
 
       <div className={styles.cableSpace} aria-hidden="true" />

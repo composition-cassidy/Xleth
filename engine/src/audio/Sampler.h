@@ -140,6 +140,9 @@ public:
     void setSlotVoiceEngine(int slotIndex, int method, int longNoteMode);
     // Test-only: block until the slot's analysis has landed. False on timeout.
     bool debugWaitVoiceAnalysis(int slotIndex, int timeoutMs) const;
+    // True while the slot runs an XLETH engine whose analysis has not landed
+    // (it plays classic meanwhile). Any thread.
+    bool voiceAnalysisPending(int slotIndex) const;
 
     bool slotHasAudio(int slotIndex) const;
     // True when this slot would sound on a new note (has audio, and passes the

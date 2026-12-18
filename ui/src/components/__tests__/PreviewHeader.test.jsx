@@ -13,8 +13,8 @@ const base = {
   onEffectsToggle: () => {},
   posterMode: false,
   onPosterToggle: () => {},
-  gridEditMode: false,
-  onGridEditChange: () => {},
+  railsOpen: false,
+  onRailsChange: () => {},
   importing: false,
   onImport: () => {},
 }
@@ -22,24 +22,25 @@ const base = {
 const render = (props = {}) => renderToStaticMarkup(<PreviewHeader {...base} {...props} />)
 
 describe('Preview header', () => {
-  it('at rest shows View, FX, Edit grid and Import, and no timecode or state chips', () => {
+  it('at rest shows View, FX, the layer tools and Import, and no timecode or state chips', () => {
     const html = render()
     expect(html).not.toContain('data-testid="preview-timecode"')
     expect(html).toContain('>View<')
     expect(html).toContain('>FX<')
-    expect(html).toContain('Edit grid')
+    expect(html).toContain('>Layers<')
+    expect(html).toContain('>PanCrop<')
+    expect(html).toContain('aria-label="Snapping"')
     expect(html).toContain('Import')
     expect(html).not.toContain('Poster')
     expect(html).not.toMatch(/FPS/)
   })
 
-  it('labels the grid toggle "Edit" with the grid glyph after it, so it reads "Edit grid"', () => {
+  it('PanCrop needs a selected layer; the magnet shows its state at rest', () => {
     const html = render()
-    const toggle = html.slice(html.indexOf('aria-label="Edit grid"'))
-    const label = toggle.indexOf('>Edit<')
-    const glyph = toggle.indexOf('<svg')
-    expect(label).toBeGreaterThan(-1)
-    expect(glyph).toBeGreaterThan(label)
+    const pancrop = html.slice(html.indexOf('aria-label="PanCrop"') - 200, html.indexOf('>PanCrop<'))
+    expect(pancrop).toContain('disabled')
+    const magnet = html.slice(html.lastIndexOf('<button', html.indexOf('aria-label="Snapping"')), html.indexOf('aria-label="Snapping"') + 200)
+    expect(magnet).toContain('aria-pressed="true"')
   })
 
   it('drops its own row chrome when it sits in a floating titlebar', () => {

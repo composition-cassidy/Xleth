@@ -163,11 +163,11 @@ const select = async (byPattern) => { await act(async () => { useNoteSelectionSt
 describe('Simple | Advanced', () => {
   it('Advanced only reveals more: every Simple control is still there, and the choice is remembered', async () => {
     await mountSource()
-    const simpleControls = ['Zoom', 'Center X', 'Center Y', 'Rotate', 'Lens fit', 'Lens flip', 'Hit curve preset', 'Hit curve strength', 'Short notes']
+    const simpleControls = ['Zoom', 'Center X', 'Center Y', 'Rotate', 'PanCrop fit', 'PanCrop flip', 'Hit curve preset', 'Hit curve strength', 'Short notes']
     for (const l of simpleControls) expect(container.querySelector(`[aria-label="${l}"]`), `${l} in Simple`).not.toBeNull()
     expect(container.querySelector('[data-testid="lens-advanced"]')).toBeNull()
 
-    await click(radio('Lens panel mode', 'Advanced'))
+    await click(radio('PanCrop panel mode', 'Advanced'))
     expect(container.querySelector('[data-testid="lens-advanced"]')).not.toBeNull()
     for (const l of simpleControls) expect(container.querySelector(`[aria-label="${l}"]`), `${l} in Advanced`).not.toBeNull()
     expect(window.localStorage.getItem(LENS_PANEL_MODE_KEY)).toBe('advanced')
@@ -177,13 +177,13 @@ describe('Simple | Advanced', () => {
     root = createRoot(container)
     useLensPanelMode.setState({ mode: window.localStorage.getItem(LENS_PANEL_MODE_KEY) })
     await mountSource()
-    expect(radio('Lens panel mode', 'Advanced').getAttribute('aria-checked')).toBe('true')
+    expect(radio('PanCrop panel mode', 'Advanced').getAttribute('aria-checked')).toBe('true')
   })
 
   it('works when storage is blocked: the choice still applies, it just is not remembered', async () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
     await mountSource()
-    await click(radio('Lens panel mode', 'Advanced'))
+    await click(radio('PanCrop panel mode', 'Advanced'))
     expect(container.querySelector('[data-testid="lens-advanced"]')).not.toBeNull()
     spy.mockRestore()
   })
@@ -291,7 +291,7 @@ describe('Advanced, notes selected', () => {
     const p = lastLanes()
     expect(p.inheritedKeys).toEqual(PUNCH)
     expect(p.ownKeys).toEqual([])
-    expect(radio('Note Lens state', 'Follow').getAttribute('aria-checked')).toBe('true')
+    expect(radio('Note PanCrop state', 'Follow').getAttribute('aria-checked')).toBe('true')
     const rows = [...container.querySelectorAll('[data-testid="lens-layer-stack"] [data-row]')].map((r) => r.getAttribute('data-row'))
     expect(rows).toEqual(['base', 'hit', 'note', 'sweep', 'resolved'])
     expect(container.querySelector('[data-testid="lens-layer-status-sweep"]').textContent).toBe('none')
@@ -329,12 +329,12 @@ describe('Advanced, notes selected', () => {
     expect(lastLanes().inheritedKeys).toEqual(PULSE)         // the new curve, hollow
     expect(lastLanes().ownKeys).toEqual(own)                 // the note's own keys untouched, filled
     // Nudge -> Own: the (new) hit curve stops being inherited; the keys carry over.
-    await click(radio('Note Lens state', 'Own'))
+    await click(radio('Note PanCrop state', 'Own'))
     expect(timeline.setNoteLensMode).toHaveBeenLastCalledWith(refsOf(2), 'Own')
     expect(lastLanes().inheritedKeys).toEqual([])
     expect(lastLanes().ownKeys).toEqual(own)
     // Own -> Follow: the note's keys are dropped; the hit curve is inherited again.
-    await click(radio('Note Lens state', 'Follow'))
+    await click(radio('Note PanCrop state', 'Follow'))
     expect(lastLanes().inheritedKeys).toEqual(PULSE)
     expect(lastLanes().ownKeys).toEqual([])
   })
@@ -342,10 +342,10 @@ describe('Advanced, notes selected', () => {
   it('the Follow / Nudge / Own switch is one setNoteLensMode over the selected notes', async () => {
     await mountSource()
     await select({ 1: new Set([1]) })
-    await click(radio('Note Lens state', 'Nudge'))
+    await click(radio('Note PanCrop state', 'Nudge'))
     expect(timeline.setNoteLensMode).toHaveBeenCalledTimes(1)
     expect(timeline.setNoteLensMode).toHaveBeenCalledWith(refsOf(1), 'Nudge')
-    expect(radio('Note Lens state', 'Nudge').getAttribute('aria-checked')).toBe('true')
+    expect(radio('Note PanCrop state', 'Nudge').getAttribute('aria-checked')).toBe('true')
   })
 
   it('adding a key to a Follow note is one setNotesLensKeys (the engine makes it Nudge)', async () => {
@@ -405,8 +405,8 @@ describe('Advanced, multi-select (piano roll or Reel lane)', () => {
     await mountSource()
     await select({ 1: new Set([1, 2, 3]) })
     expect(container.querySelector('[data-testid="lens-mode-mixed"]')).not.toBeNull()
-    expect([...container.querySelector('[aria-label="Note Lens state"]').querySelectorAll('[aria-checked="true"]')]).toHaveLength(0)
-    await click(radio('Note Lens state', 'Own'))
+    expect([...container.querySelector('[aria-label="Note PanCrop state"]').querySelectorAll('[aria-checked="true"]')]).toHaveLength(0)
+    await click(radio('Note PanCrop state', 'Own'))
     expect(timeline.setNoteLensMode).toHaveBeenCalledWith(refsOf(1, 2, 3), 'Own')
     await click([...container.querySelectorAll('button')].find((b) => b.textContent === 'Revert to Follow'))
     expect(timeline.revertNotesToFollow).toHaveBeenCalledWith(refsOf(1, 2, 3))

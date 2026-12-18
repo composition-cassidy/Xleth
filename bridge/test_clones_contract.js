@@ -18,7 +18,7 @@
 // plus: editPatternNotes keeps voicePin, getTracks / getLensRoam carry the clone
 // fields, setTrackParent refuses Trails, addPatternBlock / convertToClipTrack
 // refuse Clones, the track layout keeps Clones under their source, and the
-// project round-trips (schema_version 10, keys only on Clones / pinned notes).
+// project round-trips (schema_version 11, keys only on Clones / pinned notes).
 //
 // Run: cd bridge && node test_clones_contract.js
 //
@@ -89,7 +89,7 @@ async function main() {
   assert(v1.track.cloneOf === lead && v1.track.clone.kind === 'Voice' && v1.track.clone.lensMode === 'Linked'
     && v1.track.clone.voice === 1, 'getTracks clone fields');
   assert(v1.track.visualOnly === true && v1.track.type === 'Pattern', 'a Clone is a video-only Pattern track');
-  assert(addon.timeline_getGridLayout().slots.some((s) => s.trackId === c1 && s.gridX === 8), 'placed in the first free cell');
+  assert(addon.timeline_getGridLayout().fullscreenLayers.some((l) => l.trackId === c1 && l.zOrder >= 1), 'placed as a layer above everything');
   assert(throws(() => addon.timeline_addClone(c1, 'Voice')), 'no Clones of Clones');
   const c2 = addon.timeline_addClone(lead, 'Voice').trackId;
   const t1r = addon.timeline_addClone(lead, 'Trail');
@@ -225,7 +225,7 @@ async function main() {
   {
     assert(addon.project_save() === true, 'project_save()');
     const pj = JSON.parse(fs.readFileSync(path.join(PROJECT_DIR, 'project.json'), 'utf8'));
-    assert(pj.schema_version === 10, `schema_version 10 (got ${pj.schema_version})`);
+    assert(pj.schema_version === 11, `schema_version 11 (got ${pj.schema_version})`);
     const tj = (id) => pj.tracks.find((t) => t.id === id);
     assert(!('cloneOf' in tj(lead)) && !('cloneOf' in tj(other)), 'ordinary tracks write no clone keys');
     assert(tj(c1).cloneOf === lead && tj(c1).cloneKind === 'Voice' && tj(c1).lensMode === 'Own', 'Voice clone keys');

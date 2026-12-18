@@ -102,7 +102,7 @@ export function pasteKeysPlan(data, clip, { tick = 0, targetTrackId = null } = {
     switch (e.kind) {
       case 'roam': {
         if (isTrailClone(track) && e.channel !== 'offsetX' && e.channel !== 'offsetY') {
-          skipped.add("a Trail's added Roam is Offset X and Y only"); continue
+          skipped.add("a Trail's added Track Motion is Position X and Y only"); continue
         }
         const pos = Math.max(0, Math.round(e.tick - tFirst + at))
         adds.push({ ref: { kind: 'roam', trackId }, add: makeKey({ ...e.key, pos }) })
@@ -141,7 +141,7 @@ export function pasteKeysPlan(data, clip, { tick = 0, targetTrackId = null } = {
         break
       }
       case 'clipLens': {
-        if (track.type === 'Pattern') { skipped.add('clip Lens keys go on Clip tracks'); continue }
+        if (track.type === 'Pattern') { skipped.add('clip PanCrop keys go on Clip tracks'); continue }
         const clipAt = data.clipUnder(trackId, at)
         if (!clipAt) { skipped.add('no clip under the playhead'); continue }
         const pos = Math.max(0, Math.round(e.tick - cFirst + at - clipAt.positionTicks))

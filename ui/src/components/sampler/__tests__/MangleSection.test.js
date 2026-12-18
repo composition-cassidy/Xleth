@@ -158,7 +158,7 @@ describe('MANGLE chain wiring', () => {
   })
 
   it('mirrors the engine bypass gate for the active state', () => {
-    const gate = modes.match(/const mangleInstanceActive = \(mi\) =>([\s\S]*?)\n\n/)?.[1] ?? ''
+    const gate = modes.match(/const mangleInstanceActive = \(mi\) =>([\s\S]*?)\r?\n\r?\n/)?.[1] ?? ''
     expect(gate).toContain('MANGLE_OFF')
     expect(gate).toContain('bypass')
     expect(gate).toContain('mix')

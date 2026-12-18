@@ -117,17 +117,17 @@ export default function RoamKeys({ trackId, roam, placed, channels = null }) {
       )}
       <TRow label="Parameter">
         <Select
-          size="sm" ariaLabel="Roam parameter to key" value={channel} options={options}
+          size="sm" ariaLabel="Track Motion parameter to key" value={channel} options={options}
           onChange={(c) => setChannel(trackId, c)}
-          hint="Which Roam parameter the buttons below work on. Each has its own keys."
+          hint="Which Track Motion parameter the buttons below work on. Each has its own keys."
         />
       </TRow>
       <TRow label="Keys">
         <Button
           size="sm" onClick={() => requestMotionReveal(trackId, ['roam'])} data-testid="roam-show-in-motion"
           hint={placed
-            ? "Show this track's Roam rows in Motion view (`), where every key is drawn and edited."
-            : "Show this track's Roam rows in Motion view (`). The track has no cell on the grid yet, so its Roam moves nothing until it is placed."}
+            ? "Show this track's Track Motion rows in Motion view (`), where every key is drawn and edited."
+            : "Show this track's Track Motion rows in Motion view (`). The track is not in the video yet, so its Track Motion moves nothing until it is added."}
         >
           Show in Motion view
         </Button>
@@ -135,13 +135,13 @@ export default function RoamKeys({ trackId, roam, placed, channels = null }) {
       <div className={t.actions}>
         <Button
           size="sm" onClick={keyHere}
-          hint={`Write a ${ROAM_CHANNEL_LABELS[channel]} key at the playhead, holding what the cell is doing now.`}
+          hint={`Write a ${ROAM_CHANNEL_LABELS[channel]} key at the playhead, holding what the layer is doing now.`}
         >
           Key at playhead
         </Button>
         <Button
           size="sm" onClick={() => { select(null); write([]) }} disabled={keys.length === 0}
-          hint="Delete every key on this track. The cell returns to its base values."
+          hint="Delete every key on this track. The layer returns to its base values."
         >
           Clear keys
         </Button>
@@ -224,8 +224,8 @@ export function RoamAutoKeyToggle({ autoKey }) {
       <span className={t.actionLabel} aria-hidden="true">Auto-key</span>
       <Toggle
         size="sm" on={autoKey} onChange={setAutoKey} aria-label="Auto-key" glyph={<IcRecord size={12} aria-hidden="true" />}
-        hint="Moving, scaling or turning the cell in the viewer writes a key at the playhead."
-        hintMods="The first key on a parameter also keys where it was a bar earlier, so the cell glides in."
+        hint="Moving, resizing or turning the layer in the viewer writes a key at the playhead."
+        hintMods="The first key on a parameter also keys where it was a bar earlier, so the layer glides in."
       >
         {autoKey ? 'On' : 'Off'}
       </Toggle>

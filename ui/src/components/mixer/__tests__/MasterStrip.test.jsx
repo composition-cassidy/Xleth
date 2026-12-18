@@ -16,7 +16,7 @@ async function renderMasterStrip(Component) {
   document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => {
-    root.render(<Component insertsOpen />)
+    root.render(<Component />)
   })
   return { container, root }
 }
@@ -44,15 +44,12 @@ describe('MasterStrip', () => {
     const strip = container.querySelector('[data-testid="master-strip"]')
 
     expect(strip.textContent).toContain('Master')
-    // The head holds "M"; the full name is written up the side of the meter, like a track's.
+    // The head holds "M"; the full name sits in its own row under it, like a track's.
     const name = strip.querySelector('[data-testid="strip-name"]')
     expect(name.textContent).toBe('Master')
-    expect(name.previousElementSibling.getAttribute('aria-label')).toBe('Master meter')
+    expect(name.previousElementSibling.className).toMatch(/head/)
     expect(strip.querySelector('[class*="numRow"]').textContent).toBe('M')
-    const inserts = strip.querySelector('[data-testid="mixer-inserts"]')
-    expect(inserts.getAttribute('aria-label')).toBe('Master inserts: No FX')
-    expect(inserts.querySelectorAll('[role="option"]')).toHaveLength(0)
-    expect(inserts.querySelectorAll('[data-empty="true"]')).toHaveLength(5)
+    expect(strip.querySelector('[data-testid="mixer-inserts"]')).toBeNull()
 
     await act(async () => {
       strip.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -65,24 +62,6 @@ describe('MasterStrip', () => {
     })
   })
 
-  it('loads the master chain on mount so the insert list names the real chain', async () => {
-    const getMasterEffectChain = vi.fn(async () => [
-      { nodeId: 9, pluginId: 'apex', position: 0, bypassed: false },
-    ])
-    window.xleth.audio.getMasterEffectChain = getMasterEffectChain
-    const { MasterStrip, useMixerStore } = await loadMasterStripFixture()
-    useMixerStore.setState({ master: { volume: 1 }, selectedChainKey: null })
-
-    const { container, root } = await renderMasterStrip(MasterStrip)
-
-    expect(getMasterEffectChain).toHaveBeenCalled()
-    const rows = Array.from(container.querySelectorAll('[data-testid="mixer-inserts"] [role="option"]')).map((r) => r.textContent)
-    expect(rows).toEqual(['APEX'])
-    expect(container.querySelector('[data-testid="mixer-inserts"]').getAttribute('aria-label')).toBe('Master inserts: FX 1')
-    await act(async () => {
-      root.unmount()
-    })
-  })
 
   it('does not render track M/S/V controls, pan or width on the master strip', async () => {
     const { MasterStrip, useMixerStore } = await loadMasterStripFixture()

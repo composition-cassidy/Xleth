@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Button, NumberBox, SegmentedControl, Select, requestHintRefresh,
+  Button, NumberBox, SegmentedControl, Select, logScale, requestHintRefresh,
 } from '../../ui-kit'
 import {
-  CROP_MAX, OFFSET_RANGE_CELLS, cellGeometry, cellsToDisplay, displayToCells, roamIsIdentity,
+  CROP_MAX, OFFSET_RANGE_CELLS, SCALE_MAX, SCALE_MIN, cellGeometry, cellsToDisplay, displayToCells, roamIsIdentity,
 } from '../../lensRoam/lensRoamModel.js'
 import { playheadTick, useRoamValue, useTrackGeometry, usePlayheadTick } from '../../lensRoam/useLensRoam.js'
 import { runMotionPlan } from '../../motion/motionPlan.js'
@@ -11,15 +11,18 @@ import { MAX_PARENT_DEPTH, indexTracks, lookupTrack } from '../../motion/parentM
 import { propertyFor } from '../../motion/schema.js'
 import ParentPicker, { PARENT_PICKER_HINT, PARENT_PICKER_MODS } from '../motionView/ParentPicker.jsx'
 import { linkScalePlan } from '../../motion/providers/roamProvider.js'
-import { SCALE_SCALE, cellFmt, cropFmt, degFmt, pxFmt, scaleFmt } from './roamFormats.js'
+import { cellFmt, cropFmt, degFmt, pctFmt, pxFmt } from './roamFormats.js'
 import RoamKeys, { RoamAutoKeyToggle } from './RoamKeys.jsx'
 import { Field, Fields, TrackSection, trackStyles as t } from '../inspector/TrackSection.jsx'
 
-// Roam: moves the CELL ITSELF (docs/XLETH_LENS_ROAM_SPEC.md). Offset is stored
-// in cells (1.00 = one cell width / height), so a move stays proportional when
-// the grid changes; Units only chooses how it is shown. The handles for the same
-// values live on the viewer overlay (RoamOverlayCanvas), which previews through
-// the same draft, so a drag here moves the outline there.
+// Track Motion (the engine's Roam, docs/XLETH_LENS_ROAM_SPEC.md): places the
+// LAYER on the canvas. What is shown and typed is the result: Position X / Y
+// (the layer's centre, from the canvas centre), Width and Height. What is stored
+// is an offset and a scale on top of the layer's rest box (the whole canvas for
+// a new layer), one channel per field, so each field keys on its own. Units
+// only chooses how it is shown. The handles for the same values live on the
+// viewer overlay (RoamOverlayCanvas), which previews through the same draft, so
+// a drag here moves the outline there.
 //
 // Parent (docs/XLETH_MOTION_VIEW_DESIGN.md R6, R8, 5.6): the picker at the top of
 // the section makes this cell follow another track's Roam. Alt held while choosing
@@ -37,7 +40,7 @@ const TRAIL_CHANNELS = ['offsetX', 'offsetY']
 
 /** 'Offset X, Y and Scale': schema labels, offsets sharing their first word. */
 function channelList(channels) {
-  const order = ['offsetX', 'offsetY', 'scale', 'scaleY', 'rotationDeg', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom']
+  const order = ['offsetX', 'offsetY', 'scale', 'scaleY', 'rotationDeg', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'opacity']
   const labels = order.filter((c) => channels.includes(c)).map((c) => propertyFor('roam', c)?.label ?? c)
   const merged = []
   for (const l of labels) {
@@ -67,8 +70,8 @@ function parentChangeNote(res, { keepOnScreen, parentName, chosen }) {
   }
   if (!res.changed) return null
   const lead = chosen < 0 ? 'Detached.' : `Now follows ${parentName}.`
-  if (!keepOnScreen) return `${lead} Its Roam values are kept, so it may jump; hold Alt while choosing to keep it in place.`
-  if (res.keepOnScreenSkipped) return `${lead} It has no cell at the playhead, so there was no place on screen to keep.`
+  if (!keepOnScreen) return `${lead} Its Track Motion values are kept, so it may jump; hold Alt while choosing to keep it in place.`
+  if (res.keepOnScreenSkipped) return `${lead} It has no layer at the playhead, so there was no place on screen to keep.`
   const lost = Array.isArray(res.uncompensated) ? res.uncompensated : []
   if (lost.length) {
     const { text, plural } = channelList(lost)
@@ -78,9 +81,18 @@ function parentChangeNote(res, { keepOnScreen, parentName, chosen }) {
 }
 
 const LINK_OPTIONS = [
-  { value: 'Linked', label: 'Linked', hint: 'One Scale resizes the cell evenly.' },
-  { value: 'Free', label: 'Free', hint: 'Scale X and Scale Y stretch the cell independently.' },
+  { value: 'Linked', label: 'Locked', hint: 'Width and Height change together: the layer keeps its shape.' },
+  { value: 'Free', label: 'Free', hint: 'Width and Height change on their own.' },
 ]
+// How far a layer's centre can be typed or dragged from the canvas centre, in canvases.
+const POSITION_RANGE = 2
+// A track that is not in the video yet: its Track Motion still reads against the whole canvas.
+// A layer at rest: on its rest box, whole and solid. Bounds and Layer are not part of it.
+const REST = {
+  offsetX: 0, offsetY: 0, scale: 1, scaleY: 1, scaleLinked: true, rotationDeg: 0,
+  cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0, opacity: 1,
+}
+const FREE_GEO = { home: { x: 0, y: 0, w: 1, h: 1 }, unit: { w: 1, h: 1 }, canvasW: 1920, canvasH: 1080 }
 const CROP_EDGES = [
   { key: 'cropLeft', label: 'Crop left', side: 'left' },
   { key: 'cropRight', label: 'Crop right', side: 'right' },
@@ -88,16 +100,16 @@ const CROP_EDGES = [
   { key: 'cropBottom', label: 'Crop bottom', side: 'bottom' },
 ]
 const UNIT_OPTIONS = [
-  { value: 'Cells', label: 'Cells', hint: 'Show the offset in cells: 1.00 is one cell. This is how it is stored.' },
-  { value: 'Pixels', label: 'Pixels', hint: 'Show the offset in project canvas pixels. Display only; it is stored in cells.' },
+  { value: 'Cells', label: 'Percent', hint: 'Show position and size in percent of the canvas.' },
+  { value: 'Pixels', label: 'Pixels', hint: 'Show position and size in project canvas pixels.' },
 ]
 const BOUNDS_OPTIONS = [
-  { value: 'Clip', label: 'Clip', hint: 'Cut the moved cell off at its own grid box.' },
-  { value: 'Float', label: 'Float', hint: 'Draw the moved cell over its neighbours, ordered by Layer.' },
+  { value: 'Clip', label: 'Clip', hint: 'Cut the layer off at its rest box.' },
+  { value: 'Float', label: 'Float', hint: 'Let the layer go anywhere on the canvas.' },
 ]
 const LAYER_OPTIONS = [
-  { value: 'GridOrder', label: 'Grid order', hint: "Keep the cell's place in the track stacking order." },
-  { value: 'AboveNeighbours', label: 'Above neighbours', hint: 'Draw over the other grid cells, under any layer in front of the grid.' },
+  { value: 'GridOrder', label: 'Layer order', hint: "Keep the layer's place in the layer list." },
+  { value: 'AboveNeighbours', label: 'Above neighbours', hint: 'Draw over the layers that have a rest box of their own.' },
   { value: 'Top', label: 'Top', hint: 'Draw over everything.' },
 ]
 
@@ -144,13 +156,13 @@ export default function RoamPanel({ trackId, context, variant = 'cell', sourceNa
 
   if (!ready) {
     return (
-      <TrackSection id="roam" title="Roam">
-        <p className={t.note}>Loading roam…</p>
+      <TrackSection id="roam" title="Track Motion">
+        <p className={t.note}>Loading Track Motion…</p>
       </TrackSection>
     )
   }
 
-  // Without a cell (the track is not on the grid) there is no pixel size to show.
+  // A track that is not in the video has no pixel size to show.
   const pixelsOk = !!geo
   const shown = units === 'Pixels' && pixelsOk ? 'Pixels' : 'Cells'
   const pxX = geo?.cellPx.w ?? 1
@@ -163,13 +175,15 @@ export default function RoamPanel({ trackId, context, variant = 'cell', sourceNa
   // Link / unlink Scale X and Y as one undo step (the plan also copies the Scale keys to Scale Y).
   const setLinked = async (next) => {
     const data = { roamByTrack: new Map([[trackId, { roam, keys: roamState.committedKeys ?? [] }]]) }
-    const run = await runMotionPlan(linkScalePlan(trackId, data, Math.max(0, Math.round(playheadTick())), next), next ? 'Link scale' : 'Unlink scale')
+    const run = await runMotionPlan(linkScalePlan(trackId, data, Math.max(0, Math.round(playheadTick())), next), next ? 'Lock aspect' : 'Unlock aspect')
     for (const res of run.results) adopt(res)
   }
-  const identity = roamIsIdentity(roam)
+  const identity = variant === 'trail'
+    ? roamIsIdentity(roam)
+    : Object.keys(REST).every((k) => (k === 'scaleY' && roam.scaleLinked !== false) || (roam[k] ?? REST[k]) === REST[k])
   const floating = roam.bounds === 'Float'
   const parentTrack = parentId >= 0 ? lookupTrack(tracksById, parentId) : null
-  const placeSummary = identity ? 'At its grid box' : 'Moved off its grid box'
+  const placeSummary = identity ? 'At rest' : 'Placed'
   const summary = parentTrack ? `Follows ${nameOf(parentTrack, parentId)} · ${placeSummary.toLowerCase()}` : placeSummary
 
   // A KEYED parameter follows its keys, so its box shows the cell's value at the
@@ -187,15 +201,58 @@ export default function RoamPanel({ trackId, context, variant = 'cell', sourceNa
     return (
       <NumberBox
         key={`${key}-${shown}`}
-        label={`Offset ${axis}`} hideLabel width={96} min={-range} max={range} bipolar centre={0} defaultValue={0}
+        label={`Position ${axis}`} hideLabel width={96} min={-range} max={range} bipolar centre={0} defaultValue={0}
         value={cellsToDisplay(shownRoam[key], shown, px)} format={fmt.format} parse={fmt.parse}
         pxPerRange={400} disabled={locked(key)}
         onChange={(v) => preview({ [key]: displayToCells(v, shown, px) })}
         onCommit={(v) => set({ [key]: displayToCells(v, shown, px) })}
         onCancel={cancel}
         hint={lockedHint(key) ?? (variant === 'trail'
-          ? `Push the Trail ${axis === 'X' ? 'sideways' : 'up or down'} from where ${sourceName ?? 'its source'} was. Positive is ${axis === 'X' ? 'right' : 'down'}. In cells of the source's cell.`
-          : `Move the cell ${axis === 'X' ? 'across' : 'down'} the picture. Positive is ${axis === 'X' ? 'right' : 'down'}. Stored in cells, so it keeps its proportion if the grid changes.`)}
+          ? `Push the Trail ${axis === 'X' ? 'sideways' : 'up or down'} from where ${sourceName ?? 'its source'} was. Positive is ${axis === 'X' ? 'right' : 'down'}. Stored as a share of the canvas.`
+          : `Move the layer ${axis === 'X' ? 'across' : 'down'} the picture. Positive is ${axis === 'X' ? 'right' : 'down'}. Stored as a share of the canvas, so it keeps its proportion if the canvas size changes.`)}
+      />
+    )
+  }
+
+  // The layer's own numbers (main variant): position of its centre from the canvas
+  // centre and its size, in percent of the canvas or canvas pixels.
+  const g = geo ?? FREE_GEO
+  const layerFmt = shown === 'Pixels' ? pxFmt : pctFmt
+  const positionBox = (axis) => {
+    const x = axis === 'X'
+    const key = x ? 'offsetX' : 'offsetY'
+    const k = shown === 'Pixels' ? (x ? g.canvasW : g.canvasH) : 100
+    const rest = x ? g.home.x + g.home.w / 2 : g.home.y + g.home.h / 2
+    const unit = x ? g.unit.w : g.unit.h
+    const toOffset = (v) => (v / k + 0.5 - rest) / unit
+    return (
+      <NumberBox
+        key={`${key}-${shown}`}
+        label={`Position ${axis}`} hideLabel width={96} min={-POSITION_RANGE * k} max={POSITION_RANGE * k} bipolar centre={0} defaultValue={0}
+        value={(rest + shownRoam[key] * unit - 0.5) * k} format={layerFmt.format} parse={layerFmt.parse}
+        pxPerRange={1600} disabled={locked(key)}
+        onChange={(v) => preview({ [key]: toOffset(v) })}
+        onCommit={(v) => set({ [key]: toOffset(v) })}
+        onCancel={cancel}
+        hint={lockedHint(key) ?? `Where the layer's centre is, ${x ? 'across' : 'down'} the canvas. 0 is the middle; positive is ${x ? 'right' : 'down'}.`}
+      />
+    )
+  }
+  const sizeBox = (dim) => {
+    const w = dim === 'Width'
+    const key = w || linked ? 'scale' : 'scaleY'
+    const full = (w ? g.home.w : g.home.h) * (shown === 'Pixels' ? (w ? g.canvasW : g.canvasH) : 100)
+    return (
+      <NumberBox
+        key={`${dim}-${shown}`}
+        label={dim} hideLabel width={96} scale={logScale(SCALE_MIN * full, SCALE_MAX * full)} defaultValue={full}
+        value={shownRoam[key] * full} format={layerFmt.format} parse={layerFmt.parse} disabled={locked(key)}
+        onChange={(v) => preview({ [key]: v / full })}
+        onCommit={(v) => set({ [key]: v / full })}
+        onCancel={cancel}
+        hint={lockedHint(key) ?? (linked
+          ? `The layer's ${dim.toLowerCase()}. Aspect is locked, so its ${w ? 'height' : 'width'} follows.`
+          : `The layer's ${dim.toLowerCase()}, about its own centre. The picture is re-framed to fit, not squashed.`)}
       />
     )
   }
@@ -205,13 +262,13 @@ export default function RoamPanel({ trackId, context, variant = 'cell', sourceNa
     return (
       <>
         <TrackSection
-          id="trailRoam" title="Roam · added" testId="xleth-roam-panel"
+          id="trailRoam" title="Track Motion · added" testId="xleth-roam-panel"
           summary={zero ? 'No added offset' : 'Offset from the source'}
-          hint={context ?? `An offset added on top of where ${sourceName ?? 'the source'} was. Only Offset X and Y apply`}
+          hint={context ?? `An offset added on top of where ${sourceName ?? 'the source'} was. Only Position X and Y apply`}
         >
           <Fields>
-            <Field label="Roam X (added)" stretch>{offsetBox('X', pxX)}</Field>
-            <Field label="Roam Y (added)" stretch>{offsetBox('Y', pxY)}</Field>
+            <Field label="Position X (added)" stretch>{offsetBox('X', pxX)}</Field>
+            <Field label="Position Y (added)" stretch>{offsetBox('Y', pxY)}</Field>
           </Fields>
           <div className={t.actions}>
             <Button
@@ -223,7 +280,7 @@ export default function RoamPanel({ trackId, context, variant = 'cell', sourceNa
           </div>
         </TrackSection>
         <TrackSection
-          id="trailRoamKeys" title="Roam keys"
+          id="trailRoamKeys" title="Track Motion keys"
           summary={keyCount === 0 ? 'No keys' : `${keyCount} key${keyCount === 1 ? '' : 's'}`}
           hint="Keyframes that move the added offset over time"
           actions={<RoamAutoKeyToggle autoKey={autoKey} />}
@@ -237,15 +294,15 @@ export default function RoamPanel({ trackId, context, variant = 'cell', sourceNa
   return (
     <>
       <TrackSection
-        id="roam" title="Roam" testId="xleth-roam-panel"
+        id="roam" title="Track Motion" testId="xleth-roam-panel"
         summary={summary}
-        hint={context ?? 'Move this cell on the picture'}
+        hint={context ?? 'Place this layer on the picture'}
         actions={(
           <SegmentedControl
-            size="sm" label="Roam units" value={shown}
+            size="sm" label="Track Motion units" value={shown}
             options={UNIT_OPTIONS.map((o) => (o.value === 'Pixels' && !pixelsOk ? { ...o, disabled: true } : o))}
             onChange={setUnits}
-            hint="How the offset is shown. Display only: it is stored in cells."
+            hint="How position and size are shown: percent of the canvas, or canvas pixels."
           />
         )}
       >
@@ -258,38 +315,16 @@ export default function RoamPanel({ trackId, context, variant = 'cell', sourceNa
         </div>
         {parentNote ? <p className={t.note} role="status" data-testid="roam-parent-note">{parentNote}</p> : null}
         <Fields>
-          <Field label="Offset X" stretch>{offsetBox('X', pxX)}</Field>
-          <Field label="Offset Y" stretch>{offsetBox('Y', pxY)}</Field>
-          <Field label={linked ? 'Scale' : 'Scale X'} stretch>
-            <NumberBox
-              label={linked ? 'Scale' : 'Scale X'} hideLabel width={96} scale={SCALE_SCALE} defaultValue={1}
-              value={shownRoam.scale} format={scaleFmt.format} parse={scaleFmt.parse} disabled={locked('scale')}
-              onChange={(scale) => preview({ scale })}
-              onCommit={(scale) => set({ scale })}
-              onCancel={cancel}
-              hint={lockedHint('scale') ?? (linked
-                ? 'Resize the cell about its own centre. 1.00 is the grid box.'
-                : 'Stretch the cell across, about its own centre. 1.00 is the grid box width.')}
-            />
-          </Field>
-          {linked ? null : (
-            <Field label="Scale Y" stretch>
-              <NumberBox
-                label="Scale Y" hideLabel width={96} scale={SCALE_SCALE} defaultValue={1}
-                value={shownRoam.scaleY} format={scaleFmt.format} parse={scaleFmt.parse} disabled={locked('scaleY')}
-                onChange={(scaleY) => preview({ scaleY })}
-                onCommit={(scaleY) => set({ scaleY })}
-                onCancel={cancel}
-                hint={lockedHint('scaleY') ?? 'Stretch the cell up and down, about its own centre. 1.00 is the grid box height.'}
-              />
-            </Field>
-          )}
-          <Field label="Link scale">
+          <Field label="Position X" stretch>{positionBox('X')}</Field>
+          <Field label="Position Y" stretch>{positionBox('Y')}</Field>
+          <Field label="Width" stretch>{sizeBox('Width')}</Field>
+          <Field label="Height" stretch>{sizeBox('Height')}</Field>
+          <Field label="Aspect">
             <SegmentedControl
-              size="sm" label="Link scale" value={linked ? 'Linked' : 'Free'}
+              size="sm" label="Lock aspect" value={linked ? 'Linked' : 'Free'}
               options={LINK_OPTIONS}
               onChange={(v) => setLinked(v === 'Linked')}
-              hint="Linked: one Scale resizes the cell evenly. Free: Scale X and Scale Y stretch it on their own, which squishes the picture. Use Crop to change the shape without squishing."
+              hint="Locked: Width and Height change together. Free: each on its own; the picture is re-framed to the new shape (PanCrop decides how)."
             />
           </Field>
           <Field label="Rotate" stretch>
@@ -299,7 +334,17 @@ export default function RoamPanel({ trackId, context, variant = 'cell', sourceNa
               onChange={(rotationDeg) => preview({ rotationDeg })}
               onCommit={(rotationDeg) => set({ rotationDeg })}
               onCancel={cancel}
-              hint={lockedHint('rotationDeg') ?? 'Turn the cell about its own centre. Positive is clockwise.'}
+              hint={lockedHint('rotationDeg') ?? 'Turn the layer about its own centre. Positive is clockwise.'}
+            />
+          </Field>
+          <Field label="Opacity" stretch>
+            <NumberBox
+              label="Opacity" hideLabel width={96} min={0} max={1} defaultValue={1} pxPerRange={400}
+              value={shownRoam.opacity ?? 1} format={cropFmt.format} parse={cropFmt.parse} disabled={locked('opacity')}
+              onChange={(opacity) => preview({ opacity })}
+              onCommit={(opacity) => set({ opacity })}
+              onCancel={cancel}
+              hint={lockedHint('opacity') ?? 'How solid the layer is. 0 % hides it: key it with Hold to switch a layer on and off.'}
             />
           </Field>
           {CROP_EDGES.map(({ key, label, side }) => (
@@ -310,38 +355,38 @@ export default function RoamPanel({ trackId, context, variant = 'cell', sourceNa
                 onChange={(v) => preview({ [key]: v })}
                 onCommit={(v) => set({ [key]: v })}
                 onCancel={cancel}
-                hint={lockedHint(key) ?? `Trim the ${side} edge of the cell. The picture keeps its shape, the trimmed part just stops showing, so you can change the aspect ratio without squishing.`}
+                hint={lockedHint(key) ?? `Trim the ${side} edge of the layer. The picture keeps its shape, the trimmed part just stops showing.`}
               />
             </Field>
           ))}
           <Field label="Bounds">
             <SegmentedControl
-              size="sm" label="Roam bounds" options={BOUNDS_OPTIONS} value={roam.bounds}
+              size="sm" label="Track Motion bounds" options={BOUNDS_OPTIONS} value={roam.bounds}
               onChange={(bounds) => set({ bounds })}
-              hint="Clip cuts the moved cell at its grid box. Float lets it draw over its neighbours."
+              hint="Float lets the layer go anywhere. Clip cuts it off at its rest box."
             />
           </Field>
           <Field label="Layer" stretch>
             <Select
-              size="sm" ariaLabel="Roam layer" value={roam.layer} options={LAYER_OPTIONS} disabled={!floating}
+              size="sm" ariaLabel="Track Motion layer" value={roam.layer} options={LAYER_OPTIONS} disabled={!floating}
               onChange={(layer) => set({ layer })}
-              hint={floating ? 'Where the floating cell draws relative to the others.' : 'Layer applies when Bounds is Float.'}
+              hint={floating ? 'Where the layer draws relative to the others.' : 'Layer applies when Bounds is Float.'}
             />
           </Field>
         </Fields>
         <div className={t.actions}>
           <Button
-            size="sm" onClick={() => reset()} disabled={identity}
-            hint="Return the cell's base to its grid box: no offset, scale 1.00, no crop, no rotation, Clip, Grid order. Keys are kept: Clear keys removes them."
+            size="sm" onClick={() => set(Object.fromEntries(Object.entries(REST).filter(([k]) => !keyed.has(k))))} disabled={identity}
+            hint="Return the layer to its rest box: centred position, rest size, no crop, no rotation, full opacity. Keys are kept: Clear keys removes them."
           >
-            Back to grid box
+            Reset
           </Button>
         </div>
       </TrackSection>
       <TrackSection
-        id="roamKeys" title="Roam keys"
+        id="roamKeys" title="Track Motion keys"
         summary={keyCount === 0 ? 'No keys' : `${keyCount} key${keyCount === 1 ? '' : 's'}`}
-        hint="Keyframes that move the cell over time"
+        hint="Keyframes that move the layer over time"
         actions={<RoamAutoKeyToggle autoKey={autoKey} />}
       >
         <RoamKeys trackId={trackId} roam={roamState} placed={!!geo} />

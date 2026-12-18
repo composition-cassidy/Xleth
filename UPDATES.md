@@ -23,6 +23,18 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Added
 
+- **Free layers replace grid cells and fullscreen layers**: every video track is now one layer on the canvas. You place and size it with **Track Motion** (the new name for Roam) and frame the video inside it with **PanCrop** (the new name for Lens), like in a video editor. Drag a layer in the Preview or type Position X/Y, Width, Height and Opacity in the Inspector; all of them can be keyed in Motion view.
+- **Auto-arrange**: the Layers tools lay your layers out as a collage (columns, rows, gap) in one undo step, either for the whole song or as Hold keys at the playhead, which is how you switch between arrangements now.
+- **Snapping**: a magnet in the Preview header makes a dragged layer catch the canvas edges and centre, a snap grid and the other layers. Hold Alt to place it freely; grid spacing and rotation step are in the Layers tools.
+- **PanCrop copy, paste and presets**: right-click a video clip for Copy PanCrop and Paste PanCrop (the paste goes to every selected clip, in one undo step). The PanCrop section has Copy and Paste buttons and a Look menu of ready-made framings (Close-up, Face, Left half, Mirrored, Tilted and more); with several clips selected, the Inspector applies a preset, a paste or a reset to all of them at once.
+- **PanCrop tool in the viewer**: the PanCrop button in the Preview header swaps the picture for the selected layer's source with its framing box, large. Drag inside to move the frame, a corner to zoom; with the magnet on, it catches the source's edges, centre and the snap grid.
+- **Master effects**: Blur, Pixelate, Glitch, Displace, Zoom and Dip to black can be put over the whole picture, each with an Intensity you key in Motion view under "Master video".
+
+### Changed
+
+- **Mixer strips show the track name instead of the FX list**: the insert list (and the gutter FX toggle) is gone; each strip prints its name on one line under its number, replacing the name written sideways along the meter. The chain is still in the Devices tab for the selected strip.
+- **Old projects are converted when opened**: cells and fullscreen layers become layers at the same place, snapshots and cues become Hold keys, Landings become eased keys, and cue transitions become master-effect Intensity keys (or layer fades for crossfade, sweep, push and slide). Snapshots, the cue lane and automatic gap sizing are gone. Save the converted project under a new name if you want to keep the old file for an older version.
+
 - **Waveform list view in the Samples panel**: a third view-mode button shows each sample's waveform under its row, FL-browser style, in the label colour. Peaks load as rows scroll into view and share the grid tiles' cache.
 
 ---

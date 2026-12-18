@@ -35,11 +35,11 @@ function sameBox(a, b) {
 }
 
 /**
- * Edit Grid in a Preview too narrow to hold its two rails (Compose docks it in
- * a ~345px corner): the track rail and the settings rail open together in a
+ * The layer rails in a Preview too narrow to hold them (Compose docks it in
+ * a ~345px corner): the layer rail and the tools rail open together in a
  * window-level flyout beside the Preview, and the picture keeps the whole
  * panel. It follows the Preview while it is open (a floating Preview can be
- * dragged, docks can be resized), and closing it leaves Edit Grid mode.
+ * dragged, docks can be resized), and closing it closes the rails.
  *
  * Portaled to body so no panel or dock clips it. Its React parent is still the
  * Preview, so stores, context and HTML drag-and-drop onto the picture work as
@@ -70,17 +70,17 @@ export default function GridEditFlyout({ anchorRef, onClose, children }) {
     <div
       className={styles.flyout}
       role="dialog"
-      aria-label="Edit grid"
+      aria-label="Layers"
       data-testid="grid-edit-flyout"
       style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
     >
       <div className={styles.head}>
-        <span className={styles.title}>Edit grid</span>
+        <span className={styles.title}>Layers</span>
         <button
           type="button"
           className={styles.close}
-          aria-label="Done editing the grid"
-          data-hint="Done: leave Edit grid"
+          aria-label="Close layers"
+          data-hint="Close the layer rails"
           onClick={onClose}
         >
           <IcX aria-hidden="true" />

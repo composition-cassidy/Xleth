@@ -29,8 +29,6 @@ const NAMES = [
   'Crowd', 'Bus drums', 'Stab', 'Sub', 'Riser', 'Vox', 'Vox double', 'FX tail',
 ]
 const IDS = NAMES.map((_, i) => i + 1)
-// The longest chain in the mock is seven devices, shown in five rows so one strip reads "+3 more".
-const GALLERY_ROWS = 5
 
 const MOCK_LOUDNESS = {
   enabled: true, momentary: -13.2, shortTerm: -14.6, integrated: -14.1, momentaryMax: -9, shortTermMax: -12,
@@ -59,9 +57,8 @@ function mockPeaks() {
   return snap
 }
 
-export default function MixerGalleryFixture({ stripMode = 'compact', insertsOpen: initialOpen = true }) {
+export default function MixerGalleryFixture({ stripMode = 'compact' }) {
   const stripW = STRIP_WIDTHS[stripMode]
-  const [insertsOpen, setInsertsOpen] = useState(initialOpen)
   const identity = Object.fromEntries(IDS.map((id, i) => [id, TRACK_PALETTE_FALLBACK[i % 16]]))
   // The dock reads its on/off preference once, at mount: set it before the first render.
   useState(() => {
@@ -161,20 +158,20 @@ export default function MixerGalleryFixture({ stripMode = 'compact', insertsOpen
   }, [])
 
   return (
-    <div className={panel.panel} style={{ width: 1660, height: 380, flex: 'none', '--mx-ins-rows': insertsOpen ? GALLERY_ROWS : 0 }} data-testid="mixer-gallery-fixture">
+    <div className={panel.panel} style={{ width: 1660, height: 380, flex: 'none' }} data-testid="mixer-gallery-fixture">
       <div className={panel.gutterDock}>
-        <MixerGutter stripMode={stripMode} onStripMode={() => {}} insertsOpen={insertsOpen} onInsertsOpen={setInsertsOpen} />
+        <MixerGutter stripMode={stripMode} onStripMode={() => {}} />
       </div>
       <div className={panel.scroll}>
         <div className={panel.lane}>
           {IDS.map((id, i) => (
-            <MixerStrip key={id} trackId={id} index={i + 1} color={identity[id]} stripW={stripW} insertRowCount={GALLERY_ROWS} insertsOpen={insertsOpen} />
+            <MixerStrip key={id} trackId={id} index={i + 1} color={identity[id]} stripW={stripW} />
           ))}
           <RoutingBand orderedIds={IDS} stripW={stripW} idColors={identity} />
         </div>
       </div>
       <div className={panel.dock}>
-        <MasterStrip stripW={stripW} insertRowCount={GALLERY_ROWS} insertsOpen={insertsOpen} />
+        <MasterStrip stripW={stripW} />
         <MasterLoudnessMeter />
       </div>
     </div>

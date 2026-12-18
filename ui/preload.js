@@ -235,7 +235,8 @@ window.xleth = ({
     editPatternNotes:       (patternId, notes)                  => invoke('xleth:timeline:editPatternNotes', patternId, notes),
     quantizeClipsBatch:     (specs)                             => invoke('xleth:timeline:quantizeClipsBatch', specs),
     resizeNotesBatch:       (patternId, resizes)                => invoke('xleth:timeline:resizeNotesBatch', patternId, resizes),
-    previewNote:            (patternId, pitch, velocity=0.8)    => invoke('xleth:timeline:previewNote', patternId, pitch, velocity),
+    // lengthSec (optional): audition as a note drawn that long (stretch-to-note slots).
+    previewNote:            (patternId, pitch, velocity=0.8, lengthSec) => invoke('xleth:timeline:previewNote', patternId, pitch, velocity, lengthSec),
   },
 
   // ── Phase 1: undo ─────────────────────────────────────────────────────────

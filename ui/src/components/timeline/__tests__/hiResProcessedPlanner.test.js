@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  padClipWindow, prioritiseProcessedJobs, shouldRetryNotReady, pruneNotReady,
+  padClipWindow, prioritiseProcessedJobs,
 } from '../hiResProcessedPlanner.js'
 import { hiResCoversWindow } from '../hiResCoverage.js'
 
@@ -73,34 +73,5 @@ describe('prioritiseProcessedJobs', () => {
     expect(prioritiseProcessedJobs([], 10)).toEqual([])
     expect(prioritiseProcessedJobs(null, 10)).toEqual([])
     expect(prioritiseProcessedJobs([job(1, 0)], 0)).toEqual([])
-  })
-})
-
-describe('shouldRetryNotReady', () => {
-  it('allows a clip never seen not-ready', () => {
-    expect(shouldRetryNotReady(undefined, 1000, 1500)).toBe(true)
-  })
-
-  it('blocks a retry inside the backoff window', () => {
-    expect(shouldRetryNotReady(1000, 1400, 1500)).toBe(false)
-  })
-
-  it('allows a retry once the backoff has elapsed — never gives up permanently', () => {
-    // A buffer that finishes rendering must still get picked up; the backoff
-    // only stops the every-80ms re-ask, it is not a blacklist.
-    expect(shouldRetryNotReady(1000, 2500, 1500)).toBe(true)
-    expect(shouldRetryNotReady(1000, 1_000_000, 1500)).toBe(true)
-  })
-})
-
-describe('pruneNotReady', () => {
-  it('drops only stamps older than the max age', () => {
-    const m = new Map([['c1', 1000], ['c2', 9000], ['c3', 9500]])
-    pruneNotReady(m, 10_000, 5000)
-    expect([...m.keys()]).toEqual(['c2', 'c3'])
-  })
-
-  it('tolerates a missing map', () => {
-    expect(() => pruneNotReady(null, 0, 1)).not.toThrow()
   })
 })

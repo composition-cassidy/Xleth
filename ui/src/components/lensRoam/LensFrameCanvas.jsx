@@ -4,6 +4,8 @@ import { useThemeEpoch } from '../../theming/useThemeEpoch.js'
 import {
   containRect, lensBoxContains, lensBoxCorners, lensMoveCenter, lensZoomFromDrag,
 } from '../../lensRoam/lensRoamModel.js'
+import { snapFrame, snapSize } from '../../lensRoam/freeLayers.js'
+import useLayerToolStore from '../../stores/useLayerToolStore.js'
 import styles from './lensRoam.module.css'
 
 // The source-frame well of the Lens panel: the whole source picture with the
@@ -12,6 +14,8 @@ import styles from './lensRoam.module.css'
 //   drag inside the box   moves the centre (the box follows the pointer)
 //   drag a corner         zooms about the box centre (out = zoom out)
 //   Shift while moving    fine: a quarter of the pointer travel
+//   the magnet            the box catches the source's edges, centre and the snap
+//                         grid; a zoom lands the box width on the grid. Alt: free
 //   Escape                cancels the gesture, nothing is sent
 //
 // Gestures are LOCAL: every pointermove calls onPreview, only pointerup calls
@@ -23,6 +27,7 @@ const MARGIN = 0.2        // fraction of each axis kept free around the source, 
 const FINE = 0.25
 const MIN_H = 130
 const MAX_H = 230
+const SNAP_PX = 8
 
 const ink = (name) => tokenValue(name)
 
@@ -32,6 +37,7 @@ export default function LensFrameCanvas({
   srcAspect,
   frameUrl,
   disabled = false,
+  fill = false,      // take the height of the parent (the viewer's PanCrop tool) instead of the Inspector's well height
   onPreview,
   onCommit,
   onCancel,
@@ -41,6 +47,8 @@ export default function LensFrameCanvas({
   const canvasRef = useRef(null)
   const dragRef = useRef(null)
   const [width, setWidth] = useState(300)
+  const [fillHeight, setFillHeight] = useState(0)
+  const [guides, setGuides] = useState(null)
   const [image, setImage] = useState(null)
   const [hover, setHover] = useState(null)
 
@@ -50,6 +58,7 @@ export default function LensFrameCanvas({
     const ro = new ResizeObserver((entries) => {
       const w = entries[0]?.contentRect?.width
       if (w && w > 40) setWidth(Math.round(w))
+      setFillHeight(Math.round(entries[0]?.contentRect?.height ?? 0))
     })
     ro.observe(el)
     return () => ro.disconnect()
@@ -69,7 +78,7 @@ export default function LensFrameCanvas({
   const sa = srcAspect > 0 ? srcAspect : 16 / 9
   const ca = cellAspect > 0 ? cellAspect : 16 / 9
 
-  const height = Math.round(Math.min(MAX_H, Math.max(MIN_H, width / sa)))
+  const height = fill && fillHeight > 40 ? fillHeight : Math.round(Math.min(MAX_H, Math.max(MIN_H, width / sa)))
   // Where the whole source lands in the well.
   const stage = useMemo(() => {
     const r = containRect(width * (1 - MARGIN), height * (1 - MARGIN), sa)
@@ -149,6 +158,22 @@ export default function LensFrameCanvas({
     ctx.moveTo(centerPx.x, centerPx.y - 4); ctx.lineTo(centerPx.x, centerPx.y + 4)
     ctx.stroke()
 
+    // Lines the magnet caught, as hairlines across the source.
+    if (guides) {
+      ctx.strokeStyle = accent
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      if (guides.x != null) {
+        const gx = Math.round(stage.x + guides.x * stage.w) + 0.5
+        ctx.moveTo(gx, stage.y); ctx.lineTo(gx, stage.y + stage.h)
+      }
+      if (guides.y != null) {
+        const gy = Math.round(stage.y + guides.y * stage.h) + 0.5
+        ctx.moveTo(stage.x, gy); ctx.lineTo(stage.x + stage.w, gy)
+      }
+      ctx.stroke()
+    }
+
     // Corner handles (zoom): filled squares, accent while hovered or dragged.
     corners.forEach((c, i) => {
       const on = hover === `corner${i}` || dragRef.current?.kind === `corner${i}`
@@ -158,7 +183,7 @@ export default function LensFrameCanvas({
       ctx.lineWidth = 1
       ctx.strokeRect(c.x - HANDLE_PX, c.y - HANDLE_PX, HANDLE_PX * 2, HANDLE_PX * 2)
     })
-  }, [corners, centerPx, stage, image, width, height, hover, epoch])
+  }, [corners, centerPx, stage, image, width, height, hover, epoch, guides])
 
   // ── hit testing ───────────────────────────────────────────────────────────
   const hitTest = useCallback((px, py) => {
@@ -205,17 +230,39 @@ export default function LensFrameCanvas({
       d.acc.dx += (px - d.last.px) * k
       d.acc.dy += (py - d.last.py) * k
       d.last = { px, py }
-      onPreview?.(lensMoveCenter(d.start, d.acc.dx / stage.w, d.acc.dy / stage.h))
+      const patch = lensMoveCenter(d.start, d.acc.dx / stage.w, d.acc.dy / stage.h)
+      const tool = useLayerToolStore.getState()
+      if (tool.snapEnabled && !e.altKey) {
+        const s = snapFrame(lensBoxCorners({ ...d.start, ...patch }, ca, sa), {
+          gridSpacing: tool.gridSpacing, thresholdX: SNAP_PX / stage.w, thresholdY: SNAP_PX / stage.h,
+        })
+        patch.centerX = Math.min(1, Math.max(0, patch.centerX + s.dx))
+        patch.centerY = Math.min(1, Math.max(0, patch.centerY + s.dy))
+        setGuides(s.guideX != null || s.guideY != null ? { x: s.guideX, y: s.guideY } : null)
+      } else if (guides) {
+        setGuides(null)
+      }
+      onPreview?.(patch)
     } else {
       // Zoom about the start centre: the ratio of pointer distances.
       const c = toPx({ x: d.start.centerX, y: d.start.centerY })
-      onPreview?.({ zoom: lensZoomFromDrag(d.start.zoom, d.startDist, Math.hypot(px - c.x, py - c.y)) })
+      let zoom = lensZoomFromDrag(d.start.zoom, d.startDist, Math.hypot(px - c.x, py - c.y))
+      const tool = useLayerToolStore.getState()
+      if (tool.snapEnabled && !e.altKey && zoom > 0) {
+        // The box gets narrower as the zoom grows: land its width on the snap grid.
+        const xs = lensBoxCorners({ ...d.start, zoom }, ca, sa).map((c) => c.x)
+        const w = Math.max(...xs) - Math.min(...xs)
+        const snapped = snapSize(w, tool.gridSpacing)
+        if (w > 0 && snapped > 0) zoom = zoom * (w / snapped)
+      }
+      onPreview?.({ zoom })
     }
   }
 
   const end = (e, commit) => {
     const d = dragRef.current
     dragRef.current = null
+    setGuides(null)
     try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* jsdom */ }
     if (!d) return
     if (commit && d.moved) onCommit?.()
@@ -225,6 +272,7 @@ export default function LensFrameCanvas({
   const onKeyDown = (e) => {
     if (e.key === 'Escape' && dragRef.current) {
       dragRef.current = null
+      setGuides(null)
       onCancel?.()
       e.stopPropagation()
     }
@@ -233,16 +281,16 @@ export default function LensFrameCanvas({
   const cursor = hover === 'move' ? 'move' : hover ? 'nwse-resize' : 'default'
 
   return (
-    <div ref={wrapRef} className={styles.well}>
+    <div ref={wrapRef} className={styles.well} style={fill ? { height: '100%' } : undefined}>
       <canvas
         ref={canvasRef}
         className={styles.canvas}
         style={{ width, height, cursor }}
         tabIndex={disabled ? -1 : 0}
         data-testid="lens-frame-canvas"
-        aria-label="Lens framing box over the source frame. Drag inside to move, a corner to zoom. The Zoom, Center X and Center Y fields type the same values."
-        data-hint="Lens framing box: the part of the source this cell shows. Drag inside to move it, a corner to zoom."
-        data-hint-mods="Drag: move / zoom · Shift: fine move · Esc: cancel"
+        aria-label="PanCrop framing box over the source frame. Drag inside to move, a corner to zoom. The Zoom, Center X and Center Y fields type the same values."
+        data-hint="PanCrop framing box: the part of the source this layer shows. Drag inside to move it, a corner to zoom."
+        data-hint-mods="Drag: move / zoom · Shift: fine move · Alt: no snap · Esc: cancel"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={(e) => end(e, true)}

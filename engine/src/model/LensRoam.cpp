@@ -98,6 +98,7 @@ const char* channelToString(RoamChannel c) {
         case RoamChannel::CropRight:   return "cropRight";
         case RoamChannel::CropTop:     return "cropTop";
         case RoamChannel::CropBottom:  return "cropBottom";
+        case RoamChannel::Opacity:     return "opacity";
         default:                       return "rotationDeg";
     }
 }
@@ -120,6 +121,7 @@ bool channelFromString(const std::string& s, RoamChannel& out) {
     if (s == "cropRight")   { out = RoamChannel::CropRight;   return true; }
     if (s == "cropTop")     { out = RoamChannel::CropTop;     return true; }
     if (s == "cropBottom")  { out = RoamChannel::CropBottom;  return true; }
+    if (s == "opacity")     { out = RoamChannel::Opacity;     return true; }
     return false;
 }
 
@@ -287,6 +289,7 @@ json roamParamsToJson(const RoamParams& p) {
         j["cropTop"]    = p.cropTop;
         j["cropBottom"] = p.cropBottom;
     }
+    if (p.opacity != 1.0f) j["opacity"] = p.opacity;
     return j;
 }
 
@@ -309,6 +312,7 @@ RoamParams roamParamsFromJson(const json& j) {
     p.cropRight   = std::clamp(finiteOr(j, "cropRight",  0.0f), 0.0f, kMaxCropEdge);
     p.cropTop     = std::clamp(finiteOr(j, "cropTop",    0.0f), 0.0f, kMaxCropEdge);
     p.cropBottom  = std::clamp(finiteOr(j, "cropBottom", 0.0f), 0.0f, kMaxCropEdge);
+    p.opacity     = std::clamp(finiteOr(j, "opacity", 1.0f), 0.0f, 1.0f);
     return p;
 }
 
@@ -1161,6 +1165,7 @@ void applyRoamKeys(RoamParams& p, const std::vector<xleth::keycurve::Key>& pool,
     p.cropBottom  = absoluteAt(pool, ch(RoamChannel::CropBottom), tick, p.cropBottom);
     clampCropPair(p.cropLeft, p.cropRight);
     clampCropPair(p.cropTop,  p.cropBottom);
+    p.opacity     = std::clamp(absoluteAt(pool, ch(RoamChannel::Opacity), tick, p.opacity), 0.0f, 1.0f);
 }
 
 // An unused layer: every channel unkeyed (constant-initialized, no guard).

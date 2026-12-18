@@ -19,7 +19,6 @@ import { labelHexColor } from '../../constants/labels.js'
 import { drawClips, drawPatternBlocks, drawWorldSpinners } from './timelineDrawing.js'
 import { blockRect, hitTestBlockAt } from './blockGeometry.js'
 import { clearCanvasTextFitCache } from './canvasTextFit.js'
-import { resetRegime } from './waveformRegime.js'
 
 const PALETTE = {
   bg: '#141414',
@@ -92,7 +91,6 @@ const alphaOf = (style) => Number(/rgba\([^)]*,([\d.]+)\)$/.exec(String(style))?
 
 beforeEach(() => {
   clearCanvasTextFitCache()
-  resetRegime()
   labelHexColor.mockClear()
 })
 
@@ -222,15 +220,14 @@ describe('drawClips', () => {
   })
 
   it('dims the waveform and the border of a clip on a muted track', () => {
-    const waveformCache = { r1: { peaks: new Float32Array(300).fill(0.5), stride: 3 } }
+    const waveformCache = { r1: { peaks: new Float32Array(300).fill(0.5), stride: 3, cols: 100, startSec: 0, endSec: 8, sampleRate: 48000 } }
     const paint = (muted) => {
-      resetRegime()
       const { ctx, calls, of } = recordingCtx()
       drawClips(
         makeView(ctx, { mutedTrackIds: new Set(muted ? ['a'] : []) }),
         clipData([clip()], { waveformCache }),
       )
-      const waveformFill = calls.find((c) => c.op === 'fill' && String(c.fillStyle).startsWith('rgba(0,0,0'))
+      const waveformFill = calls.find((c) => c.op === 'fill' && String(c.fillStyle).startsWith('rgba(255,255,255'))
       return { waveform: alphaOf(waveformFill.fillStyle), border: alphaOf(of('strokeRect')[0].strokeStyle) }
     }
     const normal = paint(false)

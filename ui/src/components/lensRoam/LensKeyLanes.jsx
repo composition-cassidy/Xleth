@@ -855,8 +855,8 @@ export default function LensKeyLanes({
         role="application"
         aria-label={aria}
         data-hint={kind === 'note'
-          ? 'Lens keys over one note. Filled keys are this curve\'s own; hollow keys are inherited from the hit curve. Click a lane to add a key.'
-          : 'Lens keys over one event, in ticks from its start. A keyed channel follows its keys; an unkeyed one holds the static value.'}
+          ? 'PanCrop keys over one note. Filled keys are this curve\'s own; hollow keys are inherited from the hit curve. Click a lane to add a key.'
+          : 'PanCrop keys over one event, in ticks from its start. A keyed channel follows its keys; an unkeyed one holds the static value.'}
         data-hint-mods={kind === 'note'
           ? 'Drag: move · Alt-drag across a band edge: change anchor · Shift: fine · Ctrl/Shift-click or drag: select several · Right-click: interp, Bezier, delete · Esc: cancel'
           : 'Drag: move · Shift: fine · Ctrl/Shift-click or drag: select several · Right-click: interp, Bezier, delete · Esc: cancel'}

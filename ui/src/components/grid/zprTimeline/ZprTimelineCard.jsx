@@ -613,7 +613,7 @@ export default function ZprTimelineCard({
         size="sm"
         on={motionBlurOn}
         onChange={(next) => applyMotionBlur({ enabled: next })}
-        hint="Smear the picture along this track’s zoom, pan and rotation moves. Set here per track; the project’s Lens and Roam motion blur does not affect it."
+        hint="Smear the picture along this track’s zoom, pan and rotation moves. Set here per track; the project’s PanCrop and Track Motion motion blur does not affect it."
       >
         Motion blur
       </Toggle>
@@ -640,7 +640,7 @@ export default function ZprTimelineCard({
       <NumberBox
         label="Pan X" width={84} bipolar value={panX} min={-4} max={4} step={0.004} defaultValue={0}
         format={PAN_FMT.format} parse={PAN_FMT.parse} pxPerRange={2000}
-        hint="Horizontal pan at the playhead (a UV offset of the cell)" {...field('panX', (x) => x)}
+        hint="Horizontal pan at the playhead (a UV offset of the layer)" {...field('panX', (x) => x)}
       />
       <NumberBox
         label="Pan Y" width={84} bipolar value={panY} min={-4} max={4} step={0.004} defaultValue={0}
@@ -787,7 +787,7 @@ export default function ZprTimelineCard({
         <DeviceSection title="At playhead" width={196}>
           {playheadFields}
           <p className={styles.readout}>
-            {`Window ${formatValue(rect.w * 100, '%', { decimals: 1 })} of cell`}
+            {`Window ${formatValue(rect.w * 100, '%', { decimals: 1 })} of layer`}
           </p>
           <p className={styles.readout}>
             {`Centre ${formatValue(rect.cx, 'dB', { unitless: true, decimals: 3 })}, ${formatValue(rect.cy, 'dB', { unitless: true, decimals: 3 })}`}

@@ -190,7 +190,7 @@ function SourceAdvanced({ target, base, source }) {
         </div>
         <Row label="Plays">
           <SegmentedControl
-            size="sm" label="Note Lens state" options={MODE_OPTIONS} value={notes.mode}
+            size="sm" label="Note PanCrop state" options={MODE_OPTIONS} value={notes.mode}
             onChange={(m) => notes.setMode(m)}
             hint="How this note uses the hit curve. Adding a key to a Follow note makes it Nudge."
           />
@@ -209,7 +209,7 @@ function SourceAdvanced({ target, base, source }) {
 
         <LensLayerStack
           rows={rows} compute={compute} subscribePlayhead={playhead.subscribe}
-          label="Lens layers: base, hit curve, this note, sweep, and the resolved value at the playhead"
+          label="PanCrop layers: base, hit curve, this note, sweep, and the resolved value at the playhead"
         />
         <SweepLaneButton sweep={sweep} />
 
@@ -218,7 +218,7 @@ function SourceAdvanced({ target, base, source }) {
           ownKeys={notes.primary.keys} inheritedKeys={inherited}
           selected={selected} onSelect={setSelected} onOp={(op) => notes.applyOp(op)}
           getPlayhead={getPlayhead} subscribePlayhead={playhead.subscribe}
-          label={`Lens keys of the ${count === 1 ? 'selected note' : 'first of the selected notes'}`}
+          label={`PanCrop keys of the ${count === 1 ? 'selected note' : 'first of the selected notes'}`}
         />
         <p className={lens.note} data-testid="lens-lane-note">
           {mode === 'Follow' && 'Follow: hollow keys are the hit curve. Add a key to nudge this note.'}
@@ -345,13 +345,13 @@ export function ClipLensAdvanced({ clipId, trackId = null, lens: base, clipTimin
       <div className={lens.subhead}><span>Keyframes</span></div>
       <LensLayerStack
         rows={rows} compute={compute} subscribePlayhead={playhead.subscribe}
-        label="Lens layers: base, this event's keys, sweep, and the resolved value at the playhead"
+        label="PanCrop layers: base, this event's keys, sweep, and the resolved value at the playhead"
       />
       <LensKeyLanes
         kind="event" lengthTicks={len} base={base}
         ownKeys={keys} selected={selected} onSelect={setSelected} onOp={onOp}
         getPlayhead={getPlayhead} subscribePlayhead={playhead.subscribe}
-        label="Lens keys of this event, in ticks from its start"
+        label="PanCrop keys of this event, in ticks from its start"
       />
       <p className={lens.note} data-testid="lens-lane-note">
         A keyed channel follows its keys; an unkeyed one holds the static value above. Keys move with the event.

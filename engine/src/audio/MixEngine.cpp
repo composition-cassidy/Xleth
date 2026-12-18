@@ -2454,6 +2454,23 @@ bool MixEngine::drainSlotBakes()
     if (epoch == lastBakeEpoch_) return false;
     lastBakeEpoch_ = epoch;
 
+    return publishCompletedSlotBakes();
+}
+
+int MixEngine::settleSlotBakes(int timeoutMs)
+{
+    if (!slotBakeCache_ || pendingSlotBakes_.empty()) return 0;
+
+    slotBakeCache_->waitForPendingJobs(timeoutMs);
+    // Publish regardless of the epoch gate: this is a one-off settle point,
+    // not a poll, and must not depend on what an earlier drain recorded.
+    lastBakeEpoch_ = slotBakeCache_->completionEpoch();
+    publishCompletedSlotBakes();
+    return static_cast<int>(pendingSlotBakes_.size());
+}
+
+bool MixEngine::publishCompletedSlotBakes()
+{
     bool changed = false;
     for (auto it = pendingSlotBakes_.begin(); it != pendingSlotBakes_.end(); ) {
         const int regionId  = it->first / MAX_SAMPLE_SLOTS;
@@ -2466,7 +2483,43 @@ bool MixEngine::drainSlotBakes()
         it = pendingSlotBakes_.erase(it);
         changed = true;
     }
+    if (changed) slotBakesChangedSinceConsume_ = true;
     return changed;
+}
+
+bool MixEngine::consumeSlotBakeChange()
+{
+    const bool changed = slotBakesChangedSinceConsume_;
+    slotBakesChangedSinceConsume_ = false;
+    return changed;
+}
+
+int MixEngine::settleVoiceAnalyses(int timeoutMs)
+{
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    for (;;) {
+        int pending = 0;
+        const auto set = samplerSet_.load();
+        const auto count = [&pending](const Sampler* s) {
+            if (s == nullptr) return;
+            for (int i = 0; i < s->slotCount(); ++i)
+                if (s->voiceAnalysisPending(i)) ++pending;
+        };
+        for (const auto& [key, sampler] : set->playback) count(sampler.get());
+        for (const auto& [id, slot] : set->preview) count(slot ? slot->sampler.get() : nullptr);
+        if (pending == 0 || std::chrono::steady_clock::now() >= until) return pending;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+
+bool MixEngine::isVoiceAnalysisPending(int regionId, int slotIndex) const
+{
+    const auto set = samplerSet_.load();
+    for (const auto& [key, sampler] : set->playback)
+        if (key.regionId == regionId && sampler && sampler->voiceAnalysisPending(slotIndex)) return true;
+    auto pv = set->preview.find(regionId);
+    return pv != set->preview.end() && pv->second && pv->second->sampler
+        && pv->second->sampler->voiceAnalysisPending(slotIndex);
 }
 
 MixEngine::PreparedSlot
@@ -2664,9 +2717,9 @@ void MixEngine::silenceAllSamplers()
     postSamplerEvent({ SamplerEvent::Kind::AllNotesOff });
 }
 
-void MixEngine::previewNoteOn(int regionId, int pitch, float velocity)
+void MixEngine::previewNoteOn(int regionId, int pitch, float velocity, double lengthSamples)
 {
-    postSamplerEvent({ SamplerEvent::Kind::PreviewNoteOn, regionId, pitch, velocity });
+    postSamplerEvent({ SamplerEvent::Kind::PreviewNoteOn, regionId, pitch, velocity, lengthSamples });
 }
 
 void MixEngine::previewNoteOff(int regionId, int pitch)
@@ -2713,7 +2766,7 @@ void MixEngine::applySamplerEvents(const SamplerEvent* events, int count, bool r
                 auto it = set.preview.find(e.regionId);
                 if (it == set.preview.end() || !it->second || !it->second->sampler) break;
                 Sampler& s = *it->second->sampler;
-                if      (e.kind == SamplerEvent::Kind::PreviewNoteOn)  s.noteOn(e.value, e.velocity);
+                if      (e.kind == SamplerEvent::Kind::PreviewNoteOn)  s.noteOn(e.value, e.velocity, 0, e.length);
                 else if (e.kind == SamplerEvent::Kind::PreviewNoteOff) s.noteOff(e.value);
                 else                                                   s.allNotesOff();
                 break;

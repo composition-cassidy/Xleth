@@ -237,6 +237,33 @@ public:
     // safe to call at any rate: it early-outs on an unchanged completion epoch.
     bool drainSlotBakes();
 
+    // Blocking variant for offline renders: wait (up to timeoutMs) for every
+    // queued bake to finish, then publish them all. Returns how many slots are
+    // STILL pending afterwards (0 = every PREP slot now plays its bake).
+    //
+    // An export must call this before rendering. Otherwise a PREP slot keeps
+    // playing RAW audio after a project load until a pump publishes its bake or
+    // something rebuilds the samplers, so an export's pattern audio depended on
+    // that history.
+    int settleSlotBakes(int timeoutMs);
+
+    // True when any drain/settle published a bake since the previous call, then
+    // clears. The drain is pumped from more than one place (the transport poll
+    // AND the editor's status poll), so whichever pump publishes, the editor
+    // still learns a buffer changed and refetches its waveform.
+    bool consumeSlotBakeChange();
+
+    // The XLETH voice engines analyse each slot's buffer on a background thread
+    // and play the slot as a plain resampler until that lands. An export waits
+    // here (after settleSlotBakes, whose bakes start fresh analyses) so its
+    // notes never depend on how far that job got. Returns how many slot
+    // analyses are still pending after timeoutMs. Main thread.
+    int settleVoiceAnalyses(int timeoutMs);
+
+    // True while any live sampler's XLETH voice-engine analysis for
+    // {regionId, slotIndex} is still running. Drives the editor's pending state.
+    bool isVoiceAnalysisPending(int regionId, int slotIndex) const;
+
     // {regionId, slotIndex} pairs with a bake still in flight. Drives the
     // editor's loading indicator.
     struct SlotBakeJobInfo { int regionId; int slotIndex; };
@@ -278,7 +305,9 @@ public:
     // Piano-roll / MiniKeyboard key audition. Queued to the audio thread and
     // applied at the start of the next block; a region with no preview sampler
     // by then simply drops the event. Call ensurePreviewSampler() first.
-    void previewNoteOn(int regionId, int pitch, float velocity);
+    // lengthSamples (engine rate) stands in for a drawn note's length, so a slot
+    // set to stretch to the note auditions as it will play; < 0 = a live note.
+    void previewNoteOn(int regionId, int pitch, float velocity, double lengthSamples = -1.0);
     void previewNoteOff(int regionId, int pitch);
     void previewAllNotesOff(int regionId);
 
@@ -2169,6 +2198,7 @@ private:
         int   regionId = -1;
         int   value    = 0;         // pitch, or slot count
         float velocity = 0.0f;
+        double length  = -1.0;      // PreviewNoteOn: note length in engine samples, < 0 = unknown
     };
     static constexpr int kMaxSamplerEventsPerBlock = 64;
     xleth::util::SpscRing<SamplerEvent> samplerEvents_ { 256 };
@@ -2365,6 +2395,13 @@ private:
     // Completion epoch observed at the last drain. A drain whose epoch is
     // unchanged has nothing to publish and returns immediately.
     uint64_t lastBakeEpoch_ = 0;
+
+    // Shared tail of drainSlotBakes() / settleSlotBakes(): publish every pending
+    // bake whose buffer is now resident. True when at least one slot changed.
+    bool publishCompletedSlotBakes();
+
+    // Sticky "a bake was published" bit behind consumeSlotBakeChange().
+    bool slotBakesChangedSinceConsume_ = false;
 
     // The bake each slot is currently PLAYING, same flat key. A strong
     // reference, deliberately: the cache's LRU may evict an entry at any time,

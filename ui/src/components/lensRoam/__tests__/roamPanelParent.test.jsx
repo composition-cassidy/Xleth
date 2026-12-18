@@ -104,7 +104,7 @@ describe('RoamPanel: Parent', () => {
   it('shows the picker naming the parent, with its hint; never offers itself or a track that follows it', async () => {
     await mount()
     expect(picker().textContent).toBe('Parent: none')
-    expect(picker().getAttribute('data-hint')).toMatch(/^Parent: this cell follows another track/)
+    expect(picker().getAttribute('data-hint')).toMatch(/^Parent: this layer follows another track/)
     await click(picker())
     expect(itemNamed('Bass')).toBeTruthy()
     expect(itemNamed('Chorus')).toBeUndefined()       // itself
@@ -119,14 +119,14 @@ describe('RoamPanel: Parent', () => {
     expect(timeline.setTrackParent).toHaveBeenCalledTimes(1)
     expect(timeline.setTrackParent.mock.calls[0]).toEqual([7, 3])
     expect(picker().textContent).toBe('Parent: Bass')
-    expect(note().textContent).toBe('Now follows Bass. Its Roam values are kept, so it may jump; hold Alt while choosing to keep it in place.')
+    expect(note().textContent).toBe('Now follows Bass. Its Track Motion values are kept, so it may jump; hold Alt while choosing to keep it in place.')
     expect(picker().getAttribute('data-hint')).toMatch(/^Now follows Bass\./)
     expect(refresh).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.objectContaining({ hint: note().textContent }) }))
     window.removeEventListener(HINT_REFRESH_EVENT, refresh)
     // Folded, the section's summary names the parent.
     const section = container.querySelector('[data-testid="xleth-roam-panel"]')
     await click(section.querySelector('button[aria-expanded]'))
-    expect(section.querySelector('h3').textContent).toContain('Follows Bass · at its grid box')
+    expect(section.querySelector('h3').textContent).toContain('Follows Bass · at rest')
   })
 
   it('Alt while choosing: keepOnScreen at the playhead tick; all four kept', async () => {
@@ -140,17 +140,17 @@ describe('RoamPanel: Parent', () => {
     await mount()
     store.next = { changed: true, parentTrackId: 3, compensated: ['scale'], uncompensated: ['offsetX', 'offsetY', 'rotationDeg'] }
     await choose('Bass', { altKey: true })
-    expect(note().textContent).toBe('Now follows Bass. Offset X, Y and Rotation are keyed: they keep their keys and may jump.')
+    expect(note().textContent).toBe('Now follows Bass. Position X, Y and Rotation are keyed: they keep their keys and may jump.')
   })
 
   it('one keyed channel reads singular; an unplaced child says there was nothing to keep', async () => {
     await mount()
     store.next = { changed: true, parentTrackId: 3, compensated: ['offsetX', 'offsetY', 'rotationDeg'], uncompensated: ['scale'] }
     await choose('Bass', { altKey: true })
-    expect(note().textContent).toBe('Now follows Bass. Scale is keyed: it keeps its keys and may jump.')
+    expect(note().textContent).toBe('Now follows Bass. Size is keyed: it keeps its keys and may jump.')
     store.next = { changed: true, parentTrackId: 3, keepOnScreenSkipped: 'not_placed' }
     await choose('None', { altKey: true })
-    expect(note().textContent).toBe('Detached. It has no cell at the playhead, so there was no place on screen to keep.')
+    expect(note().textContent).toBe('Detached. It has no layer at the playhead, so there was no place on screen to keep.')
   })
 
   it('a refused choice changes nothing and says why', async () => {

@@ -2055,7 +2055,8 @@ PlacedRect placedRectIn(const GridSnapshot& snap, int trackId, float trackGapOve
     for (const FullscreenLayer& fl : snap.fullscreenLayers) {
         if (fl.trackId != trackId) continue;
         out.as    = PlacedRect::As::Fullscreen;
-        out.rect  = xleth::landing::Rect{ 0.0f, 0.0f, 1.0f, 1.0f };
+        out.rect  = fl.hasBox ? xleth::landing::Rect{ fl.boxX, fl.boxY, fl.boxW, fl.boxH }
+                              : xleth::landing::Rect{ 0.0f, 0.0f, 1.0f, 1.0f };
         out.unitW = 1.0f;
         out.unitH = 1.0f;
         return out;
@@ -2227,6 +2228,497 @@ Timeline::ResolvedLandings Timeline::landingsAt(TickTime t) const {
     return out;
 }
 
+// ── Free layers (project schema v11) ──────────────────────────────────────────
+Timeline::FreeLayerMigration Timeline::migrateToFreeLayers() {
+    using xleth::keycurve::BezierHandles;
+    using xleth::keycurve::Interp;
+    using xleth::landing::Rect;
+    FreeLayerMigration stats;
+
+    const GridSnapshot* base = findSnapshot(m_defaultSnapshotId);
+    if (!base && !m_gridSnapshots.empty()) base = &m_gridSnapshots.front();
+    if (!base) return stats;
+
+    // The arrangement over time: the default snapshot from the start, then
+    // every cue that still resolves (a dangling cue is absent, as it always was).
+    struct State { int64_t tick; const GridSnapshot* snap; const GridCue* cue; };
+    std::vector<State> states{ { 0, base, nullptr } };
+    for (const GridCue& cue : m_gridCues) {
+        const GridSnapshot* s = findSnapshot(cue.snapshotId);
+        if (!s) continue;
+        if (cue.tick.ticks <= 0) { states[0].snap = s; continue; }   // in effect from the start
+        states.push_back({ cue.tick.ticks, s, &cue });
+    }
+    const int n = static_cast<int>(states.size());
+
+    // Cue transitions. Each keeps its window, cut where it would run into the
+    // cue before or after it. `tr` stays null for a hard cut.
+    struct Window { const SnapshotTransition* tr = nullptr; int64_t start = 0, end = 0; };
+    std::vector<Window> W(static_cast<size_t>(n));
+    for (int i = 1; i < n; ++i) {
+        const SnapshotTransition& tr = states[i].cue->transition;
+        if (!tr.enabled) continue;
+        const int64_t pin = states[i].tick;
+        int64_t start = std::max(pin - std::max<int64_t>(tr.startOffsetTicks, 0), states[i - 1].tick);
+        if (W[i - 1].tr) start = std::min(pin, std::max(start, W[i - 1].end + 1));
+        int64_t end = pin + std::max<int64_t>(tr.endOffsetTicks, 0);
+        if (i + 1 < n) end = std::max(pin, std::min(end, states[i + 1].tick - 1));
+        if (start == pin && end == pin) continue;
+        W[i] = { &tr, start, end };
+        ++stats.transitions;
+    }
+    auto easeOf = [](const SnapshotTransitionEasingCurve& c, Interp& in, BezierHandles& bz) {
+        in = c.isLinear() ? Interp::Linear : Interp::Bezier;
+        bz = c.isLinear() ? BezierHandles{} : BezierHandles{ c.x1, c.y1, c.x2, c.y2 };
+    };
+
+    struct Place {
+        bool  placed = false, slot = false, boxed = false, front = false;
+        Rect  rect{ 0.0f, 0.0f, 1.0f, 1.0f };
+        float unitW = 1.0f, unitH = 1.0f, opacity = 1.0f;
+    };
+    auto placeIn = [&](const GridSnapshot& s, int trackId, float gapOverride) {
+        Place p;
+        const PlacedRect pr = placedRectIn(s, trackId, gapOverride);
+        if (pr.as == PlacedRect::As::None || !(pr.rect.w > 0.0f) || !(pr.rect.h > 0.0f)) return p;
+        p.placed = true;
+        p.rect = pr.rect;  p.unitW = pr.unitW;  p.unitH = pr.unitH;
+        if (pr.as == PlacedRect::As::Slot) {
+            p.slot = p.boxed = true;
+            p.opacity = pr.slot->opacity;
+        } else {
+            for (const FullscreenLayer& fl : s.fullscreenLayers) {
+                if (fl.trackId != trackId) continue;
+                p.boxed   = fl.hasBox;
+                p.front   = fl.placement == FullscreenLayerPlacement::InFrontOfGrid;
+                p.opacity = fl.opacity;
+                break;
+            }
+        }
+        p.opacity = std::clamp(p.opacity, 0.0f, 1.0f);
+        return p;
+    };
+
+    // One draw order for the whole timeline, back to front: each snapshot's own
+    // order (the collector's: behind layers, cells, front layers, stable by
+    // zOrder), merged first snapshot first. A track that first appears in a
+    // later snapshot goes just above the neighbour it was drawn over there.
+    auto drawOrder = [](const GridSnapshot& s) {
+        std::vector<std::pair<int, int>> v;   // zOrder, trackId
+        for (const FullscreenLayer& fl : s.fullscreenLayers)
+            if (fl.placement == FullscreenLayerPlacement::BehindGrid) v.push_back({ fl.zOrder, fl.trackId });
+        for (const GridSlot& sl : s.slots) v.push_back({ sl.zOrder, sl.trackId });
+        for (const FullscreenLayer& fl : s.fullscreenLayers)
+            if (fl.placement == FullscreenLayerPlacement::InFrontOfGrid) v.push_back({ fl.zOrder, fl.trackId });
+        std::stable_sort(v.begin(), v.end(),
+                         [](const auto& a, const auto& b) { return a.first < b.first; });
+        return v;
+    };
+    std::vector<int> order;
+    for (const State& st : states) {
+        size_t at = 0;
+        for (const auto& zt : drawOrder(*st.snap)) {
+            const int id = zt.second;
+            auto it = std::find(order.begin(), order.end(), id);
+            if (it != order.end()) { at = static_cast<size_t>(it - order.begin()) + 1; continue; }
+            if (id < 0 || m_tracks.find(id) == m_tracks.end()) continue;
+            order.insert(order.begin() + static_cast<std::ptrdiff_t>(at), id);
+            ++at;
+        }
+    }
+
+    auto valueOf = [](const RoamParams& p, RoamChannel c) -> double {
+        switch (c) {
+            case RoamChannel::OffsetX: return p.offsetX;
+            case RoamChannel::OffsetY: return p.offsetY;
+            case RoamChannel::Scale:   return p.scale;
+            case RoamChannel::ScaleY:  return p.scaleY;
+            default:                   return p.opacity;
+        }
+    };
+    auto setBase = [](RoamParams& p, RoamChannel c, double v) {
+        const float f = static_cast<float>(v);
+        switch (c) {
+            case RoamChannel::OffsetX: p.offsetX = f; break;
+            case RoamChannel::OffsetY: p.offsetY = f; break;
+            case RoamChannel::Scale:   p.scale   = f; break;
+            case RoamChannel::ScaleY:  p.scaleY  = f; break;
+            default:                   p.opacity = std::clamp(f, 0.0f, 1.0f); break;
+        }
+    };
+
+    struct X {   // new value = old value * mul + add
+        double mul = 1.0, add = 0.0;
+        bool operator==(const X& o) const {
+            return std::abs(mul - o.mul) < 1e-6 && std::abs(add - o.add) < 1e-6;
+        }
+    };
+    struct Land { bool on = false; int64_t start = 0; Rect from; float fromOpacity = 1.0f; BezierHandles bez; };
+
+    std::vector<FullscreenLayer> layers;
+    std::unordered_map<int, std::pair<float, float>> homeUnit;   // trackId -> Roam unit it had
+    for (const int trackId : order) {
+        TrackInfo& trk = m_tracks.at(trackId);
+        std::vector<Place> P(static_cast<size_t>(n));
+        int home = -1;
+        for (int i = 0; i < n; ++i) {
+            P[i] = placeIn(*states[i].snap, trackId, trk.gapScaleOverride);
+            if (home < 0 && P[i].placed) home = i;
+        }
+        if (home < 0) continue;
+        const Place H = P[home];
+        // A snapshot that does not place the track only hides it (opacity 0):
+        // it keeps the geometry it had, so nothing else is keyed there.
+        for (int i = 0; i < n; ++i) {
+            if (P[i].placed) continue;
+            const Place& src = i > home ? P[i - 1] : H;
+            P[i].rect = src.rect;  P[i].unitW = src.unitW;  P[i].unitH = src.unitH;
+            P[i].opacity = 0.0f;
+        }
+
+        // Landings, resolved as Timeline::landingsAt resolved them.
+        std::vector<Land> L(static_cast<size_t>(n));
+        for (int i = 1; i < n; ++i) {
+            if (!states[i].cue || !P[i].slot) continue;              // lands into a cell only
+            for (TrackLanding l : states[i].cue->landings) {
+                if (l.trackId != trackId) continue;
+                l.normalize();
+                const int64_t start = std::max(states[i].tick - l.leadInTicks, states[i - 1].tick);
+                if (start >= states[i].tick) break;
+                Land& d = L[i];
+                d.on = true;
+                d.start = start;
+                if (l.from == TrackLanding::From::Custom)
+                    d.from = Rect{ l.customX, l.customY, l.customW, l.customH };
+                else if (l.from == TrackLanding::From::WhereItWas && P[i - 1].placed)
+                    d.from = P[i - 1].rect;
+                else if (l.from == TrackLanding::From::Edge)
+                    d.from = xleth::landing::edgeFromRect(P[i].rect, l.edgeAngleDeg);
+                else
+                    d.from = xleth::landing::growFromRect(P[i].rect);
+                d.fromOpacity = l.fromOpacity;
+                d.bez = BezierHandles{ l.easing.x1, l.easing.y1, l.easing.x2, l.easing.y2 };
+                ++stats.landings;
+                break;
+            }
+        }
+
+        const double hcx = H.rect.x + H.rect.w * 0.5, hcy = H.rect.y + H.rect.h * 0.5;
+        auto geo = [&](RoamChannel c, const Rect& r, float unitW, float unitH) -> X {
+            switch (c) {
+                case RoamChannel::OffsetX: return { unitW, (r.x + r.w * 0.5) - hcx };
+                case RoamChannel::OffsetY: return { unitH, (r.y + r.h * 0.5) - hcy };
+                case RoamChannel::Scale:   return { std::max(1e-3, static_cast<double>(r.w) / H.rect.w), 0.0 };
+                default:                   return { std::max(1e-3, static_cast<double>(r.h) / H.rect.h), 0.0 };
+            }
+        };
+        auto stateX = [&](RoamChannel c, int i) -> X {
+            if (c == RoamChannel::Opacity) return { P[i].opacity, 0.0 };
+            return geo(c, P[i].rect, P[i].unitW, P[i].unitH);
+        };
+        auto landX = [&](RoamChannel c, int i) -> X {
+            if (c == RoamChannel::Opacity) return { L[i].fromOpacity * P[i].opacity, 0.0 };
+            return geo(c, L[i].from, P[i].unitW, P[i].unitH);
+        };
+
+        const RoamTrack before = trk.roam;      // the curves as they were keyed
+        std::vector<RoamKey> rebuilt;
+        bool touched[kLensRoamChannels] = {};
+
+        // Rebuild channel `dst` from the values of channel `src` (Scale feeds
+        // Scale Y when a linked cell has to unlink).
+        auto rebuild = [&](RoamChannel dst, RoamChannel src) {
+            touched[static_cast<int>(dst)] = true;
+            std::vector<X> T(static_cast<size_t>(n));
+            bool varies = false;
+            for (int i = 0; i < n; ++i) {
+                T[i] = stateX(dst, i);
+                if (!(T[i] == T[0]) || L[i].on) varies = true;
+            }
+            std::vector<RoamKey> user;
+            for (RoamKey k : before.keys) {
+                if (k.channel != src) continue;
+                k.channel = dst;
+                user.push_back(k);
+            }
+            const double b = valueOf(before.base, src);
+            if (!varies) {
+                setBase(trk.roam.base, dst, b * T[0].mul + T[0].add);
+                for (RoamKey& k : user) k.value = k.value * T[0].mul + T[0].add;
+                rebuilt.insert(rebuilt.end(), user.begin(), user.end());
+                return;
+            }
+
+            const bool keyed = !user.empty();
+            auto evalUser = [&](int64_t tick) {
+                return valueOf(lensroam::roamAtTick(before, static_cast<double>(tick)), src);
+            };
+            auto stateAt = [&](double pos) {
+                int s = 0;
+                for (int i = 0; i < n; ++i) if (static_cast<double>(states[i].tick) <= pos) s = i;
+                return s;
+            };
+            // The shape the user's curve has at `tick`: its own key's, or Hold
+            // where the curve is flat (before the first key, after the last).
+            auto shapeAt = [&](int64_t tick, Interp& in, BezierHandles& bz) {
+                const RoamKey* own = nullptr;
+                bool later = false;
+                for (const RoamKey& k : user) {
+                    if (k.pos <= static_cast<double>(tick)) { if (!own || k.pos >= own->pos) own = &k; }
+                    else later = true;
+                }
+                in = (own && later) ? own->interp : Interp::Hold;
+                bz = (own && later) ? own->bez : BezierHandles{};
+            };
+            std::vector<RoamKey> ks;
+            auto put = [&](int64_t tick, double v, Interp in, const BezierHandles& bz = {}) {
+                RoamKey k;
+                k.channel = dst;  k.pos = static_cast<double>(tick);  k.value = v;
+                k.interp = in;    k.bez = bz;
+                ks.push_back(k);
+            };
+            for (RoamKey k : user) {
+                bool inLanding = false;   // a Landing owns its lead-in
+                for (int i = 1; i < n; ++i)
+                    if (L[i].on && k.pos >= static_cast<double>(L[i].start)
+                        && k.pos < static_cast<double>(states[i].tick)) inLanding = true;
+                if (inLanding) continue;
+                const X& t = T[stateAt(k.pos)];
+                k.value = k.value * t.mul + t.add;
+                ks.push_back(k);
+            }
+            if (!keyed) put(0, b * T[0].mul + T[0].add, Interp::Hold);
+            for (int i = 1; i < n; ++i) {
+                const int64_t t = states[i].tick;
+                Interp in;  BezierHandles bz;
+                shapeAt(t, in, bz);
+                if (L[i].on) {
+                    const X f = landX(dst, i);
+                    if (f == T[i] && T[i - 1] == T[i]) continue;
+                    const int64_t s = L[i].start;
+                    if (keyed && s - 1 > states[i - 1].tick)
+                        put(s - 1, evalUser(s - 1) * T[i - 1].mul + T[i - 1].add, Interp::Hold);
+                    put(s, evalUser(s) * f.mul + f.add, Interp::Bezier, L[i].bez);
+                    put(t, evalUser(t) * T[i].mul + T[i].add, in, bz);
+                } else if (!(T[i] == T[i - 1])) {
+                    if (keyed) put(t - 1, evalUser(t - 1) * T[i - 1].mul + T[i - 1].add, Interp::Hold);
+                    put(t, evalUser(t) * T[i].mul + T[i].add, in, bz);
+                }
+            }
+            if (!keyed) {
+                // Only steps and Landing eases: a Hold key repeating the held value says nothing.
+                std::vector<RoamKey> slim;
+                for (const RoamKey& k : ks) {
+                    if (!slim.empty() && slim.back().interp == Interp::Hold && k.interp == Interp::Hold
+                        && std::abs(slim.back().value - k.value) < 1e-9) continue;
+                    slim.push_back(k);
+                }
+                ks.swap(slim);
+                if (ks.size() == 1) {            // it never changes after all
+                    setBase(trk.roam.base, dst, ks[0].value);
+                    return;
+                }
+            }
+            setBase(trk.roam.base, dst, b * T[home].mul + T[home].add);
+            rebuilt.insert(rebuilt.end(), ks.begin(), ks.end());
+        };
+
+        rebuild(RoamChannel::OffsetX, RoamChannel::OffsetX);
+        rebuild(RoamChannel::OffsetY, RoamChannel::OffsetY);
+        // A linked cell stays linked while every size it takes keeps the home
+        // box's aspect; otherwise width and height are keyed apart.
+        const bool wasLinked = before.base.scaleLinked;
+        bool unlink = false;
+        if (wasLinked) {
+            for (int i = 0; i < n; ++i) {
+                if (!(stateX(RoamChannel::Scale, i).mul == stateX(RoamChannel::ScaleY, i).mul)
+                    && std::abs(stateX(RoamChannel::Scale, i).mul - stateX(RoamChannel::ScaleY, i).mul) > 1e-5)
+                    unlink = true;
+                if (L[i].on && std::abs(landX(RoamChannel::Scale, i).mul - landX(RoamChannel::ScaleY, i).mul) > 1e-5)
+                    unlink = true;
+            }
+        }
+        rebuild(RoamChannel::Scale, RoamChannel::Scale);
+        if (!wasLinked || unlink)
+            rebuild(RoamChannel::ScaleY, wasLinked ? RoamChannel::Scale : RoamChannel::ScaleY);
+        if (unlink) trk.roam.base.scaleLinked = false;
+        rebuild(RoamChannel::Opacity, RoamChannel::Opacity);
+
+        // A transition that blended two pictures (crossfade, sweep, push, ...)
+        // has no whole-picture equivalent: the layers its cue changed fade
+        // instead. One that appears or leaves crossfades exactly as it did; one
+        // that moves fades out where it was and back in where it lands.
+        for (int i = 1; i < n; ++i) {
+            if (!W[i].tr || masterFxTypeAllowed(W[i].tr->type) || L[i].on) continue;
+            const Place& a = P[i - 1];
+            const Place& b = P[i];
+            const bool sameRect = a.rect.x == b.rect.x && a.rect.y == b.rect.y
+                               && a.rect.w == b.rect.w && a.rect.h == b.rect.h;
+            if (sameRect && a.opacity == b.opacity) continue;
+            const bool moved = !sameRect && a.opacity > 0.0f && b.opacity > 0.0f;
+            const int64_t pin = states[i].tick, s = W[i].start, e = W[i].end;
+            const auto isOpacity = [](const RoamKey& k) { return k.channel == RoamChannel::Opacity; };
+
+            RoamTrack cur;
+            cur.base = trk.roam.base;
+            cur.keys = rebuilt;
+            auto at = [&](int64_t t) {
+                return static_cast<double>(lensroam::roamAtTick(cur, static_cast<double>(t)).opacity);
+            };
+            const double vs = at(s), va = at(pin - 1), vb = at(pin), ve = at(e);
+            // What the curve does after the window stays as it was.
+            Interp tailIn = Interp::Hold;
+            BezierHandles tailBz{};
+            {
+                const RoamKey* own = nullptr;
+                bool later = false;
+                for (const RoamKey& k : rebuilt) {
+                    if (!isOpacity(k)) continue;
+                    if (k.pos <= static_cast<double>(e)) { if (!own || k.pos >= own->pos) own = &k; }
+                    else later = true;
+                }
+                if (own && later) { tailIn = own->interp; tailBz = own->bez; }
+            }
+            rebuilt.erase(std::remove_if(rebuilt.begin(), rebuilt.end(), [&](const RoamKey& k) {
+                return isOpacity(k) && k.pos >= static_cast<double>(s) && k.pos <= static_cast<double>(e);
+            }), rebuilt.end());
+            auto put = [&](int64_t tick, double v, Interp in, const BezierHandles& bz = {}) {
+                RoamKey k;
+                k.channel = RoamChannel::Opacity;  k.pos = static_cast<double>(tick);
+                k.value = std::clamp(v, 0.0, 1.0);  k.interp = in;  k.bez = bz;
+                rebuilt.push_back(k);
+            };
+            Interp inA, inB;
+            BezierHandles bzA, bzB;
+            easeOf(W[i].tr->startToPinEasing, inA, bzA);
+            easeOf(W[i].tr->pinToEndEasing,   inB, bzB);
+            if (moved) {
+                if (s < pin - 1) put(s, vs, inA, bzA);
+                put(pin - 1, 0.0, Interp::Hold);
+            } else if (s < pin) {
+                put(s, vs, inA, bzA);
+            }
+            if (e > pin) {
+                put(pin, moved ? 0.0 : (va + vb) * 0.5, inB, bzB);
+                put(e, ve, tailIn, tailBz);
+            } else {
+                put(pin, vb, tailIn, tailBz);
+            }
+        }
+
+        for (const RoamKey& k : before.keys)
+            if (!touched[static_cast<int>(k.channel)]) rebuilt.push_back(k);
+        trk.roam.keys = std::move(rebuilt);
+
+        // Bounds Clip clips to the home box, which is right only for a layer
+        // that never leaves it. One that a cue or Landing moves must float.
+        bool moves = false;
+        for (int i = 0; i < n; ++i) {
+            const Rect& r = P[i].rect;
+            if (L[i].on || r.x != H.rect.x || r.y != H.rect.y || r.w != H.rect.w || r.h != H.rect.h)
+                moves = true;
+        }
+        // A layer that never moved under Clip floats too: nothing was being
+        // clipped, and a free layer dragged later must not be cut at its old cell.
+        const RoamParams& rb = trk.roam.base;
+        const bool still = before.keys.empty() && before.base.offsetX == 0.0f && before.base.offsetY == 0.0f
+            && before.base.scaleXEff() == 1.0f && before.base.scaleYEff() == 1.0f
+            && before.base.rotationDeg == 0.0f;
+        if ((moves || still) && rb.bounds == RoamBounds::Clip) {
+            trk.roam.base.bounds = RoamBounds::Float;
+            // Clip ignored the layer setting unless the track is parented; keep the order.
+            if (trk.parentTrackId < 0) trk.roam.base.layer = RoamLayer::GridOrder;
+        }
+
+        FullscreenLayer fl;
+        fl.trackId   = trackId;
+        // A cell held its last frame through a gap like a Behind layer does.
+        fl.placement = (!H.slot && H.front) ? FullscreenLayerPlacement::InFrontOfGrid
+                                            : FullscreenLayerPlacement::BehindGrid;
+        fl.opacity   = 1.0f;                                // now the Roam opacity
+        fl.zOrder    = static_cast<int>(layers.size());
+        if (H.boxed) {
+            fl.hasBox = true;
+            fl.boxX = H.rect.x;  fl.boxY = H.rect.y;  fl.boxW = H.rect.w;  fl.boxH = H.rect.h;
+        }
+        layers.push_back(std::move(fl));
+        homeUnit[trackId] = { H.unitW, H.unitH };
+    }
+
+    // A Trail clone's added offset was in its source's cell unit.
+    for (auto& [id, trk] : m_tracks) {
+        if (!trk.isTrailClone()) continue;
+        auto it = homeUnit.find(trk.cloneOf);
+        if (it == homeUnit.end()) continue;
+        trk.roam.base.offsetX *= it->second.first;
+        trk.roam.base.offsetY *= it->second.second;
+        for (RoamKey& k : trk.roam.keys) {
+            if (k.channel == RoamChannel::OffsetX) k.value *= it->second.first;
+            if (k.channel == RoamChannel::OffsetY) k.value *= it->second.second;
+        }
+    }
+
+    // A transition that worked on the picture as a whole (pixelate, glitch,
+    // blur, ...) becomes that effect on the master video channel: its Intensity
+    // rises into the cue and falls after it, with the eases it had. Cues that
+    // used the same effect with the same settings share one.
+    std::vector<MasterFx> master = m_masterFx;
+    for (int i = 1; i < n; ++i) {
+        if (!W[i].tr || !masterFxTypeAllowed(W[i].tr->type)) continue;
+        const SnapshotTransition& tr = *W[i].tr;
+        MasterFx* fx = nullptr;
+        for (MasterFx& m : master) {
+            bool same = m.params.type == tr.type;
+            for (const auto& f : masterfx_detail::kFloats) same = same && m.params.*(f.field) == tr.*(f.field);
+            for (const auto& f : masterfx_detail::kInts)   same = same && m.params.*(f.field) == tr.*(f.field);
+            if (same) { fx = &m; break; }
+        }
+        if (!fx) {
+            master.emplace_back();
+            fx = &master.back();
+            fx->params.type = tr.type;
+            for (const auto& f : masterfx_detail::kFloats) fx->params.*(f.field) = tr.*(f.field);
+            for (const auto& f : masterfx_detail::kInts)   fx->params.*(f.field) = tr.*(f.field);
+        }
+        auto put = [&](int64_t tick, double v, Interp in, const BezierHandles& bz = {}) {
+            FxKey k;
+            for (FxKey& old : fx->keys) if (old.pos == static_cast<double>(tick)) { old.value = v; old.interp = in; old.bez = bz; return; }
+            k.pos = static_cast<double>(tick);  k.value = v;  k.interp = in;  k.bez = bz;
+            fx->keys.push_back(k);
+        };
+        const int64_t pin = states[i].tick, s = W[i].start, e = W[i].end;
+        Interp inA, inB;
+        BezierHandles bzA, bzB;
+        easeOf(tr.startToPinEasing, inA, bzA);
+        easeOf(tr.pinToEndEasing,   inB, bzB);
+        if (s < pin) put(s, 0.0, inA, bzA);
+        else         put(pin - 1, 0.0, Interp::Hold);
+        if (e > pin) {
+            put(pin, 1.0, inB, bzB);
+            put(e, 0.0, Interp::Hold);
+        } else {
+            // No way out: it peaks on the tick before the cue and is gone at it.
+            if (s < pin - 1) put(pin - 1, 1.0, Interp::Hold);
+            put(pin, 0.0, Interp::Hold);
+        }
+    }
+    setMasterFx(std::move(master));
+
+    stats.layers    = static_cast<int>(layers.size());
+    stats.cues      = static_cast<int>(m_gridCues.size());
+    stats.snapshots = static_cast<int>(m_gridSnapshots.size());
+
+    GridSnapshot only = *states[0].snap;        // keeps columns / rows / gap for Auto-arrange
+    only.slots.clear();
+    only.fullscreenLayers = std::move(layers);
+    m_gridCues.clear();
+    m_gridSnapshots.assign(1, only);
+    m_activeSnapshotId   = only.id;
+    m_defaultSnapshotId  = only.id;
+    materializeActive();
+    return stats;
+}
+
 void Timeline::setGridLayout(const GridLayout& layout) {
     m_gridLayout = layout;
     syncActiveToVector();
@@ -2323,6 +2815,17 @@ void Timeline::setFullscreenLayers(std::vector<FullscreenLayer> layers) {
     syncActiveToVector();
     std::cout << "[Timeline] Set fullscreen layers count="
               << m_gridLayout.fullscreenLayers.size() << "\n";
+}
+
+void Timeline::setMasterFx(std::vector<MasterFx> list) {
+    std::set<int> taken;
+    int next = 1;
+    for (const MasterFx& fx : list) next = std::max(next, fx.id + 1);
+    for (MasterFx& fx : list) {
+        if (fx.id <= 0 || !taken.insert(fx.id).second) { fx.id = next++; taken.insert(fx.id); }
+        compileMasterFx(fx);
+    }
+    m_masterFx = std::move(list);
 }
 
 void Timeline::removeFullscreenLayersForTrack(int trackId) {
@@ -2923,6 +3426,8 @@ nlohmann::json Timeline::toJSON() const {
     // Master Color Grade. Written only when it is not the default.
     if (!m_masterColorGrade.isDefault())
         j["masterColorGrade"] = xleth::grade::colorGradeToJson(m_masterColorGrade);
+    // Master video channel. Written only when it has effects.
+    if (!m_masterFx.empty()) j["masterFx"] = masterFxToJson(m_masterFx);
     j["tempoLocked"]   = m_tempoLocked;
     j["nextId"]        = m_nextId;
 
@@ -3054,6 +3559,8 @@ nlohmann::json Timeline::toJSON() const {
         // project that interleaves a fullscreen layer between grid cells round-
         // trips exactly. Its absence is what triggers load-time canonicalization.
         flj["zOrder"]    = fl.zOrder;
+        // Free layer box; absent = the whole canvas (every older project).
+        if (fl.hasBox) flj["box"] = { fl.boxX, fl.boxY, fl.boxW, fl.boxH };
         // Reserved keyframe seam — empty today; round-tripped for forward compat.
         flj["eventActions"] = fl.eventActions;
         snapJson["fullscreenLayers"].push_back(flj);
@@ -3210,6 +3717,8 @@ bool Timeline::fromJSON(const nlohmann::json& j) {
         // Missing (every project before Color Grade) = neutral.
         m_masterColorGrade = j.contains("masterColorGrade")
             ? xleth::grade::colorGradeFromJson(j.at("masterColorGrade")) : ColorGrade{};
+        // Missing (every project before the master video channel) = none.
+        setMasterFx(j.contains("masterFx") ? masterFxFromJson(j.at("masterFx")) : std::vector<MasterFx>{});
 
         m_sources.clear();
         for (const auto& s : j.at("sources")) {
@@ -3589,6 +4098,20 @@ bool Timeline::fromJSON(const nlohmann::json& j) {
                     flj.at("zOrder").get_to(fl.zOrder);
                 else
                     anyLayerMissingZOrder = true;   // old-format layer
+                // Free layer box [x, y, w, h]; malformed or empty = whole canvas.
+                if (flj.contains("box") && flj.at("box").is_array() && flj.at("box").size() == 4) {
+                    float b[4];
+                    bool ok = true;
+                    for (int i = 0; i < 4; ++i) {
+                        const auto& v = flj.at("box")[static_cast<size_t>(i)];
+                        ok = ok && v.is_number();
+                        if (ok) { b[i] = v.get<float>(); ok = std::isfinite(b[i]); }
+                    }
+                    if (ok && b[2] > 0.0f && b[3] > 0.0f) {
+                        fl.hasBox = true;
+                        fl.boxX = b[0]; fl.boxY = b[1]; fl.boxW = b[2]; fl.boxH = b[3];
+                    }
+                }
                 if (flj.contains("eventActions") && flj.at("eventActions").is_array())
                     for (const auto& a : flj.at("eventActions")) fl.eventActions.push_back(a);
                 // Drop dangling track refs silently — the source track may have
@@ -3854,6 +4377,7 @@ void Timeline::clear() {
     m_globalStretchMethod = static_cast<int>(StretchMethod::PSOLA);
     m_motionBlur = MotionBlurSettings{};
     m_masterColorGrade = ColorGrade{};
+    m_masterFx.clear();
     m_nextId     = 1;
     m_trackTopologyGeneration.fetch_add(1, std::memory_order_relaxed);
     m_clipTopologyGeneration.fetch_add(1, std::memory_order_relaxed);

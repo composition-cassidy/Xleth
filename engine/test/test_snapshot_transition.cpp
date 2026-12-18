@@ -251,6 +251,39 @@ int main()
     compositor.transitionPass(targets.srvA.Get(), targets.srvB.Get(), 0, 0.5f, 0.0f, 0.0f, 0.12f, 1);
     assertEveryPixel(compositor.readback(), channelAverage(colorA, colorB), 1);
 
+    // Master video channel: an effect drawn over the frame already in the
+    // readback target, by its keyed Intensity. Dip to black: 0 = untouched,
+    // 0.5 = half way to black, 1 = black.
+    {
+        MasterFx dip;
+        dip.params.type = SnapshotTransition::Type::OutThenIn;
+        FxKey k0, k1;
+        k0.pos = 0.0;    k0.value = 0.0;  k0.interp = xleth::keycurve::Interp::Linear;
+        k1.pos = 960.0;  k1.value = 1.0;  k1.interp = xleth::keycurve::Interp::Hold;
+        dip.keys = { k0, k1 };
+        compileMasterFx(dip);
+        const std::vector<MasterFx> channel{ dip };
+        const auto frameA = [&] {
+            fillTarget(context, targets.rtvA.Get(), colorA);
+            compositor.transitionPass(targets.srvA.Get(), targets.srvB.Get(), 0, 0.0f, 0.0f, 0.0f, 0.12f, 1);
+        };
+        assert(xleth::resolveMasterFx(channel, 0.0).empty());
+        frameA();
+        xleth::renderMasterFx(xleth::resolveMasterFx(channel, 0.0), compositor);
+        assertEveryPixel(compositor.readback(), colorA, 0);
+        frameA();
+        xleth::renderMasterFx(xleth::resolveMasterFx(channel, 480.0), compositor);
+        assertEveryPixel(compositor.readback(), Color{ 20, 40, 100, 255 }, 1);
+        frameA();
+        xleth::renderMasterFx(xleth::resolveMasterFx(channel, 960.0), compositor);
+        assertEveryPixel(compositor.readback(), Color{ 0, 0, 0, 255 }, 0);
+        std::vector<MasterFx> off = channel;
+        off[0].enabled = false;
+        assert(xleth::resolveMasterFx(off, 960.0).empty());
+        fillTarget(context, targets.rtvA.Get(), colorA);   // the pass used A as its scratch
+        std::fprintf(stderr, "[TEST:SnapshotTransition] master video channel OK\n");
+    }
+
     compositor.transitionPass(targets.srvA.Get(), targets.srvB.Get(), 1, 0.5f, 0.0f, 0.0f, 0.12f, 1);
     const ReadbackBuffer sweep = compositor.readback();
     assert(sweep.valid);

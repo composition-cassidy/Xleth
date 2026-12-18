@@ -1,22 +1,17 @@
 /* Mixer strips (ui/DESIGN.md sections 3.1, 3.2, 5, 10). One anatomy for every track, the
  * master and the dB gutter: nine rows on one grid, so equal-height columns line up row for
- * row. Top to bottom: head (identity stripe, the number), insert names, M / S / V,
- * width knob, pan slider, the volume number, fader + meter + the name written up their side, the
+ * row. Top to bottom: head (identity stripe, the number), the name, M / S / V,
+ * width knob, pan slider, the volume number, fader + meter, the
  * routing cable row, the output.
  * A strip body is a well (g0); its head is a header (g2); controls are g3. Shared
  * information is printed once, in the gutter (MixerPanel): the dB numerals. The pan and
  * width knobs carry no words and no numbers. Flat: no shadow, no glow, no gradient. */
 @layer kit {
-  /* The row heights, set once for strips, master and gutter alike. MixerPanel sets
-   * --mx-ins-rows for the whole mixer: the longest chain's length, so the insert area is no
-   * taller than it needs to be and every fader is the same length. */
+  /* The row heights, set once for strips, master and gutter alike. */
   .strip,
   .gutter {
     --mx-head-h: 21px;                               /* 3px stripe + number row 18 */
-    --mx-ins-row-h: 16px;
-    /* Never under one toggle's height: the closed state (rows 0) is one summary cell, and the
-     * gutter's FX button in the same row needs its 24px hit area. */
-    --mx-ins-h: max(var(--mx-toggle-h), calc(var(--mx-ins-rows, 5) * var(--mx-ins-row-h)));
+    --mx-name-h: 18px;                                /* the name row */
     --mx-toggle-h: var(--ctl-h-sm);
     --mx-knob-h: 24px;                               /* the 20px dial, centred in its 24px hit area */
     --mx-pan-h: 24px;                                /* the pan slider's hit area */
@@ -28,7 +23,7 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows:
       var(--mx-head-h)
-      var(--mx-ins-h)
+      var(--mx-name-h)
       var(--mx-toggle-h)
       var(--mx-knob-h)
       var(--mx-pan-h)
@@ -40,7 +35,7 @@
     height: 100%;
     /* The fixed rows plus the smallest fader. Below it the panel scrolls vertically
      * (MixerPanel.module.css) instead of squeezing the fader to nothing. */
-    min-height: calc(var(--mx-head-h) + var(--mx-ins-h) + var(--mx-toggle-h) + var(--mx-knob-h) + var(--mx-pan-h) + var(--mx-field-h)
+    min-height: calc(var(--mx-head-h) + var(--mx-name-h) + var(--mx-toggle-h) + var(--mx-knob-h) + var(--mx-pan-h) + var(--mx-field-h)
       + var(--mx-fader-min) + var(--cable-h, 20px) + var(--out-h, 26px) + 8 * var(--mx-gap));
     font-family: var(--ui-font);
     font-variant-numeric: tabular-nums;
@@ -68,10 +63,8 @@
   }
 
   /* The name stays at full ink so a muted track is still readable (4.5:1); the stripe,
-   * the glyph and the M chip say it is muted. The name sits in the fader row, so that row
-   * dims its fader and meter and not the name. */
-  .strip[data-muted="true"] > :not(.toggles):not(.head):not(.faderRow),
-  .strip[data-muted="true"] > .faderRow > :not(.vname) {
+   * the glyph and the M chip say it is muted. */
+  .strip[data-muted="true"] > :not(.toggles):not(.head):not(.nameCell) {
     opacity: var(--ui-mute-opacity);
   }
 
@@ -92,7 +85,7 @@
   }
 
   /* Identity colour: the 3px edge, the same colour as the lane, the device and the layer.
-   * The number alone: the name is written down the side of the meter (.vname). */
+   * The name sits in its own row under the head (.nameCell). */
   .head {
     box-sizing: border-box;
     display: flex;
@@ -119,119 +112,24 @@
     line-height: 18px;
   }
 
-  /* The name, written top to bottom down the side of the meter, in bold. A 14px column that
-   * adds no height of its own: the text is an absolutely placed child, so a long name never
-   * lends the fader row any, and clips with an ellipsis at the bottom. A plain vertical-rl
-   * line reads downward and starts at the top. */
-  .vname {
-    position: relative;
-    flex: none;
-    width: 14px;
-    margin-left: -2px;
-    overflow: hidden;
-  }
-
-  .vtext {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    color: var(--ui-ink);
-    font-size: var(--type-11);
-    font-weight: var(--weight-semibold);
-    line-height: 14px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    writing-mode: vertical-rl;
-  }
-
   .muteGlyph {
     flex: none;
     color: var(--ui-ink);
   }
 
-  /* Insert names. The list is one control (a listbox): its rows are 16px, the control
-   * itself is far over the 24px hit floor. Each row is a slot one step up from the strip
-   * body, so an empty row still reads as a well waiting for a device. */
-  .inserts {
-    box-sizing: border-box;
-    display: grid;
-    grid-auto-rows: var(--mx-ins-row-h);
-    min-width: 0;
-    overflow: hidden;
-    padding: 0 1px;
-    cursor: pointer;
-    outline: none;
-  }
-
-  .insert {
+  /* The name, one line under the number, at full ink (it stays readable on a muted strip). */
+  .nameCell {
     box-sizing: border-box;
     min-width: 0;
     overflow: hidden;
     padding: 0 3px;
-    border-bottom: 1px solid var(--ui-g0);
-    background: var(--ui-g1);
     color: var(--ui-ink);
     font-size: var(--type-11);
-    line-height: 15px;
-    white-space: nowrap;
+    font-weight: var(--weight-semibold);
+    line-height: var(--mx-name-h);
+    text-align: center;
     text-overflow: ellipsis;
-  }
-
-  .insert[data-more="true"] {
-    color: var(--ui-ink-2);
-  }
-
-  /* Bypassed: dimmer and struck through, so it is not colour alone. */
-  .insert[data-off="true"] {
-    color: var(--ui-ink-3);
-    text-decoration: line-through;
-  }
-
-  .insert:not([data-empty]):hover {
-    background: var(--ui-g3);
-  }
-
-  /* Closed: one summary cell ("3 FX") in the same row, still a way into the chain. */
-  .insertsClosed {
-    box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 0;
-    overflow: hidden;
-    padding: 0 3px;
-    margin: 0 1px;
-    background: var(--ui-g1);
-    color: var(--ui-ink-2);
-    font-size: var(--type-11);
-    line-height: 15px;
     white-space: nowrap;
-    cursor: pointer;
-    outline: none;
-  }
-
-  .insertsClosed[data-empty="true"] {
-    color: var(--ui-ink-3);
-  }
-
-  .insertsClosed:hover {
-    background: var(--ui-g3);
-    color: var(--ui-ink);
-  }
-
-  .insertsClosed:focus-visible {
-    outline: 1px solid var(--ui-select);
-    outline-offset: -1px;
-  }
-
-  .inserts:focus-visible {
-    outline: 1px solid var(--ui-select);
-    outline-offset: -1px;
-  }
-
-  .inserts:focus-visible > .insert[aria-selected="true"] {
-    background: var(--ui-g3);
-    box-shadow: inset 2px 0 0 var(--ui-select);
   }
 
   /* Two cells: the output pearl and the Visual-only toggle. */
@@ -548,40 +446,6 @@
     min-height: 0;
     font-size: var(--type-11);
     line-height: 14px;
-  }
-
-  /* The FX cell holds the one button that opens or folds every strip's insert list. */
-  .gutterFx {
-    align-items: stretch;
-  }
-
-  .gutterFxButton {
-    box-sizing: border-box;
-    display: flex;
-    flex: 1 1 auto;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    font-family: inherit;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-    min-height: var(--ctl-h-sm);
-    max-height: var(--ctl-h-sm);
-    color: inherit;
-    font-size: var(--type-11);
-    line-height: 14px;
-    cursor: pointer;
-  }
-
-  .gutterFxButton:hover {
-    background: var(--ui-g3);
-    color: var(--ui-ink);
-  }
-
-  .gutterFxButton:focus-visible {
-    outline: 1px solid var(--ui-select);
-    outline-offset: -1px;
   }
 
   .gutterScale {

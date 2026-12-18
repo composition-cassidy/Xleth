@@ -82,7 +82,7 @@ export const CHAIN_PARAMS = Object.freeze({
   [FX.TV_SIMULATOR]: [
     p(0, 'Intensity', 0, 1, 0.5, 0.01, pct, { hint: 'Master amount. 0 % is a clean picture; scanlines and the hum bar reach their own setting at 50 %, curvature and the rest keep growing to 100 %.' }),
     p(1, 'Roll speed', 0, 5, 1, 0.01, plain(2), { hint: 'Speed of the dark hum bar rolling up the screen. 0 turns it off.' }),
-    p(2, 'Scanlines', 0, 1, 0.3, 0.01, pct, { hint: 'Depth of the line raster: 240 lines over the full frame, so a grid cell shows fewer of the same lines' }),
+    p(2, 'Scanlines', 0, 1, 0.3, 0.01, pct, { hint: 'Depth of the line raster: 240 lines over the full frame, so a small layer shows fewer of the same lines' }),
     p(3, 'Chroma', 0, 0.01, 0.003, 0.0001, plain(4), { hint: 'Red / blue channel offset' }),
     p(4, 'Noise', 0, 1, 0, 0.01, pct, { hint: 'Grain, line streaks and flicker' }),
     p(5, 'Jitter', 0, 10, 2, 0.1, plain(1), { hint: 'Horizontal sync wobble. Above 3, bands of lines occasionally tear sideways.' }),
@@ -102,13 +102,13 @@ export const CHAIN_PARAMS = Object.freeze({
     p(7, 'Edge blur', 0, 8, 0, 0.1, px, { snap: snapZero, hint: 'Feathers the matte edge, in output pixels' }),
   ],
   [FX.OUTLINE]: [
-    p(3, 'Thickness', 0, 24, 3, 0.5, px, { snap: snapZero, hint: 'Stroke width in cell pixels, drawn outside the video into the gap between cells' }),
+    p(3, 'Thickness', 0, 24, 3, 0.5, px, { snap: snapZero, hint: 'Stroke width in layer pixels, drawn outside the video, around the layer' }),
     p(4, 'Softness', 0, 1, 0, 0.01, pct, { snap: snapZero, hint: '0 % is a hard edge; 100 % fades back to the subject and reads as a glow' }),
     p(5, 'Opacity', 0, 1, 1, 0.01, pct, { snap: snapZero, hint: 'At 0 % the effect is skipped' }),
     p(6, 'Alpha cutoff', 0.5, 0.99, 0.95, 0.01, pct, { snap: snapZero, hint: 'Pixels at or below this alpha count as background: this is what the stroke traces' }),
   ],
   [FX.DROP_SHADOW]: [
-    p(3, 'Distance', 0, 64, 8, 0.5, px, { snap: snapZero, hint: 'Offset from the subject, in cell pixels' }),
+    p(3, 'Distance', 0, 64, 8, 0.5, px, { snap: snapZero, hint: 'Offset from the subject, in layer pixels' }),
     p(4, 'Angle', 0, 360, 45, 1, deg, { snap: snapZero, hint: '0° casts to the right and angles advance clockwise, so 45° is down-right' }),
     p(5, 'Size', 0, 1, 0, 0.01, pct, { snap: snapZero, hint: 'Inflates the shadow outward from the subject’s shape' }),
     p(6, 'Softness', 0, 1, 0.35, 0.01, pct, { snap: snapZero }),
@@ -118,7 +118,7 @@ export const CHAIN_PARAMS = Object.freeze({
   [FX.VISUAL_ECHO]: [
     p(0, 'Taps', 1, 8, 4, 1, plain(0), { hint: 'Repeats drawn behind the live frame' }),
     p(1, 'Decay', 0, 1, 0.65, 0.01, pct, { snap: snapZero, hint: 'How much dimmer each repeat is. Ignored while Follow feedback is on.' }),
-    p(3, 'Scale trail', 0, 1, 0.2, 0.01, pct, { snap: snapZero, hint: 'Shrinks each repeat toward the centre of the cell' }),
+    p(3, 'Scale trail', 0, 1, 0.2, 0.01, pct, { snap: snapZero, hint: 'Shrinks each repeat toward the centre of the layer' }),
     p(5, 'Drift', 0, 1, 0, 0.01, pct, { snap: snapZero, hint: 'Walks alternate repeats to opposite edges. Needs the bound Delay in Ping-pong mode.' }),
   ],
 })

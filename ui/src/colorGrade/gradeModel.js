@@ -41,7 +41,7 @@ export const LEVEL_INFO = {
   layer: {
     name: 'Layer',
     title: 'Layer grade',
-    blurb: 'The look of this track\'s cell on the grid, whatever it is showing.',
+    blurb: 'The look of this track\'s layer, whatever it is showing.',
   },
   master: {
     name: 'Master',

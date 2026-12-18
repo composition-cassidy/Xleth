@@ -136,7 +136,7 @@ function BounceControls({ bounce, write, withDuration = true }) {
           <Knob
             label="Distance" value={distance} min={0} max={1} step={0.01} defaultValue={0.15}
             quantize={(v) => Math.round(v * 100) / 100} {...fractionPercent}
-            hint="How far the cell moves, as a share of the cell"
+            hint="How far the layer moves, as a share of the layer"
             onChange={(v) => draft.set('distance', v)}
             onCancel={() => draft.drop('distance')}
             onCommit={(v) => write({ distance: v })}

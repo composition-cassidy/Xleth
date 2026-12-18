@@ -21,7 +21,7 @@ const IcGraph = iconComponent('wave-sine')
 // playhead and selection; only the rows change.
 export const VIEW_OPTIONS = [
   { value: 'edit', label: 'Edit', hint: 'Edit view: clips, patterns and automation (` switches)' },
-  { value: 'motion', label: 'Motion', hint: 'Motion view: Lens, Roam, Masks and Sweep as rows of keys (` switches)' },
+  { value: 'motion', label: 'Motion', hint: 'Motion view: PanCrop, Track Motion, Masks and Sweep as rows of keys (` switches)' },
 ]
 export const VIEW_HINT = 'Timeline view: Edit or Motion'
 export const MOTION_TOOL_MODS = 'Clip tools work in the Edit view (` switches)'

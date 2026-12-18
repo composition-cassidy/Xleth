@@ -1,39 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { findCoveringEntry, insertEntry, touchEntry } from '../hiResRegionCache.js'
+import { insertEntry, touchEntry } from '../hiResRegionCache.js'
 
 function entry(startSec, endSec, tag) {
   return { startSec, endSec, tag }
 }
-
-describe('findCoveringEntry', () => {
-  it('returns null for an empty/missing array', () => {
-    expect(findCoveringEntry([], 0, 1)).toBe(null)
-    expect(findCoveringEntry(null, 0, 1)).toBe(null)
-  })
-
-  it('finds a covering entry among several', () => {
-    const entries = [entry(0, 5, 'a'), entry(10, 20, 'b'), entry(30, 40, 'c')]
-    expect(findCoveringEntry(entries, 12, 18)).toBe(entries[1])
-  })
-
-  it('returns null when no entry covers the window — the core collision fix', () => {
-    // This is the exact scenario that used to be a single overwritten slot:
-    // two DIFFERENT clip windows on the same region must each get their own
-    // entry, and a lookup for one must never spuriously match the other.
-    const entries = [entry(0, 5, 'clip-A-window')]
-    expect(findCoveringEntry(entries, 10, 15)).toBe(null)
-  })
-
-  it('does not match a partially-overlapping entry', () => {
-    const entries = [entry(10, 15, 'a')]
-    expect(findCoveringEntry(entries, 12, 20)).toBe(null)
-  })
-
-  it('prefers the most recently inserted covering entry', () => {
-    const entries = [entry(0, 100, 'wide-old'), entry(10, 20, 'narrow-new')]
-    expect(findCoveringEntry(entries, 12, 18)).toBe(entries[1])
-  })
-})
 
 describe('insertEntry', () => {
   it('appends without evicting under the cap', () => {

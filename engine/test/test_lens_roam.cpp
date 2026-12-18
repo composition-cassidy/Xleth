@@ -490,8 +490,11 @@ static void test_migration() {
 
     for (const Clip* c : tl.getAllClips())
         CHECK(c->lens.base.isIdentity() && c->lens.keys.empty(), "every v7 clip loads fit=Stretch identity");
+    // v11 (free layers): a placed track becomes a layer that floats, so its
+    // bounds are no longer Clip. Everything else is still at rest.
+    auto atRest = [](RoamParams p) { p.bounds = RoamBounds::Clip; return p.isIdentity(); };
     for (const TrackInfo* t : tl.getAllTracks())
-        CHECK(t->roam.base.isIdentity() && t->roam.keys.empty(), "every v7 track loads identity Roam");
+        CHECK(atRest(t->roam.base) && t->roam.keys.empty(), "every v7 track loads identity Roam");
 
     const TrackInfo* pt = tl.getTrack(f.patTrack);
     CHECK(pt && pt->trackLens.size() == 2, "both sources the pattern track plays are materialized");
@@ -507,14 +510,14 @@ static void test_migration() {
     // The identity snapshot for every track — the P1 acceptance check.
     auto snap = buildLensRoamSnapshot(tl);
     CHECK(snap->tracks.size() == tl.getAllTracks().size(), "snapshot has every track");
-    for (const auto& e : snap->tracks) CHECK(e.roam.isIdentity(), "every track's Roam is identity");
+    for (const auto& e : snap->tracks) CHECK(atRest(e.roam), "every track's Roam is identity");
     for (const auto& e : snap->clips)  CHECK(e.lens.isIdentity(), "every clip's Lens is identity");
     for (const auto& e : snap->sources) CHECK(e.lens.isIdentity(), "every source's Lens is identity");
     CHECK(snap->lensForSource(f.patTrack, f.regA).isIdentity()
           && snap->lensForSource(f.patTrack, f.regB).isIdentity(),
           "pattern events of a migrated project resolve to identity");
     const auto cnt = snap->counts();
-    CHECK(cnt.roamNonIdentity == 0 && cnt.clipLensNonIdentity == 0 && cnt.sourceLensNonIdentity == 0,
+    CHECK(cnt.clipLensNonIdentity == 0 && cnt.sourceLensNonIdentity == 0,
           "no non-identity value anywhere");
 
     // Content created AFTER the load is new: Cover.

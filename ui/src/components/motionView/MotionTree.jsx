@@ -13,6 +13,7 @@ import {
   cloneKindLabel, formatDelay, isClone, isTrailClone, sourceOf, voiceNumberOf,
 } from '../../clones/cloneModel.js'
 import styles from './MotionView.module.css'
+import { MASTER_TRACK_ID } from '../../masterFx/masterFxModel.js'
 
 // The Motion view property tree (docs/XLETH_MOTION_VIEW_DESIGN.md 5.3, R3, R4, R24):
 // the DOM header column of Motion view, beside the canvas key area. Rows sit at
@@ -66,8 +67,8 @@ export function trackRowHint(t, data, allTracks) {
     return `${name}: Trail clone. It follows ${src}'s whole picture ${how}. Video only. The key area shows ${src}'s notes, shifted by the delay`
   }
   const voice = voiceNumberOf(allTracks, t)
-  const lens = c?.lensMode === 'Own' ? 'its own Lens' : `${src}'s Lens`
-  return `${name}: Voice clone${voice ? ` (voice ${voice})` : ''}. It plays the notes ${src} cannot, in its own cell, with ${lens}. Video only. The key area shows the notes it plays`
+  const lens = c?.lensMode === 'Own' ? 'its own PanCrop' : `${src}'s PanCrop`
+  return `${name}: Voice clone${voice ? ` (voice ${voice})` : ''}. It plays the notes ${src} cannot, in its own layer, with ${lens}. Video only. The key area shows the notes it plays`
 }
 
 /** [first, end) row indices to mount for a scroll position, snapped outward to WINDOW_BLOCK. */
@@ -201,7 +202,7 @@ const TrackRow = memo(function TrackRow({
           <span
             className={styles.follows}
             data-testid={`motion-follows-${t.id}`}
-            data-hint={`A Trail clone always follows ${follows}: it has no cell of its own, so it cannot have a Parent or be one`}
+            data-hint={`A Trail clone always follows ${follows}: it has no layer of its own, so it cannot have a Parent or be one`}
           >
             {`follows ${follows}`}
           </span>
@@ -215,6 +216,27 @@ const TrackRow = memo(function TrackRow({
             data-testid={`motion-parent-${t.id}`}
           />
         )}
+      </span>
+    </div>
+  )
+})
+
+/** The master video channel's row: no track behind it, so no mute, colour or Parent. */
+const MasterRow = memo(function MasterRow({ row, api, selected }) {
+  return (
+    <div
+      className={styles.row}
+      data-kind="track"
+      data-selected={selected || undefined}
+      style={{ top: row.y, height: row.height, ...indentOf(row) }}
+      data-testid={`motion-row-${row.key}`}
+      data-hint="Master video: effects over the whole picture. Add them under Layers, key their Intensity here"
+      data-hint-mods="Twirl: show each effect"
+    >
+      <Twirl row={row} onToggle={api.toggle} />
+      <span className={styles.label} role="button" tabIndex={-1} onMouseDown={(e) => api.selectRow(row, e)}>
+        <span className={styles.labelText}>{row.label}</span>
+        <span className={styles.tag}>Master</span>
       </span>
     </div>
   )
@@ -505,7 +527,9 @@ export default function MotionTree({
   for (let i = first; i < Math.min(end, rows.length); i++) {
     const row = rows[i]
     const selected = selectedRows?.has(row.key) ?? false
-    if (row.kind === 'track') {
+    if (row.kind === 'track' && row.trackId === MASTER_TRACK_ID) {
+      out.push(<MasterRow key={row.key} row={row} api={api} selected={selected} />)
+    } else if (row.kind === 'track') {
       out.push(
         <TrackRow
           key={row.key}
@@ -539,7 +563,7 @@ export default function MotionTree({
         onMouseDown={(e) => { if (e.target === e.currentTarget) useMotionViewStore.getState().clearRowSelection() }}
       >
         {rows.length === 0 ? (
-          <div className={styles.empty} data-hint="Motion view lists every track's Lens, Roam, Masks and Sweep">
+          <div className={styles.empty} data-hint="Motion view lists every track's PanCrop, Track Motion, Masks and Sweep">
             No tracks yet: add one in the Edit view.
           </div>
         ) : out}

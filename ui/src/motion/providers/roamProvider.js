@@ -28,13 +28,13 @@ const TRAIL_ROAM_PROPS = ROAM_PROPS.filter((p) => p.channel === 'offsetX' || p.c
 // Row order under Roam: the schema lists the properties by engine channel, the tree reads
 // better with Scale Y beside Scale and the crop edges after Rotation.
 const ROW_ORDER = ['offsetX', 'offsetY', 'scale', 'scaleY', 'scaleLinked', 'rotationDeg',
-  'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'bounds', 'layer', 'motionBlur']
+  'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'opacity', 'bounds', 'layer', 'motionBlur']
 const ORDERED_ROAM_PROPS = ROW_ORDER.map((c) => ROAM_PROPS.find((p) => p.channel === c)).filter(Boolean)
 const NO_KEYS = Object.freeze([])
 
-export const ROAM_GROUP_HINT = 'Roam moves the cell itself: offset, scale and rotation. Keys sit on the timeline.'
-export const TRAIL_ROAM_LABEL = 'Roam · added'
-export const trailRoamHint = (sourceName) => `Added Roam: an offset on top of where ${sourceName} was, so the Trail can sit beside its path. Only Offset X and Y apply. Keys sit on the timeline.`
+export const ROAM_GROUP_HINT = 'Track Motion places the layer on the canvas: position, size, rotation and opacity. Keys sit on the timeline.'
+export const TRAIL_ROAM_LABEL = 'Track Motion · added'
+export const trailRoamHint = (sourceName) => `Added Track Motion: an offset on top of where ${sourceName} was, so the Trail can sit beside its path. Only Position X and Y apply. Keys sit on the timeline.`
 
 function entry(data, trackId) {
   return data.roamOf?.(trackId) ?? data.roamByTrack?.get(trackId) ?? null
@@ -86,7 +86,7 @@ export const roamProvider = {
       .filter((prop) => !(prop.channel === 'scaleY' && linked))
       .map((prop) => ({
         key: `${t}/roam/${prop.id}`,
-        prop: !linked && prop.channel === 'scale' ? { ...prop, label: 'Scale X' } : prop,
+        prop: !linked && prop.channel === 'scale' ? { ...prop, label: 'Width' } : prop,
         provider: roamProvider,
         target: {},
       }))
@@ -95,8 +95,8 @@ export const roamProvider = {
     return [{
       key: `${t}/roam`,
       groupId: 'roam',
-      label: 'Roam',
-      hint: placed ? ROAM_GROUP_HINT : `${ROAM_GROUP_HINT} This track has no cell on the grid right now.`,
+      label: 'Track Motion',
+      hint: placed ? ROAM_GROUP_HINT : `${ROAM_GROUP_HINT} This track is not in the video right now.`,
       provider: roamProvider,
       target: {},
       children: [...props, ...masks],
@@ -184,12 +184,12 @@ export const roamProvider = {
   hint(row) {
     const p = row.prop
     if (p.type === 'motionBlur') return { hint: MOTION_BLUR_HINT, mods: MOTION_BLUR_MODS }
-    if (p.channel === 'scaleLinked') return { hint: 'Link scale: on, one Scale resizes the cell evenly; off, Scale X and Scale Y stretch it independently', mods: '' }
-    if (p.channel.startsWith('crop')) return { hint: `${p.label}: trim this share of the cell's edge off the picture. The video is not squished, the edge just stops showing`, mods: '' }
-    if (p.channel === 'bounds') return { hint: 'Bounds: Clip keeps the cell inside its grid rect; Float lets it move over its neighbours', mods: '' }
-    if (p.channel === 'layer') return { hint: 'Layer: where a floating cell draws, among its neighbours', mods: '' }
+    if (p.channel === 'scaleLinked') return { hint: 'Lock aspect: on, one Size resizes the layer evenly; off, Width and Height change on their own', mods: '' }
+    if (p.channel.startsWith('crop')) return { hint: `${p.label}: trim this share of the layer's edge off the picture. The video is not squished, the edge just stops showing`, mods: '' }
+    if (p.channel === 'bounds') return { hint: 'Bounds: Clip cuts the layer off at its rest box; Float lets it go anywhere on the canvas', mods: '' }
+    if (p.channel === 'layer') return { hint: 'Layer: where a floating layer draws, among the others', mods: '' }
     if (row.target?.added) return { hint: `${p.label}: added on top of the delayed source position, timeline keys`, mods: '' }
-    return { hint: `${p.label}: Roam ${p.label.toLowerCase()} of the cell, timeline keys`, mods: '' }
+    return { hint: `${p.label}: Track Motion ${p.label.toLowerCase()} of the layer, timeline keys`, mods: '' }
   },
 }
 

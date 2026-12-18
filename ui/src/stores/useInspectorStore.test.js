@@ -21,7 +21,7 @@ describe('deriveInspectorSelection', () => {
 
   it('several items say how many, never a merged editor', () => {
     expect(deriveInspectorSelection({ clipIds: S(1, 2, 3), blockIds: S(), trackIds: S() }))
-      .toEqual({ kind: 'multi', noun: 'clips', count: 3 })
+      .toEqual({ kind: 'multi', noun: 'clips', count: 3, clipIds: [1, 2, 3] })
     expect(deriveInspectorSelection({ clipIds: S(), blockIds: S(), trackIds: S(1, 2) }))
       .toEqual({ kind: 'multi', noun: 'tracks', count: 2 })
   })

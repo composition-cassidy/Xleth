@@ -34,6 +34,7 @@
 //   m:<trackId>:<maskId>:<channel>:<pos>                Mask scalar key ref { kind:'mask', trackId, maskId, channel, pos }
 //   ms:<trackId>:<maskId>:<pos>                         Mask shape key  ref { kind:'maskShape', trackId, maskId, pos }
 //   to:<trackId>:<pos>                                  Trail opacity key ref { kind:'trailOpacity', trackId, channel:'opacity', pos }
+//   mx:<fxId>:<pos>                                     Master effect Intensity key ref { kind:'masterFx', trackId: MASTER_TRACK_ID, fxId, channel, pos }
 //   f:<trackId>:<uid>:<param>:<pos>                     Video effect param key ref { kind:'fx', trackId, channel:'<uid>:<param>', uid, param, type, pos }
 // refTarget(ref) gives the EDIT identity (one hit key drawn under many notes is one target).
 //
@@ -52,6 +53,8 @@ import { sweepProvider } from './providers/sweepProvider.js'
 import { maskProvider } from './providers/maskProvider.js'
 import { trailProvider } from './providers/trailProvider.js'
 import { fxProvider } from './providers/fxProvider.js'
+import { masterFxProvider } from './providers/masterFxProvider.js'
+import { MASTER_TRACK, MASTER_TRACK_ID } from '../masterFx/masterFxModel.js'
 import { SAME_TICK } from './providers/common.js'
 import { isClone } from '../clones/cloneModel.js'
 
@@ -60,7 +63,7 @@ export const MOTION_INDENT = 14
 /** Order per track: Lens, Trail (Trail clones), Roam (Masks inside it), Sweep. */
 export const PROVIDERS = Object.freeze([lensProvider, trailProvider, roamProvider, sweepProvider, fxProvider])
 export const PROVIDER_BY_ID = Object.freeze({
-  lens: lensProvider, trail: trailProvider, roam: roamProvider, mask: maskProvider, sweep: sweepProvider, fx: fxProvider,
+  lens: lensProvider, trail: trailProvider, roam: roamProvider, mask: maskProvider, sweep: sweepProvider, fx: fxProvider, master: masterFxProvider,
 })
 
 export const trackRowKey = (trackId) => `t:${trackId}`
@@ -127,6 +130,12 @@ export function buildMotionRows({ tracks, data, expanded, trackRowHeight = 28, p
     const tree = trackTree(track, data, providers)
     trees.set(track.id, tree)
     visit(tree, isClone(track) ? 1 : 0, track, null, true)
+  }
+  // The master video channel: one last row, there only while it has effects.
+  if (data?.masterFx?.length) {
+    const tree = trackTree(MASTER_TRACK, data, [masterFxProvider])
+    trees.set(MASTER_TRACK_ID, tree)
+    visit(tree, 0, MASTER_TRACK, null, true)
   }
   const tops = new Float64Array(rows.length)
   for (let i = 0; i < rows.length; i++) tops[i] = rows[i].y
@@ -261,6 +270,7 @@ export function refTarget(ref) {
     case 'maskShape': return `shape:${ref.trackId}:${ref.maskId}:${ref.pos}`
     case 'trailOpacity': return `trailOpacity:${ref.trackId}:${ref.pos}`
     case 'fx': return `fx:${ref.trackId}:${ref.channel}:${ref.pos}`
+    case 'masterFx': return `masterFx:${ref.fxId}:${ref.pos}`
     default: return JSON.stringify(ref)
   }
 }

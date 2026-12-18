@@ -30,6 +30,7 @@ export const ROAM_IDENTITY = Object.freeze({
   // Scale Y is read only while scaleLinked is false (Scale then drives both axes). The
   // crop edges are fractions 0..CROP_MAX of the drawn cell, trimmed off each side.
   scaleY: 1, scaleLinked: true, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0,
+  opacity: 1,
 })
 export const CROP_FIELDS = Object.freeze(['cropLeft', 'cropRight', 'cropTop', 'cropBottom'])
 export const CROP_MAX = 0.99
@@ -57,7 +58,7 @@ export const roamEquals = (a, b) => {
 }
 const LENS_KEYS = ['fit', 'centerX', 'centerY', 'zoom', 'rotationDeg', 'flip']
 const ROAM_KEYS = ['offsetX', 'offsetY', 'scale', 'rotationDeg', 'bounds', 'layer',
-  'scaleY', 'scaleLinked', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom']
+  'scaleY', 'scaleLinked', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'opacity']
 
 /** True when nothing but fit differs from neutral: the framing is untouched. */
 export function lensIsNeutral(lens) {
@@ -192,7 +193,11 @@ export function cellGeometry(layout, track) {
     w = Math.max(1, slot.spanX) / fx
     h = Math.max(1, slot.spanY) / fy
   }
-  const unit = { w, h }
+  // A free layer's box is its home; its offsets stay canvas fractions.
+  const box = layer?.box
+  const boxed = !!box && box.w > 0 && box.h > 0
+  if (boxed) { x = box.x; y = box.y; w = box.w; h = box.h }
+  const unit = boxed ? { w: 1, h: 1 } : { w, h }
 
   // The gap is the space BETWEEN grid cells; a fullscreen layer has none.
   const override = Number.isFinite(track.gapScaleOverride) ? track.gapScaleOverride : -1
@@ -207,6 +212,7 @@ export function cellGeometry(layout, track) {
     canvasW,
     canvasH,
     kind: slot ? 'grid' : 'layer',
+    boxed,
     unit,
     home,
     aspect: (home.w * canvasW) / Math.max(1e-6, home.h * canvasH),

@@ -6,6 +6,7 @@
 #include "render/SnapshotTransitionTiming.h"
 #include "model/TimelineTypes.h"   // GridLayout, SnapshotTransition
 
+#include <algorithm>
 #include <cmath>
 
 namespace xleth {
@@ -149,6 +150,49 @@ bool renderSnapshotTransition(const Timeline::ResolvedTransition& rt,
                               rt.displacementAmount, rt.displacementScale,
                               rt.effectSeed);
     return true;
+}
+
+std::vector<ResolvedMasterFx> resolveMasterFx(const std::vector<MasterFx>& list, double tick)
+{
+    std::vector<ResolvedMasterFx> out;
+    for (const MasterFx& fx : list) {
+        if (!fx.enabled) continue;
+        const float intensity = masterFxIntensityAt(fx, tick);
+        if (intensity <= 1e-4f) continue;
+        ResolvedMasterFx r{ fx.params, intensity };
+        // A cue moved the glitch along with its own progress. Held at one
+        // Intensity it would freeze, so it also steps every 1/32 note. From the
+        // tick alone: preview and export draw the same frame.
+        if (r.params.type == SnapshotTransition::Type::Glitch)
+            r.params.effectSeed += static_cast<int>(std::fmod(std::floor(std::max(tick, 0.0) / 120.0), 1024.0));
+        out.push_back(r);
+    }
+    return out;
+}
+
+void renderMasterFx(const std::vector<ResolvedMasterFx>& fx, GridCompositor& compositor)
+{
+    if (fx.empty()) return;
+    RTPool::RTPair& pair = compositor.acquireTransitionTargets();
+    ID3D11ShaderResourceView* frame = compositor.getRenderTargetSRV();
+    if (!pair.rtvA || !pair.srvA || !frame) return;
+    for (const ResolvedMasterFx& r : fx) {
+        const SnapshotTransition& p = r.params;
+        // The picture blended with itself. Every allowed effect is at full
+        // strength halfway through a transition, so Intensity 1 = progress 0.5.
+        compositor.transitionPass(frame, frame,
+                                  shaderModeForTransition(p.type), r.intensity * 0.5f,
+                                  static_cast<float>(p.geomAngleDeg * kPi / 180.0),
+                                  p.edgeSoftness, p.zoomAmount, p.dissolveGrainPx,
+                                  p.radialOriginX, p.radialOriginY,
+                                  p.pixelateMaxBlockPx,
+                                  p.glitchIntensity, p.glitchBlockPx,
+                                  p.blurRadiusPx,
+                                  p.displacementAmount, p.displacementScale,
+                                  p.effectSeed, pair.rtvA.Get());
+        // Back into the readback target (a crossfade at progress 0 is a copy).
+        compositor.transitionPass(pair.srvA.Get(), pair.srvA.Get(), 0, 0.0f, 0.0f, 0.0f, 0.0f, 1);
+    }
 }
 
 } // namespace xleth

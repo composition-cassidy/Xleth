@@ -17,12 +17,11 @@ import {
 } from './blockGeometry.js'
 import { getPatternNoteIndex, forEachBlockNote } from './patternNoteIndex.js'
 import { fitCanvasText, measureCanvasTextWidth } from './canvasTextFit.js'
-import { drawEnvelope, drawTrace, drawWaveformLine, drawSamplePoints, visibleColumnWindow } from '../../utils/waveformRenderer.js'
-import { currentRegime } from './waveformRegime.js'
+import { drawEnvelope, drawSampleDots, visibleColumnWindow } from '../../utils/waveformRenderer.js'
 import { hiResCoversWindow } from './hiResCoverage.js'
-import { findCoveringEntry } from './hiResRegionCache.js'
+import { clipHasProcessing, clipWaveSig, pickEntry, waveKey } from './waveformStore.js'
 import { tokenValue } from '../../theming/tokenValue.ts'
-import { pickLabelInk } from '../../ui-kit/colorMath'
+import { contrastRatio, pickLabelInk } from '../../ui-kit/colorMath'
 import { uiCanvasFont } from '../../styles/typography.js'
 import { normalizeTrackPalette, TRACK_PALETTE_FALLBACK, pickPatternAccentText } from './trackColorResolver.js'
 import { getRegionPlaybackDurationSec } from './regionDuration.js'
@@ -48,7 +47,6 @@ import { drawIcon } from '../../ui-kit/icons/canvas.ts'
 import { clipHasFxIntent } from './clipGeometry.js'
 
 // Default engine sample rate (used for spp computation when no per-region rate is known)
-const DEFAULT_SR = 48000
 
 export function getClipRegionWaveformStartSec(clip, region, bpm) {
   if (!clip || !bpm) return 0
@@ -920,6 +918,16 @@ function clipLabelInk(p, baseHex, alpha) {
   return ink
 }
 
+// Waveforms are light on every palette colour. On a custom track colour so pale
+// that light would wash out, they take the dark ink instead.
+const WAVE_MIN_CONTRAST = 2.2
+const _paleBodyCache = new Map()
+function waveInk(p, hex) {
+  const pale = _paleBodyCache.get(hex) ?? cachePut(
+    _paleBodyCache, hex, contrastRatio(blendHex('#141414', hex, 0.8), '#FFFFFF') < WAVE_MIN_CONTRAST)
+  return pale ? (p.inkDark || '#1B1B1B') : p.clipWaveformFg
+}
+
 function blendHex(bgHex, fgHex, alpha) {
   const b = hexToRgb(bgHex)
   const f = hexToRgb(fgHex)
@@ -1519,193 +1527,69 @@ function clipLabelText(clip, region) {
   return text ? `${displayNumber} ${text}` : `${displayNumber}`
 }
 
-// Waveform inside a clip's content region. Picks the best data available for
-// the current zoom regime (hi-res samples / peaks, else the low-res envelope)
-// and only ever emits the columns that fall inside the viewport.
-function paintClipWaveform(frame, pass, clip, region, r, layout, selected, muted) {
+// Waveform inside a clip's content region, from the finest peaks that cover the
+// visible part (see waveformStore.js).
+function paintClipWaveform(frame, pass, clip, region, r, layout, hex, selected, muted) {
   const { ctx, w, p, ds } = frame
-  const { bpm, regime } = pass
+  const { bpm } = pass
   // The waveform maps time to pixels exactly; it must not inherit any rounding
   // applied to the block's painted outline.
   const x = r.timeX
   const clipW = r.timeW
+  let visL = Math.max(0, x)
+  let visR = Math.min(w, x + clipW)
+  if (!(getRegionPlaybackDurationSec(region) > 0 && visR > visL)) return
 
-  // Swap-aware: extend draw span past video range when swapped audio is longer.
-  const regionDurSec = getRegionPlaybackDurationSec(region)
+  // Seconds of the drawn audio at the clip's left edge, and per pixel.
+  let startSec = getClipRegionWaveformStartSec(clip, region, bpm)
+  let secPerPx = ticksToBeats(clip.durationTicks) * 60 / bpm / clipW
+  let key = String(clip.regionId)
+  let base = pass.waveformCache?.[key]
+  let mirrored = false
 
-  // Visible pixel range (clip ∩ viewport)
-  const visL = Math.max(0, x)
-  const visR = Math.min(w, x + clipW)
-  if (!(regionDurSec > 0 && visR > visL)) return
+  if (clipHasProcessing(clip)) {
+    const own = pass.waveformCache?.[waveKey(clip)]
+    if (own && own.sig === clipWaveSig(clip, bpm)) {
+      key = waveKey(clip)
+      base = own
+      startSec = 0
+    } else {
+      // Still rendering, or mid-drag: show the source audio laid out the way
+      // the clip will play it, instead of nothing.
+      secPerPx /= clip.stretchRatio > 0 ? clip.stretchRatio : 1
+      mirrored = !!clip.reversed
+    }
+  }
+  if (!base) return
+  if (mirrored) [visL, visR] = [2 * x + clipW - visR, 2 * x + clipW - visL]
 
-  const regionDurTicks = regionDurSec * (bpm / 60) * PPQ
-  const clipDurSec = (clip.durationTicks / PPQ) / (bpm / 60)
-  const regionOffsetSec = getClipRegionWaveformStartSec(clip, region, bpm)
+  const entry = pickEntry(base, pass.hiResCache?.[key],
+    startSec + (visL - x) * secPerPx, startSec + (visR - x) * secPerPx)
+  const win = visibleColumnWindow(
+    x + (entry.startSec - startSec) / secPerPx, (entry.endSec - entry.startSec) / secPerPx,
+    0, entry.cols, visL, visR)
+  if (!win) return
 
-  // Map visible pixels to seconds within the region (for unprocessed clips)
-  const secPerPx = clipDurSec / clipW
-  const visStartSec = regionOffsetSec + (visL - x) * secPerPx
-  const visEndSec   = regionOffsetSec + (visR - x) * secPerPx
-
-  // Clip-local time coordinates: 0 = start of processed buffer, clipDurSec = end.
-  // Used for processed clips (stretch/pitch/reverse).
-  const clipLocalStart = (visL - x) * secPerPx
-  const clipLocalEnd   = (visR - x) * secPerPx
-
-  const hasProcessing = (clip.pitchOffset ?? 0) !== 0
-                     || (clip.pitchOffsetCents ?? 0) !== 0
-                     || clip.reversed
-                     || ((clip.stretchRatio ?? 1.0) !== 1.0)
+  // One solid shape, so fine detail is not lost between two tones. A muted
+  // track's waveform dims with its clip.
+  const wfCm = _waveformContrastMul(ds.timelineClipContrast) * (muted ? MUTE_OPACITY : 1)
+  const ink = withAlpha(waveInk(p, hex), _clampAlpha((selected ? 1.0 : 0.93) * wfCm))
 
   ctx.save()
   ctx.beginPath()
   ctx.rect(layout.contentX, layout.contentY, layout.contentW, layout.contentH)
   ctx.clip()
-
-  // Bright "core" over a dark "halo" — the two contrast against EACH
-  // OTHER, not against the clip's own (arbitrarily saturated) fill, so
-  // the waveform stays legible at any hue and any clip-contrast level.
-  // wfCm nudges both up together with the Contrast setting instead of
-  // holding them fixed while the clip body underneath gets more opaque.
-  //
-  // A muted track's waveform dims with the rest of the clip. It used to stay
-  // at full strength over a body dimmed to 45%, which made muted audio the
-  // most prominent thing on the lane.
-  const wfCm = _waveformContrastMul(ds.timelineClipContrast) * (muted ? MUTE_OPACITY : 1)
-  const lineColor = withAlpha(p.clipWaveformFg, _clampAlpha((selected ? 1.0 : 0.93) * wfCm))
-  const traceFill = withAlpha(p.clipWaveformBg, _clampAlpha((selected ? 1.0 : 0.88) * wfCm))
-
-  let drawn = false
-
-  // ── Try hi-res cache for trace/waveform/sample regimes ──────────────
-  if (regime !== 'envelope' && pass.hiResCache) {
-    const hiResVisStart = hasProcessing ? clipLocalStart : visStartSec
-    const hiResVisEnd   = hasProcessing ? clipLocalEnd   : visEndSec
-
-    // Processed clips: keyed by "c"+clipId with clip-local time coords —
-    // one clip, one buffer, no collision possible, so a single entry.
-    //
-    // Unprocessed clips: keyed by regionId holding an ARRAY of entries,
-    // because many clips commonly reference DIFFERENT sub-ranges of the
-    // same source region (a syllable-chopped region is the textbook
-    // case — see hiResFetchPlanner.js). A single slot there meant clip
-    // B's fetch silently discarded clip A's, forever, every settle pass.
-    // findCoveringEntry picks whichever entry (if any) actually covers
-    // THIS clip's window — see hiResCoverage.js for what "covers" means.
-    const hiRes = hasProcessing
-      ? pass.hiResCache[`c${clip.id}`]
-      : findCoveringEntry(pass.hiResCache[clip.regionId], hiResVisStart, hiResVisEnd)
-
-    if (!hasProcessing && regime === 'sample' && hiRes?.samples) {
-      // Regime 4: individual sample dots (unprocessed only)
-      const sr = hiRes.sampleRate || DEFAULT_SR
-      const visStartSample = Math.floor(hiResVisStart * sr)
-      const visEndSample   = Math.ceil(hiResVisEnd   * sr)
-      const dataOffset = visStartSample - hiRes.startSample
-      const dataCount  = visEndSample - visStartSample
-      if (dataOffset >= 0 && dataOffset + dataCount <= hiRes.samples.length) {
-        drawSamplePoints(ctx, hiRes.samples, visL, layout.contentY, visR - visL, layout.contentH,
-          dataOffset, dataCount, lineColor, undefined, traceFill)
-        drawn = true
-      }
-    } else if (hiRes?.peaks && hiRes.stride === 3) {
-      // Regime 2 (trace) or 3 (waveform): hi-res peaks.
-      //
-      // MUST require the cache to fully cover the requested visible
-      // window before using it — this was the source of the "waveform
-      // stretches while panning" bug. The old code clamped f0/f1 to
-      // [0,1] and then drew whatever fell in that clamped range across
-      // the FULL visL..visR width regardless of how much time it
-      // actually represented: pan a little past a cached window (e.g.
-      // cache covers sec 10-15, view now wants 12-17) and the last 60%
-      // of the cache's columns — representing only 3 of the 5 requested
-      // seconds — got stretched to fill all 5 seconds of pixel width.
-      // That mismatch between "columns available" and "columns
-      // requested" is exactly a rubber-band distortion, and it only
-      // resolved once the 80ms-debounced refetch replaced the cache.
-      //
-      // The sample-regime branch above never had this bug — it already
-      // requires `dataOffset >= 0 && dataOffset + dataCount <=
-      // hiRes.samples.length`, i.e. full coverage, and simply skips
-      // (falls through to the low-res fallback) otherwise. The epsilon
-      // here matches the ON-SETTLE fetch effect's own "is this cache
-      // entry still good enough to skip refetching" check (TimelineView
-      // .jsx) — the draw path must agree with the fetch path on what
-      // "covers the window" means, or a window the fetcher considers
-      // fresh can still get judged too incomplete to draw, or vice versa.
-      const totalHiCols = Math.floor(hiRes.peaks.length / 3)
-      const hiDur = hiRes.endSec - hiRes.startSec
-      if (
-        hiDur > 0 && totalHiCols > 0 &&
-        hiResCoversWindow(hiRes.startSec, hiRes.endSec, hiResVisStart, hiResVisEnd)
-      ) {
-        const f0 = Math.max(0, (hiResVisStart - hiRes.startSec) / hiDur)
-        const f1 = Math.min(1, (hiResVisEnd   - hiRes.startSec) / hiDur)
-        const startCol = Math.floor(f0 * totalHiCols)
-        const endCol   = Math.min(totalHiCols, Math.ceil(f1 * totalHiCols))
-        if (endCol > startCol) {
-          if (regime === 'trace') {
-            drawTrace(ctx, hiRes.peaks, visL, layout.contentY, visR - visL, layout.contentH,
-              startCol, endCol, traceFill, lineColor)
-          } else {
-            drawWaveformLine(ctx, hiRes.peaks, visL, layout.contentY, visR - visL, layout.contentH,
-              startCol, endCol, lineColor, 1.5, traceFill, 1.5)
-          }
-          drawn = true
-        }
-      }
-    }
+  if (mirrored) {
+    ctx.translate(2 * x + clipW, 0)
+    ctx.scale(-1, 1)
   }
-
-  // ── Fallback: low-res envelope ───────────────────────────────────────
-  if (!drawn) {
-    if (hasProcessing && pass.clipPeakCache) {
-      // Processed clip: use clip-level peaks (full processed buffer, 0..clipDurSec).
-      const cpData = pass.clipPeakCache[clip.id]
-      if (cpData?.peaks && cpData.stride === 3) {
-        const totalCols = Math.floor(cpData.peaks.length / 3)
-        // Map visible pixel range to fraction of the processed clip
-        const f0 = Math.max(0, clipLocalStart / clipDurSec)
-        const f1 = Math.min(1, clipLocalEnd   / clipDurSec)
-        const startCol = Math.floor(f0 * totalCols)
-        const endCol   = Math.min(totalCols, Math.ceil(f1 * totalCols))
-        // Emit only the columns the clip rect will actually keep — a clip
-        // far wider than the viewport otherwise pays for its whole span.
-        const win = visibleColumnWindow(x, clipW, startCol, endCol, visL, visR)
-        if (win) {
-          if (regime === 'trace') {
-            drawTrace(ctx, cpData.peaks, win.x, layout.contentY, win.w, layout.contentH,
-              win.startCol, win.endCol, traceFill, lineColor)
-          } else {
-            drawEnvelope(ctx, cpData.peaks, win.x, layout.contentY, win.w, layout.contentH,
-              win.startCol, win.endCol, traceFill, lineColor)
-          }
-        }
-      }
-    } else if (!hasProcessing && pass.waveformCache) {
-      // Unprocessed clip: use raw region peaks with regionOffset applied.
-      const wfData = pass.waveformCache[clip.regionId]
-      if (wfData?.peaks && wfData.stride === 3) {
-        const totalPeakCols = Math.floor(wfData.peaks.length / 3)
-        const offsetFrac = regionDurSec > 0 ? regionOffsetSec / regionDurSec : 0
-        const durFrac = clip.durationTicks / regionDurTicks
-        const startCol = Math.floor(offsetFrac * totalPeakCols)
-        const endCol = Math.min(totalPeakCols, Math.ceil((offsetFrac + durFrac) * totalPeakCols))
-
-        const win = visibleColumnWindow(x, clipW, startCol, endCol, visL, visR)
-        if (win) {
-          if (regime === 'trace') {
-            drawTrace(ctx, wfData.peaks, win.x, layout.contentY, win.w, layout.contentH,
-              win.startCol, win.endCol, traceFill, lineColor)
-          } else {
-            drawEnvelope(ctx, wfData.peaks, win.x, layout.contentY, win.w, layout.contentH,
-              win.startCol, win.endCol, traceFill, lineColor)
-          }
-        }
-      }
-    }
+  drawEnvelope(ctx, entry.peaks, win.x, layout.contentY, win.w, layout.contentH,
+    win.startCol, win.endCol, ink)
+  const oneSamplePerCol = (entry.endSec - entry.startSec) * entry.sampleRate <= entry.cols * 1.01
+  if (oneSamplePerCol && win.w / (win.endCol - win.startCol) >= 6) {
+    drawSampleDots(ctx, entry.peaks, win.x, layout.contentY, win.w, layout.contentH,
+      win.startCol, win.endCol, ink)
   }
-
   ctx.restore()
 }
 
@@ -1729,7 +1613,7 @@ function paintClip(frame, pass, clip, r) {
   // ── Waveform ──────────────────────────────────────────────────────────
   // Gated by timelineShowWaveforms: never / always (>= 16px) / auto (>= 24px).
   if (pass.waveformMode !== 'never' && r.w >= pass.waveformMinW && pass.bpm && region) {
-    paintClipWaveform(frame, pass, clip, region, r, layout, selected, muted)
+    paintClipWaveform(frame, pass, clip, region, r, layout, hex, selected, muted)
   }
 
   // ── Fade overlay ──────────────────────────────────────────────────────
@@ -1822,9 +1706,8 @@ function paintClip(frame, pass, clip, r) {
  * @param {object} data.regions            regionId -> region
  * @param {Set}    data.selectedClipIds
  * @param {number} data.bpm
- * @param {object} [data.waveformCache]    regionId -> low-res peaks
- * @param {object} [data.hiResCache]       hi-res peaks / samples (see paintClipWaveform)
- * @param {object} [data.clipPeakCache]    clipId -> peaks of the processed buffer
+ * @param {object} [data.waveformCache]    waveKey -> whole-audio peaks (waveformStore base)
+ * @param {object} [data.hiResCache]       waveKey -> detail windows (waveformStore detail)
  * @param {object} [data.activeClipControl]  in-flight gain/fade drag draft
  * @param {object} [data.hoveredClipControl] { clipId, kind } under the pointer
  * @param {object} [data.clipControlSpec]
@@ -1837,24 +1720,14 @@ export function drawClips(view, data) {
   const frame = beginFrame(view)
   const { ds, w, ppb, scrollOffset, trackIdToIndex, trackLayout } = frame
 
-  // Waveform regime is global: samples-per-pixel is the same for every clip at
-  // a given zoom. Shared, hysteresis-aware tracker — see waveformRegime.js for
-  // why the previous regime is threaded through and shared with the hi-res
-  // fetch effect rather than tracked per caller.
-  const bpm = data.bpm
-  const pixelsPerSecond = bpm ? ppb * (bpm / 60) : 0
-  const spp = pixelsPerSecond > 0 ? DEFAULT_SR / pixelsPerSecond : 9999
-
   const pass = {
     regions: data.regions || {},
     selectedClipIds: data.selectedClipIds,
-    bpm,
-    regime: currentRegime(spp),
+    bpm: data.bpm,
     waveformMode: ds.timelineShowWaveforms,
     waveformMinW: ds.timelineShowWaveforms === 'always' ? 16 : 24,
     waveformCache: data.waveformCache,
     hiResCache: data.hiResCache,
-    clipPeakCache: data.clipPeakCache,
     activeControl: data.activeClipControl || null,
     hoveredControl: data.hoveredClipControl || null,
     controlSpec: normalizeClipControlSpec(data.clipControlSpec || CLIP_CONTROL_DEFAULTS),

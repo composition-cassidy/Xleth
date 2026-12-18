@@ -124,6 +124,8 @@ void resolveParentChain(CellFrameRequest& req, const LensRoamSnapshot& lr,
                 if (f.trackId != a.trackId) continue;
                 a.placed     = true;
                 a.fullscreen = true;
+                a.hasBox     = f.hasBox;
+                a.box[0] = f.boxX; a.box[1] = f.boxY; a.box[2] = f.boxW; a.box[3] = f.boxH;
                 break;
             }
         }
@@ -1135,14 +1137,13 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                 req.tvRampNoise      = anim->tvRampNoise;
                 req.tvRampJitter     = anim->tvRampJitter;
                 req.tvRampColorBleed = anim->tvRampColorBleed;
-                // Bounce is grid geometry: the compositor ignores it on a
-                // fullscreen layer, so only a grid cell needs it carried.
-                if (kind == CellLayerKind::Grid) {
-                    req.bounceOffsetX = anim->bounceOffsetX;
-                    req.bounceOffsetY = anim->bounceOffsetY;
-                    req.bounceScaleX  = anim->bounceScaleX;
-                    req.bounceScaleY  = anim->bounceScaleY;
-                }
+                // Carried for every kind: the compositor applies it to grid
+                // cells and boxed free layers, and ignores it on a whole-canvas
+                // layer (the box is stamped after this request is built).
+                req.bounceOffsetX = anim->bounceOffsetX;
+                req.bounceOffsetY = anim->bounceOffsetY;
+                req.bounceScaleX  = anim->bounceScaleX;
+                req.bounceScaleY  = anim->bounceScaleY;
                 sampleZprMotion(req, *anim, *trk, fpsValue);
             }
         }
@@ -1309,6 +1310,18 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     const int fullW = layout.columns * kGridSubUnitsPerColumn;
     const int fullH = layout.rows    * kGridSubUnitsPerRow;
 
+    // A free layer's box rides every request its layer produced (the live
+    // frame, a held gap, its Trail clones): the compositor reads the home from
+    // the request, never from the layout.
+    auto stampBox = [&](const FullscreenLayer& fl, size_t firstReq) {
+        if (!fl.hasBox) return;
+        for (size_t i = firstReq; i < requests.size(); ++i) {
+            CellFrameRequest& r = requests[i];
+            r.hasBox = true;
+            r.box[0] = fl.boxX; r.box[1] = fl.boxY; r.box[2] = fl.boxW; r.box[3] = fl.boxH;
+        }
+    };
+
     // ── Unified assembly ─────────────────────────────────────────────────────
     // Every video placement (grid cell AND fullscreen layer) is appended below
     // tagged with its own real, globally-comparable zOrder. The three sub-loops
@@ -1323,6 +1336,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     for (const auto& fl : layout.fullscreenLayers) {
         if (fl.placement != FullscreenLayerPlacement::BehindGrid) continue;
         if (fl.trackId < 0) continue;
+        const size_t firstReq = requests.size();
 
         emitTrails(fl.trackId, 0, 0, fullW, fullH, fl.opacity, fl.zOrder,
                    CellLayerKind::FullscreenBehind);
@@ -1338,6 +1352,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                                      CellLayerKind::FullscreenBehind)) {
             ++gapsSkipped;
         }
+        stampBox(fl, firstReq);
     }
 
     // b) GRID CELLS. Appended in layout.slots array order; the final stable_sort
@@ -1368,6 +1383,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     for (const auto& fl : layout.fullscreenLayers) {
         if (fl.placement != FullscreenLayerPlacement::InFrontOfGrid) continue;
         if (fl.trackId < 0) continue;
+        const size_t firstReq = requests.size();
 
         emitTrails(fl.trackId, 0, 0, fullW, fullH, fl.opacity, fl.zOrder,
                    CellLayerKind::FullscreenInFront);
@@ -1376,6 +1392,22 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                           fl.opacity, fl.zOrder,
                           CellLayerKind::FullscreenInFront)) {
             ++gapsSkipped;
+        }
+        stampBox(fl, firstReq);
+    }
+
+    // Track Motion opacity (RoamParams::opacity, keyable): multiplied into the
+    // placement's own, and a layer keyed to 0 is dropped before decode/draw.
+    // Skipped entirely (no pass) for the usual case where nothing sets it.
+    {
+        bool anyRoamOpacity = false;
+        for (const CellFrameRequest& r : requests)
+            if (r.roam.opacity != 1.0f) { anyRoamOpacity = true; break; }
+        if (anyRoamOpacity) {
+            for (CellFrameRequest& r : requests) r.opacity *= std::clamp(r.roam.opacity, 0.0f, 1.0f);
+            requests.erase(std::remove_if(requests.begin(), requests.end(),
+                               [](const CellFrameRequest& r) { return r.opacity <= kOpacityCullEpsilon; }),
+                           requests.end());
         }
     }
 
@@ -1398,7 +1430,9 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     bool anyRoamLayer = false;
     int  maxGridZOrder = INT_MIN;
     for (const CellFrameRequest& r : requests) {
-        if (r.layerKind == CellLayerKind::Grid) maxGridZOrder = std::max(maxGridZOrder, r.zOrder);
+        // "Neighbours" are the collage: grid cells and boxed free layers.
+        if (r.layerKind == CellLayerKind::Grid || r.hasBox)
+            maxGridZOrder = std::max(maxGridZOrder, r.zOrder);
         if (lensroam::drawLayer(r.roam, r.parent.depth > 0) != RoamLayer::GridOrder) anyRoamLayer = true;
     }
     if (!anyRoamLayer) {

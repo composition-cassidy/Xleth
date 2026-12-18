@@ -152,7 +152,6 @@ describe('MixerPanel selection and layout', () => {
 
   it('keeps the master strip and the loudness dock fixed, after the scrolling strips', async () => {
     const { MixerPanel, useMixerStore, useMixerUiStore } = await loadMixerPanelFixture()
-    useMixerUiStore.setState({ insertsOpen: true })
     window.xleth.timeline.getTracks.mockResolvedValue([makeTimelineTrack(7, 'Bass'), makeTimelineTrack(8, 'Keys')])
     useMixerStore.setState({
       visible: true,
@@ -184,46 +183,12 @@ describe('MixerPanel selection and layout', () => {
     expect(scroll.textContent).not.toContain('Pan')
     expect(scroll.textContent).not.toContain('Width')
     expect(gutter.querySelector('[role="img"]').getAttribute('aria-label')).toBe('Level scale, 0 to −60 dB')
-    // No chain on any strip: the insert area is one row for the whole mixer, not five empty ones.
-    expect(panel.getAttribute('data-insert-rows')).toBe('1')
-    expect(panel.style.getPropertyValue('--mx-ins-rows')).toBe('1')
-    for (const list of panel.querySelectorAll('[data-testid="mixer-inserts"]')) {
-      expect(list.querySelectorAll('[data-insert-row]')).toHaveLength(1)
-    }
+    // No insert lists and no FX toggle (each strip names itself under its number).
+    expect(panel.querySelector('[data-testid="mixer-inserts"]')).toBeNull()
+    expect(panel.querySelector('[data-testid="mixer-inserts-toggle"]')).toBeNull()
     await act(async () => root.unmount())
   })
 
-  it('inserts are closed by default; the gutter FX button opens them for every strip and remembers it', async () => {
-    const { MixerPanel, useMixerStore, useMixerUiStore } = await loadMixerPanelFixture()
-    window.xleth.timeline.getTracks.mockResolvedValue([makeTimelineTrack(7, 'Bass')])
-    useMixerStore.setState({
-      visible: true,
-      tracks: { 7: { id: 7, name: 'Bass', volume: 1, pan: 0, spread: 1, muted: false, solo: false, visualOnly: false } },
-      trackOrder: [7],
-      selectedChainKey: '7',
-    })
-
-    const { container, root } = renderPanel(MixerPanel)
-    await flushEffects()
-
-    const panel = container.querySelector('[data-testid="mixer-panel"]')
-    const toggle = container.querySelector('[data-testid="mixer-inserts-toggle"]')
-    expect(panel.getAttribute('data-inserts')).toBe('closed')
-    expect(panel.style.getPropertyValue('--mx-ins-rows')).toBe('0')
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-
-    await act(async () => { toggle.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
-    expect(panel.getAttribute('data-inserts')).toBe('open')
-    expect(panel.style.getPropertyValue('--mx-ins-rows')).toBe('1')
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    expect(useMixerUiStore.getState().insertsOpen).toBe(true)
-    expect(localStorage.getItem('xleth.mixer.insertsOpen')).toBe('1')
-
-    await act(async () => { toggle.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
-    expect(panel.getAttribute('data-inserts')).toBe('closed')
-    expect(localStorage.getItem('xleth.mixer.insertsOpen')).toBe('0')
-    await act(async () => root.unmount())
-  })
 
   it('shows a structural empty state with an Add track action that calls the existing addTrack', async () => {
     const { MixerPanel, useMixerStore } = await loadMixerPanelFixture()

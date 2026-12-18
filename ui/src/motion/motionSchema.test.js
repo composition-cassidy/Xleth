@@ -130,12 +130,12 @@ describe('schema sanity', () => {
 
 describe('lookups', () => {
   it('propertyById / propertyFor / propertiesOfGroup', () => {
-    expect(propertyById('roam.offsetX').label).toBe('Offset X')
+    expect(propertyById('roam.offsetX').label).toBe('Position X')
     expect(propertyById('nope')).toBeNull()
     expect(propertyFor('mask', 'feather').id).toBe('mask.feather')
     expect(propertiesOfGroup('roam').map((p) => p.id)).toEqual([
       'roam.offsetX', 'roam.offsetY', 'roam.scale', 'roam.rotationDeg', 'roam.scaleY', 'roam.scaleLinked',
-      'roam.cropLeft', 'roam.cropRight', 'roam.cropTop', 'roam.cropBottom', 'roam.bounds', 'roam.layer', 'roam.motionBlur',
+      'roam.cropLeft', 'roam.cropRight', 'roam.cropTop', 'roam.cropBottom', 'roam.opacity', 'roam.bounds', 'roam.layer', 'roam.motionBlur',
     ])
     expect(propertiesOfGroup('mask').map((p) => p.channel)).toEqual(['shape', 'feather', 'expansion', 'opacity', 'mode', 'invert'])
     expect(propertiesOfGroup('lens', { owner: 'clip' }).map((p) => p.channel)).toEqual(['fit', 'zoom', 'centerX', 'centerY', 'rotationDeg', 'flip'])
@@ -174,10 +174,10 @@ describe('lookups', () => {
 
 describe('formatValue', () => {
   it('scalars: thin space, true minus, signed units, no sign on zero', () => {
-    expect(formatValue('roam.offsetX', -0.25)).toBe(`${M}0.25${T}c`)
-    expect(formatValue('roam.offsetX', 0.25)).toBe(`+0.25${T}c`)
-    expect(formatValue('roam.offsetX', 0)).toBe(`0.00${T}c`)
-    expect(formatValue('roam.offsetX', -0.001)).toBe(`0.00${T}c`)
+    expect(formatValue('roam.offsetX', -0.25)).toBe(`${M}25.0${T}%`)
+    expect(formatValue('roam.offsetX', 0.25)).toBe(`+25.0${T}%`)
+    expect(formatValue('roam.offsetX', 0)).toBe(`0.0${T}%`)
+    expect(formatValue('roam.offsetX', -0.0001)).toBe(`0.0${T}%`)
     expect(formatValue('roam.scale', 1)).toBe(`1.00${T}×`)
     expect(formatValue('roam.scale', 1.005)).toBe(`1.01${T}×`)
     expect(formatValue('roam.rotationDeg', -45)).toBe(`${M}45.0°`)
@@ -211,7 +211,7 @@ describe('formatValue', () => {
   it('readableLabel splits CamelCase into sentence case', () => {
     expect(readableLabel('AboveNeighbours')).toBe('Above neighbours')
     expect(readableLabel('FollowTrack')).toBe('Follow track')
-    expect(readableLabel('GridOrder')).toBe('Grid order')
+    expect(readableLabel('GridOrder')).toBe('Layer order')
     expect(readableLabel('EaseOut')).toBe('Ease out')
     expect(readableLabel('Top')).toBe('Top')
   })
@@ -219,9 +219,9 @@ describe('formatValue', () => {
 
 describe('parseValue', () => {
   it('scalars accept the true minus, a plus, thin spaces and the unit words', () => {
-    expect(parseValue('roam.offsetX', `${M}0.25${T}c`)).toBe(-0.25)
-    expect(parseValue('roam.offsetX', '+1.5cells')).toBe(1.5)
-    expect(parseValue('roam.offsetX', '2')).toBe(2)
+    expect(parseValue('roam.offsetX', `${M}25.0${T}%`)).toBe(-0.25)
+    expect(parseValue('roam.offsetX', '+150%')).toBe(1.5)
+    expect(parseValue('roam.offsetX', '200')).toBe(2)
     expect(parseValue('roam.scale', 'x2')).toBe(2)
     expect(parseValue('roam.scale', `2${T}×`)).toBe(2)
     expect(parseValue('roam.rotationDeg', '45°')).toBe(45)
@@ -253,11 +253,11 @@ describe('parseValue', () => {
 })
 
 describe('numberBoxProps', () => {
-  it('offsets: bipolar ±8 cells at 50 px per cell, reset to 0', () => {
+  it('positions: bipolar ±2 canvases at 200 px per canvas, reset to 0', () => {
     const p = numberBoxProps('roam.offsetX')
-    expect(p).toMatchObject({ label: 'Offset X', min: -8, max: 8, pxPerRange: 800, bipolar: true, centre: 0, defaultValue: 0 })
-    expect(p.format(1)).toBe(`+1.00${T}c`)
-    expect(p.parse('1 c')).toBe(1)
+    expect(p).toMatchObject({ label: 'Position X', min: -2, max: 2, pxPerRange: 800, bipolar: true, centre: 0, defaultValue: 0 })
+    expect(p.format(1)).toBe(`+100.0${T}%`)
+    expect(p.parse('100 %')).toBe(1)
   })
 
   it('multipliers are log scales with the identity as the reset', () => {
@@ -287,7 +287,7 @@ describe('numberBoxProps', () => {
 describe('enumOptions', () => {
   it('readable labels, bools, the blur menu', () => {
     expect(enumOptions('roam.layer')).toEqual([
-      { value: 'GridOrder', label: 'Grid order' },
+      { value: 'GridOrder', label: 'Layer order' },
       { value: 'AboveNeighbours', label: 'Above neighbours' },
       { value: 'Top', label: 'Top' },
     ])

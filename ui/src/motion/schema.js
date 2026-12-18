@@ -145,6 +145,7 @@ function resolve(prop) {
  */
 export function readableLabel(name) {
   const s = String(name ?? '')
+  if (s === 'GridOrder') return 'Layer order'   // the stored name predates free layers
   const words = s.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').split(' ')
   return words.map((w, i) => (i === 0 ? w : w.toLowerCase())).join(' ')
 }
@@ -193,7 +194,7 @@ function formatScalar(unit, v, { short = false, signed } = {}) {
 
 /**
  * A value as the UI prints it, per the schema unit: '1.00 ×', '−0.25 c', '45.0°',
- * '100 %', '+0.10'. `short` drops the space before the unit (canvas chips and axis
+ * '100 %', '+25.0 %', '+0.10'. `short` drops the space before the unit (canvas chips and axis
  * labels). `layer` prints a source Lens layer value: an offset layer is signed.
  * Enums print their readable label, bools On / Off, the motion blur row
  * 'Project · 180°' / 'Project · Off' (R1), a shape its kind, a colour its hex
@@ -248,6 +249,7 @@ const SUFFIXES = {
   cells: ['cells', 'cell', 'c'],
   deg: ['degrees', 'degree', 'deg', '°'],
   pct: ['%'],
+  canvas: ['%'],
   fxPx: ['px'],
   cellDist: ['c'],
   cellDistSigned: ['c'],
@@ -324,7 +326,7 @@ export function parseValue(prop, text) {
 // (RoamPanel: 50 px per cell, 2 px per degree; LensPanel: 200 px across a source
 // frame). A log property uses LOG_PX for its whole range (the RoamPanel scale box).
 const PX_PER_UNIT = {
-  cells: 50, deg: 2, srcNorm: 200, srcDelta: 100, pct: 200, cellDist: 400, cellDistSigned: 400, none: 100,
+  cells: 50, deg: 2, srcNorm: 200, srcDelta: 100, pct: 200, canvas: 200, cellDist: 400, cellDistSigned: 400, none: 100,
 }
 const LOG_PX = 200
 const MIN_PX = 120

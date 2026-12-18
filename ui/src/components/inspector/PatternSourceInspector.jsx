@@ -72,7 +72,7 @@ export default function PatternSourceInspector({ selection }) {
             }}
           />
         ) : (
-          <section className={styles.section} aria-label="Lens">
+          <section className={styles.section} aria-label="PanCrop">
             <p className={styles.status}>
               {region ? 'This source has no picture, so there is nothing to frame.' : 'Loading source…'}
             </p>

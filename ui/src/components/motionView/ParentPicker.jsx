@@ -18,7 +18,7 @@ import styles from './ParentPicker.module.css'
 
 const IcCaret = iconComponent('caret-down')
 
-export const PARENT_PICKER_HINT = "Parent: this cell follows another track's Roam. Hold Alt while choosing to keep it where it is on screen."
+export const PARENT_PICKER_HINT = "Parent: this layer follows another track's Track Motion. Hold Alt while choosing to keep it where it is on screen."
 export const PARENT_PICKER_MODS = 'Alt while choosing: keep on screen'
 
 const nameOf = (t) => (t?.name ? String(t.name) : `Track ${t?.id ?? t?.trackId}`)
@@ -150,7 +150,7 @@ export default function ParentPicker({
           <MenuSeparator />
           <MenuCustom>
             <p className={styles.note} data-alt={altHeld || undefined} data-testid="xleth-parent-picker-alt">
-              {altHeld ? 'Alt held: the cell keeps its place on screen' : 'Hold Alt to keep the cell where it is on screen'}
+              {altHeld ? 'Alt held: the layer keeps its place on screen' : 'Hold Alt to keep the layer where it is on screen'}
             </p>
           </MenuCustom>
         </Menu>

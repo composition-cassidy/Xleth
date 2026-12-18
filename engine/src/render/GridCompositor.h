@@ -713,7 +713,8 @@ public:
      *  tests (the Landing cap on passing sizes, RTPool::beginPass). */
     size_t renderTargetPairCount() const { return rtPool_.pairs.size(); }
 
-    /** Blend two whole-frame snapshot SRVs into the compositor's readback target. */
+    /** Blend two whole-frame snapshot SRVs into the compositor's readback target
+     *  (or into outputRTV when given; it must not be one of the two inputs). */
     void transitionPass(ID3D11ShaderResourceView* srvA,
                         ID3D11ShaderResourceView* srvB,
                         int mode, float t, float angleRad,
@@ -724,7 +725,8 @@ public:
                         float glitchIntensity = 0.65f, int glitchBlockPx = 24,
                         float blurRadiusPx = 16.0f,
                         float displacementAmount = 0.06f, float displacementScale = 6.0f,
-                        int effectSeed = 0);
+                        int effectSeed = 0,
+                        ID3D11RenderTargetView* outputRTV = nullptr);
 
     // ── Readback ───────────────────────────────────────────────────────────
 

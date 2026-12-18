@@ -8,7 +8,7 @@
 
 import { create } from 'zustand'
 import { shapeTension, evalLfoShape } from './modEval.js'
-import { BEHAVIOR_ENVELOPE, NOTE_VALUES, noteValueBeats } from './modConstants.js'
+import { BEHAVIOR_ENVELOPE, NOTE_VALUES, modTimeSeconds, noteValueBeats } from './modConstants.js'
 
 // ── The span the displays cover ───────────────────────────────────────────────
 // A view setting, not sampler data: shared by every envelope and LFO display so
@@ -100,6 +100,40 @@ export const ENV_TENSIONS = ['attackTension', 'decayTension', 'releaseTension']
 export const ENV_MAX_STAGE_SEC = 5
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+
+/** A stored envelope (stage times in ms or note values) as seconds and a 0..1 sustain. */
+export function envShape(env, bpm) {
+  const sync = !!env?.tempoSync
+  const sec = (key) => modTimeSeconds(env?.[key], sync, bpm)
+  return {
+    delaySec: sec('delay'), attackSec: sec('attack'), holdSec: sec('hold'),
+    decaySec: sec('decay'), releaseSec: sec('release'),
+    sustain: clamp((env?.sustainPct ?? 100) / 100, 0, 1),
+    attackTension: env?.attackTension || 0,
+    decayTension: env?.decayTension || 0,
+    releaseTension: env?.releaseTension || 0,
+  }
+}
+
+/**
+ * Level (0..1) of an envelope `shape` (envShape) `tSec` after the note starts,
+ * key still held: delay, attack, hold, decay, then the sustain level for good.
+ * The same per-stage tension curves envelopeLayout draws.
+ */
+export function envLevelAt(shape, tSec) {
+  let t = tSec - Math.max(0, shape.delaySec || 0)
+  if (t < 0) return 0
+  const a = Math.max(0, shape.attackSec || 0)
+  if (t < a) return shapeTension(t / a, shape.attackTension || 0)
+  t -= a
+  const h = Math.max(0, shape.holdSec || 0)
+  if (t < h) return 1
+  t -= h
+  const sus = clamp(shape.sustain ?? 1, 0, 1)
+  const d = Math.max(0, shape.decaySec || 0)
+  if (t < d) return 1 - (1 - sus) * shapeTension(t / d, shape.decayTension || 0)
+  return sus
+}
 
 export function envActiveSeconds(env) {
   return ['delaySec', 'attackSec', 'holdSec', 'decaySec', 'releaseSec']

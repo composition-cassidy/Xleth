@@ -240,6 +240,12 @@ public:
     bool              setColorGrade(xleth::grade::Level level, int id, const ColorGrade& grade);
     const ColorGrade& getMasterColorGrade() const { return m_masterColorGrade; }
 
+    // ── Master video channel (see MasterFx) ──
+    const std::vector<MasterFx>& getMasterFx() const { return m_masterFx; }
+    // Replaces the list. An effect without an id (<= 0, or one already taken)
+    // gets the next free one; every effect's keys are compiled.
+    void setMasterFx(std::vector<MasterFx> list);
+
     // ── Loop / render region ──────────────────────────────────────────────────
     // Single global project loop region. setLoopRegion enforces the length
     // invariants in the mutation layer (zero/negative length is unreachable):
@@ -445,6 +451,24 @@ public:
     // Bulk-replace the fullscreen layer stack. Leaves every track's
     // videoHoldLastFrame as it is.
     void   setFullscreenLayers(std::vector<FullscreenLayer> layers);
+
+    // ── Free layers (project schema v11) ──────────────────────────────────────
+    // Convert a project that places video with grid cells, fullscreen layers,
+    // snapshots, cues and Landings into free layers placed by Track Motion
+    // (Roam). Afterwards there is ONE snapshot, no slots and no cues:
+    //   • every placed track is one FullscreenLayer; a grid cell becomes a boxed
+    //     layer at the cell's drawn rect (gap applied), a fullscreen layer stays
+    //     the whole canvas; draw order is renumbered 0..n-1, back to front;
+    //   • Roam offsets change unit from the cell to the canvas (base and keys);
+    //   • each cue becomes Hold keys on offset / scale / opacity at its tick
+    //     (opacity 0 where the cue's snapshot does not place the track), each
+    //     Landing a Bezier-eased pair of keys over its lead-in;
+    //   • slot / layer opacity moves into the Roam opacity.
+    // Not undoable; the project loader calls it once for a pre-v11 project.
+    struct FreeLayerMigration {
+        int layers = 0, cues = 0, landings = 0, snapshots = 0, transitions = 0;
+    };
+    FreeLayerMigration migrateToFreeLayers();
     // Strip every layer pointing at the supplied trackId. Used by
     // RemoveTrackCommand cascade.
     void   removeFullscreenLayersForTrack(int trackId);
@@ -756,6 +780,7 @@ private:
     int    m_globalStretchMethod = static_cast<int>(StretchMethod::PSOLA);
     MotionBlurSettings m_motionBlur;   // project-wide Lens/Roam/Sweep motion blur (default off)
     ColorGrade         m_masterColorGrade;   // applied to the final composite (default neutral)
+    std::vector<MasterFx> m_masterFx;        // the master video channel, in draw order
 
     std::function<void(int, const char*)> m_clipCacheInvalidator;
 

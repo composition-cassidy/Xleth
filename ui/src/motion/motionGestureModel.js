@@ -34,6 +34,7 @@ import { ROAM_IDENTITY, LENS_IDENTITY } from '../lensRoam/lensRoamModel.js'
 import { propertyById } from './schema.js'
 import { maskScalarAt, shapeAt, toWireList } from './maskModel.js'
 import { trailOpacityValueAt } from './cloneMotion.js'
+import { masterFxIntensityAt } from '../masterFx/masterFxModel.js'
 import { fxPropId, parseFxChannel } from './fxModel.js'
 import { SAME_TICK, clampFor, clampLayer, layerBetween } from './providers/common.js'
 import { propNodesUnder, refTarget, rowKeyTicks, rowKeys, summaryTicks, tickRange } from './rowRegistry.js'
@@ -47,7 +48,7 @@ const NONE = Object.freeze([])
 export const isNoteRef = (ref) => ref?.kind === 'hit' || ref?.kind === 'note'
 /** Is the key timeline-absolute (Roam, Sweep, Mask, Trail opacity)? */
 export const isTimelineRef = (ref) => ref?.kind === 'roam' || ref?.kind === 'sweep' || ref?.kind === 'mask' || ref?.kind === 'maskShape'
-  || ref?.kind === 'trailOpacity' || ref?.kind === 'fx'
+  || ref?.kind === 'trailOpacity' || ref?.kind === 'fx' || ref?.kind === 'masterFx'
 
 /** The schema property id a key ref belongs to ('roam.offsetX', 'sourceLens.zoom', 'mask.shape'...). */
 export function propIdOf(ref) {
@@ -60,6 +61,7 @@ export function propIdOf(ref) {
     case 'mask': return `mask.${ref.channel}`
     case 'maskShape': return 'mask.shape'
     case 'trailOpacity': return 'trail.opacity'
+    case 'masterFx': return 'trail.opacity'   // Intensity borrows the property (masterFxModel.js)
     case 'fx': return fxPropId(ref.type, ref.param)
     default: return null
   }
@@ -323,6 +325,7 @@ function listIdOf(ref) {
     case 'mask': return `mask:${ref.trackId}:${ref.maskId}:keys`
     case 'maskShape': return `mask:${ref.trackId}:${ref.maskId}:shape`
     case 'trailOpacity': return `trail:${ref.trackId}:opacity`
+    case 'masterFx': return `master:${ref.fxId}`
     case 'fx': return `fx:${ref.trackId}`
     default: return null
   }
@@ -450,6 +453,11 @@ function listOf(data, ref) {
       const clone = data.cloneOf?.(ref.trackId)
       if (!clone) return null
       return { id: `trail:${ref.trackId}:opacity`, kind: 'origin', type: 'trailOpacity', trackId: ref.trackId, clone, list: clone.opacityKeys ?? NONE }
+    }
+    case 'masterFx': {
+      const fx = (data.masterFx ?? NONE).find((f) => f.id === ref.fxId)
+      if (!fx) return null
+      return { id: `master:${ref.fxId}`, kind: 'origin', type: 'masterFx', trackId: ref.trackId, fxId: ref.fxId, fx, list: fx.keys ?? NONE }
     }
     default: return null
   }
@@ -586,6 +594,12 @@ export function planKeyEdits(data, edits, { foldTick = null } = {}) {
         plan.push({ kind: 'cloneSettings', trackId: st.trackId, patch })
         break
       }
+      case 'masterFx': {
+        const patch = { keys: sortEventKeys(list) }
+        if (emptied.length) patch.intensity = masterFxIntensityAt(st.fx, foldTick)
+        plan.push({ kind: 'masterFx', patches: { [st.fxId]: patch } })
+        break
+      }
       default: break
     }
   }
@@ -654,6 +668,7 @@ export function keyIdAfter(inst, pos) {
     case 'mask': return [`m:${r.trackId}:${r.maskId}:${r.channel}:${pos}`, ref]
     case 'maskShape': return [`ms:${r.trackId}:${r.maskId}:${pos}`, ref]
     case 'trailOpacity': return [`to:${r.trackId}:${pos}`, ref]
+    case 'masterFx': return [`mx:${r.fxId}:${pos}`, ref]
     case 'fx': return [`f:${r.trackId}:${r.channel}:${pos}`, ref]
     case 'hit': return [`h:${r.trackId}:${r.regionId}:${r.channel}:${r.anchor}:${pos}@${r.noteStart}`, ref]
     case 'note': return [`n:${r.patternId}:${r.noteId}:${r.channel}:${r.anchor}:${pos}@${r.noteStart}`, ref]

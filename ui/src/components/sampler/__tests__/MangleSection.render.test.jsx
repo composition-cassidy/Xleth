@@ -83,8 +83,14 @@ describe('Per-note effects (MANGLE)', () => {
   it('starts bypassed for a default slot', async () => {
     await mount()
     expect(isActive()).toBe(false)
-    expect(section().textContent).toContain('Bypassed')
+    // No mode yet: the header says Off and the hint says what turns it on.
+    expect(section().textContent).toContain('Off')
+    expect(section().textContent).toContain('Pick a mode')
     expect(section().textContent).not.toContain('per note')
+    // The row's activator cannot claim On with nothing to run.
+    const on = rows()[0].querySelector('[data-mangle="on"]')
+    expect(on.getAttribute('aria-pressed')).toBe('false')
+    expect(on.disabled).toBe(true)
   })
 
   it('reads the chain off the slot, not the region', async () => {

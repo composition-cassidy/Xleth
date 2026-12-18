@@ -22,25 +22,25 @@ function rowFor(provider, trackId, propId, target = {}) {
 describe('row building per provider', () => {
   const data = fixtureData()
 
-  it('Roam: Offset X, Offset Y, Scale, Link scale, Rotation, Crop x4, Bounds, Layer, Motion blur, then Masks', () => {
+  it('Track Motion: Position X, Position Y, Size, Lock aspect, Rotation, Crop x4, Opacity, Bounds, Layer, Motion blur, then Masks', () => {
     const [g] = roamProvider.groups(T(1), data)
     expect(g.key).toBe('t:1/roam')
     const labels = g.children.map((c) => c.prop?.label ?? c.label)
-    expect(labels).toEqual(['Offset X', 'Offset Y', 'Scale', 'Link scale', 'Rotation',
-      'Crop left', 'Crop right', 'Crop top', 'Crop bottom', 'Bounds', 'Layer', 'Project blur', 'Masks'])
-    const masks = g.children[12]
+    expect(labels).toEqual(['Position X', 'Position Y', 'Size', 'Lock aspect', 'Rotation',
+      'Crop left', 'Crop right', 'Crop top', 'Crop bottom', 'Opacity', 'Bounds', 'Layer', 'Project blur', 'Masks'])
+    const masks = g.children[13]
     expect(masks.key).toBe('t:1/roam/masks')
     expect(masks.children.map((m) => m.key)).toEqual(['t:1/mask:1'])
     expect(masks.children[0].children.map((c) => c.prop.label)).toEqual(['Shape', 'Feather', 'Expansion', 'Opacity', 'Mode', 'Invert'])
     expect(masks.children[0].children[1].key).toBe('t:1/mask:1/mask.feather')
   })
 
-  it('Roam: an unlinked scale shows Scale X and Scale Y; linking and unlinking are one plan', () => {
+  it('Track Motion: an unlinked size shows Width and Height; linking and unlinking are one plan', () => {
     const roam = { ...ROAM_IDENTITY, scale: 2, scaleLinked: false, scaleY: 0.5 }
     const unlinkedData = { ...data, roamOf: () => ({ roam, keys: [], parentTrackId: -1, masks: [] }) }
     const [g] = roamProvider.groups(T(1), unlinkedData)
     const labels = g.children.map((c) => c.prop?.label ?? c.label)
-    expect(labels.slice(2, 5)).toEqual(['Scale X', 'Scale Y', 'Link scale'])
+    expect(labels.slice(2, 5)).toEqual(['Width', 'Height', 'Lock aspect'])
 
     const linkedData = { ...data, roamOf: () => ({ roam: { ...ROAM_IDENTITY, scale: 2 }, keys: [{ channel: 'scale', anchor: 'Origin', pos: 0, value: 2, interp: 'Linear' }], parentTrackId: -1, masks: [] }) }
     const row = { prop: propertyById('roam.scaleLinked'), trackId: 1, key: 't:1/roam/roam.scaleLinked' }
@@ -62,17 +62,17 @@ describe('row building per provider', () => {
     expect(g.children.map((c) => c.prop.label)).toEqual(['Zoom', 'Center X', 'Center Y', 'Rotation', 'Project blur'])
   })
 
-  it('Lens: one group on a Clip track, one per source on a Pattern track (R22)', () => {
+  it('PanCrop: one group on a Clip track, one per source on a Pattern track (R22)', () => {
     const [clip] = lensProvider.groups(T(2), data)
     expect(clip.key).toBe('t:2/lens')
-    expect(clip.label).toBe('Lens')
+    expect(clip.label).toBe('PanCrop')
     expect(clip.children.map((c) => c.prop.id)).toEqual([
       'clipLens.fit', 'clipLens.zoom', 'clipLens.centerX', 'clipLens.centerY', 'clipLens.rotationDeg', 'clipLens.flip',
     ])
     const one = lensProvider.groups(T(1), data)
-    expect(one.map((g) => [g.key, g.label])).toEqual([['t:1/lens', 'Lens']])
+    expect(one.map((g) => [g.key, g.label])).toEqual([['t:1/lens', 'PanCrop']])
     const two = lensProvider.groups(T(3), data)
-    expect(two.map((g) => [g.key, g.label])).toEqual([['t:3/lens:100', 'Lens · Hit'], ['t:3/lens:101', 'Lens · Snare']])
+    expect(two.map((g) => [g.key, g.label])).toEqual([['t:3/lens:100', 'PanCrop · Hit'], ['t:3/lens:101', 'PanCrop · Snare']])
     expect(two[1].children[1].key).toBe('t:3/lens:101/sourceLens.zoom')
     expect(two[1].children[1].target).toEqual({ kind: 'source', regionId: 101 })
   })

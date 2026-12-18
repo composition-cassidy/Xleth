@@ -1,56 +1,47 @@
 import { timelineEvents } from '../../timelineEvents.js'
+import { withSharedUndoGroup } from './undoGroup.js'
+import { cellGeometry } from '../../lensRoam/lensRoamModel.js'
+import { getLensRoam, setTrackRoam, setTrackRoamKeys } from '../../lensRoam/lensRoamApi.js'
+import { upsertKey } from '../../lensRoam/roamKeyModel.js'
+import { FULL_BOX, arrangeBoxes, roamForRect } from '../../lensRoam/freeLayers.js'
 
 /**
- * Shared, engine-agnostic helpers for a track's *video placement* — the
- * unified compositing z-order that spans grid slots AND fullscreen layers
- * (see engine/src/model/TimelineTypes.h). This module is the single source of
- * truth for:
- *   • reading a track's current placement (grid / fullscreen-behind /
- *     fullscreen-front / unplaced) and its real zOrder,
- *   • sorting the flat Video-tab track list by that zOrder,
- *   • the right-click placement-mode actions (assign to grid / make fullscreen /
- *     convert grid<->fullscreen / unplace) — Video-tab list (VideoTrackList) and
- *     the Video-tab track-menu builder ONLY. The Audio tab's track context menu
- *     deliberately does not surface these (see TimelineView.jsx),
+ * A track's *video placement*: whether it is a layer on the canvas, and where
+ * it sits in the draw order. Every placed track is one entry of the layout's
+ * layer list (engine: GridLayout::fullscreenLayers) with a rest box; Track
+ * Motion moves it from there. This module is the single source of truth for:
+ *   • reading a track's placement and its zOrder,
+ *   • sorting the layers list by that zOrder,
+ *   • add to / remove from the video,
+ *   • Auto-arrange (a collage of boxes, or keys at the playhead),
  *   • recomputing fresh zOrder integers after a drag-reorder.
  *
- * Everything here writes ONLY placement zOrder / grid / fullscreen state. It
- * NEVER touches setTrackOrder — that is the Audio/mixer *arrangement* order, an
- * entirely separate concept.
+ * Everything here writes ONLY placement / Track Motion state. It NEVER touches
+ * setTrackOrder — that is the Audio/mixer *arrangement* order.
  */
-
-// Mirror of engine constants in TimelineTypes.h (each grid column/row is split
-// into this many fine sub-units; slots store gridX/gridY/spanX/spanY in them).
-export const SUB_UNITS_PER_COLUMN = 8
-export const SUB_UNITS_PER_ROW = 8
 
 const notifyGrid   = () => timelineEvents.dispatchEvent(new Event('timeline-grid-changed'))
 const notifyTracks = () => timelineEvents.dispatchEvent(new Event('timeline-tracks-changed'))
 
+const layersOf = (layout) => layout?.fullscreenLayers ?? []
+
 // ── Read helpers (pure) ──────────────────────────────────────────────────────
 
 /**
- * Resolve a track's current video placement from the grid layout.
- * A track is grid-slotted OR fullscreen (never both), or has no placement.
- * @returns {{ kind: 'grid'|'behind'|'front'|'unplaced', zOrder: number|null,
- *             cell?: {col:number,row:number} }}
+ * Resolve a track's current video placement.
+ * @returns {{ kind: 'layer'|'unplaced', zOrder: number|null, box?: object, hold?: boolean }}
+ *   box   the rest box, canvas-UV (the whole canvas when the layer stores none)
+ *   hold  the layer keeps its last frame between notes when the track asks for it
  */
 export function getTrackPlacement(trackId, layout) {
-  const slot = (layout?.slots ?? []).find(s => s.trackId === trackId)
-  if (slot) {
+  const layer = layersOf(layout).find(l => l.trackId === trackId)
+  if (layer) {
     return {
-      kind: 'grid',
-      zOrder: slot.zOrder ?? 0,
-      cell: {
-        col: Math.floor((slot.gridX ?? 0) / SUB_UNITS_PER_COLUMN),
-        row: Math.floor((slot.gridY ?? 0) / SUB_UNITS_PER_ROW),
-      },
+      kind: 'layer',
+      zOrder: layer.zOrder ?? 0,
+      box: layer.box ?? FULL_BOX,
+      hold: layer.placement !== 'front',
     }
-  }
-  const fs = (layout?.fullscreenLayers ?? []).find(l => l.trackId === trackId)
-  if (fs) {
-    const kind = fs.placement === 'front' ? 'front' : 'behind'
-    return { kind, zOrder: fs.zOrder ?? 0 }
   }
   return { kind: 'unplaced', zOrder: null }
 }
@@ -69,46 +60,13 @@ export function partitionAndSortTracks(tracks, layout) {
     else placed.push({ track: t, placement: p })
   }
   // Highest zOrder at the top (frontmost). Stable tie-break by trackId so the
-  // order is deterministic when two placements share a zOrder (e.g. right after
-  // a legacy canonical migration, before the user reorders).
+  // order is deterministic when two placements share a zOrder.
   placed.sort((a, b) => {
     const dz = (b.placement.zOrder ?? 0) - (a.placement.zOrder ?? 0)
     if (dz !== 0) return dz
     return a.track.id - b.track.id
   })
   return { placed, unplaced }
-}
-
-function gridZOrders(layout) {
-  return (layout?.slots ?? []).map(s => s.zOrder ?? 0)
-}
-
-/**
- * The next free main grid cell in row-major order, as fine-grid coordinates for
- * a full-cell placement. Falls back to (0,0) when the grid is full (overlap is
- * allowed — the free-canvas model — and the user fine-tunes via the overlay).
- */
-export function nextFreeCell(layout) {
-  const cols = layout?.columns ?? 3
-  const rows = layout?.rows ?? 3
-  const occupied = new Set()
-  for (const s of layout?.slots ?? []) {
-    const c = Math.floor((s.gridX ?? 0) / SUB_UNITS_PER_COLUMN)
-    const r = Math.floor((s.gridY ?? 0) / SUB_UNITS_PER_ROW)
-    occupied.add(`${c},${r}`)
-  }
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      if (!occupied.has(`${c},${r}`)) {
-        return {
-          col: c, row: r,
-          gridX: c * SUB_UNITS_PER_COLUMN, gridY: r * SUB_UNITS_PER_ROW,
-          spanX: SUB_UNITS_PER_COLUMN, spanY: SUB_UNITS_PER_ROW,
-        }
-      }
-    }
-  }
-  return { col: 0, row: 0, gridX: 0, gridY: 0, spanX: SUB_UNITS_PER_COLUMN, spanY: SUB_UNITS_PER_ROW }
 }
 
 /**
@@ -132,130 +90,115 @@ export function computeReorderCommits(orderedTrackIds, layout) {
 
 // ── Mutating actions (IPC + event notify) ────────────────────────────────────
 // Each is self-contained: it performs the write and broadcasts the relevant
-// timeline events so every mounted view (Audio list, Video list, grid overlay,
-// Track Detail) re-fetches. None of them ever calls setTrackOrder.
+// timeline events so every mounted view re-fetches. None of them ever calls
+// setTrackOrder.
 
-/** Place an unplaced track in the next free grid cell, landing on top. */
-export async function assignTrackToGrid(track, layout) {
-  const cell = nextFreeCell(layout)
-  const zs = gridZOrders(layout)
-  const newZ = (zs.length ? Math.max(...zs) : 0) + 1
-  try {
-    await window.xleth?.timeline?.assignTrackToGridWithZOrder(
-      track.id, cell.gridX, cell.gridY, cell.spanX, cell.spanY, newZ)
-    console.log(`[VideoTabList] assign-to-grid track ${track.id} → cell (${cell.col},${cell.row}) zOrder=${newZ}`)
-    notifyGrid(); notifyTracks()
-  } catch (e) {
-    console.error('[VideoTabList] assignTrackToGrid failed:', e)
+/** `layout` with each of `tracks` added as a layer filling the canvas, on top, in the order given. */
+export function withTracksAdded(layout, tracks) {
+  const ids = new Set(tracks.map(t => t.id))
+  const kept = layersOf(layout).filter(l => !ids.has(l.trackId))
+  let z = Math.max(-1, ...kept.map(l => l.zOrder ?? 0))
+  return {
+    ...layout,
+    fullscreenLayers: [
+      ...kept,
+      ...tracks.map(t => ({ trackId: t.id, placement: 'behind', opacity: 1.0, zOrder: ++z, box: { ...FULL_BOX } })),
+    ],
   }
 }
 
 /**
- * Add a track to fullscreenLayers. Always starts as 'behind' (hold-through-gap
- * backdrop is the overwhelmingly common case for this genre) with an initial
- * zOrder one above the current grid stack — immediately visible up front so
- * the user can confirm placement, then freely draggable anywhere afterward
- * (including behind everything) without that drag touching this `placement`
- * flag. Ongoing Behind/Front changes live in the Track Detail view instead
- * (see setFullscreenPlacementMode) — this is a one-time creation default only.
+ * Add a track to the video as a layer filling the canvas, on top. A new layer
+ * floats (Track Motion may carry it anywhere); it is never clipped to its box.
  */
-export async function makeTrackFullscreen(track, layout) {
-  const zs = gridZOrders(layout)
-  const startZ = (zs.length ? Math.max(...zs) : 0) + 1
-  // Guard against a stray duplicate entry for this track, then append.
-  const next = [
-    ...(layout?.fullscreenLayers ?? []).filter(l => l.trackId !== track.id),
-    { trackId: track.id, placement: 'behind', opacity: 1.0, zOrder: startZ },
-  ]
+export async function placeTrack(track, layout) {
+  const next = layersOf(withTracksAdded(layout, [track]))
+  const zOrder = next.at(-1).zOrder
   try {
-    await window.xleth?.timeline?.setFullscreenLayers(next)
-    console.log(`[VideoTabList] make-fullscreen track ${track.id} placement=behind zOrder=${startZ}`)
-    notifyGrid(); notifyTracks()
-  } catch (e) {
-    console.error('[VideoTabList] makeTrackFullscreen failed:', e)
-  }
-}
-
-/**
- * Flip an already-fullscreen track's Behind/Front hold-through-gap semantic
- * in place. Edits ONLY the `placement` field — zOrder/position is untouched,
- * so this never interferes with where the track currently sits in the stack.
- * Used by the Track Detail view's Behind/Front toggle (never the context menu
- * — that's a one-time creation default via makeTrackFullscreen).
- */
-export async function setFullscreenPlacementMode(track, layout, placement) {
-  const next = (layout?.fullscreenLayers ?? []).map(l =>
-    l.trackId === track.id ? { ...l, placement } : l)
-  try {
-    await window.xleth?.timeline?.setFullscreenLayers(next)
-    console.log(`[TrackVideoProperties] track ${track.id} fullscreen placement → ${placement}`)
-    notifyGrid(); notifyTracks()
-  } catch (e) {
-    console.error('[TrackVideoProperties] setFullscreenPlacementMode failed:', e)
-  }
-}
-
-/**
- * Convert a grid-slotted track to a fullscreen layer, preserving its current
- * zOrder exactly — only what KIND of placement it has changes, not its
- * position in the stack. Defaults to 'behind' (see makeTrackFullscreen).
- */
-export async function convertToFullscreen(track, layout) {
-  const slot = (layout?.slots ?? []).find(s => s.trackId === track.id)
-  if (!slot) return
-  const zOrder = slot.zOrder ?? 0
-  try {
-    await window.xleth?.timeline?.removeTrackFromGrid(track.id)
-    const next = [
-      ...(layout?.fullscreenLayers ?? []).filter(l => l.trackId !== track.id),
-      { trackId: track.id, placement: 'behind', opacity: 1.0, zOrder },
-    ]
-    await window.xleth?.timeline?.setFullscreenLayers(next)
-    console.log(`[VideoTabList] convert-to-fullscreen track ${track.id} zOrder=${zOrder} (preserved)`)
-    notifyGrid(); notifyTracks()
-  } catch (e) {
-    console.error('[VideoTabList] convertToFullscreen failed:', e)
-  }
-}
-
-/**
- * Convert a fullscreen track to a grid cell, preserving its current zOrder
- * exactly. Uses the same next-free-cell logic as assignTrackToGrid.
- */
-export async function convertToGridCell(track, layout) {
-  const fs = (layout?.fullscreenLayers ?? []).find(l => l.trackId === track.id)
-  if (!fs) return
-  const zOrder = fs.zOrder ?? 0
-  const cell = nextFreeCell(layout)
-  try {
-    const next = (layout?.fullscreenLayers ?? []).filter(l => l.trackId !== track.id)
-    await window.xleth?.timeline?.setFullscreenLayers(next)
-    await window.xleth?.timeline?.assignTrackToGridWithZOrder(
-      track.id, cell.gridX, cell.gridY, cell.spanX, cell.spanY, zOrder)
-    console.log(`[VideoTabList] convert-to-grid track ${track.id} → cell (${cell.col},${cell.row}) zOrder=${zOrder} (preserved)`)
-    notifyGrid(); notifyTracks()
-  } catch (e) {
-    console.error('[VideoTabList] convertToGridCell failed:', e)
-  }
-}
-
-/** Remove a track from whichever placement array holds it — it stops rendering. */
-export async function unplaceTrack(track, layout) {
-  const p = getTrackPlacement(track.id, layout)
-  try {
-    if (p.kind === 'grid') {
-      await window.xleth?.timeline?.removeTrackFromGrid(track.id)
-      console.log(`[VideoTabList] unplace track ${track.id} (from grid)`)
-    } else if (p.kind === 'behind' || p.kind === 'front') {
-      const next = (layout?.fullscreenLayers ?? []).filter(l => l.trackId !== track.id)
+    await withSharedUndoGroup('Add to video', async () => {
       await window.xleth?.timeline?.setFullscreenLayers(next)
-      console.log(`[VideoTabList] unplace track ${track.id} (from fullscreen)`)
-    } else {
-      return
-    }
+      await setTrackRoam(track.id, { bounds: 'Float' })
+    })
+    console.log(`[Layers] add track ${track.id} zOrder=${zOrder}`)
     notifyGrid(); notifyTracks()
   } catch (e) {
-    console.error('[VideoTabList] unplaceTrack failed:', e)
+    console.error('[Layers] placeTrack failed:', e)
+  }
+}
+
+/**
+ * Whether the layer keeps its last frame between notes (when the track has Hold
+ * Last Frame on). Edits ONLY that flag — zOrder and box are untouched.
+ */
+export async function setLayerHold(track, layout, hold) {
+  const placement = hold ? 'behind' : 'front'
+  const next = layersOf(layout).map(l => (l.trackId === track.id ? { ...l, placement } : l))
+  try {
+    await window.xleth?.timeline?.setFullscreenLayers(next)
+    console.log(`[Layers] track ${track.id} hold=${hold}`)
+    notifyGrid(); notifyTracks()
+  } catch (e) {
+    console.error('[Layers] setLayerHold failed:', e)
+  }
+}
+
+/** Remove a track's layer — it stops rendering. */
+export async function unplaceTrack(track, layout) {
+  if (getTrackPlacement(track.id, layout).kind === 'unplaced') return
+  try {
+    await window.xleth?.timeline?.setFullscreenLayers(layersOf(layout).filter(l => l.trackId !== track.id))
+    console.log(`[Layers] remove track ${track.id}`)
+    notifyGrid(); notifyTracks()
+  } catch (e) {
+    console.error('[Layers] unplaceTrack failed:', e)
+  }
+}
+
+/**
+ * Auto-arrange: lay `tracks` (in the order given) out as a columns x rows
+ * collage by writing their Track Motion, as ONE undo step.
+ *   keyAtTick == null  each layer's unkeyed position and size become its collage
+ *                      box (a keyed value keeps following its keys);
+ *   keyAtTick = tick   each layer gets Hold keys at the tick that put it in its
+ *                      collage box (an instant layout switch at the playhead).
+ *   addUnplaced        tracks that are not in the video yet are added first.
+ */
+export async function autoArrange(tracks, layout, { columns, rows, gap, keyAtTick = null, addUnplaced = false } = {}) {
+  const added = addUnplaced ? tracks.filter(t => getTrackPlacement(t.id, layout).kind === 'unplaced') : []
+  if (added.length) layout = withTracksAdded(layout, added)
+  const placed = tracks.filter(t => getTrackPlacement(t.id, layout).kind === 'layer')
+  if (placed.length === 0) return
+  const boxes = arrangeBoxes(placed.length, { columns, rows, gap })
+  try {
+    await withSharedUndoGroup('Auto-arrange', async () => {
+      if (added.length) {
+        await window.xleth?.timeline?.setFullscreenLayers(layersOf(layout))
+        for (const t of added) await setTrackRoam(t.id, { bounds: 'Float' })
+      }
+      const res = keyAtTick == null ? null : await getLensRoam({ trackIds: placed.map(t => t.id) })
+      const byId = new Map((res?.tracks ?? []).map(t => [t.trackId, t]))
+      for (let i = 0; i < placed.length; i++) {
+        const id = placed[i].id
+        const geo = cellGeometry(layout, placed[i])
+        if (!geo) continue
+        const want = roamForRect(geo, boxes[i])
+        if (keyAtTick == null) { await setTrackRoam(id, want); continue }
+        const cur = byId.get(id)
+        // Width and height are keyed apart: a collage box rarely keeps the rest box's shape.
+        if (cur?.roam?.scaleLinked !== false) {
+          await setTrackRoam(id, { scaleLinked: false, scaleY: cur?.roam?.scale ?? 1 })
+        }
+        let keys = Array.isArray(cur?.keys) ? cur.keys : []
+        for (const channel of ['offsetX', 'offsetY', 'scale', 'scaleY']) {
+          keys = upsertKey(keys, { channel, pos: keyAtTick, value: want[channel], interp: 'Hold' })
+        }
+        await setTrackRoamKeys(id, keys)
+      }
+    })
+    console.log(`[Layers] auto-arrange ${placed.length} layer(s) ${columns}x${rows} gap=${gap} key=${keyAtTick}`)
+    notifyGrid(); notifyTracks()
+  } catch (e) {
+    console.error('[Layers] autoArrange failed:', e)
   }
 }
 
@@ -265,56 +208,30 @@ export async function unplaceTrack(track, layout) {
  */
 export async function commitReorder(orderedTrackIds, layout) {
   const commits = computeReorderCommits(orderedTrackIds, layout)
-  if (commits.length === 0) {
-    console.log('[VideoTabList] reorder committed: no zOrder changes')
-    return
-  }
+  if (commits.length === 0) return
   try {
-    for (const { trackId, zOrder } of commits) {
-      await window.xleth?.timeline?.setPlacementZOrder(trackId, zOrder)
-      console.log(`[VideoTabList] setPlacementZOrder(track ${trackId}, z=${zOrder})`)
-    }
+    await withSharedUndoGroup('Reorder layers', async () => {
+      for (const { trackId, zOrder } of commits) {
+        await window.xleth?.timeline?.setPlacementZOrder(trackId, zOrder)
+      }
+    })
+    console.log(`[Layers] reorder: ${commits.length} zOrder change(s)`)
     notifyGrid()
   } catch (e) {
-    console.error('[VideoTabList] commitReorder failed:', e)
+    console.error('[Layers] commitReorder failed:', e)
   }
 }
 
-/**
- * Placement-mode menu items for a track. Video-tab context menu ONLY — the
- * Audio-tab track menu never shows these (see TimelineView.jsx's
- * buildTrackMenuItems, which intentionally omits them). Mode changes only
- * (which array the track lives in, and for grid<->fullscreen conversions,
- * preserving zOrder across the switch) — these are deliberately explicit and
- * separate from drag-reorder.
- */
+/** Placement menu items for a track (layers list context menu). */
 export function buildPlacementMenuItems(track, layout) {
   const p = getTrackPlacement(track.id, layout)
   if (p.kind === 'unplaced') {
-    return [
-      { label: 'Assign to Grid Cell', onClick: () => assignTrackToGrid(track, layout) },
-      { label: 'Make Fullscreen', onClick: () => makeTrackFullscreen(track, layout) },
-    ]
+    return [{ label: 'Add to Video', onClick: () => placeTrack(track, layout) }]
   }
-  const items = p.kind === 'grid'
-    ? [{ label: 'Convert to Fullscreen', onClick: () => convertToFullscreen(track, layout) }]
-    : [{ label: 'Convert to Grid Cell', onClick: () => convertToGridCell(track, layout) }]
-  items.push({ label: 'Remove from Video (Unplace)', danger: true, onClick: () => unplaceTrack(track, layout) })
-  return items
+  return [{ label: 'Remove from Video', danger: true, onClick: () => unplaceTrack(track, layout) }]
 }
 
 /** Human-readable badge label for a placement (for the list row + Track Detail). */
-export function placementBadgeLabel(placement, { short = false } = {}) {
-  // `short` is for the narrow rail beside the Preview picture.
-  if (short) {
-    if (placement?.kind === 'behind') return 'Behind'
-    if (placement?.kind === 'front') return 'Front'
-  }
-  if (placement?.kind === 'behind' || placement?.kind === 'front') return 'Fullscreen'
-  switch (placement?.kind) {
-    case 'grid':  return `Grid ${placement.cell?.col ?? 0},${placement.cell?.row ?? 0}`
-    case 'behind': return 'Fullscreen — Behind'
-    case 'front':  return 'Fullscreen — Front'
-    default:       return 'Unplaced'
-  }
+export function placementBadgeLabel(placement) {
+  return placement?.kind === 'layer' ? 'Layer' : 'Unplaced'
 }

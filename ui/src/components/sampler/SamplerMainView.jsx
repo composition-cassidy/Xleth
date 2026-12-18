@@ -14,10 +14,11 @@ import styles from './Sampler.module.css'
 // The waveform is the hero: a recessed g0 well drawn in the selected slot's
 // identity colour, under a file row (what is loaded, Replace, snap and zoom). It
 // takes every pixel the window has left. Under it, two rows of titled sections:
-// Trim and Loop (the two things drawn on the waveform), then Mode, Time stretch
+// Trim and Loop (the two things drawn on the waveform), then Notes, Time stretch
 // and Process. The rows wrap in a narrow window and sit beside the waveform when
-// the Sampler is docked. Level and pitch are in the slot bar above every view;
-// the amp envelope has the Envelope view.
+// the Sampler is docked. Level, pitch and the pitch engine are in the slot bar
+// above every view. The amp envelope (Env 1) is drawn on the waveform and edited
+// in the Modulation view.
 
 // PREP algorithms. Values are engine StretchMethod ids, the same five the
 // timeline's clip stretch uses, ordered by how often they are the right answer.
@@ -35,17 +36,26 @@ export const PREP_ALGOS = [
 
 // Live pitch engine per slot (engine Sampler::setSlotVoiceEngine). 0 is the
 // classic resampler; 6..9 are the XLETH voice engines, played per note.
-const PITCH_ENGINES = [
+export const PITCH_ENGINES = [
   { value: 0, label: 'Resample', hint: 'Classic: higher notes play faster and shorter, formants move' },
   { value: 6, label: 'XLETH Mono', hint: 'Keeps speed and formants. For one voice at a time' },
   { value: 7, label: 'XLETH Speech', hint: 'Keeps speed; formants move with pitch. Copes with chords and noise' },
   { value: 8, label: 'XLETH Mono+', hint: 'Mono, cleaner: grains morph cycle to cycle, breaths pass through' },
   { value: 9, label: 'XLETH Speech+', hint: 'Speech, cleaner: smooth blends, attacks kept' },
 ]
-const LONG_NOTE_OPTIONS = [
-  { value: 0, label: 'Loop', hint: 'Past the end of the sample, the slot loop (and its crossfade) plays as usual' },
-  { value: 1, label: 'Stretch', hint: 'A pattern note longer than the sample stretches the sample to fit it' },
-]
+
+// ── What a note does past the end of the trim: ONE per-slot answer ────────────
+// Stored as two engine fields: loopEnabled, and longNoteMode (1 = stretch to the
+// note, XLETH engines only). The engine stretches only when the slot has a voice
+// engine, so a slot on Resample reads as Stop or Loop whatever longNoteMode says.
+export function noteBehaviour(s) {
+  if (s?.longNoteMode === 1 && s?.pitchEngine) return 'stretch'
+  return s?.loopEnabled ? 'loop' : 'stop'
+}
+export function noteBehaviourPatch(mode) {
+  if (mode === 'stretch') return { longNoteMode: 1, loopEnabled: false }
+  return { longNoteMode: 0, loopEnabled: mode === 'loop' }
+}
 
 // SampleLoopMode: 0 = Forward, 1 = Ping-pong, 2 = Reverse.
 const LOOP_MODES = [
@@ -59,13 +69,14 @@ const RELEASE_OPTIONS = [
   { value: 'exit', label: 'Exit loop' },
 ]
 
-// `crossfadeEnabled` is the sampler-level ONE-SHOT / SUSTAINED switch (engine
-// Sampler::setCrossfadeMode), not a crossfade toggle. Labelled by what it does.
-const MODE_OPTIONS = [
-  { value: 'oneshot', label: 'One-shot', hint: 'Notes play to the end of the trim and ignore the loop' },
-  { value: 'sustained', label: 'Sustained', hint: 'Notes follow their length and the loop plays while held' },
+// `crossfadeEnabled` is the sampler-level key-up switch (engine
+// Sampler::setCrossfadeMode, once called One-shot / Sustained), not a crossfade
+// toggle. Off: releasing a key does nothing and every loop is off; pattern notes
+// still stop at their drawn length (their note-offs are forced).
+const KEY_UP_OPTIONS = [
+  { value: 'release', label: 'Stops note', hint: 'Releasing a key releases the note' },
+  { value: 'ignore', label: 'Ignored', hint: 'A key plays the note to the end of the trim. Loops are off. Pattern notes still stop at their drawn length.' },
 ]
-const MODE_HINT = 'Applies to every slot. One-shot: a note plays to the end of the trim, releasing a key does not stop it, and the loop is off (pattern notes still stop at their drawn length). Sustained: notes follow their length and the loop plays while a note is held.'
 
 const PROCESS = [
   { field: 'dcOffsetRemoved', label: 'Remove DC', name: 'Remove DC offset', what: 'centres the waveform on zero' },
@@ -78,7 +89,14 @@ const round = (v) => Math.round(v)
 
 // ── Time stretch (the engine's PREP bake) ─────────────────────────────────────
 function Prep({ settings, busy, bypassed, onLive, onCommit }) {
-  const status = busy ? 'Baking…' : (bypassed ? 'Off' : null)
+  // The bake and the pitch engine run in series: the bake once, offline; the
+  // engine on every note, reading the baked copy. Said in that order.
+  const algo = PREP_ALGOS.find((a) => a.value === settings.prepAlgorithm)?.label ?? 'Bake'
+  const engine = PITCH_ENGINES.find((e) => e.value === (settings.pitchEngine ?? 0))?.label ?? 'Resample'
+  const status = busy ? 'Baking…' : (bypassed ? 'Off' : `Bake → ${engine}`)
+  const statusHint = busy || bypassed
+    ? (bypassed && !busy ? 'Off at 100 % stretch and 0 ct shift: the slot plays its raw sample' : undefined)
+    : `In this order: ${algo} bakes the slot once, offline; then ${engine} plays the baked copy on every note`
   return (
       <DeviceSection
         title="Time stretch"
@@ -86,12 +104,7 @@ function Prep({ settings, busy, bypassed, onLive, onCommit }) {
         data-section="prep"
         actions={(
           <>
-            {status ? (
-              <span
-                className={styles.caption} role="status"
-                data-hint={bypassed && !busy ? 'Off at 100 % stretch and 0 ct shift: the slot plays its raw sample' : undefined}
-              >{status}</span>
-            ) : null}
+            <span className={styles.caption} role="status" data-hint={statusHint} data-field="prepChain">{status}</span>
             <Button
               size="sm"
               disabled={bypassed}
@@ -161,7 +174,7 @@ function Process({ settings, onToggle }) {
 export default function SamplerMainView({
   regionId, slots, slotIndex, settings, numSamples, sampleRate, sourceName, sourcePath,
   sourceDuration, slotBusy, prepBusy, prepBypassed, autoBusy, autoResult, playPosition,
-  snapZero, onSnapZero, waveView, onWaveViewChange, sampleDragRange, actions,
+  snapZero, onSnapZero, waveView, onWaveViewChange, sampleDragRange, bpm, actions,
 }) {
   const slot = slots[slotIndex] || {}
   const sr = sampleRate || 48000
@@ -191,6 +204,18 @@ export default function SamplerMainView({
   const lengthShown = settings.smpLength === 0 ? numSamples : settings.smpLength
   const loopEndShown = settings.loopEnd === 0 ? numSamples : settings.loopEnd
   const sustained = !!settings.crossfadeEnabled
+  const notes = noteBehaviour(settings)
+  const loopPlays = notes === 'loop' && sustained
+  const noteOptions = [
+    { value: 'stop', label: 'Stop', hint: 'The note plays to the end of the trim, then stops' },
+    { value: 'loop', label: 'Loop', hint: sustained ? 'The loop plays while the key is held' : 'Off while Key up is Ignored: the note plays to the end of the trim' },
+    {
+      value: 'stretch', label: 'Stretch', disabled: !settings.pitchEngine,
+      hint: settings.pitchEngine
+        ? 'A note longer than the sample stretches it to fit. A key in this panel plays as a note of the Piano Roll\'s length.'
+        : 'Needs an XLETH pitch engine (slot bar, Engine)',
+    },
+  ]
   const zoomText = numSamples <= 0 ? '' : (waveView.len <= 0 || waveView.len >= numSamples
     ? 'Full' : formatTime(samplesToMs(waveView.len, sr)))
 
@@ -238,9 +263,10 @@ export default function SamplerMainView({
               regionId={regionId}
               slotIndex={slotIndex}
               numSamples={numSamples}
-              loopEnabled={settings.loopEnabled}
+              loopEnabled={loopPlays}
               loopStart={settings.loopStart}
               loopEnd={settings.loopEnd || numSamples}
+              loopMode={settings.loopMode ?? 0}
               onCommitLoopPoints={actions.commitLoopPoints}
               smpStart={settings.smpStart}
               smpLength={settings.smpLength}
@@ -257,6 +283,7 @@ export default function SamplerMainView({
               onViewChange={onWaveViewChange}
               playPosition={playPosition}
               colorVar={slotColorVarName(slotIndex)}
+              bpm={bpm}
             />
           </div>
       </div>
@@ -312,25 +339,23 @@ export default function SamplerMainView({
             className={styles.section}
             actions={(
               <>
-                {sustained
-                  ? (settings.loopEnabled ? null : <span className={styles.caption}>Off</span>)
-                  : <span className={styles.caption}>Needs Sustained</span>}
+                {loopPlays ? null : (
+                  <span
+                    className={styles.caption} role="status"
+                    data-hint={notes !== 'loop'
+                      ? 'Off: Notes, Past the end is not Loop'
+                      : 'Off: Notes, Key up is Ignored, which turns every loop off'}
+                  >Off</span>
+                )}
                 <Button
                   size="sm"
                   onClick={actions.runAutoLoop}
                   disabled={autoBusy || numSamples === 0}
                   hint={autoResult?.text
                     ? `Auto loop: find a period-aligned, formant-stable loop inside the trim. Last result: ${autoResult.text}`
-                    : 'Auto loop: find a period-aligned, formant-stable loop inside the trim (the whole sample if untrimmed), switch to Sustained and play it'}
+                    : 'Auto loop: find a period-aligned, formant-stable loop inside the trim (the whole sample if untrimmed), set the slot to Loop and play it'}
                   data-field="autoLoop"
                 >{autoBusy ? 'Auto…' : 'Auto'}</Button>
-                <Toggle
-                  size="sm" on={!!settings.loopEnabled}
-                  onChange={(next) => actions.commitField('loopEnabled', next)}
-                  aria-label="Loop"
-                  hint="Loop the region between Start and End while a note is held (Sustained mode only)"
-                  data-field="loopEnabled"
-                >On</Toggle>
               </>
             )}
           >
@@ -381,37 +406,27 @@ export default function SamplerMainView({
         </div>
 
         <div className={styles.sectionRow}>
-          <DeviceSection title="Mode" data-section="mode" className={styles.section}>
-            <FieldSelect
-              label="Notes"
-              width={104}
-              value={sustained ? 'sustained' : 'oneshot'}
-              options={MODE_OPTIONS}
-              onChange={(v) => actions.commitField('crossfadeEnabled', v === 'sustained')}
-              hint={MODE_HINT}
-              data-field="crossfadeEnabled"
-            />
-          </DeviceSection>
-          <DeviceSection title="Pitch" data-section="pitch-engine" className={styles.section}>
-            <FieldSelect
-              label="Engine"
-              width={128}
-              value={settings.pitchEngine ?? 0}
-              options={PITCH_ENGINES}
-              onChange={(v) => actions.commitField('pitchEngine', Number(v))}
-              hint="How this slot changes pitch per note. The XLETH engines keep the sample's speed, so portamento and slides glide without speeding it up (Mono and Mono+ also keep its formants)."
-              data-field="pitchEngine"
-            />
-            <FieldSelect
-              label="Long notes"
-              width={128}
-              value={settings.longNoteMode ?? 0}
-              options={LONG_NOTE_OPTIONS}
-              disabled={!settings.pitchEngine}
-              onChange={(v) => actions.commitField('longNoteMode', Number(v))}
-              hint="XLETH engines only. What a pattern note longer than the trimmed sample does: play the loop, or stretch the sample to the note's length."
-              data-field="longNoteMode"
-            />
+          <DeviceSection title="Notes" data-section="notes" className={styles.section}>
+            <div className={styles.stack}>
+              <FieldSelect
+                label="Past the end"
+                width={104}
+                value={notes}
+                options={noteOptions}
+                onChange={(v) => actions.commitFields(noteBehaviourPatch(v))}
+                hint="This slot: what a note held longer than the trimmed sample does. Stop, play the loop, or stretch the sample to the note."
+                data-field="noteBehaviour"
+              />
+              <FieldSelect
+                label="Key up"
+                width={104}
+                value={sustained ? 'release' : 'ignore'}
+                options={KEY_UP_OPTIONS}
+                onChange={(v) => actions.commitField('crossfadeEnabled', v === 'release')}
+                hint="Every slot: what releasing a key does. Ignored plays each note to the end of the trim and turns loops off; pattern notes still stop at their drawn length."
+                data-field="crossfadeEnabled"
+              />
+            </div>
           </DeviceSection>
           <Prep
             settings={settings} busy={prepBusy} bypassed={prepBypassed}

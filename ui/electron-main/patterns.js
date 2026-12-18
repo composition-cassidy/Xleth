@@ -40,7 +40,8 @@ function init(deps) {
     safeHandler((_, patternId, resizes) => callWorker('timeline_resizeNotesBatch', [patternId, resizes])));
 
   ipcMain.handle('xleth:timeline:previewNote',
-    safeHandler((_, patternId, pitch, velocity) => callWorker('timeline_previewNote', [patternId, pitch, velocity])));
+    safeHandler((_, patternId, pitch, velocity, lengthSec) => callWorker('timeline_previewNote',
+      typeof lengthSec === 'number' && lengthSec > 0 ? [patternId, pitch, velocity, lengthSec] : [patternId, pitch, velocity])));
 
 }
 

@@ -31,10 +31,10 @@ export const TICKS_PER_BEAT = 960
 export const BEATS_PER_BAR = 4
 export const TICKS_PER_BAR = TICKS_PER_BEAT * BEATS_PER_BAR
 
-export const ROAM_CHANNELS = ['offsetX', 'offsetY', 'scale', 'rotationDeg', 'scaleY', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom']
+export const ROAM_CHANNELS = ['offsetX', 'offsetY', 'scale', 'rotationDeg', 'scaleY', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'opacity']
 export const ROAM_CHANNEL_LABELS = {
-  offsetX: 'Offset X', offsetY: 'Offset Y', scale: 'Scale', rotationDeg: 'Rotate',
-  scaleY: 'Scale Y', cropLeft: 'Crop left', cropRight: 'Crop right', cropTop: 'Crop top', cropBottom: 'Crop bottom',
+  offsetX: 'Position X', offsetY: 'Position Y', scale: 'Size', rotationDeg: 'Rotate',
+  scaleY: 'Height', cropLeft: 'Crop left', cropRight: 'Crop right', cropTop: 'Crop top', cropBottom: 'Crop bottom', opacity: 'Opacity',
 }
 export const ROAM_CHANNEL_OPTIONS = ROAM_CHANNELS.map((c) => ({ value: c, label: ROAM_CHANNEL_LABELS[c] }))
 export const INTERPS = ['Hold', 'Linear', 'EaseOut', 'Bezier']
@@ -68,6 +68,7 @@ export const KEY_LIMITS = {
   cropRight: [0, 0.99],
   cropTop: [0, 0.99],
   cropBottom: [0, 0.99],
+  opacity: [0, 1],
   rotationDeg: [-Infinity, Infinity],
   // Sweep layers (source-normalized centre offsets, a zoom multiplier).
   zoom: [SCALE_MIN, SCALE_MAX],
@@ -79,7 +80,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 const ROAM_FIELD_SET = new Set(ROAM_CHANNELS)
 
 /** The identity of a channel: where the cell sits with no Roam. */
-export const roamIdentityOf = (channel) => (isMultiplierChannel(channel) ? 1 : 0)
+export const roamIdentityOf = (channel) => (isMultiplierChannel(channel) || channel === 'opacity' ? 1 : 0)
 
 export function clampKeyValue(channel, value) {
   const [lo, hi] = KEY_LIMITS[channel] ?? [-Infinity, Infinity]

@@ -321,11 +321,13 @@ void WaveformMipmap::computeLevel(const juce::AudioBuffer<float>& buffer, int le
 // ── selectLevel ─────────────────────────────────────────────────────────────
 int WaveformMipmap::selectLevel(double samplesPerPixel) const
 {
-    // Pick the finest level whose samplesPerPoint ≤ samplesPerPixel.
+    // Pick the coarsest level with at least 4 points per pixel. A column also
+    // takes in the points straddling its edges, so one point per pixel would
+    // smear each column over up to three and blur the detail away.
     // Levels are sorted ascending [4, 16, 64, 256, 1024, 4096].
     int best = 0;
     for (int i = 0; i < kNumLevels; ++i) {
-        if (static_cast<double>(kReductionFactors[i]) <= samplesPerPixel)
+        if (static_cast<double>(kReductionFactors[i]) * 4.0 <= samplesPerPixel)
             best = i;
         else
             break;
@@ -742,10 +744,36 @@ int WaveformMipmap::getPeaks(int channel, int64_t startSample, int64_t endSample
     if (spp < static_cast<double>(kReductionFactors[0]))
         needsRawSamples = true;
 
-    const int li = selectLevel(spp);
-    const auto& lv = levels_[li];
     const int maxCols = outBufferSize / kValuesPerPoint;
     const int numCols = std::min(targetPixels, maxCols);
+
+    // Close zoom: level 0 is coarser than the columns asked for, so read the
+    // samples. The length check covers an .xlpeak made at another sample rate.
+    if (spp < 4.0 * kReductionFactors[0] && sourceBuffer_
+        && sourceBuffer_->getNumSamples() == totalSamples_
+        && channel < sourceBuffer_->getNumChannels()) {
+        const float* src = sourceBuffer_->getReadPointer(channel);
+        for (int col = 0; col < numCols; ++col) {
+            const int64_t s0 = std::min(endSample - 1,
+                startSample + static_cast<int64_t>(col * spp));
+            const int64_t s1 = std::min(endSample, std::max(s0 + 1,
+                startSample + static_cast<int64_t>((col + 1) * spp)));
+            float mn = src[s0], mx = src[s0];
+            double sq = 0.0;
+            for (int64_t s = s0; s < s1; ++s) {
+                mn = std::min(mn, src[s]);
+                mx = std::max(mx, src[s]);
+                sq += static_cast<double>(src[s]) * src[s];
+            }
+            outBuffer[col * 3]     = mn;
+            outBuffer[col * 3 + 1] = mx;
+            outBuffer[col * 3 + 2] = static_cast<float>(std::sqrt(sq / static_cast<double>(s1 - s0)));
+        }
+        return numCols;
+    }
+
+    const int li = selectLevel(spp);
+    const auto& lv = levels_[li];
     const int chOff = channel * lv.numPoints * kValuesPerPoint;
 
     for (int col = 0; col < numCols; ++col) {

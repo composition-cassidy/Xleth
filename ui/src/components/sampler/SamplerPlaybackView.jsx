@@ -17,6 +17,7 @@ import { iconComponent } from '../../ui-kit/icons'
 const IcArrowDown = iconComponent('arrow-down')
 const IcArrowUp = iconComponent('arrow-up')
 const IcPlus = iconComponent('plus')
+const IcPower = iconComponent('power')
 const IcX = iconComponent('x')
 
 // ── Playback view ───────────────────────────────────────────────────────────
@@ -83,14 +84,19 @@ function MangleRow({ inst, index, count, slotIndex, actions }) {
         hint="Mix: blend of this instance's output with its input"
         data-mangle="mix"
       />
+      {/* The house activator. A row with no mode has nothing to switch on, so it reads off. */}
       <Toggle
         size="sm"
-        on={!inst.bypass}
+        on={mode !== MANGLE_OFF && !inst.bypass}
+        disabled={mode === MANGLE_OFF}
         onChange={(on) => actions.commitChainField(index, 'bypass', !on)}
+        glyph={<IcPower aria-hidden="true" />}
         aria-label={`Mangle ${n} on`}
-        hint={inst.bypass ? 'Bypassed: skipped at no cost. Click to turn it on.' : 'On. Click to bypass this instance.'}
+        hint={mode === MANGLE_OFF
+          ? 'No mode: pick one to switch this instance on'
+          : (inst.bypass ? 'Bypassed: skipped at no cost. Click to turn it on.' : 'On. Click to bypass this instance.')}
         data-mangle="on"
-      >On</Toggle>
+      />
       <IconButton size="sm" label={`Move mangle ${n} earlier`} disabled={index === 0}
         onClick={() => actions.moveMangleInstance(index, -1)} data-mangle="up"
         hint="Move earlier in the chain (its modulation routes move with it)">
@@ -189,11 +195,12 @@ export default function SamplerPlaybackView({
             <>
             {s.arpEnabled ? null : <span className={styles.caption}>Off</span>}
             <Toggle
-              size="sm" on={!!s.arpEnabled} aria-label="Arpeggiator"
+              size="sm" on={!!s.arpEnabled} aria-label="Arpeggiator on"
+              glyph={<IcPower aria-hidden="true" />}
               onChange={(next) => actions.commitField('arpEnabled', next)}
-              hint="Arpeggiate held notes"
+              hint={s.arpEnabled ? 'Arpeggiator on: held notes are arpeggiated. Click to turn it off.' : 'Arpeggiator off. Click to arpeggiate held notes.'}
               data-field="arpEnabled"
-            >On</Toggle>
+            />
             </>
           )}
         >
@@ -259,7 +266,7 @@ export default function SamplerPlaybackView({
           data-active={mangleOn || undefined}
           actions={(
             <>
-              <span className={styles.caption}>{`Mangle · slot ${slotIndex + 1}${mangleOn ? ' · per note' : ''}`}</span>
+              <span className={styles.caption}>{`Mangle · slot ${slotIndex + 1} · ${mangleOn ? 'per note' : 'Off'}`}</span>
               <IconButton
                 size="sm" label="Add a mangle instance" disabled={chain.length >= MANGLE_MAX}
                 onClick={actions.addMangleInstance} data-mangle="add"

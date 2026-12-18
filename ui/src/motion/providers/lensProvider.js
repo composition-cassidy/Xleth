@@ -47,10 +47,10 @@ export const NO_CLIP_BLOCKER = 'No clip under the playhead on this track'
 export const NO_NOTE_BLOCKER = 'Put the playhead on a note of this source to key its hit curve'
 export const OWN_NOTE_BLOCKER = 'The note at the playhead plays its own curve: the hit curve does not reach it'
 
-export const CLIP_LENS_HINT = 'Lens frames the video inside the cell. Keys belong to each clip and move with it; the rows edit the clip under the playhead.'
-export const sourceLensHint = (name) => `Lens of ${name}: the framing and the hit curve every note plays. Hollow keys come from the hit curve; filled keys are a note's own (Nudge or Own).`
-export const linkedLensLabel = (sourceName) => `Lens · linked to ${sourceName}`
-export const linkedLensHint = (sourceName) => `This Voice clone plays ${sourceName}'s Track Lens and hit curve: edit them on ${sourceName}. Inspector > Clone > Lens: Own gives it its own Lens, starting from a copy.`
+export const CLIP_LENS_HINT = 'PanCrop frames the video inside the layer. Keys belong to each clip and move with it; the rows edit the clip under the playhead.'
+export const sourceLensHint = (name) => `PanCrop of ${name}: the framing and the hit curve every note plays. Hollow keys come from the hit curve; filled keys are a note's own (Nudge or Own).`
+export const linkedLensLabel = (sourceName) => `PanCrop · linked to ${sourceName}`
+export const linkedLensHint = (sourceName) => `This Voice clone plays ${sourceName}'s Track PanCrop and hit curve: edit them on ${sourceName}. Inspector > Clone > PanCrop: Own gives it its own PanCrop, starting from a copy.`
 
 const isSource = (row) => row.target?.kind === 'source'
 const round = (anchor, pos) => (anchor === 'Body' ? pos : Math.round(pos))
@@ -234,7 +234,7 @@ export const lensProvider = {
     if (track.type !== 'Pattern') {
       const key = `${t}/lens`
       return [{
-        key, groupId: 'lens', label: 'Lens', hint: CLIP_LENS_HINT, provider: lensProvider, target: { kind: 'clip' },
+        key, groupId: 'lens', label: 'PanCrop', hint: CLIP_LENS_HINT, provider: lensProvider, target: { kind: 'clip' },
         children: CLIP_PROPS.map((prop) => ({ key: `${key}/${prop.id}`, prop, provider: lensProvider, target: { kind: 'clip' } })),
       }]
     }
@@ -246,7 +246,7 @@ export const lensProvider = {
       return {
         key,
         groupId: 'lens',
-        label: regions.length === 1 ? 'Lens' : `Lens · ${name}`,
+        label: regions.length === 1 ? 'PanCrop' : `PanCrop · ${name}`,
         hint: sourceLensHint(name),
         provider: lensProvider,
         target,
@@ -405,7 +405,7 @@ export const lensProvider = {
   hint(row) {
     const p = row.prop
     if (p.type !== 'scalar') {
-      return { hint: `${p.label}: ${p.channel === 'fit' ? 'how the video fills the cell' : 'mirror the framed picture'}`, mods: '' }
+      return { hint: `${p.label}: ${p.channel === 'fit' ? 'how the video fills the layer' : 'mirror the framed picture'}`, mods: '' }
     }
     if (isSource(row)) {
       return {

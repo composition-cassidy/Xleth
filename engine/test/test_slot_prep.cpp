@@ -13,14 +13,17 @@
 //      cache folder" path)
 //   4. ping-pong and reverse loop boundary behaviour
 //   5. exit-loop-on-release voice lifecycle
+//   6. drawn waveform peaks match Remove DC / Normalize output
 
 #include "audio/Sampler.h"
+#include "audio/SampleProcessor.h"
 #include "audio/SlotBakeCache.h"
 #include "model/TimelineTypes.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -591,6 +594,74 @@ static void testExitLoopOnRelease()
     }
 }
 
+// ─── 6. drawn peaks show Remove DC / Normalize ───────────────────────────────
+// The sampler waveform draws the RAW buffer's peaks and adjusts them with
+// applyLevelFlagsToPeaks; the result must equal the peaks of the buffer
+// applyFlags actually hands the Sampler.
+
+static void columnPeaks(const juce::AudioBuffer<float>& b, int ch, int colLen, std::vector<float>& out)
+{
+    out.clear();
+    const float* d = b.getReadPointer(ch);
+    for (int s0 = 0; s0 + colLen <= b.getNumSamples(); s0 += colLen) {
+        float mn = d[s0], mx = d[s0];
+        double sq = 0.0;
+        for (int i = s0; i < s0 + colLen; ++i) {
+            mn = std::min(mn, d[i]);
+            mx = std::max(mx, d[i]);
+            sq += static_cast<double>(d[i]) * d[i];
+        }
+        out.insert(out.end(), { mn, mx, static_cast<float>(std::sqrt(sq / colLen)) });
+    }
+}
+
+static void testDrawnPeaksMatchProcessedAudio()
+{
+    std::cout << "\n[drawn peaks: Remove DC / Normalize]\n";
+
+    // Quiet, off-centre, a different offset per channel; 100 Hz so each 480-sample
+    // column holds whole periods (its mean is the channel's DC).
+    juce::AudioBuffer<float> raw = makeSine(kEngineSR, 100.0, 48000, 0.2f);
+    for (int i = 0; i < raw.getNumSamples(); ++i) {
+        raw.setSample(0, i, raw.getSample(0, i) + 0.1f);
+        raw.setSample(1, i, raw.getSample(1, i) * 0.25f - 0.03f);
+    }
+    const auto stats = SampleProcessor::measureLevels(raw);
+    constexpr int kCol = 480;
+
+    struct Case { bool dc, norm; const char* name; };
+    for (const Case c : { Case{ true, false, "DC" }, Case{ false, true, "Normalize" },
+                          Case{ true, true, "DC + Normalize" } }) {
+        SampleProcessor::Flags f;
+        f.dcOffsetRemoved = c.dc;
+        f.normalized      = c.norm;
+        juce::AudioBuffer<float> processed(raw);
+        SampleProcessor::applyFlags(processed, f);
+
+        float worstMinMax = 0.0f, worstRms = 0.0f, rawVsProcessed = 0.0f;
+        std::vector<float> drawn, truth;
+        for (int ch = 0; ch < 2; ++ch) {
+            columnPeaks(raw, ch, kCol, drawn);
+            columnPeaks(processed, ch, kCol, truth);
+            for (size_t k = 0; k < drawn.size(); ++k)
+                rawVsProcessed = std::max(rawVsProcessed, std::abs(drawn[k] - truth[k]));
+            SampleProcessor::applyLevelFlagsToPeaks(drawn.data(), static_cast<int>(drawn.size() / 3),
+                                                    ch, stats, f);
+            for (size_t k = 0; k < drawn.size(); k += 3) {
+                worstMinMax = std::max({ worstMinMax, std::abs(drawn[k] - truth[k]),
+                                         std::abs(drawn[k + 1] - truth[k + 1]) });
+                worstRms = std::max(worstRms, std::abs(drawn[k + 2] - truth[k + 2]));
+            }
+        }
+        // Control: without the adjustment the drawing would be visibly wrong.
+        CHECK(rawVsProcessed > 0.02f, std::string(c.name) + ": raw peaks differ from processed (control)");
+        CHECK(worstMinMax < 1.0e-5f, std::string(c.name) + ": drawn min/max = processed min/max (err "
+              + std::to_string(worstMinMax) + ")");
+        CHECK(worstRms < 1.0e-3f, std::string(c.name) + ": drawn rms = processed rms (err "
+              + std::to_string(worstRms) + ")");
+    }
+}
+
 // ─── main ────────────────────────────────────────────────────────────────────
 
 int main()
@@ -602,6 +673,7 @@ int main()
     testDiskCacheAndRebuildOnMissingFile();
     testLoopModeBoundaries();
     testExitLoopOnRelease();
+    testDrawnPeaksMatchProcessedAudio();
 
     std::cout << "\n";
     if (g_failed == 0) {

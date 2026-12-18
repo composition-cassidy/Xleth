@@ -2126,6 +2126,14 @@ struct FullscreenLayer {
     float                    opacity   = 1.0f;
     int                      zOrder    = 0;   // global compositing key (see GridSlot::zOrder)
 
+    // ── Free layer box ───────────────────────────────────────────────────────
+    // The layer's rest rect on the canvas (canvas-normalized top-left + size),
+    // what Track Motion (Roam) moves, scales and rotates. hasBox false = the
+    // whole canvas, which is every layer saved before free layers. Track Motion
+    // offsets are canvas fractions either way (1.0 = one canvas width/height).
+    bool  hasBox = false;
+    float boxX = 0.0f, boxY = 0.0f, boxW = 1.0f, boxH = 1.0f;
+
     // ── Reserved seam: snapshot-scoped procedural actions (future phase) ──────
     // Mirror of GridSlot::eventActions for fullscreen layers. Always empty today;
     // persisted verbatim as opaque JSON for forward compatibility; unread by the
@@ -2356,6 +2364,116 @@ inline SnapshotTransition::Type stringToSnapshotTransitionType(const std::string
     if (s == "blurThrough")  return SnapshotTransition::Type::BlurThrough;
     if (s == "displacement") return SnapshotTransition::Type::Displacement;
     return SnapshotTransition::Type::Crossfade;
+}
+
+// ─── Master video channel ─────────────────────────────────────────────────────
+// Effects over the WHOLE picture, drawn after every layer is composited, in
+// list order. Each has an Intensity (0 = the picture untouched, 1 = full
+// strength) that can be keyed on the timeline: what used to be a cue transition
+// is an Intensity that rises and falls. The effect and its settings are a
+// SnapshotTransition's (the same shader, the picture blended with itself); the
+// transition's timing fields are not used here.
+struct MasterFx {
+    int                id        = 0;      // stable within the project, > 0
+    bool               enabled   = true;
+    SnapshotTransition params;
+    float              intensity = 0.0f;   // the unkeyed value, 0..1
+    std::vector<FxKey> keys;               // Intensity keys: pos = timeline ticks (uid, param unused)
+    std::vector<xleth::keycurve::Key> curve;   // `keys` compiled (compileMasterFx); never saved
+};
+
+// Only the effects that read as ONE picture when it is blended with itself.
+inline bool masterFxTypeAllowed(SnapshotTransition::Type t) {
+    using T = SnapshotTransition::Type;
+    return t == T::Pixelate || t == T::Glitch || t == T::BlurThrough
+        || t == T::Displacement || t == T::Zoom || t == T::OutThenIn;
+}
+
+inline void compileMasterFx(MasterFx& fx) {
+    fx.intensity = std::isfinite(fx.intensity) ? std::clamp(fx.intensity, 0.0f, 1.0f) : 0.0f;
+    fx.params.normalize();
+    fx.curve.clear();
+    for (FxKey& k : fx.keys) {
+        k.uid = 1; k.param = 0;   // unused here; the values fxKeysFromJson accepts
+        if (!std::isfinite(k.pos) || !std::isfinite(k.value)) continue;
+        xleth::keycurve::Key c;
+        c.value  = std::clamp(k.value, 0.0, 1.0);
+        c.interp = k.interp;
+        if (k.interp == xleth::keycurve::Interp::Bezier) c.bez = k.bez;
+        c.position = { xleth::keycurve::TimeBase::TimelineTicks, k.pos };
+        fx.curve.push_back(c);
+    }
+    xleth::keycurve::compileTimeKeys(fx.curve);
+}
+
+inline float masterFxIntensityAt(const MasterFx& fx, double tick) {
+    const double v = xleth::keycurve::valueAt(fx.curve.data(), fx.curve.size(), tick,
+                                              static_cast<double>(fx.intensity));
+    return static_cast<float>(std::clamp(v, 0.0, 1.0));
+}
+
+// The settings an allowed effect reads, by their SnapshotTransition names.
+namespace masterfx_detail {
+struct FloatField { const char* name; float SnapshotTransition::* field; };
+struct IntField   { const char* name; int   SnapshotTransition::* field; };
+inline constexpr FloatField kFloats[] = {
+    { "geomAngleDeg",       &SnapshotTransition::geomAngleDeg },
+    { "zoomAmount",         &SnapshotTransition::zoomAmount },
+    { "glitchIntensity",    &SnapshotTransition::glitchIntensity },
+    { "blurRadiusPx",       &SnapshotTransition::blurRadiusPx },
+    { "displacementAmount", &SnapshotTransition::displacementAmount },
+    { "displacementScale",  &SnapshotTransition::displacementScale },
+};
+inline constexpr IntField kInts[] = {
+    { "pixelateMaxBlockPx", &SnapshotTransition::pixelateMaxBlockPx },
+    { "glitchBlockPx",      &SnapshotTransition::glitchBlockPx },
+    { "effectSeed",         &SnapshotTransition::effectSeed },
+};
+} // namespace masterfx_detail
+
+inline nlohmann::json masterFxToJson(const std::vector<MasterFx>& list) {
+    nlohmann::json out = nlohmann::json::array();
+    for (const MasterFx& fx : list) {
+        nlohmann::json j;
+        j["id"]        = fx.id;
+        j["enabled"]   = fx.enabled;
+        j["type"]      = snapshotTransitionTypeToString(fx.params.type);
+        j["intensity"] = fx.intensity;
+        for (const auto& f : masterfx_detail::kFloats) j[f.name] = fx.params.*(f.field);
+        for (const auto& f : masterfx_detail::kInts)   j[f.name] = fx.params.*(f.field);
+        j["keys"]      = lensroam::fxKeysToJson(fx.keys);
+        out.push_back(std::move(j));
+    }
+    return out;
+}
+
+// Lenient: a malformed entry or one whose effect is not allowed is dropped, a
+// missing setting keeps its default, every value is held to its range.
+inline std::vector<MasterFx> masterFxFromJson(const nlohmann::json& j) {
+    std::vector<MasterFx> out;
+    if (!j.is_array()) return out;
+    for (const auto& e : j) {
+        if (!e.is_object() || !e.contains("type") || !e.at("type").is_string()) continue;
+        MasterFx fx;
+        fx.params.type = stringToSnapshotTransitionType(e.at("type").get<std::string>());
+        if (!masterFxTypeAllowed(fx.params.type)) continue;
+        if (e.contains("id") && e.at("id").is_number_integer()) fx.id = e.at("id").get<int>();
+        if (e.contains("enabled") && e.at("enabled").is_boolean()) fx.enabled = e.at("enabled").get<bool>();
+        if (e.contains("intensity") && e.at("intensity").is_number()) fx.intensity = e.at("intensity").get<float>();
+        for (const auto& f : masterfx_detail::kFloats)
+            if (e.contains(f.name) && e.at(f.name).is_number()) fx.params.*(f.field) = e.at(f.name).get<float>();
+        for (const auto& f : masterfx_detail::kInts)
+            if (e.contains(f.name) && e.at(f.name).is_number())
+                fx.params.*(f.field) = static_cast<int>(std::lround(e.at(f.name).get<double>()));
+        if (e.contains("keys") && e.at("keys").is_array()) {
+            nlohmann::json keys = e.at("keys");   // callers send {pos, value, interp, bez} only
+            for (auto& k : keys) if (k.is_object()) { k["uid"] = 1; k["param"] = 0; }
+            fx.keys = lensroam::fxKeysFromJson(keys);
+        }
+        compileMasterFx(fx);
+        out.push_back(std::move(fx));
+    }
+    return out;
 }
 
 // ─── TrackLanding ─────────────────────────────────────────────────────────────

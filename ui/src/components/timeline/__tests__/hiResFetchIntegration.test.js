@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import { planRegionFetches } from '../hiResFetchPlanner.js'
-import { findCoveringEntry, insertEntry } from '../hiResRegionCache.js'
+import { hiResCoversWindow } from '../hiResCoverage.js'
+import { insertEntry } from '../hiResRegionCache.js'
 
 // End-to-end sanity check against the REAL ppg quote project (the one that
 // motivated this whole investigation — see project_timeline_viewport_perf
@@ -95,8 +96,8 @@ describe('ppg quote: coalesced hi-res fetch planning', () => {
 
     expect(cache[regionId].length).toBe(3)
     for (const w of windows) {
-      const found = findCoveringEntry(cache[regionId], w.start, w.end)
-      expect(found).not.toBe(null)
+      const found = cache[regionId].find((e) => hiResCoversWindow(e.startSec, e.endSec, w.start, w.end))
+      expect(found).toBeTruthy()
       expect(found.startSec).toBe(w.start)
     }
   })

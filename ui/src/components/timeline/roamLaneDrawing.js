@@ -156,7 +156,7 @@ export function drawRoamLanes(view, data) {
       ctx.textAlign = 'left'
       ctx.fillText(
         sweep ? 'No keys. Click to add one. Sweep changes nothing until it has keys.'
-          : 'No keys. Click to add one. The cell holds its base value.',
+          : 'No keys. Click to add one. The layer holds its base value.',
         56, inner.top + inner.height / 2,
       )
       ctx.restore()

@@ -79,6 +79,10 @@ struct ParentAncestor {
     int        spanX            = 0;
     int        spanY            = 0;
     float      gapScaleOverride = -1.0f;  // the ancestor track's own gap override
+    // A free layer's box (FullscreenLayer::hasBox): its home, canvas-normalized
+    // x, y, w, h. The Roam unit stays the canvas.
+    bool       hasBox           = false;
+    float      box[4]           = { 0.0f, 0.0f, 1.0f, 1.0f };
     RoamParams roam;                      // at the frame tick (keys applied)
 };
 
@@ -211,6 +215,12 @@ struct CellFrameRequest {
     // Everything after the home rect is unchanged: bounce, Roam (and its
     // Bounds Clip scissor, which clips to this rect), Lens, the visual chain
     // and flip all apply as for any grid cell.
+    // ── Free layer box (FullscreenLayer::hasBox) ──────────────────────────
+    // The home rect of a layer that is not a grid cell and not the whole
+    // canvas: canvas-normalized x, y, w, h. Roam offsets are canvas fractions,
+    // bounce is a fraction of this box. A Landing's canvasRect wins over it.
+    bool  hasBox = false;
+    float box[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
     bool  hasCanvasRect = false;
     float canvasRect[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // x, y, w, h — canvas-normalized
     // The size a Roam offset is measured in. A slot's is its placement BEFORE

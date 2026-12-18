@@ -13,6 +13,10 @@ const usePianoRollStore = create((set, get) => ({
   lastPatternId: null,
   activeCenterTab: 'timeline', // 'timeline' | 'piano-roll'
   detached: false,
+  // The length a new note gets (PPQ ticks), mirrored from the Piano Roll. The
+  // Sampler's audition keys play as a note this long, so a Stretch slot is heard
+  // the way it will play. 240 = 1/16, the Piano Roll's own starting length.
+  noteTicks: 240,
 
   // Wires the four timelineEvents handlers that previously lived in AppInner.
   // Idempotent: repeated calls are no-ops (defends against StrictMode remounts).

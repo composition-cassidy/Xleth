@@ -982,13 +982,13 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
 
       <SettingsSection title="Motion blur">
         <SettingsRow
-          label="Lens and Roam motion blur"
+          label="PanCrop and Track Motion motion blur"
           htmlFor="settings-motion-blur"
-          description="Smears grid cells and fullscreen layers along their Lens, Sweep and Roam moves, in the preview and the export."
+          description="Smears layers along their PanCrop, Sweep and Track Motion moves, in the preview and the export."
         >
           <OnOff
             id="settings-motion-blur"
-            label="Lens and Roam motion blur"
+            label="PanCrop and Track Motion motion blur"
             on={!!motionBlur?.enabled}
             onChange={next => applyMotionBlur({ enabled: next })}
           />

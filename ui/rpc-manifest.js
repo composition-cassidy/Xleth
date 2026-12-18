@@ -430,6 +430,25 @@ const METHODS = [
     returns: 'value',
     binary: null,
   },
+  // Master video channel: effects over the whole picture, each with a keyable
+  // Intensity (model/TimelineTypes.h MasterFx). set replaces the whole list in
+  // one undo step and returns the stored list.
+  {
+    method: 'timeline_getMasterFx',
+    channels: ['xleth:timeline:getMasterFx'],
+    api: { 'timeline.getMasterFx': 'xleth:timeline:getMasterFx' },
+    handler: 'Timeline_GetMasterFx',
+    returns: 'value',
+    binary: null,
+  },
+  {
+    method: 'timeline_setMasterFx',
+    channels: ['xleth:timeline:setMasterFx'],
+    api: { 'timeline.setMasterFx': 'xleth:timeline:setMasterFx' },
+    handler: 'Timeline_SetMasterFx',
+    returns: 'value',
+    binary: null,
+  },
   // ── Color Grade (engine/src/model/ColorGrade.h) ──────────────────────────
   // Colour correction at four levels: Source -> Clip (or Region) -> Layer ->
   // Master. A target is { level: 'source'|'clip'|'region'|'layer'|'master', id }.

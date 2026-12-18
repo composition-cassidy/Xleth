@@ -661,9 +661,9 @@ that behaviour; the one-step revert after a preset load remains. "Every edit is 
 
 The Mixer tab of the detail dock: a fixed **gutter** at the left, identical strips scrolling in the
 middle, a fixed Master + loudness dock at the right. There is **no inspector column**: a track's
-detail lives in the Inspector and the Devices tab (an insert row opens Devices on that device).
+detail lives in the Inspector and the Devices tab (selecting a strip shows its chain there).
 Components: `components/mixer/` (`MixerPanel` with `MixerGutter`, `MixerStrip`, `MasterStrip`,
-`InsertList`, `RoutingBand`) and `components/MasterLoudnessMeter.jsx`.
+`RoutingBand`) and `components/MasterLoudnessMeter.jsx`.
 
 **Round 3 rebuilt the strip around two rules: show the content, and say shared things once.** A strip used
 to carry an "FX 5" button, the words Pan and Width, a 0 to −60 numeral scale and an empty clip box, on every
@@ -673,26 +673,11 @@ strip, and drew its level three times (number, fill bar, fader). Now:
 kept), one eight-row grid, top to bottom:
 
 1. **Head** (g2, 21 px): the 3 px identity stripe (the same colour as lane, device and layer) and **the number
-   alone** (the Master's is "M"). **The name is not in the head: it is written up the side of the meter**
-   (`VerticalName`, the fader row's last cell, a 14 px column; 11 px, weight 500), the way a hardware strip
-   prints it. It **reads bottom to top**: `writing-mode: vertical-rl` turned half a turn, so it starts at the
-   bottom of the row and a long name takes its ellipsis at the top; the full name is in the tooltip. It sits in an
-   absolutely placed child, so it never lends the fader row height, and it is `aria-hidden` (the strip's group
-   label already names the track). A muted strip dims its fader and meter but **not its name** (4.5:1).
-2. **Insert names** (`InsertList`), **closed by default**: one 24 px cell per strip reading "3 FX" / "No FX" / "FX graph"
-   (still a click into the chain). The **FX button in the gutter** opens every strip's list at once (mixer-wide, remembered in
-   `mixerUiStore.insertsOpen`). Open, 16 px rows name the chain's devices in signal order, by the **short** name from
-   `DEVICE_SHORT_NAMES` ("Res. Suppr.", "Trans. Proc."; a 72 px row fits about 12 characters; the tooltip spells the full
-   `deviceName` out). **How many rows is one number for the whole mixer: the
-   longest chain on any strip or the Master** (`insertRowsFor`), never less than one, never more than ten or
-   than fits above a 64 px fader. So the insert area is no taller than the project needs, every fader is the
-   same length, and adding a sixth effect to one track grows the list and shortens every fader together. A
-   chain longer than the rows that fit keeps all but the last and ends in **"+N more"**;
-   a track whose effects live in its FX Graph says "FX graph"; a bypassed insert is dimmer **and** struck
-   through; rows past the end are empty slots (g1 on the strip's g0). The list is **one control**, a listbox
-   far over the 24 px hit floor: the row under the pointer, or the arrow-key row, is the device it opens in
-   the Devices tab (`deviceRevealStore`: the chain scrolls to it and outlines it until the next press there);
-   an empty row opens the chain. Sixteen-pixel rows that were each their own button would break the Floor.
+   alone** (the Master's is "M").
+2. **Name** (`StripName`, 18 px): the track's name on one line, 11 px weight 500, centred, ellipsis at the end;
+   the full name is in the tooltip. It is `aria-hidden` (the strip's group label already names the track), and a
+   muted strip does **not** dim it (4.5:1). The strip lists **no inserts**: an insert list here used to duplicate
+   the Devices tab and pushed the name down the side of the meter; the chain is one click away (select the strip).
 3. **Pearl and Visual-only eye**, two 24 px cells. The eye **floats**: no chip, border or fill, just the glyph.
    Off is the outlined eye in dim ink, on the filled eye in full ink (state is never colour alone).
 4. **Width** Knob as a **plain dial: no word and no number anywhere**. A 20 px disc and one pointer (kit `Knob`
@@ -704,15 +689,12 @@ kept), one eight-row grid, top to bottom:
    value, drawn over the control so the row never grows. The position is the whole reading; there is no live number
    to drag against (a number would be a word on the strip), so the typed value is how you set an exact one.
 5. **Volume** NumberBox, signed (section 6), **without the value-fill rule**: the fader below is the slider.
-6. **Fader + Meter + name**: the meter draws **ticks only** and its **clip latch only once latched** (its space is
-   kept, so the bars never move); peak hold as before. The name (item 1) stands at the meter's right.
+6. **Fader + Meter**: the meter draws **ticks only** and its **clip latch only once latched** (its space is
+   kept, so the bars never move); peak hold as before.
 7. Routing cable row. 8. Output Select.
 
-Compact is 72, not the 68 it used to be: three 24 px toggles need 72. The fixed rows add up to 171 px
-(`STRIP_FIXED_H`: head 21, M/S/V 24, width knob 24, pan slider 24, volume 24, cable 20, output 26, eight 1 px gaps).
-A dock too short for three rows above a 64 px fader shows at most three and lets the fader go down to 48 px, so a
-320 px dock at 1366x768 (271 px for strips) shows three rows over the 48 px floor. At the 409 px dock of a 1080p
-window the list can reach seven rows.
+Compact is 72, not the 68 it used to be: three 24 px toggles need 72. The fader takes whatever height the
+fixed rows leave, never under 64 px (below that the panel scrolls).
 
 The kit Meter's canvas has `height: 0` and grows by flex: a canvas's natural height is its backing store (the
 height it was last painted at), which would otherwise stop a fader row from shrinking again once it had been
@@ -732,12 +714,11 @@ before it), shared by a meter's numerals, a meter's bare ticks and the scale. Th
 present (`overflow-x: scroll`) and its height is **measured**, not assumed: the fixed columns leave exactly
 that much at the bottom.
 
-**Master** is the same grid: head, its own insert list, then a **peak readout** in the three rows a track
+**Master** is the same grid: head, its name, then a **peak readout** in the three rows a track
 gives to M/S/V, width and pan (the highest master level since the last reset, from the same meter bus, "—"
 until a level arrives, "Over" in words above 0 dB, click to reset), volume, fader and a meter **with
-numerals** (the gutter is at the far left of a long mixer), then its name "Master" up the meter's side. Its
-meter is 37 px against a track's 20, so 72 px has no room left for the name: the Master is 16 px wider than a
-strip (88 px compact). Same tick set at the same y as every strip.
+numerals** (the gutter is at the far left of a long mixer). Its meter is 37 px against a track's 20; the
+Master is as wide as a strip. Same tick set at the same y as every strip.
 
 **Meters.** The mixer's one existing 125 ms `getAllPeaks` poll writes `peaksSnapshot` and then
 fans levels out through `mixerMeterBus` to the kit Meters (dB, own rAF ballistics, asleep at
@@ -768,8 +749,7 @@ The target is a labelled Select (platform targets, `none` omitted because the me
 unset) writing the `xleth.export.loudnessTarget` key the export dialog shares.
 
 **Gallery.** `?view=ui-kit` shows 16 strips with mixed states from `MixerGalleryFixture` (MOCK
-data, gallery only; a test fails if anything else imports it): the gutter, named inserts (one bypassed, one
-chain with "+3 more", one FX graph), the Master's inserts and peak readout, at 72 and at 84 px.
+data, gallery only; a test fails if anything else imports it): the gutter, the strip names, the Master's peak readout, at 72 and at 84 px.
 
 **Measured** in the render harness (fake engine, 24 tracks, 1920x1080, Compose, dock at its auto height):
 20 strips fully visible beside the Master (17 before round 3, at 84 px), no clipped name among ten-character
@@ -935,24 +915,27 @@ v4 layout is moved once (`LAYOUT_SCHEMA_VERSION` 5, `StatePersistence`), then wh
 
 ```
 ┌ slot tabs (identity stripe, silent glyph) + n/8              │ Patch ▾ Save Delete ┐ 28   which layer, which patch
-├ Volume Pan │ Root Octave Semi Fine Coarse                               M S ⋯      ┤ 32   this slot, in every view
-├ Sample · Envelope · Playback · Modulation                                          ┤ 28   directly over the body
+├ Volume Pan │ Root Tune Engine ▾ Analysing…                               M S ⋯      ┤ 32   this slot, in every view
+├ Sample · Playback · Modulation                                                     ┤ 28   directly over the body
 │ file row: name · rate · length · Replace…          Snap · Zoom to trim · Fit       │
-│ overview + ms ruler + waveform (g0, slot colour): every pixel the window has left  │
-│ ┌ Trim ─────────────────────┐ ┌ Loop ─────────────────────────── Auto · On ┐       │
-│ ┌ Mode ───┐ ┌ Time stretch ──── Off · Reset ┐ ┌ Process ────────────────────┐      │
-└ Audition: held-key mark · keys · range · Key octave · Velocity          Root ▶     ┘ 28
+│ overview + ms ruler + waveform through Env 1 (g0, slot colour): every pixel left   │
+│ ┌ Trim ─────────────────────┐ ┌ Loop ──────────────────────────── Off · Auto ┐     │
+│ ┌ Notes ──┐ ┌ Time stretch ── Bake → Mono+ · Reset ┐ ┌ Process ──────────────┐     │
+└ Audition: held-key mark · keys · range · Key octave · Velocity · Keys stretch as 1/16   Root ▶ ┘ 28
 ```
 
-- **Slot bar** (`SlotBar.jsx`): the selected slot's level and pitch as value boxes, its mute, solo and menu, with a 2px edge
-  in the slot's identity colour. It sits under the slot tab it belongs to and stays in every view, so the controls reached
-  for most are never a view switch away and a modulation source drops on them straight from the Modulation view.
-- **Sample** is the waveform plus titled sections in two rows: what is drawn on the waveform first (Trim, Loop), then Mode,
+- **Slot bar** (`SlotBar.jsx`): the selected slot's level, its pitch (Root, one **Tune** box, the pitch **Engine**), its
+  mute, solo and menu, with a 2px edge in the slot's identity colour. It sits under the slot tab it belongs to and stays in
+  every view, so the controls reached for most are never a view switch away and a modulation source drops on them straight
+  from the Modulation view. **Tune** shows the sum the engine plays (octave × 12 + semitone + coarse + fine / 100) and an
+  edit writes it all to coarse + fine (octave and semitone to 0), so old projects keep their pitch and need no migration;
+  its modulation target is coarse. "Analysing…" follows the Engine while the XLETH engine's one-off analysis of the sample
+  is pending (`getSlotBakeStatus().analysing`): until it lands the slot plays as Resample and Stretch does not apply.
+- **Sample** is the waveform plus titled sections in two rows: what is drawn on the waveform first (Trim, Loop), then Notes,
   Time stretch (the engine's Prep bake; "Off" at 100 % and 0 ct) and Process. The rows wrap in a narrow window, so nothing
   scrolls sideways. The file row names the loaded file and carries **Replace…**, the same action as the slot menu's.
-- **Envelope** is the amp envelope on a page of its own: the shape drawn large over its stage knobs, curves, the
-  ms / note-value switch and Out. It is Env 1 of the modulation config on the same `EnvEditor`, store and commit, so an
-  edit here and an edit to Env 1 in Modulation are one thing.
+- **The amp envelope has no page of its own.** It is Env 1 of the modulation config, edited in Modulation, and drawn on
+  the waveform (see Colour). A second editor for the same envelope on another tab was one thing in two places.
 - **Playback** is a row of Voice → Glide → Arpeggiator, then Per-note effects (the selected slot's Mangle chain as 24px
   rows), plus a stretch-details and Preview-through row. **Modulation** is the source strip (Env 1-6, LFO 1-6, Velocity,
   Note) over one editor, with the routes under it.
@@ -969,17 +952,39 @@ two Playback rows in one line, routes left of the editor. Measured with the rend
 | Docked, 1920x1080 | 1616x380 | 816x253 | nothing, in any view |
 | Docked, 1366x768 | 1062x291 | 415x164 | the sections column and Playback, down |
 
-**Labels.** `crossfadeEnabled` is the region's **One-shot / Sustained** switch (engine `setCrossfadeMode`), never shown as a
-crossfade toggle; in One-shot the Loop strip says "Needs Sustained" because the engine only loops when it is on. Modulation
+**One owner per question (the truth pass).** "What does a note do past the end of the trim?" used to have four owners
+(Mode, the Loop on/off, Pitch › Long notes, and Time stretch, which is a bake and was never one). It now has one per-slot
+control, **Notes › Past the end: Stop | Loop | Stretch**, stored as the two engine fields (`loopEnabled`, `longNoteMode`):
+Stretch turns the loop off in the same write and is disabled without an XLETH engine. The region's `crossfadeEnabled` is
+**Notes › Key up: Stops note | Ignored** (engine `setCrossfadeMode`, once called One-shot / Sustained), never shown as a
+crossfade toggle: Ignored plays every note to the trim end and turns every loop off, pattern notes still stop at their
+drawn length. The Loop section has no on/off; it prints "Off" with the reason in its hint. Auto loop sets a Stretch slot
+to Loop. The bake and the engine run in series, so the Time stretch header says so ("Bake → XLETH Mono+").
+
+**Audition matches playback.** A key in the panel has no drawn length, so a Stretch slot used to play it as Loop. It now
+plays as a note of the Piano Roll's current note length (the one a new note gets, mirrored into `usePianoRollStore.noteTicks`),
+sent as `previewNote(regionId, pitch, velocity, lengthSec)`; the audition bar says so ("Keys stretch as 1/16") whenever a
+slot stretches. The Piano Roll's own key previews are unchanged.
+
+**Labels.** Modulation
 sources and targets read in sentence case ("Env 2", "Velocity", "Slot 1 mangle 2 amount"). Sample positions read as time
 (ms, seconds past one second) with the exact sample count in the hint and type-in accepting `smp`; slot volume reads in dB
-while the drag and the value sent stay linear gain 0..2. An off section (loop, arpeggiator) says "Off" in its header instead of
-dimming, so its controls stay readable and editable.
+while the drag and the value sent stay linear gain 0..2. An off section (loop, arpeggiator, an empty Mangle chain) says "Off"
+in its header instead of dimming, so its controls stay readable and editable. **One activator per section**, the house
+power-glyph `Toggle` as the last header control (Arpeggiator, each Mangle row), never an "On"-labelled button beside an
+"Off" caption. A Mangle row with no mode has nothing to switch on, so its activator reads off and is disabled.
 
 **Colour.** Chrome is neutral. A slot's identity colour is `--theme-track-palette-N` for slot N (derived, not saved): its tab
 stripe, the waveform, the overview trim. The loop band, loop handles and crossfade use `--ui-value`; handles and the playhead
 are ink. The crossfade is drawn as the engine's equal-power curves (cos out, sin in over `[loopEnd − N, loopEnd]`, the source
-band at `[loopStart, loopStart + N]`, the wrap point dashed). Fades are drawn as gain ramps. Modulation is one signal type:
+band at `[loopStart, loopStart + N]`, the wrap point dashed), and on a Forward loop the zone shows **what plays there**: the
+two reads mixed (`loopSeam.js`, from `waveform_getRawSamples`), so a phase cancellation at the seam is visible. Ping-pong
+reflects instead, so it draws no crossfade. Fades are drawn as gain ramps. **The waveform is drawn through Env 1** (key
+held): the raw signal as a neutral ink ghost, in the slot colour what the envelope leaves of it, and the envelope as an ink
+line labelled "Env 1" from the trim start to the end of the first pass (the loop end when a loop plays), the tail after a
+loop held at the level the note reaches it. A flat envelope draws neither. The peaks and raw reads come from the buffer
+that plays: the baked one when Time stretch is on, else the bank sample with Remove DC / Normalize / Polarity / Reverse
+applied. Modulation is one signal type:
 every ring, band, editor curve and the drag ghost use `--ui-signal-parameter`; which source drives what is said in words
 (route list, hint, the count on a source tab).
 

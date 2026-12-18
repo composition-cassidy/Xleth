@@ -97,7 +97,7 @@ describe('ParentPicker', () => {
     expect(itemNamed('Vox')).toBeUndefined()         // itself
     expect(itemNamed('Fx')).toBeUndefined()          // already follows it
     expect(items().at(-1).getAttribute('aria-disabled')).toBe('true')
-    expect(document.querySelector('[data-testid="xleth-parent-picker-alt"]').textContent).toBe('Hold Alt to keep the cell where it is on screen')
+    expect(document.querySelector('[data-testid="xleth-parent-picker-alt"]').textContent).toBe('Hold Alt to keep the layer where it is on screen')
   })
 
   it('choosing reports the id and keepOnScreen false, and closes', async () => {
@@ -126,7 +126,7 @@ describe('ParentPicker', () => {
     await click(trigger())
     await key('keydown', 'Alt')
     const note = () => document.querySelector('[data-testid="xleth-parent-picker-alt"]')
-    expect(note().textContent).toBe('Alt held: the cell keeps its place on screen')
+    expect(note().textContent).toBe('Alt held: the layer keeps its place on screen')
     expect(note().hasAttribute('data-alt')).toBe(true)
     await click(itemNamed('Lead'))
     expect(onChoose).toHaveBeenLastCalledWith(1, { keepOnScreen: true })

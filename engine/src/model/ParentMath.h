@@ -195,6 +195,9 @@ struct Placement {
     bool placed     = false;
     bool fullscreen = false;   // a FullscreenLayer (BehindGrid "Chorus" or InFrontOfGrid)
     int  cellCol = 0, cellRow = 0, spanX = 0, spanY = 0;   // grid only (fine sub-units)
+    // A free layer's box (FullscreenLayer::hasBox): its home; the unit stays the canvas.
+    bool  hasBox = false;
+    float boxX = 0.0f, boxY = 0.0f, boxW = 1.0f, boxH = 1.0f;
 };
 
 // Where `trackId` sits in `layout` (R7): the FIRST grid slot in layout.slots
@@ -211,6 +214,8 @@ inline Placement findPlacement(const GridLayout& layout, int trackId) {
         if (f.trackId != trackId) continue;
         p.placed = true;
         p.fullscreen = true;
+        p.hasBox = f.hasBox;
+        p.boxX = f.boxX; p.boxY = f.boxY; p.boxW = f.boxW; p.boxH = f.boxH;
         return p;
     }
     return p;
@@ -231,6 +236,7 @@ inline bool homeRectUv(const GridLayout& layout, const Placement& pl, float trac
     if (!pl.placed) return false;
     if (pl.fullscreen) {
         out = HomeUv{};
+        if (pl.hasBox) { out.x = pl.boxX; out.y = pl.boxY; out.w = pl.boxW; out.h = pl.boxH; }
         return true;
     }
     float ux, uy;

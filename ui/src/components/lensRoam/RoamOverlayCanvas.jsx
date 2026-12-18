@@ -7,7 +7,10 @@ import { useMotionViewStore } from '../../motion/motionViewStore.js'
 import useTrackIdentityColors from '../inspector/useTrackIdentityColors.js'
 import { isPicking } from '../grid/chromaKeyEyedropper.js'
 import { requestHintRefresh } from '../../ui-kit/hint.ts'
-import { playheadTick, useRoamPose } from '../../lensRoam/useLensRoam.js'
+import { playheadTick, useLayerRects, useRoamPose } from '../../lensRoam/useLensRoam.js'
+import useLayerToolStore from '../../stores/useLayerToolStore.js'
+import { snapAngle, snapRect, snapSize } from '../../lensRoam/freeLayers.js'
+import { roamQuad } from '../../lensRoam/lensRoamModel.js'
 import {
   containRect, createAngleAccumulator, roamIsIdentity, roamScaleFromDrag,
 } from '../../lensRoam/lensRoamModel.js'
@@ -79,6 +82,7 @@ const STEM_PX = 24
 const DOT_PX = 4
 const FINE = 0.25
 const SNAP_DEG = 15
+const SNAP_PX = 8          // how near (screen px) an edge must be for the magnet to catch it
 
 // The channels each handle gesture changes.
 const CHANNELS_OF = {
@@ -112,6 +116,10 @@ export default function RoamOverlayCanvas({ aspect }) {
   const { R, geo, track, tracks, tracksById, parented, ancestors, poseAt, poseWith, chainIds } = P
   const { ready, keys, base, autoKey, masks } = R
   const colors = useTrackIdentityColors(tracks)
+  const layerRectsAt = useLayerRects()
+  const snapEnabled = useLayerToolStore((s) => s.snapEnabled)
+  const gridSpacing = useLayerToolStore((s) => s.gridSpacing)
+  const rotationStep = useLayerToolStore((s) => s.rotationStep)
   const selectedKey = useRoamKeysStore((s) => s.selected)
   const lanePick = useRoamKeysStore((s) => s.channelByTrack[trackId]) ?? DEFAULT_ROAM_CHANNEL
   const selectedMask = useMotionViewStore((s) => s.selectedMask)
@@ -153,6 +161,7 @@ export default function RoamOverlayCanvas({ aspect }) {
   const maskDraft = useRef(null)                 // { masks } while a mask gesture previews or its commit is in flight
   const penRef = useRef(null)                    // the pen's points while it draws
   const penPointer = useRef(null)                // the pointer in px, for the pen's rubber band
+  const guides = useRef(null)                    // the lines the magnet caught during a move: { x, y } canvas-UV
   const live = useRef(null)
   const activeIndex = activeMaskId === null ? -1 : masks.findIndex((m) => m.id === activeMaskId)
   live.current = {
@@ -161,6 +170,7 @@ export default function RoamOverlayCanvas({ aspect }) {
     resolveAt: R.resolveAt, preview: R.preview, commitDraft: R.commitDraft, cancel: R.cancel,
     commitKeys: R.commitKeys, keyed: R.keyed, commitMasks: R.commitMasks,
     poseAt, masks, showMasks, activeIndex, penActive, activeMaskId, masksOpen,
+    layerRectsAt, snapEnabled, gridSpacing, rotationStep, parented,
   }
 
   const tickNow = () => dragTick.current ?? playheadTick()
@@ -247,6 +257,17 @@ export default function RoamOverlayCanvas({ aspect }) {
       drawPen(ctx, view, pts, penPointer.current, hitKey(hv) === hitKey({ kind: 'penClose' }), pal)
       drawPenBadge(ctx, pal, L.pic, pts.length ? `Pen · ${pts.length} point${pts.length === 1 ? '' : 's'}` : 'Pen')
       return
+    }
+
+    // The magnet's catch: a hairline across the picture on each line it snapped to.
+    const g = guides.current
+    if (g) {
+      ctx.lineWidth = 1
+      ctx.strokeStyle = pal.select
+      ctx.beginPath()
+      if (g.x != null) { const x = Math.round(L.pic.x + g.x * L.pic.w) + 0.5; ctx.moveTo(x, L.pic.y); ctx.lineTo(x, L.pic.y + L.pic.h) }
+      if (g.y != null) { const y = Math.round(L.pic.y + g.y * L.pic.h) + 0.5; ctx.moveTo(L.pic.x, y); ctx.lineTo(L.pic.x + L.pic.w, y) }
+      ctx.stroke()
     }
 
     // Home cell, dashed, only once the cell has left it (carried by a parent: R9).
@@ -433,6 +454,8 @@ export default function RoamOverlayCanvas({ aspect }) {
       const key = hitKey(h)
       setHover((prev) => (hitKey(prev) === key ? prev : stripHit(h)))
     }
+
+    const magnet = (e) => live.current.snapEnabled && !e.altKey
 
     const isBlocked = (kind) => {
       const L = live.current
@@ -700,7 +723,7 @@ export default function RoamOverlayCanvas({ aspect }) {
       eat(e)
       const L = live.current
       const view = penView()
-      if (!view) { setNote('This track has no cell on the picture at the playhead, so there is nothing to draw a mask on'); return }
+      if (!view) { setNote('This track has no layer on the picture at the playhead, so there is nothing to draw a mask on'); return }
       const pn = penRef.current ?? penStart()
       if (pn.points.length === 0) {
         const blocker = penBlocker(L.masks)
@@ -771,7 +794,16 @@ export default function RoamOverlayCanvas({ aspect }) {
       const p = local(e)
       if (live.current.penActive) { penDown(e, p); return }
       const hit = hitTest(p, e)
-      if (!hit) return
+      if (!hit) {
+        // Not on the selected layer: select the frontmost layer under the pointer.
+        const L = live.current
+        if (L.pic.w <= 0) return
+        const { u, v } = uvOf(p)
+        const under = L.layerRectsAt(Math.round(playheadTick())).find(({ trackId: id, rect: r }) =>
+          id !== L.trackId && u >= r.x && u <= r.x + r.w && v >= r.y && v <= r.y + r.h)
+        if (under) { eat(e); useInspectorStore.getState().requestTrackSelection(under.trackId) }
+        return
+      }
       if (isMaskHit(hit)) maskDown(e, p, hit)
       else roamDown(e, p, hit)
     }
@@ -831,16 +863,32 @@ export default function RoamOverlayCanvas({ aspect }) {
         drag.acc.y += (p.y - drag.last.y) * k
         drag.last = p
         const patch = moveOffsetOnScreen(drag.pose, L.geo, drag.start, drag.acc.x / L.pic.w, drag.acc.y / L.pic.h)
+        // The magnet (Alt lets go of it). A parented layer is carried elsewhere on
+        // screen than its own rect says, so it moves free.
+        guides.current = null
+        if (magnet(e) && !L.parented) {
+          const rect = roamQuad({ ...drag.start, ...patch }, L.geo).rect
+          const s = snapRect(rect, {
+            others: L.layerRectsAt(drag.tick).filter((o) => o.trackId !== L.trackId).map((o) => o.rect),
+            gridSpacing: L.gridSpacing, thresholdX: SNAP_PX / L.pic.w, thresholdY: SNAP_PX / L.pic.h,
+          })
+          patch.offsetX += (s.rect.x - rect.x) / L.geo.unit.w
+          patch.offsetY += (s.rect.y - rect.y) / L.geo.unit.h
+          if (s.guideX != null || s.guideY != null) guides.current = { x: s.guideX, y: s.guideY }
+        }
         queue(() => L.preview(patch, drag?.tick))
       } else if (drag.kind === 'rotate') {
         let deg = drag.angle.update(Math.atan2(p.y - c.y, p.x - c.x))
         if (e.shiftKey) deg = Math.round(deg / SNAP_DEG) * SNAP_DEG
+        else if (magnet(e)) deg = snapAngle(deg, L.rotationStep)
         queue(() => L.preview({ rotationDeg: deg }, drag?.tick))
       } else {
-        const scale = roamScaleFromDrag(drag.start.scale, drag.startDist, Math.hypot(p.x - c.x, p.y - c.y))
+        let scale = roamScaleFromDrag(drag.start.scale, drag.startDist, Math.hypot(p.x - c.x, p.y - c.y))
+        // The magnet: the width lands on the snap grid.
+        if (magnet(e)) scale = snapSize(L.geo.home.w * scale, L.gridSpacing) / L.geo.home.w
         // Free (unlinked) axes keep their ratio: both scale by the same factor.
         const patch = drag.start.scaleLinked === false
-          ? { scale, scaleY: roamScaleFromDrag(drag.start.scaleY ?? 1, drag.startDist, Math.hypot(p.x - c.x, p.y - c.y)) }
+          ? { scale, scaleY: (drag.start.scaleY ?? 1) * (scale / drag.start.scale) }
           : { scale }
         queue(() => L.preview(patch, drag?.tick))
       }
@@ -849,6 +897,7 @@ export default function RoamOverlayCanvas({ aspect }) {
     const endGesture = () => {
       window.removeEventListener('keydown', onKey, true)
       dragTick.current = null
+      if (guides.current) { guides.current = null; scheduleDraw() }
     }
 
     const finish = (e, commit) => {

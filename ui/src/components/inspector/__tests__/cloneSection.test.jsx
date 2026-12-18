@@ -44,7 +44,7 @@ beforeEach(() => {
     getPattern: vi.fn(async (id) => CLONE_PATTERNS[id] ?? null),
     setCloneSettings: vi.fn(async (trackId, patch) => ({ trackId, changed: true, clone: patch })),
     getTracks: vi.fn(async () => cloneTracks()),
-    getGridLayout: vi.fn(async () => ({ columns: 2, rows: 2, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0, slots: [{ trackId: 1, gridX: 0, gridY: 0, spanX: 8, spanY: 8 }], fullscreenLayers: [] })),
+    getGridLayout: vi.fn(async () => ({ columns: 2, rows: 2, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0, slots: [], fullscreenLayers: [{ trackId: 1, placement: 'behind', opacity: 1, zOrder: 0 }] })),
     getLensRoam: vi.fn(async () => ({
       clips: [], sources: [],
       tracks: [{ trackId: 6, roam: ROAM, keys: [], sweep: [], masks: [], parentTrackId: -1 }],
@@ -137,19 +137,19 @@ describe('Trail track inspector', () => {
     expect(root0.textContent).toContain('Trail clone of Lead')
     expect(byTestId('xleth-inspector-clone')).toBeTruthy()
     const sections = [...root0.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))
-    expect(sections).toEqual(['Clone', 'Roam · added', 'Roam keys'])
+    expect(sections).toEqual(['Clone', 'Track Motion · added', 'Track Motion keys'])
     expect(byTestId('xleth-inspector-video-fx')).toBeNull()
-    expect(root0.textContent).toContain('Roam X (added)')
+    expect(root0.textContent).toContain('Position X (added)')
     expect(root0.textContent).not.toContain('Parent:')
   })
 
-  it('a Voice clone keeps every cell section and adds its Clone section first', async () => {
+  it('a Voice clone keeps every layer section and adds its Clone section first', async () => {
     act(() => root.render(<TrackVideoProperties trackId={5} />))
     await flush()
     const sections = [...byTestId('xleth-inspector-track').querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))
     expect(sections[0]).toBe('Clone')
-    expect(sections).toContain('Cell')
-    expect(sections).toContain('Roam')
+    expect(sections).toContain('Layer')
+    expect(sections).toContain('Track Motion')
     // An idle Voice clone draws nothing (spec "Idle"): the engine never holds a clone's frame.
     expect(sections).not.toContain('Hold last frame')
     expect(byTestId('xleth-inspector-track').textContent).toContain('Voice clone of Lead')

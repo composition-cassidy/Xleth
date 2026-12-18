@@ -815,6 +815,21 @@ private:
     std::vector<FullscreenLayer>  newLayers_;
 };
 
+// ─── SetMasterFxCommand ───────────────────────────────────────────────────────
+// The master video channel, whole-state swap (effects, their settings, their
+// Intensity keys). Built only when changesAnything().
+class SetMasterFxCommand : public Command {
+public:
+    SetMasterFxCommand(std::vector<MasterFx> next, const Timeline& timeline);
+    bool changesAnything() const;
+    void execute(Timeline& timeline) override;
+    void undo(Timeline& timeline) override;
+    std::string describe() const override;
+private:
+    std::vector<MasterFx> old_;
+    std::vector<MasterFx> new_;
+};
+
 // ─── SetPlacementZOrderCommand ────────────────────────────────────────────────
 // Sets the single, globally-comparable compositing zOrder for a track's video
 // placement — grid slot OR fullscreen layer — through one undo-tracked command.
@@ -1970,8 +1985,8 @@ private:
 // Adds one Clone track. `clone` carries cloneOf / cloneKind and its settings
 // (the bridge fills in the name and the copied video settings). It lands
 // directly under its source's last Clone, in the source's container (root or
-// folder), and a Voice clone with autoPlace takes the first free cell of the
-// active grid arrangement. One undo step.
+// folder), and a Voice clone with autoPlace becomes a new layer on top, at
+// rest where its source rests. One undo step.
 class AddCloneCommand : public Command {
 public:
     AddCloneCommand(TrackInfo clone, bool autoPlace, const Timeline& timeline);
@@ -1987,7 +2002,7 @@ private:
     TrackLayout oldLayout_;
     TrackLayout newLayout_;
     bool        placed_ = false;
-    GridSlot    slot_;
+    FullscreenLayer layer_;
 };
 
 // A Clone's own settings, whole-state swap: a Voice clone's Lens mode plus its

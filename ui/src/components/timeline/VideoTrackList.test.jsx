@@ -2,7 +2,7 @@
 //
 // Component tests for the Video-tab flat track list: it renders every track
 // sorted by real compositing zOrder (frontmost at top), separates unplaced
-// tracks, and its right-click menu exposes the shared placement-mode actions.
+// tracks, selects a layer on click, and adds / removes tracks from the video.
 // The reorder-commit math is unit-tested in trackPlacement.test.js; here we
 // verify the list wiring + the context-menu actions fire the right IPC and
 // NEVER call setTrackOrder.
@@ -10,18 +10,17 @@ import React, { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import VideoTrackList from './VideoTrackList.jsx'
+import useInspectorStore from '../../stores/useInspectorStore.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const LAYOUT = {
-  columns: 2, rows: 2,
-  slots: [
-    { trackId: 1, gridX: 0, gridY: 0, spanX: 8, spanY: 8, opacity: 1, zOrder: 0 },
-    { trackId: 2, gridX: 8, gridY: 8, spanX: 8, spanY: 8, opacity: 1, zOrder: 10 },
-  ],
+  columns: 2, rows: 2, slots: [],
   fullscreenLayers: [
-    { trackId: 3, placement: 'behind', opacity: 1,   zOrder: -1 },
-    { trackId: 4, placement: 'front',  opacity: 0.7, zOrder: 11 },
+    { trackId: 1, placement: 'behind', opacity: 1, zOrder: 0 },
+    { trackId: 2, placement: 'behind', opacity: 1, zOrder: 10 },
+    { trackId: 3, placement: 'behind', opacity: 1, zOrder: -1 },
+    { trackId: 4, placement: 'front',  opacity: 1, zOrder: 11 },
   ],
 }
 const TRACKS = [1, 2, 3, 4, 5].map(id => ({ id, name: `T${id}` }))
@@ -49,9 +48,8 @@ describe('VideoTrackList', () => {
     container = document.createElement('div'); document.body.appendChild(container)
     root = createRoot(container)
     timeline = {
-      assignTrackToGridWithZOrder: vi.fn().mockResolvedValue(true),
       setFullscreenLayers: vi.fn().mockResolvedValue(true),
-      removeTrackFromGrid: vi.fn().mockResolvedValue(true),
+      setTrackRoam: vi.fn().mockResolvedValue({ trackId: 5, changed: true }),
       setPlacementZOrder: vi.fn().mockResolvedValue(true),
       setVideoHoldLastFrame: vi.fn().mockResolvedValue(true),
       removeTrack: vi.fn().mockResolvedValue(true),
@@ -71,82 +69,40 @@ describe('VideoTrackList', () => {
     expect(rows(unplacedList).map(r => r.querySelector('.vtl-row-name').textContent)).toEqual(['T5'])
   })
 
-  it('shows placement badges (grid cell / fullscreen behind|front / unplaced)', async () => {
+  it('a click selects the layer; the selected row is marked', async () => {
     await render()
-    const badgeFor = (name) => rows().find(r => r.querySelector('.vtl-row-name').textContent === name)
-      ?.querySelector('.vtl-row-badge')?.textContent
-    expect(badgeFor('T1')).toBe('Grid 0,0')
-    expect(badgeFor('T2')).toBe('Grid 1,1')
-    expect(badgeFor('T3')).toBe('Fullscreen')
-    expect(badgeFor('T4')).toBe('Fullscreen')
-    expect(badgeFor('T5')).toBe('Unplaced')
+    const row2 = rows().find(r => r.querySelector('.vtl-row-name').textContent === 'T2')
+    await act(async () => { row2.click() })
+    await flush()
+    expect(useInspectorStore.getState().selection).toEqual({ kind: 'track', trackId: 2 })
+    expect(row2.getAttribute('aria-current')).toBe('true')
   })
 
-  it('right-click a placed track → Unplace fires removeTrackFromGrid, not setTrackOrder', async () => {
+  it('right-click a layer → Remove from Video drops only that layer, never setTrackOrder', async () => {
     await render()
     const row1 = rows().find(r => r.querySelector('.vtl-row-name').textContent === 'T1')
     await act(async () => {
       row1.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 }))
     })
     await flush()
-    const unplace = menuItemByLabel('Remove from Video (Unplace)')
-    expect(unplace).toBeTruthy()
-    await act(async () => { unplace.click() })
+    const remove = menuItemByLabel('Remove from Video')
+    expect(remove).toBeTruthy()
+    await act(async () => { remove.click() })
     await flush()
-    expect(timeline.removeTrackFromGrid).toHaveBeenCalledWith(1)
+    expect(timeline.setFullscreenLayers.mock.calls.at(-1)[0].map(l => l.trackId)).toEqual([2, 3, 4])
     expect(timeline.setTrackOrder).not.toHaveBeenCalled()
   })
 
-  it('right-click an unplaced track → single Make Fullscreen item fires setFullscreenLayers (behind, zOrder=maxGrid+1)', async () => {
+  it('the + on an unplaced row adds it as a floating layer on top, filling the canvas', async () => {
     await render()
     const row5 = rows().find(r => r.querySelector('.vtl-row-name').textContent === 'T5')
-    await act(async () => {
-      row5.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 }))
-    })
-    await flush()
-    expect(menuItemByLabel('Make Fullscreen — Behind Everything')).toBeFalsy()
-    expect(menuItemByLabel('Make Fullscreen — In Front of Everything')).toBeFalsy()
-    const makeFullscreen = menuItemByLabel('Make Fullscreen')
-    expect(makeFullscreen).toBeTruthy()
-    await act(async () => { makeFullscreen.click() })
+    expect(rows().filter(r => r.querySelector('.vtl-row-add'))).toEqual([row5])   // only unplaced rows have it
+    await act(async () => { row5.querySelector('.vtl-row-add').click() })
     await flush()
     const layers = timeline.setFullscreenLayers.mock.calls.at(-1)[0]
-    expect(layers.find(l => l.trackId === 5)).toMatchObject({ placement: 'behind', zOrder: 11 }) // maxGrid(10)+1
-    expect(timeline.setTrackOrder).not.toHaveBeenCalled()
-  })
-
-  it('right-click a grid-slotted track → Convert to Fullscreen preserves zOrder', async () => {
-    await render()
-    const row1 = rows().find(r => r.querySelector('.vtl-row-name').textContent === 'T1') // grid, zOrder 0
-    await act(async () => {
-      row1.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 }))
-    })
-    await flush()
-    const convert = menuItemByLabel('Convert to Fullscreen')
-    expect(convert).toBeTruthy()
-    await act(async () => { convert.click() })
-    await flush()
-    expect(timeline.removeTrackFromGrid).toHaveBeenCalledWith(1)
-    const layers = timeline.setFullscreenLayers.mock.calls.at(-1)[0]
-    expect(layers.find(l => l.trackId === 1)).toMatchObject({ placement: 'behind', zOrder: 0 })
-    expect(timeline.setTrackOrder).not.toHaveBeenCalled()
-  })
-
-  it('right-click a fullscreen track → Convert to Grid Cell preserves zOrder', async () => {
-    await render()
-    const row3 = rows().find(r => r.querySelector('.vtl-row-name').textContent === 'T3') // fullscreen-behind, zOrder -1
-    await act(async () => {
-      row3.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 }))
-    })
-    await flush()
-    const convert = menuItemByLabel('Convert to Grid Cell')
-    expect(convert).toBeTruthy()
-    await act(async () => { convert.click() })
-    await flush()
-    const layers = timeline.setFullscreenLayers.mock.calls.at(-1)[0]
-    expect(layers.find(l => l.trackId === 3)).toBeUndefined()
-    // (0,0) and (1,1) occupied by slots 1/2 → next free cell is (1,0).
-    expect(timeline.assignTrackToGridWithZOrder).toHaveBeenCalledWith(3, 8, 0, 8, 8, -1)
+    expect(layers.find(l => l.trackId === 5)).toMatchObject({ zOrder: 12, box: { x: 0, y: 0, w: 1, h: 1 } })
+    expect(timeline.setTrackRoam).toHaveBeenCalledWith(5, { bounds: 'Float' })
+    expect(menuItemByLabel('Add to Video')).toBeFalsy()                           // no menu was opened
     expect(timeline.setTrackOrder).not.toHaveBeenCalled()
   })
 
@@ -178,7 +134,7 @@ describe('VideoTrackList', () => {
     const seen = Object.fromEntries(timeline.setPlacementZOrder.mock.calls.map(([id, z]) => [id, z]))
     expect(seen[2]).toBe(3)
     expect(seen[1]).toBe(2)
-    expect(seen[4]).toBe(1) // fullscreen-front track interleaved between grid cells
+    expect(seen[4]).toBe(1)
     expect(seen[3]).toBe(0)
   })
 })

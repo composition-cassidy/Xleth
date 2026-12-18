@@ -10,13 +10,14 @@ import useRoamKeysStore from '../../../stores/useRoamKeysStore.js'
 import useInspectorStore from '../../../stores/useInspectorStore.js'
 import RoamOverlayCanvas from '../RoamOverlayCanvas.jsx'
 import RoamPanel from '../RoamPanel.jsx'
+import useLayerToolStore from '../../../stores/useLayerToolStore.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const ROAM = { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0, bounds: 'Clip', layer: 'GridOrder' }
 const LAYOUT = {
   columns: 3, rows: 3, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0,
-  slots: [{ trackId: 7, gridX: 8, gridY: 8, spanX: 8, spanY: 8 }], fullscreenLayers: [],
+  slots: [], fullscreenLayers: [{ trackId: 7, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 1 / 3, y: 1 / 3, w: 1 / 3, h: 1 / 3 } }],
 }
 const K = (channel, pos, value, interp = 'Linear') => ({ channel, anchor: 'Origin', pos, value, interp })
 const BAR = 3840
@@ -85,12 +86,15 @@ describe('viewer overlay: keys', () => {
   const fire = (type, x, y, extra = {}) => act(async () => {
     parent.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true, ...extra }))
   })
-  // The home cell of the fixture is the middle ninth of a 960 x 540 picture: centre (480, 270).
+  // The layer of the fixture rests on the middle ninth of a 960 x 540 picture: centre (480, 270).
+  // Its offsets are fractions of the canvas. The magnet is off except where a test turns it on.
+  beforeEach(() => { useLayerToolStore.setState({ snapEnabled: false }) })
+  afterEach(() => { useLayerToolStore.setState({ snapEnabled: true }) })
 
   it('a drag on a key dot moves that key: one draft stream, ONE setTrackRoamKeys on pointerup', async () => {
-    store.keys = [K('offsetX', 0, 0), K('offsetX', BAR, 2)]
+    store.keys = [K('offsetX', 0, 0), K('offsetX', BAR, 2 / 3)]
     await mountOverlay()
-    // The dot at tick 3840: offsetX 2 cells = 2/3 of the picture to the right of the home centre.
+    // The dot at tick 3840: offsetX 2/3 of the picture to the right of the rest centre.
     const dotX = 480 + (2 / 3) * 960
     await fire('pointerdown', dotX, 270)
     expect(useRoamKeysStore.getState().selected).toEqual({ trackId: 7, channel: 'offsetX', pos: BAR })
@@ -104,14 +108,14 @@ describe('viewer overlay: keys', () => {
     const [trackId, keys] = timeline.setTrackRoamKeys.mock.calls[0]
     expect(trackId).toBe(7)
     const x = keys.find((k) => k.channel === 'offsetX' && k.pos === BAR)
-    expect(x.value).toBeCloseTo(2 - 100 / 960 / (1 / 3), 6)        // moved 100 px left
+    expect(x.value).toBeCloseTo(2 / 3 - 100 / 960, 6)              // moved 100 px left
     expect(keys.find((k) => k.channel === 'offsetY' && k.pos === BAR).value).toBeCloseTo(0, 9)
     expect(keys.find((k) => k.channel === 'offsetX' && k.pos === 0).value).toBe(0)
     expect(useRoamKeysStore.getState().draft).toBeNull()
   })
 
   it('Escape cancels a dot drag: nothing sent', async () => {
-    store.keys = [K('offsetX', 0, 0), K('offsetX', BAR, 2)]
+    store.keys = [K('offsetX', 0, 0), K('offsetX', BAR, 2 / 3)]
     await mountOverlay()
     const dotX = 480 + (2 / 3) * 960
     await fire('pointerdown', dotX, 270)
@@ -129,7 +133,7 @@ describe('viewer overlay: keys', () => {
     await mountOverlay()
     await fire('pointerdown', 480, 270)
     await fire('pointermove', 528, 270)
-    await fire('pointermove', 576, 270)                           // 96 px = 0.1 of the picture = 0.3 cells
+    await fire('pointermove', 576, 270)                           // 96 px = 0.1 of the picture
     await fire('pointerup', 576, 270)
     await flush()
     expect(timeline.setTrackRoam).not.toHaveBeenCalled()          // the base is untouched
@@ -138,7 +142,7 @@ describe('viewer overlay: keys', () => {
     expect(keys).toHaveLength(2)                                  // offsetY did not change: no key
     expect(keys[0]).toMatchObject({ channel: 'offsetX', anchor: 'Origin', pos: 0, value: 0 })
     expect(keys[1]).toMatchObject({ channel: 'offsetX', pos: BAR })
-    expect(keys[1].value).toBeCloseTo(0.3, 6)
+    expect(keys[1].value).toBeCloseTo(0.1, 6)
   })
 
   it('Auto-key off, parameter unkeyed: the static edit it always was', async () => {
@@ -149,7 +153,7 @@ describe('viewer overlay: keys', () => {
     await flush()
     expect(timeline.setTrackRoamKeys).not.toHaveBeenCalled()
     expect(timeline.setTrackRoam).toHaveBeenCalledTimes(1)
-    expect(timeline.setTrackRoam.mock.calls[0][1].offsetX).toBeCloseTo(0.3, 6)
+    expect(timeline.setTrackRoam.mock.calls[0][1].offsetX).toBeCloseTo(0.1, 6)
   })
 
   it('a keyed parameter with Auto-key off refuses the drag: not-allowed cursor, the reason in the hint, nothing sent', async () => {
@@ -177,6 +181,21 @@ describe('viewer overlay: keys', () => {
     await flush()
     expect(timeline.setTrackRoam).toHaveBeenCalledTimes(1)
     expect(timeline.setTrackRoam.mock.calls[0][1].scale).toBeGreaterThan(1)
+  })
+
+  it('the magnet: a moved layer catches the snap grid, and Alt lets go of it', async () => {
+    useLayerToolStore.setState({ snapEnabled: true, gridSpacing: 5 })
+    await mountOverlay()
+    await fire('pointerdown', 480, 270)
+    await fire('pointermove', 580, 270)                           // 100 px: the centre is 4 px past the 60 % line
+    await fire('pointerup', 580, 270)
+    await flush()
+    expect(timeline.setTrackRoam.mock.calls[0][1].offsetX).toBeCloseTo(0.1, 6)
+    await fire('pointerdown', 576, 270)
+    await fire('pointermove', 580, 270, { altKey: true })
+    await fire('pointerup', 580, 270, { altKey: true })
+    await flush()
+    expect(timeline.setTrackRoam.mock.calls[1][1].offsetX).toBeCloseTo(0.1 + 4 / 960, 6)
   })
 })
 
@@ -210,11 +229,11 @@ describe('Roam inspector: keys', () => {
     store.keys = [K('offsetX', 0, 0), K('offsetX', BAR, 2)]
     setPlayheadTick(BAR)
     await mountPanel()
-    expect(byLabel('Offset X').getAttribute('aria-disabled')).toBe('true')
-    expect(byLabel('Offset X').getAttribute('aria-valuetext')).toContain('2.00')     // the value AT THE PLAYHEAD, not the base
-    expect(byLabel('Offset Y').getAttribute('aria-disabled')).toBeNull()
+    expect(byLabel('Position X').getAttribute('aria-disabled')).toBe('true')
+    expect(byLabel('Position X').getAttribute('aria-valuetext')).toContain('200.0')     // the value AT THE PLAYHEAD, not the base
+    expect(byLabel('Position Y').getAttribute('aria-disabled')).toBeNull()
     const note = container.querySelector('[data-testid="roam-keyed-note"]').textContent
-    expect(note).toMatch(/Offset X is keyed/)
+    expect(note).toMatch(/Position X is keyed/)
     expect(note).toMatch(/Motion view/)
     expect(note).not.toMatch(/\blane\b/)
   })
@@ -249,7 +268,7 @@ describe('Roam inspector: keys', () => {
   })
 
   it('a track with no cell can still be shown in Motion view; the hint says it moves nothing yet', async () => {
-    timeline.getGridLayout = vi.fn(async () => ({ ...LAYOUT, slots: [] }))
+    timeline.getGridLayout = vi.fn(async () => ({ ...LAYOUT, fullscreenLayers: [] }))
     const seen = []
     const onReveal = (e) => seen.push(e.detail)
     window.addEventListener('xleth-motion-reveal', onReveal)
@@ -257,7 +276,7 @@ describe('Roam inspector: keys', () => {
       await mountPanel()
       const show = button('Show in Motion view')
       expect(show.disabled).toBe(false)
-      expect(show.getAttribute('data-hint')).toMatch(/no cell on the grid/)
+      expect(show.getAttribute('data-hint')).toMatch(/not in the video yet/)
       await act(async () => { show.click() })
       expect(seen).toEqual([{ trackId: 7, path: ['roam'] }])
     } finally {
@@ -270,7 +289,7 @@ describe('Roam inspector: keys', () => {
     useRoamKeysStore.setState({ autoKey: true })
     setPlayheadTick(2 * BAR)
     await mountPanel()
-    expect(byLabel('Offset X').getAttribute('aria-disabled')).toBeNull()
+    expect(byLabel('Position X').getAttribute('aria-disabled')).toBeNull()
   })
 
   it('the selected key can be retimed, re-valued, re-shaped and deleted: each ONE setTrackRoamKeys', async () => {

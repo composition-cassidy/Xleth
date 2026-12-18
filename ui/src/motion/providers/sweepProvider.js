@@ -18,7 +18,7 @@ import {
 const SWEEP_PROPS = propertiesOfGroup('sweep')
 const NO_KEYS = Object.freeze([])
 
-export const SWEEP_GROUP_HINT = 'Sweep: a Lens move across several notes. Zoom multiplies every note\'s framing; centre and rotation add. Keys sit on the timeline.'
+export const SWEEP_GROUP_HINT = 'Sweep: a PanCrop move across several notes. Zoom multiplies every note\'s framing; centre and rotation add. Keys sit on the timeline.'
 export const SWEEP_STATIC_BLOCKER = 'Sweep has no static value: turn on the key toggle to animate it'
 
 const keysOf = (data, trackId) => (data.roamOf?.(trackId) ?? data.roamByTrack?.get(trackId))?.sweep ?? NO_KEYS
@@ -114,7 +114,7 @@ export const sweepProvider = {
     const p = row.prop
     if (p.type === 'motionBlur') return { hint: MOTION_BLUR_HINT, mods: MOTION_BLUR_MODS }
     const how = p.blend === 'multiply' ? 'multiplies' : 'adds to'
-    return { hint: `Sweep ${p.label.toLowerCase()}: ${how} every note's Lens ${p.label.toLowerCase()}, timeline keys`, mods: '' }
+    return { hint: `Sweep ${p.label.toLowerCase()}: ${how} every note's PanCrop ${p.label.toLowerCase()}, timeline keys`, mods: '' }
   },
 }
 

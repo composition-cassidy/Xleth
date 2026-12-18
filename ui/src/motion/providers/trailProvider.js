@@ -22,7 +22,7 @@ const TRAIL_PROPS = propertiesOfGroup('trail')
 const NO_KEYS = Object.freeze([])
 
 export const TRAIL_GONE_BLOCKER = 'This Trail clone has no settings yet: wait for the engine'
-export const trailGroupHint = (sourceName) => `Trail clone: replays ${sourceName}'s whole picture (notes, Lens, Roam path, Masks, Parent) this far behind, with its own tint and opacity. Video only.`
+export const trailGroupHint = (sourceName) => `Trail clone: replays ${sourceName}'s whole picture (notes, PanCrop, Track Motion path, Masks, Parent) this far behind, with its own tint and opacity. Video only.`
 
 const settingsOf = (data, trackId) => data.cloneOf?.(trackId) ?? null
 const keysOf = (data, trackId) => settingsOf(data, trackId)?.opacityKeys ?? NO_KEYS

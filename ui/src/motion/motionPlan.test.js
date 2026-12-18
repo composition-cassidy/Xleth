@@ -101,7 +101,7 @@ describe('collapsePlan', () => {
   })
 
   it('refuses an unknown kind or a malformed write (before anything is sent)', () => {
-    expect(PLAN_KINDS).toEqual(['roamKeys', 'roamBase', 'sweepKeys', 'clipLensKeys', 'clipLens', 'hitCurve', 'trackLens', 'notesLensKeys', 'fxKeys', 'fxBase', 'masks', 'parent', 'cloneSettings'])
+    expect(PLAN_KINDS).toEqual(['roamKeys', 'roamBase', 'sweepKeys', 'clipLensKeys', 'clipLens', 'hitCurve', 'trackLens', 'notesLensKeys', 'fxKeys', 'fxBase', 'masks', 'parent', 'cloneSettings', 'masterFx'])
     expect(() => planTargetKey({ kind: 'zoomKeys', trackId: 1 })).toThrow(/unknown write kind/)
     expect(() => planTargetKey({ kind: 'roamKeys', keys: [] })).toThrow(/malformed/)
     expect(() => planTargetKey({ kind: 'parent', trackId: 1, parentTrackId: -2 })).toThrow(/malformed/)

@@ -480,10 +480,10 @@ static void test_commands() {
     CHECK(c1 > 0 && f.tl.getTrack(c1) && f.tl.getTrack(c1)->isVoiceClone(), "voice clone added");
     auto order = flatOrder(f.tl);
     CHECK(order.size() == 4 && order[0] == f.lead && order[1] == c1, "the clone sits directly under its source");
-    CHECK(add1.placed(), "auto-placed into a free cell");
-    bool slotted = false;
-    for (const auto& s : f.tl.getGridLayout().slots) if (s.trackId == c1 && s.gridX == kGridSubUnitsPerColumn) slotted = true;
-    CHECK(slotted, "placed in the first free cell (column 2)");
+    CHECK(add1.placed(), "auto-placed as a layer");
+    bool layered = false;
+    for (const auto& l : f.tl.getGridLayout().fullscreenLayers) if (l.trackId == c1 && l.zOrder >= 1) layered = true;
+    CHECK(layered, "placed as a new layer above everything");
 
     AddCloneCommand add2(cloneTrack(f.lead, CloneKind::Voice, "Lead \xC2\xB7 Clone 2"), true, f.tl);
     add2.execute(f.tl);

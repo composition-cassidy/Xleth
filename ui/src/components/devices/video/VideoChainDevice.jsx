@@ -225,7 +225,7 @@ function DropShadowBody({ fx, draft, write, writeColour }) {
           <Select
             size="sm"
             ariaLabel="Drop shadow blend"
-            hint="How the shadow combines with whatever is behind the cell"
+            hint="How the shadow combines with whatever is behind the layer"
             value={Math.round(fx.params?.[8] ?? 1)}
             options={SHADOW_BLEND_OPTIONS}
             onChange={(v) => write(8, v)}

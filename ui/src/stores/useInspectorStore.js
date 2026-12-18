@@ -9,7 +9,7 @@ import { usePanelRegistry } from '../windowing/registry/PanelRegistry.ts'
  *   selection: null
  *            | { kind: 'track', trackId }
  *            | { kind: 'clip', clipId, trackId }
- *            | { kind: 'multi', noun, count }      several clips / tracks / blocks
+ *            | { kind: 'multi', noun, count, clipIds? }  several clips (with their ids) / tracks / blocks
  *            | { kind: 'blocks', count }           pattern blocks (no properties of their own)
  *            | { kind: 'blocks', count: 1, blockId, trackId, patternId, regionId }
  *                                                   ONE pattern block: its source is {trackId, regionId}
@@ -29,6 +29,7 @@ function sameSelection(a, b) {
   if (!a || !b || a.kind !== b.kind) return false
   return a.trackId === b.trackId && a.clipId === b.clipId && a.count === b.count && a.noun === b.noun
     && a.blockId === b.blockId && a.patternId === b.patternId && a.regionId === b.regionId
+    && String(a.clipIds ?? '') === String(b.clipIds ?? '')
 }
 
 /** The track a selection is about: a track, a clip's track, a single block's track. Else null. */
@@ -75,7 +76,7 @@ export function deriveInspectorSelection({
   const single = (set) => (set && set.size === 1 ? [...set][0] : null)
   const fromClips = () => {
     if (!clipIds?.size) return null
-    if (clipIds.size > 1) return { kind: 'multi', noun: 'clips', count: clipIds.size }
+    if (clipIds.size > 1) return { kind: 'multi', noun: 'clips', count: clipIds.size, clipIds: [...clipIds].sort((a, b) => a - b) }
     const clipId = single(clipIds)
     return { kind: 'clip', clipId, trackId: trackIdOfClip(clipId) }
   }

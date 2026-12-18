@@ -46,12 +46,14 @@ export function createHarness() {
     h.calls = []
     let slots = initialSlots.map((s) => ({ ...s }))
     let regionFlat = { crossfadeEnabled: true, ...region }
+    const audioInfo = h.nextAudioInfo ?? {}
+    h.nextAudioInfo = null
     const log = (name) => (...args) => { h.calls.push({ name, args }); return Promise.resolve(undefined) }
     globalThis.window.xleth = {
       timeline: {
         getRegions: async () => ([{ id: REGION_ID, name: 'R', slots: slots.map((s) => ({ ...s })), ...regionFlat }]),
         getRegionAudioInfo: async () => ({
-          numSamples: 48000, originalSampleRate: 48000, duration: 1, audioFilePath: 'C:/x.wav',
+          numSamples: 48000, originalSampleRate: 48000, duration: 1, audioFilePath: 'C:/x.wav', ...audioInfo,
         }),
         updateSamplerSettings: async (regionId, payload) => {
           h.commits.push({ regionId, payload })
