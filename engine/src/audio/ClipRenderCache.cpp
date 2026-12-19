@@ -23,6 +23,7 @@
 
 bool CacheKey::operator==(const CacheKey& o) const noexcept {
     return regionId            == o.regionId
+        && sourceSampleId      == o.sourceSampleId
         && syllableIndex       == o.syllableIndex
         && regionOffsetSamples == o.regionOffsetSamples
         && durationSamples     == o.durationSamples
@@ -55,6 +56,7 @@ size_t CacheKeyHash::operator()(const CacheKey& k) const noexcept {
     std::memcpy(&ratioBits, &k.stretchRatio, sizeof(ratioBits));
 
     mix(static_cast<uint64_t>(static_cast<uint32_t>(k.regionId)));
+    mix(static_cast<uint64_t>(static_cast<uint32_t>(k.sourceSampleId)));
     mix(static_cast<uint64_t>(static_cast<uint32_t>(k.syllableIndex)));
     mix(static_cast<uint64_t>(k.regionOffsetSamples));
     mix(static_cast<uint64_t>(k.durationSamples));

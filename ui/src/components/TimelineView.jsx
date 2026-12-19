@@ -1160,7 +1160,7 @@ export default function TimelineView({
         if (cancelled.current) break
         if (sampleId != null && sampleId >= 0) {
           loadedRegionAudioRef.current.add(region.id)
-          waveformStoreRef.current.refreshRegion(region.id)
+          waveformStoreRef.current.refreshRegion(region.id, sampleId)
           console.log(`[Timeline] Audio mapped: region=${region.id} → sample=${sampleId}${region.hasSwappedAudio ? ' (swapped)' : ''}`)
         }
       } catch (e) {
@@ -1412,7 +1412,12 @@ export default function TimelineView({
   // ── Transport polling (control state only — position comes from PlayheadClock)
 
   useEffect(() => subscribe((s) => {
-    bpmRef.current = s.bpm
+    if (s.bpm !== bpmRef.current) {
+      bpmRef.current = s.bpm
+      // A new tempo re-renders processed clips and rescales tempo-locked ones.
+      // Also the first poll: clips can load before the project's tempo is known.
+      fetchClips()
+    }
 
     if (s.isPlaying !== isPlayingRef.current) {
       isPlayingRef.current = s.isPlaying
@@ -1427,7 +1432,7 @@ export default function TimelineView({
         rulerRef.current?.redrawOverlay()
       }
     }
-  }), [])
+  }), [fetchClips])
 
   // FXG.4-h — drive parent-attached macro automation lanes at control rate. The
   // controller subscribes to the same transport poller and evaluates each graph-mode
@@ -3553,7 +3558,8 @@ export default function TimelineView({
   // mixer and the automation store follow), so fetching them here as well did
   // each of those reads twice per keypress.
   const refreshAfterHistoryStep = async () => {
-    const core = Promise.all([fetchTracks(), fetchClips()])
+    // Regions too: audio swaps and syllable edits are undo-tracked.
+    const core = Promise.all([fetchTracks(), fetchClips(), fetchRegions()])
     timelineEvents.dispatchEvent(new Event('timeline-track-layout-changed'))
     timelineEvents.dispatchEvent(new Event('timeline-pattern-blocks-changed'))
     // Pattern notes are undo-tracked too, note Lens overrides (Nudge / Own keys)

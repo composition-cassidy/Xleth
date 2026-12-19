@@ -39,6 +39,7 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **Waveforms follow the sample's audio**: clips on the timeline and the Split Syllables window now redraw after an audio swap (Browser, Sampler, Sandbox or relinked media), a syllable move, a tempo change or an undo, instead of staying stale until the clip was edited. Pitched, stretched and reversed clips also kept playing the old sound after a swap to a file of the same length; they now re-render. Clip waveforms no longer show Sampler-only settings such as Normalize, which clips do not play.
 - **Clips and pattern notes on the same tick now start on the same sample**: clips were converted to samples with floating-point maths that came out one sample early at about a quarter of positions at 44.1 kHz, while pattern notes were exact. Clips, pattern blocks, envelope gates, the metronome and export range edges now share one exact clock.
 - **Metronome clicks sit on the note grid**: at tempos where a beat is not a whole number of samples (140 BPM at 48 kHz, for example) about half the clicks were one sample late.
 - **WSOLA clips no longer play late**: every attack came out about 512 samples (12 ms) late and pitched or stretched content drifted by up to 28 ms. Timing is now within about 3 ms for ordinary shifts.

@@ -24,6 +24,7 @@ namespace xleth::audio { class WorldStretchCache; }
 
 struct CacheKey {
     int     regionId            = 0;
+    int     sourceSampleId      = -1;  // SampleBank id: a same-length swap is still new audio
     int     syllableIndex       = -1;
     int64_t regionOffsetSamples = 0;   // start frame inside raw PCM
     int64_t durationSamples     = 0;   // desired output buffer length

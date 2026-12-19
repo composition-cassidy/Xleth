@@ -3131,6 +3131,7 @@ CacheKey MixEngine::buildClipCacheKey(const Clip& clip,
 
     CacheKey key;
     key.regionId            = clip.regionId;
+    key.sourceSampleId      = getSampleIdForRegion(clip.regionId);
     key.syllableIndex       = clip.syllableIndex;
     key.regionOffsetSamples = regionOffsetSamples;
     key.durationSamples     = clipEndSample - clipStartSample;
@@ -7493,6 +7494,7 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         {
             CacheKey key;
             key.regionId            = ac.clip->regionId;
+            key.sourceSampleId      = ac.sampleBankId;
             key.syllableIndex       = ac.clip->syllableIndex;
             key.regionOffsetSamples = ac.regionOffsetSamples;
             key.durationSamples     = ac.clipEndSample - ac.clipStartSample;

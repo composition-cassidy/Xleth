@@ -3,6 +3,7 @@ import { Button, IconButton, TextField } from '../../ui-kit'
 import styles from './SyllableSplitter.module.css'
 import { downsamplePeaks3, drawEnvelope } from '../../utils/waveformRenderer.js'
 import { uiCanvasFont } from '../../styles/typography.js'
+import { CLIP_AUDIO_SLOT } from '../timeline/waveformStore.js'
 import {
   buildSplitterSections,
   createInitialSplitterState,
@@ -28,17 +29,11 @@ const DELETE_EDGE = 6    // drag this close to left/right edge → delete marker
 const MIN_ZOOM   = 1
 const MAX_ZOOM   = 32
 // Master peak resolution fetched from the engine (tier 5 / 32×). The mipmap
-// derives the coarser tiers from this single fetch, which is then cached.
+// derives the coarser tiers from this single fetch.
 const MASTER_COLS = MIP_BASE_COLS * MIP_LEVELS[MIP_LEVELS.length - 1]
 // Visual-normalization guards (drawing only — never touches audio).
 const MIN_PEAK_AMP = 1e-3   // below this the region is treated as silence (no boost)
 const MAX_NORM     = 50     // cap so near-silence isn't amplified into noise
-
-// ── Module-level peak cache ────────────────────────────────────────────────
-// Keyed by file path + region time range so re-opening the same Quote (or
-// flipping between samples) reuses the computed mipmap instantly — no engine
-// IPC round-trip, no Worker call. Lives for the life of the renderer process.
-const peakCache = new Map()   // key → { tiers: Float32Array[], peakAmplitude, baseCols }
 
 // ── Mipmap Web Worker (lazy, shared, with main-thread fallback) ─────────────
 let _worker = null            // Worker | false (false = unavailable, use fallback)
@@ -106,6 +101,7 @@ function sliceRegionPeaks(peaks, stride, sourceDuration, regionStart, regionEnd)
  * Props:
  *   region              – { id, startTime, endTime, syllables, audioFilePath, sourceId, ... }
  *   sourceFilePath      – string (the source media path, for preview playback)
+ *   audioRev            – bumped when the region's audio may have changed under the same path
  *   sourceWaveform      – { peaks, duration } for the whole source; we slice to region
  *   regionWaveform      – optional: already-sliced peaks for just this region
  *   onSave              – (syllables) => void
@@ -114,6 +110,7 @@ function sliceRegionPeaks(peaks, stride, sourceDuration, regionStart, regionEnd)
 export default function SyllableSplitter({
   region,
   sourceFilePath,
+  audioRev = 0,
   sourceWaveform,
   regionWaveform,
   onSave,
@@ -130,8 +127,8 @@ export default function SyllableSplitter({
 
   const regionDur = Math.max(0.001, (region?.endTime ?? 0) - (region?.startTime ?? 0))
 
-  // Stable cache key: identifies the region's audio content across re-opens.
-  const cacheKey = useMemo(() => {
+  // Which audio is on screen; a new one starts from the full overview.
+  const audioKey = useMemo(() => {
     const fp = sourceFilePath || region?.audioFilePath ||
                (region?.sourceId != null ? `src:${region.sourceId}` : null)
     if (!fp) return null
@@ -156,7 +153,7 @@ export default function SyllableSplitter({
   // ── Zoom / scroll state ─────────────────────────────────────────────────────
   const [zoomLevel,     setZoomLevel]     = useState(MIN_ZOOM)        // 1 … 32
   const [scrollOffsetMs, setScrollOffsetMs] = useState(0)             // left edge, ms
-  const [mip, setMip] = useState(() => (cacheKey ? peakCache.get(cacheKey) || null : null))
+  const [mip, setMip] = useState(null)  // { tiers: Float32Array[], peakAmplitude, baseCols }
 
   // Refs mirror the live view + region so the (once-bound) wheel/marker handlers
   // always read fresh values without re-binding listeners on every change.
@@ -207,17 +204,16 @@ export default function SyllableSplitter({
     return null
   }, [regionWaveform, sourceWaveform, region?.startTime, region?.endTime])
 
-  // ── Load / build the cached mipmap for this region ──────────────────────────
+  // ── Load / build the mipmap for this region ─────────────────────────────────
   useEffect(() => {
-    // Every region switch resets the view to the full overview.
     setZoomLevel(MIN_ZOOM)
     setScrollOffsetMs(0)
-
-    if (!cacheKey) { setMip(null); return }
-    const cached = peakCache.get(cacheKey)
-    if (cached) { setMip(cached); return }   // hit → instant, no fetch/worker
-
     setMip(null)
+  }, [audioKey])
+
+  // Runs again on audioRev, keeping the old waveform up until the new one lands.
+  useEffect(() => {
+    if (!audioKey) return
     let cancelled = false
     ;(async () => {
       // Pull high-resolution master peaks from the engine (region-aware first,
@@ -228,7 +224,7 @@ export default function SyllableSplitter({
         // zero-based sub-clip buffer (swapped or not) — never region.startTime.
         if (region?.id != null) {
           raw = await window.xleth?.waveform?.getRegionPeaks?.(
-            region.id, 0, regionDur, MASTER_COLS, -1)
+            region.id, 0, regionDur, MASTER_COLS, -1, CLIP_AUDIO_SLOT)
         }
         const swapped = !!(region?.hasSwappedAudio && region?.swappedAudioPath)
         const fp = sourceFilePath || region?.audioFilePath
@@ -250,13 +246,12 @@ export default function SyllableSplitter({
 
       const result = await computeMipmap(peaksArr, 3)
       if (cancelled) return
-      peakCache.set(cacheKey, result)
       setMip(result)
     })()
     return () => { cancelled = true }
     // regionPeaks is a stable per-region fallback snapshot; key drives reloads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cacheKey])
+  }, [audioKey, audioRev])
 
   // ── View math (derived from zoom + scroll) ──────────────────────────────────
   const visibleDur   = regionDur / Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomLevel))

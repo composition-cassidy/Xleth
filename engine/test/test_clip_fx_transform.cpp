@@ -798,6 +798,32 @@ static void testExportParity()
     CHECK(hashBuffer(a) == hashBuffer(b), "offline render is bit-identical to realtime");
 }
 
+// ─── [10] Same-length audio swap ────────────────────────────────────────────
+
+static void testSameLengthSwapReRenders()
+{
+    std::cout << "\n[10] a region remapped to same-length audio re-renders its processed clips\n";
+
+    Scenario s; s.pitchSemis = 3; s.method = StretchMethod::Rubber;
+    auto rig = buildRig(s, kReady);
+    auto& e = *rig.engine;
+    e.invalidateClipCache(rig.clipId, "swap");
+    CHECK(waitUntil([&] { return e.getClipProcessedBuffer(rig.clipId) != nullptr; }), "original render resident");
+
+    juce::AudioBuffer<float> silent(*rig.bank->getSample(rig.sampleId));
+    silent.clear();
+    const int swapped = rig.bank->addSampleFromBuffer(
+        silent, rig.bank->getSampleBufferRate(rig.sampleId), "swapped");
+    const int regionId = rig.timeline->getClip(rig.clipId)->regionId;
+    e.mapRegionToSample(regionId, swapped);
+    CHECK(e.getClipProcessedBuffer(rig.clipId) == nullptr, "old render is not served for the new audio");
+
+    e.invalidateClipCache(rig.clipId, "swap");
+    CHECK(waitUntil([&] { return e.getClipProcessedBuffer(rig.clipId) != nullptr; }), "new audio rendered");
+    const auto after = e.getClipProcessedBuffer(rig.clipId);
+    CHECK(after && after->getMagnitude(0, after->getNumSamples()) < 1e-4f, "render is of the swapped (silent) audio");
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -811,6 +837,7 @@ int main()
     testBlendPathAllocationFree();
     testRenderStorm();
     testLruCap();
+    testSameLengthSwapReRenders();
     testDurationPreserved();
     testAlignmentAndNoNotch();
 

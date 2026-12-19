@@ -12530,7 +12530,8 @@ JsonApi::Value Waveform_GetRegionPeaks(const JsonApi::CallbackInfo& info)
     const double endTime      = info[2].As<JsonApi::Number>().DoubleValue();
     const int    targetPixels = std::max(1, std::min(info[3].As<JsonApi::Number>().Int32Value(), 16000));
     const int    channel      = info[4].As<JsonApi::Number>().Int32Value();
-    // Optional 6th arg: which slot's audio to draw (default 0).
+    // Optional 6th arg: which slot's audio to draw (default 0). -1 is the region's
+    // own audio without the sampler's flags or PREP bake: what its clips play.
     const int    slotIndex    = (info.Length() >= 6 && info[5].IsNumber())
                               ? info[5].As<JsonApi::Number>().Int32Value() : 0;
 
@@ -12541,7 +12542,8 @@ JsonApi::Value Waveform_GetRegionPeaks(const JsonApi::CallbackInfo& info)
     // A PREP-baked slot draws its BAKED audio: that is what plays, and what the
     // trim and loop markers overlaid on this waveform are indices into. Falls
     // back to the raw SampleBank mipmap when PREP is bypassed or still baking.
-    const std::string prepKey = ensurePreparedSlotMipmap(regionId, slotIndex);
+    const std::string prepKey = slotIndex >= 0 ? ensurePreparedSlotMipmap(regionId, slotIndex)
+                                               : std::string();
     const bool usingPrepared  = !prepKey.empty();
 
     int sampleBankId = -1;
@@ -12586,7 +12588,7 @@ JsonApi::Value Waveform_GetRegionPeaks(const JsonApi::CallbackInfo& info)
 
     // applyPeakTransforms flips the columns of a reversed slot; a partial window
     // also has to be read from the mirrored end of the audio.
-    const SampleRegion* region = usingPrepared ? nullptr : g_timeline->getRegion(regionId);
+    const SampleRegion* region = (usingPrepared || slotIndex < 0) ? nullptr : g_timeline->getRegion(regionId);
     if (region && region->slot(slotIndex).reversed) {
         const int64_t mirroredStart = totalSamples - endSample;
         endSample   = totalSamples - startSample;
@@ -20336,6 +20338,8 @@ void Timeline_SetSyllables(const JsonApi::CallbackInfo& info)
     g_undoManager->execute(
         std::make_unique<SetSyllablesCommand>(id, std::move(syllables), *g_timeline),
         *g_timeline);
+    // A processed clip renders from its syllable's start; unmoved ones keep their buffer.
+    refreshAllClipCaches();
     log.done(std::to_string(arr.Length()));
 }
 

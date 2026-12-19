@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { timelineEvents } from '../timelineEvents.js'
 import { getPickerPath, openFilePicker } from './filePicker/filePickerService.js'
 import { AUDIO_EXTENSIONS, dirname, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from './filePicker/filePickerHelpers.js'
 import { Button, Dialog, DialogList, DialogListItem, DialogText } from '../ui-kit'
@@ -65,6 +66,7 @@ export default function MissingMediaDialog({ media, onClose }) {
     setBusyKey(item.__key)
     try {
       await relinkMissingItem(item, filePath)
+      timelineEvents.dispatchEvent(new Event('timeline-regions-changed'))
       setItems(prev => {
         const next = prev.filter(entry => entry.__key !== item.__key)
         if (next.length === 0) queueMicrotask(() => onClose?.())

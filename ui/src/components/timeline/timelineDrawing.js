@@ -1549,7 +1549,7 @@ function paintClipWaveform(frame, pass, clip, region, r, layout, hex, selected, 
 
   if (clipHasProcessing(clip)) {
     const own = pass.waveformCache?.[waveKey(clip)]
-    if (own && own.sig === clipWaveSig(clip, bpm)) {
+    if (own && own.sig === clipWaveSig(clip, region, bpm)) {
       key = waveKey(clip)
       base = own
       startSec = 0

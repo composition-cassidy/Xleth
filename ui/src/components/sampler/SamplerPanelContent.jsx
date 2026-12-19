@@ -526,6 +526,8 @@ export default function SamplerPanelContent({ regionId, onClose }) {
       if (r && r.success === false) {
         console.warn('[SamplerPanelContent] slot swap failed:', r.error)
       }
+      // Slot 1's audio is also what the region's clips play.
+      if (slotIdx === 0 && r?.success) timelineEvents.dispatchEvent(new Event('timeline-regions-changed'))
       timelineEvents.dispatchEvent(new CustomEvent('timeline-sampler-changed', { detail: { regionId } }))
     } catch (e) {
       console.warn('[SamplerPanelContent] slot swap threw:', e.message)

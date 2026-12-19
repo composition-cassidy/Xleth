@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createWaveformStore, pickEntry } from '../waveformStore.js'
+import { clipWaveSig, createWaveformStore, pickEntry } from '../waveformStore.js'
 
 const SR = 48000
 const region = (id, over = {}) => ({ id, sourceId: 1, startTime: 0, endTime: 2, ...over })
@@ -82,6 +82,45 @@ describe('base tier', () => {
     expect(getClipPeaks).toHaveBeenCalledTimes(2)
     store.sync([clip(1, 1)], regions, 120)
     expect(store.base.c1).toBeUndefined()
+  })
+
+  it('draws the audio clips play, not the sampler-processed slot', async () => {
+    store.sync([clip(1, 1)], { 1: region(1) }, 120)
+    await flush()
+    expect(getRegionPeaks.mock.calls[0][5]).toBe(-1)
+  })
+
+  describe('a pitched clip refetches when what it plays changes', () => {
+    const pitched = [clip(1, 1, { pitchOffset: 3, syllableIndex: 0 })]
+    const syl = (startTime) => region(1, { syllables: [{ startTime }] })
+    beforeEach(async () => {
+      store.sync(pitched, { 1: syl(0) }, 120)
+      await flush()
+      getClipPeaks.mockClear()
+    })
+
+    it.each([
+      ['audio swap', { 1: { ...syl(0), hasSwappedAudio: true, swappedAudioPath: 'a.wav' } }, 120],
+      ['syllable move', { 1: syl(0.25) }, 120],
+      ['tempo', { 1: syl(0) }, 140],
+    ])('%s', async (_name, regions, bpm) => {
+      store.sync(pitched, regions, bpm)
+      await flush()
+      expect(getClipPeaks).toHaveBeenCalledTimes(1)
+      expect(store.base.c1.sig).toBe(clipWaveSig(pitched[0], regions[1], bpm))
+    })
+
+    it('new audio under the same path, but not the same audio reported again', async () => {
+      store.refreshRegion(1, 7)
+      await vi.advanceTimersByTimeAsync(50)
+      expect(getClipPeaks).toHaveBeenCalledTimes(1)
+      store.refreshRegion(1, 7)
+      await vi.advanceTimersByTimeAsync(50)
+      expect(getClipPeaks).toHaveBeenCalledTimes(1)
+      store.refreshRegion(1, 8)
+      await vi.advanceTimersByTimeAsync(50)
+      expect(getClipPeaks).toHaveBeenCalledTimes(2)
+    })
   })
 })
 

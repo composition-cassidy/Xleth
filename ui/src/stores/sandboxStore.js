@@ -1,5 +1,6 @@
 import { pearlPlan } from '../ui-kit/pearlRules'
 import { create } from 'zustand'
+import { timelineEvents } from '../timelineEvents.js'
 import {
   playSandboxPreview, stopSandboxPreview, setSandboxPreviewLoop,
 } from '../components/sandbox/sandboxPreviewPlayer.js'
@@ -2156,6 +2157,7 @@ const useSandboxStore = create((set, get) => ({
       const opts = targetName ? { name: targetName } : undefined
       const res = await window.xleth?.sandbox?.swapIn(layerId, trackId, regionId, opts)
       if (!res?.success) throw new Error(res?.reason || 'swapIn rejected')
+      timelineEvents.dispatchEvent(new Event('timeline-regions-changed'))
       get().patchLayer(layerId, {
         swapInState: 'swapped',
         swapInError: null,
@@ -2196,6 +2198,8 @@ const useSandboxStore = create((set, get) => ({
       if (!res) return null
       if (res.workspace) get().hydrateFromWorkspace(res.workspace)
       if (res.applied) {
+        // The step may have been a swap-in.
+        timelineEvents.dispatchEvent(new Event('timeline-regions-changed'))
         // Every layer's render is now stale — the stack it was made from
         // moved. Schedules renders identically to a forward edit (same
         // per-layer autoRender gate, same debounced composite render).

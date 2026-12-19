@@ -38,6 +38,10 @@ const MAX_FETCHES_PER_REGION = 6
 const MAX_PROCESSED_FETCHES = 24
 const DETAIL_BACKOFF_MS = 1500
 
+// getRegionPeaks slot: the region's own audio. Clips do not play the sampler's
+// flags or PREP bake, so slot 0 would draw something they do not sound like.
+export const CLIP_AUDIO_SLOT = -1
+
 export function clipHasProcessing(clip) {
   return (clip.pitchOffset ?? 0) !== 0
       || (clip.pitchOffsetCents ?? 0) !== 0
@@ -50,10 +54,11 @@ export function waveKey(clip) {
 }
 
 /** Identifies the rendered buffer a processed clip plays. */
-export function clipWaveSig(clip, bpm) {
+export function clipWaveSig(clip, region, bpm) {
   return [
-    clip.regionId, clip.pitchOffset ?? 0, clip.pitchOffsetCents ?? 0, !!clip.reversed,
-    clip.stretchRatio ?? 1, clip.regionOffsetTicks ?? 0, clip.syllableIndex ?? -1,
+    regionWaveSig(region), clip.regionId, clip.pitchOffset ?? 0, clip.pitchOffsetCents ?? 0, !!clip.reversed,
+    clip.stretchRatio ?? 1, clip.stretchMethod ?? 0, !!clip.formantPreserve, clip.regionOffsetTicks ?? 0,
+    clip.syllableIndex ?? -1, region.syllables?.[clip.syllableIndex]?.startTime ?? 0,
     clip.durationTicks, bpm,
   ].join('|')
 }
@@ -109,6 +114,7 @@ export function createWaveformStore({ api, redraw, onBase }) {
   const base = {}
   const detail = {}
   const blockedUntil = new Map()  // processed key -> ms, its buffer was not resident
+  const sampleIds = new Map()     // regionId -> engine sample its peaks were last refreshed for
   let wanted = new Map()
   let retryTimer = null
   let settleTimer = null
@@ -119,7 +125,7 @@ export function createWaveformStore({ api, redraw, onBase }) {
 
   const request = (job, start, end, cols) => (job.clipId != null
     ? api()?.getClipPeaks?.(job.clipId, start, end, cols)
-    : api()?.getRegionPeaks?.(job.regionId, start, end, cols, -1))
+    : api()?.getRegionPeaks?.(job.regionId, start, end, cols, -1, CLIP_AUDIO_SLOT))
 
   // One pass over everything missing. An entry that is not ready is skipped,
   // never waited on: one region with no audio must not blank every other clip.
@@ -185,7 +191,11 @@ export function createWaveformStore({ api, redraw, onBase }) {
       if (!next.has(regionKey)) want(regionKey, { regionId: clip.regionId, durSec, sig: regionWaveSig(region) })
       if (clipHasProcessing(clip)) {
         const clipDur = ticksToBeats(clip.durationTicks) * 60 / bpm
-        if (clipDur > 0) want(`c${clip.id}`, { clipId: clip.id, durSec: clipDur, sig: clipWaveSig(clip, bpm) })
+        if (clipDur > 0) {
+          want(`c${clip.id}`, {
+            clipId: clip.id, regionId: clip.regionId, durSec: clipDur, sig: clipWaveSig(clip, region, bpm),
+          })
+        }
       }
     }
     wanted = next
@@ -195,12 +205,21 @@ export function createWaveformStore({ api, redraw, onBase }) {
     restart()
   }
 
-  /** A region's audio was (re)loaded. Its old peaks stay up until new ones land. */
-  function refreshRegion(regionId) {
-    const key = String(regionId)
-    const job = wanted.get(key)
-    if (!job) return
-    wanted.set(key, { ...job, done: false, misses: 0 })
+  /**
+   * A region's audio was (re)loaded: refetch it and every processed clip cut from
+   * it. Old peaks stay up until new ones land. Sample ids are never reused, so
+   * one already drawn means nothing changed.
+   */
+  function refreshRegion(regionId, sampleId) {
+    const own = wanted.get(String(regionId))
+    if (!own) return
+    if (sampleId != null) {
+      if (own.done && sampleIds.get(regionId) === sampleId) return
+      sampleIds.set(regionId, sampleId)
+    }
+    for (const [key, job] of wanted) {
+      if (job.regionId === regionId) wanted.set(key, { ...job, done: false, misses: 0 })
+    }
     clearTimeout(retryTimer)
     retryMs = RETRY_MIN_MS
     retryTimer = setTimeout(fetchBase, 30)  // a project load reports regions in a burst
