@@ -5,6 +5,8 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import useMixerStore from '../../../stores/mixerStore.js'
+import { timelineEvents } from '../../../timelineEvents.js'
+import useDeviceUiStore from '../deviceUiStore.js'
 import VideoDeviceChain, { buildVideoPickerItems, chainIndexForPointer } from '../video/VideoDeviceChain.jsx'
 import useVideoDeviceStore from '../video/videoDeviceStore.js'
 import { CHAIN_PARAMS, FX, commitValue } from '../video/videoFxCatalog.js'
@@ -93,7 +95,7 @@ describe('VideoDeviceChain', () => {
     expect(devices()).toEqual(['Desaturation device', 'Brightness and contrast device, off', 'Outline device'])
     expect(container.querySelector('[role="list"]').getAttribute('aria-label')).toBe('Pitch video devices')
     const buttons = container.querySelectorAll('button')
-    expect(buttons[buttons.length - 1].textContent).toBe('Drop video effects here')
+    expect(buttons[buttons.length - 1].textContent).toBe('Add video effect')
     expect(container.textContent).toContain('Runs after the rest of the chain')
   })
 
@@ -153,14 +155,103 @@ describe('VideoDeviceChain', () => {
     expect(timeline.setTrackVisualEffectChainOrder).toHaveBeenCalledWith(3, [1, 2, 0])
   })
 
-  it('remove is in the more menu and removes by index', async () => {
+  it('delete is in the more menu (worded as in the Audio lane) and removes by index', async () => {
     act(() => root.render(<VideoDeviceChain />))
     await flush()
     act(() => container.querySelector('button[aria-label="More for Outline"]').click())
-    const remove = Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) => el.textContent.includes('Remove Outline'))
+    const labels = Array.from(document.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent)
+    expect(labels).toEqual(['Move left', 'Move right', 'Move to start', 'Move to end', 'Delete Outline'])
+    const remove = Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) => el.textContent.includes('Delete Outline'))
     act(() => remove.click())
     await flush()
     expect(timeline.removeVisualEffect).toHaveBeenCalledWith(3, 2)
+  })
+
+  it('the rail names the owner and the true scope, and follows a rename', async () => {
+    act(() => root.render(<VideoDeviceChain />))
+    await flush()
+    expect(container.querySelector('[data-testid="xleth-chain-owner"]').textContent).toBe('Pitch')
+    expect(container.querySelector('[data-testid="xleth-chain-scope"]').textContent).toBe('This track’s picture')
+    timeline.getTracks = vi.fn(async () => [{ id: 3, name: 'Bass', type: 'Clip', visualEffectChain: CHAIN }])
+    act(() => { timelineEvents.dispatchEvent(new Event('timeline-tracks-changed')) })
+    await flush()
+    expect(container.querySelector('[data-testid="xleth-chain-owner"]').textContent).toBe('Bass')
+    expect(container.querySelector('[data-testid="xleth-device-chain-head"]').textContent).toBe('Bass')
+  })
+
+  it('Master prints no scope: it has no picture', async () => {
+    useMixerStore.setState({ selectedChainKey: null })
+    act(() => root.render(<VideoDeviceChain />))
+    await flush()
+    expect(container.querySelector('[data-testid="xleth-chain-owner"]').textContent).toBe('Master')
+    expect(container.querySelector('[data-testid="xleth-chain-scope"]')).toBeNull()
+  })
+
+  it('the order strip lists per-note devices then the chain; a chip click scrolls its device into view', async () => {
+    const scrolled = []
+    Element.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this) }
+    timeline.getTracks = vi.fn(async () => [{ id: 3, name: 'Pitch', type: 'Clip', bounce: { enabled: true }, visualEffectChain: CHAIN }])
+    act(() => root.render(<VideoDeviceChain />))
+    await flush()
+    const chips = Array.from(container.querySelectorAll('[role="toolbar"] button'))
+    expect(chips.map((c) => c.textContent)).toEqual(['1Bounce', '2Desaturation', '3Brightness and contrast', '4Outline'])
+    expect(chips[2].getAttribute('data-bypassed')).toBe('true')
+    const slot = container.querySelector('[data-video-slot="chain:2"]')
+    act(() => chips[3].click())
+    expect(scrolled).toEqual([slot])
+    expect(slot.getAttribute('data-revealed')).toBe('true')
+    act(() => chips[0].click())
+    expect(scrolled[1]).toBe(container.querySelector('[data-video-slot="note:bounce"]'))
+    delete Element.prototype.scrollIntoView
+  })
+
+  it('Alt+ArrowRight on a chip moves the chain entry one place, as in the Audio lane', async () => {
+    act(() => root.render(<VideoDeviceChain />))
+    await flush()
+    const chip = container.querySelector('[role="toolbar"] [data-video-chip-index="0"]')
+    act(() => { chip.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true })) })
+    await flush()
+    expect(timeline.setTrackVisualEffectChainOrder).not.toHaveBeenCalled()
+    act(() => { chip.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true, cancelable: true })) })
+    await flush()
+    expect(timeline.setTrackVisualEffectChainOrder).toHaveBeenCalledWith(3, [1, 0, 2])
+  })
+
+  it('an effect added from the picker scrolls into view once the chain has it', async () => {
+    const scrolled = []
+    Element.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this) }
+    act(() => root.render(<VideoDeviceChain />))
+    await flush()
+    timeline.addVisualEffect = vi.fn(async () => {
+      timeline.getTracks = vi.fn(async () => [{
+        id: 3, name: 'Pitch', type: 'Clip', visualEffectChain: [...CHAIN, { type: FX.TINT, bypassed: false, params: [] }],
+      }])
+      return true
+    })
+    const menuItem = (text) => Array.from(document.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"]'))
+      .find((el) => el.textContent.trim() === text)
+    act(() => container.querySelector('button[data-hint^="Add a video effect"]').click())
+    act(() => menuItem('Chain (9)').click())
+    act(() => menuItem('Tint').click())
+    await flush()
+    expect(timeline.addVisualEffect).toHaveBeenCalledWith(3, FX.TINT)
+    expect(devices()[3]).toBe('Tint device')
+    expect(scrolled).toEqual([container.querySelector('[data-video-slot="chain:3"]')])
+    delete Element.prototype.scrollIntoView
+  })
+
+  it('Fold all folds the per-note devices and the chain; each keeps its on/off switch', async () => {
+    useDeviceUiStore.setState({ folded: {} })
+    act(() => root.render(<VideoDeviceChain />))
+    await flush()
+    const fold = Array.from(container.querySelectorAll('[data-testid="xleth-chain-rail"] button')).find((b) => b.textContent === 'Fold all')
+    act(() => fold.click())
+    const sections = Array.from(container.querySelectorAll('section[aria-label]'))
+    expect(sections.map((s) => s.getAttribute('data-folded'))).toEqual(['true', 'true', 'true'])
+    act(() => container.querySelector('button[aria-label="Desaturation on"]').click())
+    await flush()
+    expect(timeline.setVisualEffectBypassed).toHaveBeenCalledWith(3, 0, true)
+    useDeviceUiStore.setState({ folded: {} })
   })
 })
 

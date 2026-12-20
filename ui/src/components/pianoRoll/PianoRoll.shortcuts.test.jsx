@@ -12,8 +12,13 @@ vi.mock('./PianoRollKeyboard.jsx', () => ({
 // Real PianoRollCanvas/VelocityLane are forwardRef (PianoRoll's view animator
 // calls .redraw() on them imperatively) — mock as forwardRef too, or React
 // warns "Function components cannot be given refs" for the ref PianoRoll passes.
+// The canvas handle the roll calls: Escape asks it to cancel a gesture in progress.
+const canvasHandle = vi.hoisted(() => ({ redraw() {}, noteAt: () => null, cancelGesture: () => false }))
 vi.mock('./PianoRollCanvas.jsx', () => ({
-  default: React.forwardRef((props, ref) => <div data-testid="canvas" />),
+  default: React.forwardRef((props, ref) => {
+    React.useImperativeHandle(ref, () => canvasHandle, [])
+    return <div data-testid="canvas" />
+  }),
 }))
 vi.mock('./VelocityLane.jsx', () => ({
   default: React.forwardRef((props, ref) => <div data-testid="velocity" />),
@@ -38,6 +43,7 @@ import {
   usePanelRegistry,
 } from '../../windowing/registry/PanelRegistry'
 import usePianoRollStore from '../../stores/usePianoRollStore.js'
+import useNoteSelectionStore from '../../stores/useNoteSelectionStore.js'
 import XlethRootContext from '../../windowing/contexts/XlethRootContext.jsx'
 import { init as initKeyboard, destroy as destroyKeyboard } from '../../windowing/managers/KeyboardManager'
 
@@ -174,6 +180,20 @@ describe('Piano Roll keyboard ownership', () => {
       ])
     })
 
+    it('Ctrl+B leaves the new copies selected, not the originals', async () => {
+      useNoteSelectionStore.getState().clear()
+      timeline.editPatternNotes = vi.fn(async (_id, notes) => notes.map((n, i) => ({ ...n, id: n.id ?? 100 + i })))
+      usePanelRegistry.getState().focusPanel('pianoRoll')
+      // Let the pattern load, so Ctrl+A has a note to select.
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+      await selectAll()
+      expect([...(useNoteSelectionStore.getState().byPattern[7] ?? [])]).toEqual([1])
+      await press('b', { ctrlKey: true })
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+      // The copy is the second note sent, so the engine stub names it 101.
+      expect([...(useNoteSelectionStore.getState().byPattern[7] ?? [])]).toEqual([101])
+    })
+
     it('Ctrl+X copies then removes the selection', async () => {
       usePanelRegistry.getState().focusPanel('pianoRoll')
       await selectAll()
@@ -203,6 +223,85 @@ describe('Piano Roll keyboard ownership', () => {
       expect(event.defaultPrevented).toBe(true)
       expect(onOpenMidiImport).toHaveBeenCalledTimes(1)
       expect(windowListener).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('Escape', () => {
+    const selected = () => [...(useNoteSelectionStore.getState().byPattern[7] ?? [])]
+    const pressEscape = async () => {
+      const event = shortcut('Escape')
+      await act(async () => { handleKeyEvent(event); await Promise.resolve() })
+      return event
+    }
+    const selectTheNote = async () => {
+      useNoteSelectionStore.getState().clear()
+      usePanelRegistry.getState().focusPanel('pianoRoll')
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)) })   // the pattern loads
+      await act(async () => { handleKeyEvent(shortcut('a', { ctrlKey: true })) })
+      expect(selected()).toEqual([1])
+    }
+    afterEach(() => { canvasHandle.cancelGesture = () => false })
+
+    it('clears the note selection and claims the key', async () => {
+      await selectTheNote()
+      const event = await pressEscape()
+      expect(selected()).toEqual([])
+      expect(event.defaultPrevented).toBe(true)
+    })
+
+    it('is left unclaimed with nothing to cancel, so the window layer still gets it', async () => {
+      useNoteSelectionStore.getState().clear()
+      usePanelRegistry.getState().focusPanel('pianoRoll')
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+      const event = await pressEscape()
+      // The roll claims a key by preventDefault + stopPropagation; it did neither,
+      // so view.cancel (restore a maximised panel, cancel a panel drag) is next.
+      expect(event.defaultPrevented).toBe(false)
+    })
+
+    it('cancels a gesture in progress first and keeps the selection', async () => {
+      await selectTheNote()
+      let asked = 0
+      canvasHandle.cancelGesture = () => { asked += 1; return true }
+      const event = await pressEscape()
+      expect(asked).toBe(1)
+      expect(selected()).toEqual([1])
+      expect(event.defaultPrevented).toBe(true)
+    })
+
+    it('does not take Escape from an open menu', async () => {
+      await selectTheNote()
+      const menu = document.createElement('div')
+      menu.setAttribute('role', 'menu')
+      document.body.appendChild(menu)
+      const event = await pressEscape()
+      menu.remove()
+      expect(selected()).toEqual([1])
+      expect(event.defaultPrevented).toBe(false)
+    })
+
+    it('does not take Escape from a dialog that holds the focus', async () => {
+      await selectTheNote()
+      const dialog = document.createElement('div')
+      dialog.setAttribute('role', 'dialog')
+      const button = document.createElement('button')
+      dialog.appendChild(button)
+      document.body.appendChild(dialog)
+      button.focus()
+      const event = await pressEscape()
+      dialog.remove()
+      expect(selected()).toEqual([1])
+      expect(event.defaultPrevented).toBe(false)
+    })
+
+    it('does not fire while a text field has the focus (the pattern rename box)', async () => {
+      await selectTheNote()
+      const input = document.createElement('input')
+      document.body.appendChild(input)
+      input.focus()
+      await pressEscape()
+      input.remove()
+      expect(selected()).toEqual([1])
     })
   })
 

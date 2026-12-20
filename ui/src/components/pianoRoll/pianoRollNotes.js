@@ -6,7 +6,14 @@
 //              pattern plays every sounding sampler slot at once, so there is no
 //              per-note slot to colour by; the track is the honest identity.
 //   Velocity = fill opacity (never a new colour).
-//   Selection= 1px --ui-select outline plus a brighter fill.
+//   Selection= a --ui-select ring, a 1px gap of grid, then the body in a shifted
+//              fill (selectionLook). The ring sits on the grid, not on the note,
+//              so it reads on every track colour, including one equal to
+//              --ui-select; the fill shift still shows at full velocity.
+//   Hover    = a 1px ink ring and a faint wash, drawn on the overlay (drawNoteHover).
+//              It also marks the note whose Reel block is under the pointer.
+//   Seam     = a note stops 1px short of its end, so two butted notes of one pitch
+//              read as two (the Reel lane does the same).
 //   Label    = Pitch view: the note name. Sample view: the transposition the
 //              sampler applies to the reference slot's sample, in semitones
 //              ("Root", "+7", "−12"), which is what pitch-sample work reads.
@@ -20,7 +27,7 @@
 //              they play another sample.
 
 import { ticksToBeats } from '../../constants/timeline.js'
-import { pickLabelInk } from '../../ui-kit/colorMath.ts'
+import { contrastRatio, pickLabelInk } from '../../ui-kit/colorMath.ts'
 import { PITCH_MAX, pitchLabel } from './pianoRollGeometry.js'
 import { drawIcon } from '../../ui-kit/icons/canvas.ts'
 import { voicePinMark } from './voicePin.js'
@@ -74,30 +81,57 @@ function rgba(hex, alpha) {
   return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`
 }
 
+// How far a selected note's fill moves from its track colour, and the least that
+// counts as visible: 1.2:1 is about one step of the grey ramp (g3 to g4), which is
+// what the Reel lane's selected block moves by.
+const SELECT_SHIFT = 0.45
+const SELECT_MIN_CONTRAST = 1.2
+
+/**
+ * The fill of a SELECTED note, from its track colour alone. The colour moves
+ * toward the theme's ink (away from the ground: lighter in dark themes, darker in
+ * light ones), like the Reel lane's selected block. A colour already too close
+ * to ink for that to show moves toward the ground instead, so the selected fill
+ * differs from the unselected one by at least SELECT_MIN_CONTRAST on any colour.
+ * All three are #RRGGBB.
+ */
+export function selectionFill(color, ink, ground) {
+  const toInk = mixHex(ink, color, SELECT_SHIFT)
+  if (contrastRatio(toInk, color) >= SELECT_MIN_CONTRAST) return toInk
+  return mixHex(ground, color, SELECT_SHIFT)
+}
+
 /**
  * Build the note style for a redraw: identity colour, label inks per velocity
  * bucket (the label is solved against the composited fill, not the raw hue).
+ * `dpr` snaps the selection ring to whole device pixels.
  */
-export function noteStyle({ color, palette, labelMode = 'pitch', refSlot = null, voiceCount = 0 }) {
+export function noteStyle({ color, palette, labelMode = 'pitch', refSlot = null, voiceCount = 0, dpr = 1 }) {
   const base = HEX6.test(color) ? color : (HEX6.test(palette.value) ? palette.value : '#33CED6')
   const ground = HEX6.test(palette.g0) ? palette.g0 : '#141414'
   const light = HEX6.test(palette.ink) ? palette.ink : '#E6E6E6'
   const dark = HEX6.test(palette.g1) ? palette.g1 : '#1B1B1B'
+  const selectFill = selectionFill(base, light, ground)
   const inkCache = new Map()
   return {
     color: base,
+    selectFill,
     labelMode,
     refSlot,
     voiceCount,
     select: palette.select,
+    hoverRing: light,
+    // The wash is the ink that shows on this colour, so a hover reads on light and dark notes.
+    hoverWash: rgba(pickLabelInk(base, light, dark).ink, 0.16),
+    dpr: dpr > 0 ? dpr : 1,
     font: palette.font,
     ghostFill: palette.g4,
     ghostStroke: palette.boundary,
-    inkFor(alpha) {
-      const key = Math.round(alpha * 20)
+    inkFor(alpha, selected = false) {
+      const key = Math.round(alpha * 20) + (selected ? 100 : 0)
       let ink = inkCache.get(key)
       if (!ink) {
-        const fill = mixHex(base, ground, key / 20)
+        const fill = mixHex(selected ? selectFill : base, ground, Math.round(alpha * 20) / 20)
         const best = pickLabelInk(fill, light, dark)
         // Near mid lightness neither ramp ink reaches 4.5:1; the absolute ends
         // always do (worst case about 4.58:1), so they are the last resort.
@@ -113,6 +147,75 @@ function drawSlideGlyph(ctx, x, y, h, ink) {
   // XLETH's slide glyph (a rising ramp with a cap), from the shared icon table.
   const s = Math.max(6, Math.min(10, h - 2))
   drawIcon(ctx, 'xleth-slide', x, y + (h - s) / 2, s, ink)
+}
+
+/** A note's painted width: 1px short of its full width (the seam), unless it is a sliver. */
+export function noteDrawWidth(wid) {
+  return wid > 3 ? wid - 1 : wid
+}
+
+/** A body smaller than this (either way) has no room for ring + gap + fill. */
+const RING_GAP_MIN = 8
+/** Smaller than this, the whole sliver takes the ring colour (as in the Reel lane). */
+const RING_MIN = 4
+
+// A selected note: ring, a gap the grid shows through, then the shifted fill.
+// `rowY` / `rowH` are the note's whole pitch row. The ring takes the row's own
+// 1px margins top and bottom, so the body gives up one pixel there, not two, and
+// the label keeps its room. A row or note too small for a gap keeps the plain
+// body with the ring on its edge. Edges are snapped to device pixels and drawn
+// as filled bars (no half-pixel stroke), so the ring is crisp at 100 / 125 /
+// 150 % and during a drag.
+function drawSelectedBody(ctx, x, rowY, w, rowH, alpha, style) {
+  const dpr = style.dpr || 1
+  const t = Math.max(1, Math.round(dpr)) / dpr
+  const gap = w >= RING_GAP_MIN && rowH >= RING_GAP_MIN
+  const y = gap ? rowY : rowY + 1
+  const h = gap ? rowH : Math.max(1, rowH - 2)
+  const x0 = Math.round(x * dpr) / dpr
+  const y0 = Math.round(y * dpr) / dpr
+  const rw = Math.max(t, Math.round((x + w) * dpr) / dpr - x0)
+  const rh = Math.max(t, Math.round((y + h) * dpr) / dpr - y0)
+  if (rw < RING_MIN || rh < RING_MIN) {
+    ctx.fillStyle = style.select
+    ctx.fillRect(x0, y0, rw, rh)
+    return
+  }
+  const inset = gap ? t * 2 : 0
+  ctx.fillStyle = rgba(style.selectFill, alpha)
+  ctx.fillRect(x0 + inset, y0 + inset, rw - inset * 2, rh - inset * 2)
+  ctx.fillStyle = style.select
+  ctx.fillRect(x0, y0, rw, t)
+  ctx.fillRect(x0, y0 + rh - t, rw, t)
+  ctx.fillRect(x0, y0 + t, t, rh - t * 2)
+  ctx.fillRect(x0 + rw - t, y0 + t, t, rh - t * 2)
+}
+
+/**
+ * The hover mark for one note, drawn on the overlay over the note itself: a
+ * faint wash and (unless the note already wears the selection ring) a 1px ink
+ * ring. `edge` adds a grip at the right end: the pointer is on the resize zone.
+ * Also marks the note whose Reel block is under the pointer in the arrangement.
+ */
+export function drawNoteHover(ctx, w, h, note, ppb, pps, scrollX, scrollY, style, { selected = false, edge = false } = {}) {
+  const x = ticksToBeats(note.positionTicks) * ppb - scrollX
+  const dw = noteDrawWidth(Math.max(2, ticksToBeats(note.durationTicks) * ppb))
+  const y = (PITCH_MAX - note.pitch) * pps - scrollY + 1
+  const bodyH = Math.max(1, pps - 2)
+  if (x + dw < 0 || x > w || y + bodyH < 0 || y > h) return
+  ctx.fillStyle = style.hoverWash
+  ctx.fillRect(x, y, dw, bodyH)
+  if (!selected && dw >= 3 && bodyH >= 3) {
+    ctx.lineWidth = 1
+    ctx.strokeStyle = style.hoverRing
+    ctx.strokeRect(x + 0.5, y + 0.5, dw - 1, bodyH - 1)
+  }
+  if (edge && dw >= 8 && bodyH >= 6) {
+    // In the label ink, which is solved against this note's own fill.
+    ctx.fillStyle = style.inkFor(Math.min(1, velocityAlpha(note.velocity) + (selected ? 0.25 : 0)), selected)
+    const inset = selected ? 3 : 2
+    ctx.fillRect(x + dw - inset - 2, y + inset, 2, bodyH - inset * 2)
+  }
 }
 
 /**
@@ -138,16 +241,22 @@ export function drawNotes(ctx, w, h, notes, selectedNoteIds, ppb, pps, scrollX, 
 
     const selected = selectedNoteIds?.has(note.id)
     const alpha = Math.min(1, velocityAlpha(note.velocity) + (selected ? 0.25 : 0))
-    ctx.fillStyle = rgba(style.color, alpha)
-    ctx.fillRect(x, y + 1, wid, bodyH)
-    ctx.lineWidth = 1
-    ctx.strokeStyle = selected ? style.select : style.color
-    ctx.strokeRect(x + 0.5, y + 1.5, wid - 1, bodyH - 1)
+    // The seam: 1px short of the end, so butted notes of one pitch read as two.
+    const dw = noteDrawWidth(wid)
+    if (selected) {
+      drawSelectedBody(ctx, x, y, dw, pps, alpha, style)
+    } else {
+      ctx.fillStyle = rgba(style.color, alpha)
+      ctx.fillRect(x, y + 1, dw, bodyH)
+      ctx.lineWidth = 1
+      ctx.strokeStyle = style.color
+      ctx.strokeRect(x + 0.5, y + 1.5, dw - 1, bodyH - 1)
+    }
 
     if (!showLabels) continue
-    const ink = style.inkFor(alpha)
+    const ink = style.inkFor(alpha, selected)
     const glyphW = note.isSlide && wid >= 14 ? 10 : 0
-    if (glyphW) drawSlideGlyph(ctx, x + wid - glyphW, y + 1, bodyH, ink)
+    if (glyphW) drawSlideGlyph(ctx, x + dw - glyphW, y + 1, bodyH, ink)
     const text = noteLabel(note, style.labelMode, style.refSlot)
     const room = wid - 6 - glyphW
     if (room <= 0) continue

@@ -24,6 +24,7 @@ import useQuickNotationStore from '../../stores/quickNotationStore.js'
 import useNoteSelectionStore, { sameIdSet } from '../../stores/useNoteSelectionStore.js'
 import usePianoRollStore from '../../stores/usePianoRollStore.js'
 import { useToast } from '../Toast.jsx'
+import { announceHistoryStep, runHistoryStep } from '../../utils/historyStep.js'
 import { DEFAULT_SCALE, nextScalePitch } from './scales.js'
 import * as Edits from './pianoRollEdits.js'
 import { useXlethRootContext } from '../../windowing/contexts/XlethRootContext.jsx'
@@ -128,6 +129,10 @@ export const PIANO_ROLL_KEYMAP = {
   paste: ['Ctrl+v', 'Meta+v'],
   selectAll: ['Ctrl+a', 'Meta+a'],
   deselect: ['Ctrl+d', 'Meta+d'],
+  // Cancel the gesture in progress, else clear the note and time selection.
+  // Unclaimed when there is nothing to cancel, so Escape still reaches the
+  // window layer (restore a maximised panel, cancel a panel drag).
+  escape: ['Escape'],
   invertSelection: ['Shift+i'],
   randomSelection: ['Shift+r'],
   offGridSelection: ['Shift+o'],
@@ -152,6 +157,16 @@ export const PIANO_ROLL_KEYMAP = {
   discardLengths: ['Shift+d'],
   importMidi: ['Ctrl+m'],
   velocity: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'],
+}
+
+// Escape is not the roll's while a menu is open or the keyboard focus sits in a
+// dialog or list: the kit Menu and Dialog listen on the window, AFTER the
+// keyboard router, so a claimed Escape here would never reach them. (A focused
+// text field is already skipped by the router itself.)
+function escapeBelongsElsewhere() {
+  if (typeof document === 'undefined') return false
+  if (document.querySelector('[role="menu"]')) return true
+  return !!document.activeElement?.closest?.('[role="dialog"], [aria-modal="true"], [role="listbox"]')
 }
 
 // Editor-local clipboard fallback: note copy/paste must not depend on transient
@@ -238,6 +253,10 @@ export default function PianoRoll({
   const pixelsPerBeatRef = useRef(DEFAULT_PX_PER_BEAT)
   const pixelsPerSemitoneRef = useRef(DEFAULT_PX_PER_SEMITONE)
   const maxScrollXRef = useRef(0)
+  // While a wheel zoom eases: the beat / pitch row under the pointer and its px in the grid.
+  const zoomAnchorXRef = useRef(null)
+  const zoomAnchorYRef = useRef(null)
+  const contentBeatsRef = useRef(0)   // the grid's length in beats, for the zoom's right edge
   const pianoRollCanvasRef = useRef(null)
   const velocityLaneRef = useRef(null)
   // DOM-positioned view followers — driven imperatively from onTick below,
@@ -268,7 +287,24 @@ export default function PianoRoll({
     // Writes the refs (per-frame, no setState), then pushes the frame to every
     // view-following child imperatively: the two canvases redraw, the DOM
     // followers reposition. The React state below is a trailing mirror only.
-    onTick: (values) => {
+    onTick: (frame) => {
+      const values = { ...frame }
+      // While a wheel zoom eases, the scroll is whatever keeps the beat (or pitch)
+      // under the pointer where it is; the spring is slaved to what is drawn.
+      const ax = zoomAnchorXRef.current
+      if (ax) {
+        const maxX = Math.max(0, contentBeatsRef.current * values.ppb - (gridCellRef.current?.clientWidth ?? 0))
+        values.scrollX = Math.max(0, Math.min(maxX, ax.beat * values.ppb - ax.px))
+        viewAnimatorRef.current?.setCurrent('scrollX', values.scrollX)
+        if (viewAnimatorRef.current?.isAtRest('ppb')) zoomAnchorXRef.current = null
+      }
+      const ay = zoomAnchorYRef.current
+      if (ay) {
+        const maxY = Math.max(0, (PITCH_MAX - PITCH_MIN + 1) * values.pps - (gridCellRef.current?.clientHeight ?? 0))
+        values.scrollY = Math.max(0, Math.min(maxY, ay.row * values.pps - ay.px))
+        viewAnimatorRef.current?.setCurrent('scrollY', values.scrollY)
+        if (viewAnimatorRef.current?.isAtRest('pps')) zoomAnchorYRef.current = null
+      }
       pixelsPerBeatRef.current = values.ppb
       pixelsPerSemitoneRef.current = values.pps
       scrollXRef.current = values.scrollX
@@ -820,9 +856,10 @@ export default function PianoRoll({
       await commitNotes([...cur(), ...added])
     }
     const setTool = (tool) => () => setActiveTool(tool)
+    // One history for the whole project: this may take back a clip or track edit.
     const undoRedo = (which) => async () => {
-      await window.xleth?.undo?.[which]?.()
-      notifyChanged()
+      showToast(await runHistoryStep(which), 'info')
+      announceHistoryStep()
     }
 
     keyCommandsRef.current = {
@@ -841,6 +878,15 @@ export default function PianoRoll({
       paste,
       selectAll: () => setSelectedNoteIds(new Set(cur().map((n) => n.id))),
       deselect: () => { setSelectedNoteIds(new Set()); setTimeSel(null) },
+      escape: () => {
+        if (escapeBelongsElsewhere()) return false
+        // A drag, lasso, slice, paint or velocity drag in progress: drop it, commit nothing.
+        if (pianoRollCanvasRef.current?.cancelGesture?.() || velocityLaneRef.current?.cancelGesture?.()) return true
+        if (!sel().size && !timeSelRef.current) return false
+        setSelectedNoteIds(new Set())
+        setTimeSel(null)
+        return true
+      },
       invertSelection: () => setSelectedNoteIds(Edits.invertSelection(cur(), sel())),
       randomSelection: () => setSelectedNoteIds(Edits.randomSelection(cur(), sel())),
       offGridSelection: () => setSelectedNoteIds(Edits.offGridSelection(cur(), snapTicks)),
@@ -1010,18 +1056,27 @@ export default function PianoRoll({
       e.preventDefault()
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
       const next = Math.max(MIN_PX_PER_SEMITONE, Math.min(MAX_PX_PER_SEMITONE, animator.getTarget('pps') * factor))
+      if (next === animator.getTarget('pps')) return
+      const px = e.clientY - (gridCellRef.current?.getBoundingClientRect().top ?? 0)
+      zoomAnchorYRef.current = { row: (scrollYRef.current + px) / pixelsPerSemitoneRef.current, px }
       animator.setTarget('pps', next)
     } else if (e.ctrlKey) {
       e.preventDefault()
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
       const next = Math.max(MIN_PX_PER_BEAT, Math.min(MAX_PX_PER_BEAT, animator.getTarget('ppb') * factor))
+      if (next === animator.getTarget('ppb')) return
+      const px = e.clientX - (gridCellRef.current?.getBoundingClientRect().left ?? 0)
+      zoomAnchorXRef.current = { beat: (scrollXRef.current + px) / pixelsPerBeatRef.current, px }
       animator.setTarget('ppb', next)
-    } else if (e.shiftKey) {
+    } else if (e.shiftKey || e.deltaX !== 0) {
+      // Shift+wheel arrives as deltaX on Windows; so does a sideways wheel or swipe.
       e.preventDefault()
-      const next = Math.max(0, Math.min(maxScrollXRef.current, animator.getTarget('scrollX') + e.deltaY))
+      zoomAnchorXRef.current = null
+      const next = Math.max(0, Math.min(maxScrollXRef.current, animator.getTarget('scrollX') + (e.deltaX || e.deltaY)))
       animator.setTarget('scrollX', next)
     } else {
       e.preventDefault()
+      zoomAnchorYRef.current = null
       const maxScrollY = Math.max(0, (PITCH_MAX - PITCH_MIN + 1) * pixelsPerSemitone - size.h)
       const next = Math.max(0, Math.min(maxScrollY, animator.getTarget('scrollY') + e.deltaY))
       animator.setTarget('scrollY', next)
@@ -1096,11 +1151,13 @@ export default function PianoRoll({
   const setScrollXInstant = useCallback((next) => {
     const animator = viewAnimatorRef.current
     const value = typeof next === 'function' ? next(animator.getCurrent('scrollX')) : next
+    zoomAnchorXRef.current = null   // a scroll ends a zoom still easing around the pointer
     animator.setTarget('scrollX', value, { immediate: true })
   }, [])
   const setScrollYInstant = useCallback((next) => {
     const animator = viewAnimatorRef.current
     const value = typeof next === 'function' ? next(animator.getCurrent('scrollY')) : next
+    zoomAnchorYRef.current = null
     animator.setTarget('scrollY', value, { immediate: true })
   }, [])
 
@@ -1117,12 +1174,13 @@ export default function PianoRoll({
   useEffect(() => {
     const maxX = Math.max(0, contentWidth - canvasWidth)
     maxScrollXRef.current = maxX
+    contentBeatsRef.current = minContentBeats
     const animator = viewAnimatorRef.current
     const clamped = Math.min(animator.getTarget('scrollX'), maxX)
     if (clamped !== animator.getTarget('scrollX')) {
       animator.setTarget('scrollX', clamped, { immediate: true })
     }
-  }, [contentWidth, canvasWidth])
+  }, [contentWidth, canvasWidth, minContentBeats])
 
   // Same boundary correction for scrollY when alt+wheel vertical zoom
   // shrinks contentHeight below the current scroll position.

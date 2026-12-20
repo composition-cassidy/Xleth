@@ -38,7 +38,8 @@ function SourceTab({ source, label, active, routed, onSelect, onRemove, startDra
         data-selected={active || undefined}
         data-source={source}
         onPointerDown={startDrag(source, label, onSelect)}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect() } }}
+        // Enter only: Space is the transport's key everywhere outside a text field.
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSelect() } }}
         aria-label={`${label}${routed ? `, drives ${routed} control${routed > 1 ? 's' : ''}` : ''}`}
         {...hintAttrs({
           hint: `${label}${routed ? `: drives ${routed} control${routed > 1 ? 's' : ''}` : ''}`,

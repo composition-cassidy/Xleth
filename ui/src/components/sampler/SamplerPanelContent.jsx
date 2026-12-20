@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { timelineEvents } from '../../timelineEvents.js'
-import { Tabs } from '../../ui-kit'
+import { Tabs, hadUserInput } from '../../ui-kit'
 import { pearlPlan } from '../../ui-kit/pearlRules'
 import SlotTabs, { MAX_SLOTS } from './SlotTabs.jsx'
 import AuditionBar from './AuditionBar.jsx'
@@ -15,8 +15,9 @@ import { noteForCode, clampOctaveShift } from './auditionKeymap.js'
 import { copySlotSettings, buildSlotPaste, hasSlotClipboard } from './slotClipboard.js'
 import {
   buildPatchState, saveSamplerPatch, loadSamplerPatch,
-  mergePatchSlots, patchRegionSettings,
+  mergePatchSlots, patchRegionSettings, rescaleSlotIndices,
 } from './samplerPatch.js'
+import { slotSource, startFromFields, startFromOptions } from './samplerModes.js'
 import { MANGLE_OFF, MANGLE_MAX } from './mangleModes.js'
 import useSamplerModulationStore from '../../stores/samplerModulationStore.js'
 import usePianoRollStore from '../../stores/usePianoRollStore.js'
@@ -80,7 +81,8 @@ const emptySettings = {
 
 export default function SamplerPanelContent({ regionId, onClose }) {
   const [tab, setTab] = useState('main')
-  const [, setRegion] = useState(null)
+  // The region as fetched: its name and whether its audio was replaced (the Sample view's file row).
+  const [region, setRegion] = useState(null)
   const [audioInfo, setAudioInfo] = useState(null)
   // Project tempo: the modulation editors show BPM-synced times with it.
   const [bpm, setBpm] = useState(140)
@@ -276,19 +278,83 @@ export default function SamplerPanelContent({ regionId, onClose }) {
     fetchAll()
     const onChanged = (e) => {
       if (e.detail?.regionId && e.detail.regionId !== regionId) return
+      // An undo or redo from any editor (utils/historyStep.js: detail.history, no
+      // regionId) can take back anything: a slot's audio, so every cached length is
+      // dropped, and a Time stretch, whose bake only this panel's poll publishes,
+      // so the bake watch is armed. The selected slot, the view and the waveform's
+      // zoom are this panel's own state and are kept (a slot the step removed
+      // falls back to the last one, in fetchAll).
+      if (e.detail?.history) {
+        numSamplesBySlotRef.current = {}
+        setPrepWatch((n) => n + 1)
+      }
+      fetchAll()
+    }
+    // The browser's Swap Audio / Revert Audio replaces the region's audio and
+    // announces only this: without it an open Sampler kept the old file's name,
+    // length and waveform. Slot 1's cached length is that audio's, so it goes too.
+    const onAudio = (e) => {
+      if (e.detail?.regionId && e.detail.regionId !== regionId) return
+      delete numSamplesBySlotRef.current[0]
       fetchAll()
     }
     timelineEvents.addEventListener('timeline-sampler-changed', onChanged)
-    return () => timelineEvents.removeEventListener('timeline-sampler-changed', onChanged)
+    timelineEvents.addEventListener('timeline-waveform-invalidate', onAudio)
+    return () => {
+      timelineEvents.removeEventListener('timeline-sampler-changed', onChanged)
+      timelineEvents.removeEventListener('timeline-waveform-invalidate', onAudio)
+    }
   }, [fetchAll, regionId])
 
+  // ── Escape closes the Sampler, when the Sampler has the keyboard ───────────
+  // This used to answer ANY Escape on the window, so cancelling a track rename,
+  // a pattern rename or a clip drag in another panel also closed the Sampler.
+  // Now it is ClipFxWindow's rule, and an Escape that has a job does only that:
+  //  - only an Escape aimed inside the Sampler. Its box is the window frame: a
+  //    press on the waveform or the title bar leaves focus on the frame itself,
+  //    which is outside this component's root. A menu or popup is outside it.
+  //  - not from a text field: there it cancels that edit;
+  //  - not while a pointer is down: there it cancels that gesture (or nothing).
+  // Kit drags, type-ins and Select stop their own Escape before it gets here.
+  const rootRef = useRef(null)
+  const pointerDownRef = useRef(false)
   useEffect(() => {
+    const down = () => { pointerDownRef.current = true }
+    const up = () => { pointerDownRef.current = false }
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose?.() }
+      if (e.key !== 'Escape' || e.repeat || pointerDownRef.current) return
+      const host = rootRef.current?.closest?.('[data-panel-id]') ?? rootRef.current
+      const t = e.target
+      if (!host || !(t instanceof Element) || !host.contains(t)) return
+      if (t.closest('input, textarea, select, [contenteditable="true"]')) return
+      e.preventDefault()
+      onClose?.()
     }
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    window.addEventListener('blur', up)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+      window.removeEventListener('blur', up)
+      window.removeEventListener('keydown', onKey)
+    }
   }, [onClose])
+
+  // A window you just asked for is the one you are in (ClipFxWindow again), so
+  // Escape closes it without a click first. Only a FLOATING window the user
+  // opened: a docked panel, or one restored with the layout, takes nothing, and
+  // a dialog or a text field keeps the keyboard.
+  useEffect(() => {
+    const frame = rootRef.current?.closest?.('[data-panel-id]')
+    if (!frame || frame.dataset.panelMode !== 'floating' || !hadUserInput()) return
+    const active = document.activeElement
+    if (active instanceof Element && active.closest('[role="dialog"], input, textarea, [contenteditable="true"]')) return
+    frame.focus({ preventScroll: true })
+  }, [])
 
   // Project tempo for the modulation rack's BPM read-outs. Refresh on the same
   // event the transport dispatches so a tempo change is reflected live.
@@ -688,6 +754,13 @@ export default function SamplerPanelContent({ regionId, onClose }) {
     commit(partial)
   }, [commit])
 
+  // A starting configuration (samplerModes.js START_FROM): a few existing fields
+  // in one commit, so one Ctrl+Z. Nothing records which one was picked.
+  const startFrom = useCallback((id) => {
+    const fields = startFromFields(id, settingsRef.current)
+    if (fields) commitFields(fields)
+  }, [commitFields])
+
   // ── MANGLE chain editing ──────────────────────────────────────────────────
   // The whole ordered array is the unit of truth: every add / remove / reorder /
   // field edit rebuilds it and commits the FULL array under one slotIndex, so
@@ -797,12 +870,30 @@ export default function SamplerPanelContent({ regionId, onClose }) {
 
   // Commit a PREP parameter and arm the bake watch. Separate from commitField
   // so only the three parameters that trigger a bake pay for the polling.
+  //
+  // Trim and loop points are sample positions in the PLAYING copy, and the engine
+  // never moves them: a new Stretch used to leave them on different audio (twice
+  // the length, the same numbers). They are scaled with the stretch in the same
+  // commit, so one Ctrl+Z takes both back. Needs the file's own length; without
+  // it (an addon that does not report rawNumSamples) the points are left alone.
   const commitPrep = useCallback((partial) => {
-    setFields(partial)
-    commit(partial)
+    let next = partial
+    const was = slotsRef.current[selectedSlotRef.current]?.prepStretch ?? 1
+    const raw = audioInfo?.rawNumSamples || 0
+    if (partial.prepStretch > 0 && was > 0 && partial.prepStretch !== was && raw > 0) {
+      next = {
+        ...partial,
+        ...rescaleSlotIndices(
+          { ...settingsRef.current, sourceNumSamples: Math.round(raw * was) },
+          Math.round(raw * partial.prepStretch)),
+      }
+      lastAutoApplyRef.current = null  // a stretch is not a nudge of the auto loop
+    }
+    setFields(next)
+    commit(next)
     setPrepBusy(true)
     setPrepWatch((n) => n + 1)
-  }, [commit, setFields])
+  }, [commit, setFields, audioInfo])
 
   // ── Voice-analysis watch ──────────────────────────────────────────────────
   // An XLETH engine analyses the slot's sample once, in the background; until it
@@ -899,8 +990,8 @@ export default function SamplerPanelContent({ regionId, onClose }) {
 
   const numSamples = audioInfo?.numSamples || 0
   const sampleRate = audioInfo?.originalSampleRate || 48000
-  const sourcePath = audioInfo?.audioFilePath || ''
-  const sourceName = sourcePath.split(/[\\/]/).pop() || ''
+  // What the selected slot plays: its file, or the replacement swapped in for the region's audio.
+  const source = slotSource(region, selectedSlot, audioInfo?.audioFilePath)
   const bakedDuration = audioInfo?.duration ?? (sampleRate > 0 ? numSamples / sampleRate : 0)
   // A baked slot reports the bake's length; the file row and the stretch line
   // want the file's (rawNumSamples, same rate), or the stretch is counted twice.
@@ -938,7 +1029,7 @@ export default function SamplerPanelContent({ regionId, onClose }) {
   }
 
   return (
-    <div className={styles.root}>
+    <div className={styles.root} ref={rootRef}>
       <div className={styles.shell} data-sampler-view={tab}>
         <div className={styles.slotRow}>
           <SlotTabs
@@ -953,7 +1044,10 @@ export default function SamplerPanelContent({ regionId, onClose }) {
             busy={slotBusy}
           />
         </div>
-        <PatchBar onSave={savePatch} onLoad={loadPatch} disabled={regionId == null} />
+        <PatchBar
+          onSave={savePatch} onLoad={loadPatch} disabled={regionId == null}
+          startFrom={startFromOptions(settings)} onStartFrom={startFrom}
+        />
 
         {/* The selected slot's level and pitch: under its tab, in every view. */}
         <SlotBar
@@ -988,8 +1082,8 @@ export default function SamplerPanelContent({ regionId, onClose }) {
               settings={settings}
               numSamples={numSamples}
               sampleRate={sampleRate}
-              sourceName={sourceName}
-              sourcePath={sourcePath}
+              sampleName={region?.name || ''}
+              source={source}
               sourceDuration={sourceDuration}
               slotBusy={slotBusy}
               prepBusy={prepBusy}

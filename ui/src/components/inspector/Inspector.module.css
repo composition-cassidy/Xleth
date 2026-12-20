@@ -287,3 +287,44 @@
     text-align: center;
   }
 }
+
+/* The Inspector's own target line: whether it follows the arrangement selection
+ * or is pinned to one item, with the pin itself. Sits above every kind of body. */
+@layer kit {
+  .frame {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .frameBody {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .follow {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: 0 var(--space-1) 0 var(--space-2);
+    background: var(--ui-g1);
+    border-bottom: 1px solid var(--ui-g4);
+    color: var(--ui-ink-3);
+    font-family: var(--ui-font);
+    font-size: var(--type-11);
+  }
+
+  .follow[data-pinned="true"] {
+    color: var(--ui-ink);
+    box-shadow: inset 2px 0 0 var(--ui-select);
+  }
+
+  .followText {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

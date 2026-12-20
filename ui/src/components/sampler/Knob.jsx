@@ -289,14 +289,21 @@ export default function Knob({
     drag.onPointerUp()
   }, [drag.onPointerUp])
 
-  const handleWheel = drag.onWheel
+  // The wheel goes through a non-passive native listener (dragLaw's wheelRef):
+  // React's onWheel is passive, so the knob stepped AND the panel scrolled.
+  const setCanvas = useCallback((node) => {
+    canvasRef.current = node
+    drag.wheelRef(node)
+  }, [drag.wheelRef])
 
   // Edit mode — entered only via value label double-click, never the canvas.
   // Guard against accidental entry during an active drag.
   const handleDoubleClick = useCallback(() => {
     if (drag.isDragging()) return
     setEditing(true)
-    setEditText(String(Math.round(value)))
+    // The value itself, to 4 decimals (rounding to an integer dropped the
+    // fraction of every fractional parameter the moment it was edited).
+    setEditText(String(Number(Number(value).toFixed(4))))
   }, [value, drag.isDragging])
 
   const commitEdit = useCallback(() => {
@@ -352,12 +359,11 @@ export default function Knob({
   const canvasNode = (
     <div style={{ position: 'relative', width: size, height: size }}>
       <canvas
-        ref={canvasRef}
+        ref={setCanvas}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        onWheel={handleWheel}
         onContextMenu={mod ? handleContextMenu : undefined}
         style={{ cursor: 'ns-resize', display: 'block', touchAction: 'none' }}
         title={canvasTitle}
@@ -397,12 +403,15 @@ export default function Knob({
           <input
             autoFocus
             type="number"
+            step="any"
             value={editText}
             onChange={(e) => setEditText(e.target.value)}
             onBlur={commitEdit}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') commitEdit()
-              else if (e.key === 'Escape') setEditing(false)
+              // The text field owns its keys: Escape cancels the edit and nothing else.
+              e.stopPropagation()
+              if (e.key === 'Enter') { e.preventDefault(); commitEdit() }
+              else if (e.key === 'Escape') { e.preventDefault(); setEditing(false) }
             }}
             style={{
               width: size, fontSize: 10, textAlign: 'center',

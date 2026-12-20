@@ -7,8 +7,14 @@ import {
   formatOffset, formatSamplePosition, formatTime, parseOffset, parseSamplePosition,
   sampleCountText, samplesToMs, slotColorVar, slotColorVarName,
 } from './samplerFormat.js'
+import {
+  LOOP_MODES, PITCH_ENGINES, effectProps, loopState, noEffectReasons, noteBehaviour, noteBehaviourPatch,
+} from './samplerModes.js'
 import { slotDisplayName } from './SlotTabs.jsx'
 import styles from './Sampler.module.css'
+
+// Defined in samplerModes.js (pure); re-exported for the modules that read them from here.
+export { PITCH_ENGINES, noteBehaviour, noteBehaviourPatch }
 
 // ── Sample view ─────────────────────────────────────────────────────────────
 // The waveform is the hero: a recessed g0 well drawn in the selected slot's
@@ -32,36 +38,6 @@ export const PREP_ALGOS = [
   { value: 7, label: 'XLETH Speech' },
   { value: 8, label: 'XLETH Mono+' },
   { value: 9, label: 'XLETH Speech+' },
-]
-
-// Live pitch engine per slot (engine Sampler::setSlotVoiceEngine). 0 is the
-// classic resampler; 6..9 are the XLETH voice engines, played per note.
-export const PITCH_ENGINES = [
-  { value: 0, label: 'Resample', hint: 'Classic: higher notes play faster and shorter, formants move' },
-  { value: 6, label: 'XLETH Mono', hint: 'Keeps speed and formants. For one voice at a time' },
-  { value: 7, label: 'XLETH Speech', hint: 'Keeps speed; formants move with pitch. Copes with chords and noise' },
-  { value: 8, label: 'XLETH Mono+', hint: 'Mono, cleaner: grains morph cycle to cycle, breaths pass through' },
-  { value: 9, label: 'XLETH Speech+', hint: 'Speech, cleaner: smooth blends, attacks kept' },
-]
-
-// ── What a note does past the end of the trim: ONE per-slot answer ────────────
-// Stored as two engine fields: loopEnabled, and longNoteMode (1 = stretch to the
-// note, XLETH engines only). The engine stretches only when the slot has a voice
-// engine, so a slot on Resample reads as Stop or Loop whatever longNoteMode says.
-export function noteBehaviour(s) {
-  if (s?.longNoteMode === 1 && s?.pitchEngine) return 'stretch'
-  return s?.loopEnabled ? 'loop' : 'stop'
-}
-export function noteBehaviourPatch(mode) {
-  if (mode === 'stretch') return { longNoteMode: 1, loopEnabled: false }
-  return { longNoteMode: 0, loopEnabled: mode === 'loop' }
-}
-
-// SampleLoopMode: 0 = Forward, 1 = Ping-pong, 2 = Reverse.
-const LOOP_MODES = [
-  { value: 0, label: 'Forward', hint: 'Loop plays start to end, then jumps back' },
-  { value: 1, label: 'Ping-pong', hint: 'Loop plays forward, then backward' },
-  { value: 2, label: 'Reverse', hint: 'Loop plays end to start' },
 ]
 
 const RELEASE_OPTIONS = [
@@ -88,7 +64,7 @@ const PROCESS = [
 const round = (v) => Math.round(v)
 
 // ── Time stretch (the engine's PREP bake) ─────────────────────────────────────
-function Prep({ settings, busy, bypassed, onLive, onCommit }) {
+function Prep({ settings, busy, bypassed, reasons, onLive, onCommit }) {
   // The bake and the pitch engine run in series: the bake once, offline; the
   // engine on every note, reading the baked copy. Said in that order.
   const algo = PREP_ALGOS.find((a) => a.value === settings.prepAlgorithm)?.label ?? 'Bake'
@@ -122,7 +98,8 @@ function Prep({ settings, busy, bypassed, onLive, onCommit }) {
             value={settings.prepAlgorithm}
             options={PREP_ALGOS}
             onChange={(v) => onCommit({ prepAlgorithm: Number(v) })}
-            hint="Stretch algorithm for the offline bake. The bake replaces the slot's playback copy; the file on disk is untouched."
+            {...effectProps(reasons, 'prepAlgorithm', "Stretch algorithm for the offline bake. The bake replaces the slot's playback copy; the file on disk is untouched.")}
+            data-field="prepAlgorithm"
           />
           <Knob
             label="Stretch"
@@ -130,7 +107,7 @@ function Prep({ settings, busy, bypassed, onLive, onCommit }) {
             min={25} max={400} defaultValue={100} unit="%" quantize={round}
             onChange={(x) => onLive({ prepStretch: Math.round(x) / 100 })}
             onCommit={(x) => onCommit({ prepStretch: Math.round(x) / 100 })}
-            hint="Length of the baked sample, without changing pitch. 100 % = unchanged."
+            hint="Length of the baked sample, without changing pitch. 100 % = unchanged. Trim and loop points move with it, so they stay on the same audio."
             data-field="prepStretch"
           />
           <Knob
@@ -172,12 +149,17 @@ function Process({ settings, onToggle }) {
 
 // ── The view ──────────────────────────────────────────────────────────────────
 export default function SamplerMainView({
-  regionId, slots, slotIndex, settings, numSamples, sampleRate, sourceName, sourcePath,
+  regionId, slots, slotIndex, settings, numSamples, sampleRate, sampleName, source,
   sourceDuration, slotBusy, prepBusy, prepBypassed, autoBusy, autoResult, playPosition,
   snapZero, onSnapZero, waveView, onWaveViewChange, sampleDragRange, bpm, actions,
 }) {
   const slot = slots[slotIndex] || {}
   const sr = sampleRate || 48000
+  // Controls that do nothing in the current mode: dimmed, with the reason leading their hint.
+  const reasons = noEffectReasons(settings, { slots, slotIndex, numSamples, prepBypassed })
+  // What this slot plays: the sample's name (slot 1 is the region's own sample), then the file.
+  const name = (slotIndex === 0 && sampleName) || slotDisplayName(slot, slotIndex)
+  const trimLen = settings.smpLength > 0 ? settings.smpLength : Math.max(0, numSamples - settings.smpStart)
 
   // Sample-position knobs: the range stays absolute (so the readout and type-in
   // mean what they say); what scales with zoom is the TRAVEL, so a drag across
@@ -197,7 +179,7 @@ export default function SamplerMainView({
       parse={(t) => parseSamplePosition(t, sr, { total: numSamples, sentinel: extra.sentinel })}
       onChange={extra.onChange}
       onCommit={extra.onCommit}
-      hint={`${extra.hint} ${sampleCountText(value)}. Type a time, or a sample count with "smp".`}
+      {...effectProps(reasons, field, `${extra.hint} ${sampleCountText(value)}. Type a time, or a sample count with "smp".`)}
       data-field={field}
     />
   )
@@ -205,7 +187,8 @@ export default function SamplerMainView({
   const loopEndShown = settings.loopEnd === 0 ? numSamples : settings.loopEnd
   const sustained = !!settings.crossfadeEnabled
   const notes = noteBehaviour(settings)
-  const loopPlays = notes === 'loop' && sustained
+  const loop = loopState(settings, numSamples)
+  const loopPlays = loop.plays
   const noteOptions = [
     { value: 'stop', label: 'Stop', hint: 'The note plays to the end of the trim, then stops' },
     { value: 'loop', label: 'Loop', hint: sustained ? 'The loop plays while the key is held' : 'Off while Key up is Ignored: the note plays to the end of the trim' },
@@ -225,12 +208,32 @@ export default function SamplerMainView({
       <div className={styles.well} style={{ '--slot-color': slotColorVar(slotIndex) }}>
         <div className={styles.wellHead}>
           <span className={styles.swatch} aria-hidden="true" />
-          <span className={styles.wellName} data-hint={sourcePath || sourceName || slotDisplayName(slot, slotIndex)}>
-            {sourceName || slotDisplayName(slot, slotIndex)}
+          <span className={styles.wellName} data-field="sourceName" data-hint={`Sample: ${name}`}>{name}</span>
+          {source?.replaced || (source?.file && source.file !== name) ? (
+            <span
+              className={styles.wellFile}
+              data-field="sourceFile"
+              data-replaced={source.replaced || undefined}
+              data-hint={source.replaced
+                ? `Replaced audio: this slot plays ${source.path} in place of the sample's own audio${source.original ? ` (${source.original})` : ''}. Revert Audio in the sample's menu in the browser brings the original back.`
+                : `The audio file this slot plays: ${source.path}`}
+            >{source.replaced ? `Replaced: ${source.file}` : source.file}</span>
+          ) : null}
+          <span
+            className={styles.wellMeta}
+            data-field="sourceLengths"
+            data-hint={`File: the length of the audio file. ${prepBypassed ? '' : 'Baked: its length after Time stretch. '}Trim: the part a note plays (Trim Start and Length${prepBypassed ? '' : ', measured in the baked copy'}). ${sampleCountText(numSamples)} in the playing copy.`}
+          >
+            {formatValue(sr, 'Hz')} · File {formatTime((sourceDuration || 0) * 1000)}
+            {prepBypassed || numSamples === 0 ? '' : ` · Baked ${formatSamplePosition(numSamples, sr)}`}
+            {numSamples === 0 ? '' : ` · Trim ${formatSamplePosition(trimLen, sr)}`}
           </span>
-          <span className={styles.wellMeta} data-hint={sampleCountText(numSamples)}>
-            {formatValue(sr, 'Hz')} · {formatTime((sourceDuration || 0) * 1000)}
-          </span>
+          {numSamples > 0 && settings.smpStart >= numSamples ? (
+            <span
+              className={styles.caption} role="status" data-field="trimPastEnd"
+              data-hint="Trim Start is past the end of this audio, so the slot is silent. Ctrl+click Trim Start (or its handle on the waveform) to reset it."
+            >Trim is past the end</span>
+          ) : null}
           <Button
             size="sm" disabled={slotBusy}
             onClick={actions.slot.swap}
@@ -340,12 +343,7 @@ export default function SamplerMainView({
             actions={(
               <>
                 {loopPlays ? null : (
-                  <span
-                    className={styles.caption} role="status"
-                    data-hint={notes !== 'loop'
-                      ? 'Off: Notes, Past the end is not Loop'
-                      : 'Off: Notes, Key up is Ignored, which turns every loop off'}
-                  >Off</span>
+                  <span className={styles.caption} role="status" data-hint={`Off: ${loop.reason}`}>Off</span>
                 )}
                 <Button
                   size="sm"
@@ -353,7 +351,7 @@ export default function SamplerMainView({
                   disabled={autoBusy || numSamples === 0}
                   hint={autoResult?.text
                     ? `Auto loop: find a period-aligned, formant-stable loop inside the trim. Last result: ${autoResult.text}`
-                    : 'Auto loop: find a period-aligned, formant-stable loop inside the trim (the whole sample if untrimmed), set the slot to Loop and play it'}
+                    : 'Auto loop: find a period-aligned, formant-stable loop inside the trim (the whole sample if untrimmed), set the slot to Loop and Key up to Stops note (every slot), and play it'}
                   data-field="autoLoop"
                 >{autoBusy ? 'Auto…' : 'Auto'}</Button>
               </>
@@ -388,7 +386,7 @@ export default function SamplerMainView({
                   value={settings.loopMode ?? 0}
                   options={LOOP_MODES}
                   onChange={(v) => actions.commitField('loopMode', Number(v))}
-                  hint="Which way the loop plays"
+                  {...effectProps(reasons, 'loopMode', 'Which way the loop plays')}
                   data-field="loopMode"
                 />
                 <FieldSelect
@@ -396,7 +394,7 @@ export default function SamplerMainView({
                   value={settings.exitLoopOnRelease ? 'exit' : 'loop'}
                   options={RELEASE_OPTIONS}
                   onChange={(v) => actions.commitField('exitLoopOnRelease', v === 'exit')}
-                  hint="What a held note does when its key is released"
+                  {...effectProps(reasons, 'exitLoopOnRelease', 'What a looping note does when it is released: keep looping through its release, or finish the pass and play on to the end of the trim')}
                   data-field="exitLoopOnRelease"
                 />
               </div>
@@ -414,7 +412,8 @@ export default function SamplerMainView({
                 value={notes}
                 options={noteOptions}
                 onChange={(v) => actions.commitFields(noteBehaviourPatch(v))}
-                hint="This slot: what a note held longer than the trimmed sample does. Stop, play the loop, or stretch the sample to the note."
+                hint={`This slot: what a note held longer than the trimmed sample does. Stop, play the loop, or stretch the sample to the note.${settings.longNoteMode === 1 && !settings.pitchEngine
+                  ? ' Stretch is still stored for this slot: it does not apply on Resample and comes back when an XLETH engine is picked.' : ''}`}
                 data-field="noteBehaviour"
               />
               <FieldSelect
@@ -429,7 +428,7 @@ export default function SamplerMainView({
             </div>
           </DeviceSection>
           <Prep
-            settings={settings} busy={prepBusy} bypassed={prepBypassed}
+            settings={settings} busy={prepBusy} bypassed={prepBypassed} reasons={reasons}
             onLive={actions.setFields} onCommit={actions.commitPrep}
           />
           <Process settings={settings} onToggle={actions.commitField} />

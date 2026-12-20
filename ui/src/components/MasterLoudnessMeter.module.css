@@ -74,24 +74,47 @@
     line-height: 14px;
   }
 
-  .readouts,
-  .targets {
+  /* Three groups under one-line captions: Live, Since reset (its reset sits on the caption)
+   * and Reference only. The rule and the caption are what keep a held value from being
+   * read as a live one. */
+  .group {
     display: flex;
     flex: none;
     flex-direction: column;
     gap: 2px;
-  }
-
-  .targets {
-    padding-top: var(--space-1);
+    padding-top: 2px;
     border-top: 1px solid var(--ui-g4);
   }
 
-  .readout {
+  .groupHead {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-1);
+    min-height: 16px;
+  }
+
+  .groupTitle {
+    color: var(--ui-ink);
+    font-size: var(--type-11);
+    font-weight: var(--weight-semibold);
+  }
+
+  /* The kit checkbox, at the dock's label size. */
+  .dock .option {
+    color: var(--ui-ink-2);
+    font-size: var(--type-11);
+    gap: var(--space-1);
+  }
+
+  /* A value that does not fit beside its label (the max true peak with its Over flag) takes
+   * the next line, still right-aligned, instead of being clipped by the 148px column. */
+  .readout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 var(--space-1);
     min-height: 16px;
   }
 
@@ -104,6 +127,7 @@
     display: inline-flex;
     align-items: baseline;
     gap: 3px;
+    margin-left: auto;
     color: var(--ui-ink);
     font-size: var(--type-12);
     font-weight: var(--weight-medium);

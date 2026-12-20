@@ -5,13 +5,16 @@ import { tokenValue } from '../../theming/tokenValue.ts'
 import { useThemeEpoch } from '../../theming/useThemeEpoch.js'
 import { uiCanvasFont } from '../../styles/typography.js'
 import { snapToZeroCrossing } from './zeroCrossing.js'
-import { hintAttrs } from '../../ui-kit'
+import { hintAttrs, requestHintRefresh } from '../../ui-kit'
 import { formatTime, sampleCountText } from './samplerFormat.js'
 import { crossfadeLength, seamColumn } from './loopSeam.js'
+import {
+  HANDLE_NAMES, beginHandleDrag, handleReadout, moveHandleDrag, pickHandle, resetHandle,
+} from './waveHandles.js'
 import { envLevelAt, envShape } from './modulation/modTime.js'
 import useSamplerModulationStore from '../../stores/samplerModulationStore.js'
 
-const HANDLE_HIT = 8
+const HANDLE_MODS = 'Drag: move · Shift: fine, placed exactly · Alt: no zero-crossing snap · Ctrl+click or double-click: reset'
 // About 40 s at 48 kHz: the most audio held for the crossfade preview.
 const SEAM_MAX_SAMPLES = 2_000_000
 
@@ -187,6 +190,11 @@ export default function SamplerWaveform({
   // Pan drag state (a drag on empty canvas scrolls the view).
   const panRef = useRef(null)
 
+  // The handle under the pointer (waveHandles.js ids), and a counter a reset
+  // bumps so a snap still in flight from the same clicks cannot overwrite it.
+  const [hover, setHover] = useState(null)
+  const commitSeqRef = useRef(0)
+
   // ── Peaks fetch, scoped to the view window ─────────────────────────────────
   // One cancellation token for EVERY chain, not one per call site. Handing the
   // change-listener its own `{cancelled}` object meant no cleanup path could
@@ -260,20 +268,19 @@ export default function SamplerWaveform({
       fetchPeaks(restartFetch())
       setAudioEpoch((n) => n + 1)
     }
+    // 'timeline-waveform-invalidate' is all the browser's Swap Audio / Revert Audio announces.
     timelineEvents.addEventListener('timeline-sampler-changed', onChanged)
-    return () => timelineEvents.removeEventListener('timeline-sampler-changed', onChanged)
+    timelineEvents.addEventListener('timeline-waveform-invalidate', onChanged)
+    return () => {
+      timelineEvents.removeEventListener('timeline-sampler-changed', onChanged)
+      timelineEvents.removeEventListener('timeline-waveform-invalidate', onChanged)
+    }
   }, [regionId, fetchPeaks, restartFetch])
 
   // ── Sample <-> pixel, through the view window ──────────────────────────────
   const sampleToX = useCallback((s) => {
     if (viewLen <= 0) return 0
     return ((s - viewStart) / viewLen) * width
-  }, [viewStart, viewLen, width])
-
-  const xToSample = useCallback((x) => {
-    if (viewLen <= 0) return 0
-    const clamped = Math.max(0, Math.min(width, x))
-    return Math.round(viewStart + (clamped / width) * viewLen)
   }, [viewStart, viewLen, width])
 
   const clampView = useCallback((start, len) => {
@@ -381,7 +388,11 @@ export default function SamplerWaveform({
     // later, on release). 1 outside the trim.
     const envStart = smpDrag?.start ?? smpStart
     const envTrimEnd = smpDrag != null ? smpDrag.end : (smpLength > 0 ? smpStart + smpLength : numSamples)
-    const envEnd = loopEnabled ? Math.min(envTrimEnd, loopDrag?.end ?? (loopEnd || numSamples)) : envTrimEnd
+    const loopS = loopDrag?.start ?? loopStart
+    const loopE = loopDrag?.end ?? (loopEnd || numSamples)
+    const envEnd = loopEnabled ? Math.min(envTrimEnd, loopE) : envTrimEnd
+    // The handle being dragged, else the one under the pointer: drawn heavier, with its value beside it.
+    const hot = smpDragRef.current?.handle ?? loopDragRef.current?.handle ?? hover
     const levelAt = (smp) => (ampShape && smp >= envStart && smp < envTrimEnd && effRate > 0
       ? envLevelAt(ampShape, (Math.min(smp, envEnd) - envStart) / effRate) : 1)
 
@@ -472,47 +483,79 @@ export default function SamplerWaveform({
         if (foPx > 0.5) ramp(xTrimEnd - foPx, xTrimEnd, false)
       }
 
-      // Trim start / end lines with top caps.
+      // Trim start / end: an ink line with a square bracket cap at the TOP that
+      // points into the trim, and the word. Heavier while hovered or dragged.
       ctx.strokeStyle = ink
-      ctx.lineWidth = 2
-      for (const x of [xTrimStart, xTrimEnd]) {
-        if (x < -2 || x > width + 2) continue
-        ctx.beginPath()
-        ctx.moveTo(Math.round(x) + 0.5, 0)
-        ctx.lineTo(Math.round(x) + 0.5, waveH)
-        ctx.stroke()
-      }
       ctx.fillStyle = ink
-      for (const x of [xTrimStart, xTrimEnd]) {
-        if (x < -4 || x > width + 4) continue
-        ctx.fillRect(Math.round(x) - 3, 0, 7, 5)
+      for (const [id, x, into] of [['smpStart', xTrimStart, 1], ['smpEnd', xTrimEnd, -1]]) {
+        if (x < -12 || x > width + 12) continue
+        const on = hot === id
+        const lx = Math.round(x) + 0.5
+        ctx.lineWidth = on ? 3 : 2
+        ctx.beginPath()
+        ctx.moveTo(lx, 0)
+        ctx.lineTo(lx, waveH)
+        ctx.stroke()
+        const capW = on ? 12 : 8
+        ctx.fillRect(into > 0 ? lx - 1 : lx + 1 - capW, 0, capW, on ? 6 : 4)
+      }
+      if (xTrimEnd - xTrimStart > 80 && xTrimEnd > 40 && xTrimEnd <= width + 12) {
+        ctx.fillStyle = ink2
+        ctx.font = uiCanvasFont('10px')
+        ctx.textAlign = 'right'
+        ctx.fillText('Trim', Math.min(xTrimEnd, width) - 12, 12)
+        ctx.textAlign = 'left'
       }
     }
 
     // ── Loop region ───────────────────────────────────────────────────────────
-    if (loopEnabled && numSamples > 0) {
-      const lsSamples = loopDrag?.start ?? loopStart
-      const leSamples = loopDrag?.end   ?? (loopEnd || numSamples)
+    // Always drawn: a loop that does not play is dashed and hollow, so its points
+    // are still seen (and can be set) before the slot is switched to Loop.
+    if (numSamples > 0) {
+      const lsSamples = loopS
+      const leSamples = loopE
       const xStart = sampleToX(lsSamples)
       const xEnd   = sampleToX(leSamples)
+      const xTS = sampleToX(envStart)
+      const xTE = sampleToX(envTrimEnd)
+      const loopCol = loopEnabled ? value : ink3
 
-      ctx.fillStyle = withAlpha(value, 0.1)
-      ctx.fillRect(xStart, 0, Math.max(0, xEnd - xStart), waveH)
-
-      ctx.strokeStyle = value
-      ctx.lineWidth = 2
-      for (const x of [xStart, xEnd]) {
-        if (x < -2 || x > width + 2) continue
-        ctx.beginPath()
-        ctx.moveTo(Math.round(x) + 0.5, 0)
-        ctx.lineTo(Math.round(x) + 0.5, waveH)
-        ctx.stroke()
+      if (loopEnabled) {
+        ctx.fillStyle = withAlpha(value, 0.1)
+        ctx.fillRect(xStart, 0, Math.max(0, xEnd - xStart), waveH)
       }
-      // Loop handles: a flag at the bottom, so trim (top caps) and loop read apart.
-      ctx.fillStyle = value
-      for (const x of [xStart, xEnd]) {
-        if (x < -4 || x > width + 4) continue
-        ctx.fillRect(Math.round(x) - 3, waveH - 5, 7, 5)
+
+      // Loop handles: a line with a triangular flag at the BOTTOM that points into
+      // the loop. On a trim line the loop keeps to the lower half (the half that
+      // grabs it, waveHandles.js), so both read; an idle loop there is its flag only.
+      ctx.strokeStyle = loopCol
+      ctx.fillStyle = loopCol
+      for (const [id, x, into] of [['loopStart', xStart, 1], ['loopEnd', xEnd, -1]]) {
+        if (x < -12 || x > width + 12) continue
+        const on = hot === id
+        const lx = Math.round(x) + 0.5
+        const onTrim = Math.abs(x - xTS) < 2 || Math.abs(x - xTE) < 2
+        const flag = on ? 12 : 8
+        ctx.lineWidth = loopEnabled ? (on ? 3 : 2) : (on ? 2 : 1)
+        ctx.setLineDash(loopEnabled ? [] : [2, 3])
+        ctx.beginPath()
+        ctx.moveTo(lx, onTrim ? (loopEnabled ? waveH / 2 : waveH - flag) : 0)
+        ctx.lineTo(lx, waveH)
+        ctx.stroke()
+        ctx.setLineDash([])
+        ctx.beginPath()
+        ctx.moveTo(lx, waveH - flag)
+        ctx.lineTo(lx + into * flag, waveH)
+        ctx.lineTo(lx, waveH)
+        ctx.closePath()
+        if (loopEnabled) ctx.fill()
+        else { ctx.lineWidth = 1; ctx.stroke() }
+      }
+      if (xEnd - xStart > 80 && xStart < width - 40 && xStart >= -12) {
+        ctx.fillStyle = loopEnabled ? value : ink3
+        ctx.font = uiCanvasFont('10px')
+        ctx.textAlign = 'left'
+        ctx.fillText(loopEnabled ? 'Loop' : 'Loop off', Math.max(xStart, 0) + 12, waveH - 4)
       }
 
       // ── Crossfade, drawn as its actual shape ──────────────────────────────
@@ -521,7 +564,7 @@ export default function SamplerWaveform({
       // audio, read from [loopStart, loopStart + N], by sin(p·π/2); the wrap then
       // lands at loopStart + N. N is clamped like the engine clamps it.
       // Ping-pong reflects at the ends instead, so it has no crossfade to draw.
-      {
+      if (loopEnabled) {
         const xfSrc = crossfadeLength({
           crossfadeSamples, loopStart: lsSamples, loopEnd: leSamples, loopMode,
           trimStart: smpDrag?.start ?? smpStart,
@@ -634,6 +677,28 @@ export default function SamplerWaveform({
       }
     }
 
+    // ── Handle readout ───────────────────────────────────────────────────────
+    // The hovered or dragged handle's value (time and samples) and the span it
+    // bounds, beside it: at the top for trim, at the bottom for the loop.
+    if (hot && numSamples > 0) {
+      const isTrim = hot.startsWith('smp')
+      const span = isTrim ? { start: envStart, end: envTrimEnd } : { start: loopS, end: loopE }
+      const text = handleReadout(hot, span, effRate)
+      ctx.font = uiCanvasFont('10px')
+      const tw = (ctx.measureText(text)?.width ?? 0) + 8
+      const hx = sampleToX(hot.endsWith('Start') ? span.start : span.end)
+      const bx = Math.max(0, Math.min(width - tw, hx + 10 + tw > width ? hx - 10 - tw : hx + 10))
+      const by = isTrim ? 8 : waveH - 26
+      ctx.fillStyle = g0
+      ctx.fillRect(bx, by, tw, 15)
+      ctx.strokeStyle = isTrim ? ink2 : value
+      ctx.lineWidth = 1
+      ctx.strokeRect(Math.round(bx) + 0.5, by + 0.5, tw - 1, 14)
+      ctx.fillStyle = ink
+      ctx.textAlign = 'left'
+      ctx.fillText(text, bx + 4, by + 11)
+    }
+
     ctx.restore()
 
     // ── Overview strip ───────────────────────────────────────────────────────
@@ -668,7 +733,7 @@ export default function SamplerWaveform({
       smpStart, smpLength, declickMs, smpDrag,
       fadeInMs, fadeOutMs, effRate,
       crossfadeSamples, sampleToX, viewStart, viewLen,
-      playPosition, colorVar, loopMode, ampShape, seam,
+      playPosition, colorVar, loopMode, ampShape, seam, hover,
       numSamples, themeEpoch])
 
   // ── Shared helpers ──────────────────────────────────────────────────────────
@@ -683,6 +748,43 @@ export default function SamplerWaveform({
     if (!rect) return false
     return (e.clientY - rect.top) < OVERVIEW_H
   }, [])
+
+  // ── Handles ─────────────────────────────────────────────────────────────────
+  const trimEnd = smpLength > 0 ? smpStart + smpLength : numSamples
+
+  // The handle under a pointer event, or null (waveHandles.js has the rule).
+  const handleAt = useCallback((e) => {
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect || numSamples <= 0 || isOverOverview(e)) return null
+    return pickHandle({
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top - OVERVIEW_H - RULER_H,
+      waveH,
+      trimStartX: sampleToX(smpStart),
+      trimEndX: sampleToX(trimEnd),
+      loopStartX: sampleToX(loopStart),
+      loopEndX: sampleToX(loopEnd || numSamples),
+      loopActive: !!loopEnabled,
+    })
+  }, [numSamples, isOverOverview, waveH, sampleToX, smpStart, trimEnd, loopStart, loopEnd, loopEnabled])
+
+  // Reset one handle (Ctrl+click or double-click): one commit.
+  const resetOne = useCallback((handle) => {
+    commitSeqRef.current += 1
+    const next = resetHandle(handle, {
+      smpStart, smpLength, loopStart, loopEnd: loopEnd || numSamples, numSamples,
+    })
+    if (handle.startsWith('smp')) onCommitSmpPoints?.(next)
+    else onCommitLoopPoints?.(next)
+  }, [smpStart, smpLength, loopStart, loopEnd, numSamples, onCommitSmpPoints, onCommitLoopPoints])
+
+  // The hint bar names the handle under the pointer; off a handle it re-reads the canvas hint.
+  const hintedRef = useRef(null)
+  useEffect(() => {
+    if (hover === hintedRef.current) return
+    hintedRef.current = hover
+    requestHintRefresh(hover ? { hint: `${HANDLE_NAMES[hover]}: drag to move it. Its value is printed beside it.`, mods: HANDLE_MODS } : null)
+  }, [hover])
 
   // ── Zoom ────────────────────────────────────────────────────────────────────
   // Wheel zooms about the pointer, so the sample under the cursor stays put —
@@ -758,47 +860,30 @@ export default function SamplerWaveform({
       return
     }
 
-    const x = getLocalX(e)
-
-    // Trim handle hit-test
-    const effectiveEnd  = smpStart + (smpLength > 0 ? smpLength : numSamples - smpStart)
-    const xTrimStart    = sampleToX(smpStart)
-    const xTrimEnd      = sampleToX(effectiveEnd)
-
-    if (Math.abs(x - xTrimStart) <= HANDLE_HIT) {
+    // A handle (waveHandles.js says which): Ctrl+click resets it, a drag moves it.
+    const handle = handleAt(e)
+    if (handle) {
       e.preventDefault()
-      smpDragRef.current = { handle: 'smpStart', alt: e.altKey }
-      setSmpDrag({ start: smpStart, end: effectiveEnd })
-      return
-    }
-    if (Math.abs(x - xTrimEnd) <= HANDLE_HIT) {
-      e.preventDefault()
-      smpDragRef.current = { handle: 'smpEnd', alt: e.altKey }
-      setSmpDrag({ start: smpStart, end: effectiveEnd })
-      return
-    }
-
-    // Loop handle hit-test
-    if (loopEnabled) {
-      const resolvedEnd = loopEnd || numSamples
-      const xs = sampleToX(loopStart)
-      const xe = sampleToX(resolvedEnd)
-      let handle = null
-      if (Math.abs(x - xs) <= HANDLE_HIT) handle = 'start'
-      else if (Math.abs(x - xe) <= HANDLE_HIT) handle = 'end'
-      if (handle) {
-        e.preventDefault()
-        loopDragRef.current = { handle, alt: e.altKey }
-        setLoopDrag({ start: loopStart, end: resolvedEnd })
-        return
+      if (e.ctrlKey || e.metaKey) { resetOne(handle); return }
+      const span = handle.startsWith('smp')
+        ? { start: smpStart, end: trimEnd }
+        : { start: loopStart, end: loopEnd || numSamples }
+      // `was` is what is committed at the press; `span` follows the drag (the ref, not
+      // the state, is what the release reads, so a commit never runs inside a render).
+      const drag = {
+        handle, alt: e.altKey, was: span, span,
+        d: beginHandleDrag(handle.endsWith('Start') ? span.start : span.end, e.clientX, e.shiftKey),
       }
+      if (handle.startsWith('smp')) { smpDragRef.current = drag; setSmpDrag(span) }
+      else { loopDragRef.current = drag; setLoopDrag(span) }
+      return
     }
 
     // Nothing under the pointer — drag the view.
     e.preventDefault()
     panRef.current = { startX: e.clientX, startView: clampView(viewStart, viewLen) }
-  }, [numSamples, getLocalX, isOverOverview, smpStart, smpLength,
-      loopEnabled, loopStart, loopEnd, sampleToX, clampView, viewStart, viewLen, width])
+  }, [numSamples, isOverOverview, handleAt, resetOne, smpStart, trimEnd,
+      loopStart, loopEnd, clampView, viewStart, viewLen, width])
 
   // ── Global mousemove / mouseup ───────────────────────────────────────────────
   useEffect(() => {
@@ -815,37 +900,27 @@ export default function SamplerWaveform({
         return
       }
 
-      const x   = e.clientX - rect.left
-      const val = xToSample(x)
-
-      // Trim drag
-      const sd = smpDragRef.current
-      if (sd) {
-        setSmpDrag((prev) => {
-          if (!prev) return prev
-          if (sd.handle === 'smpStart') return { start: Math.min(val, prev.end - 1), end: prev.end }
-          return { start: prev.start, end: Math.max(val, prev.start + 1) }
-        })
-        return
-      }
-
-      // Loop drag
-      const ld = loopDragRef.current
-      if (!ld) return
-      setLoopDrag((prev) => {
-        if (!prev) return prev
-        if (ld.handle === 'start') return { ...prev, start: Math.min(val, prev.end - 1) }
-        return { ...prev, end: Math.max(val, prev.start + 1) }
-      })
+      // Handle drag: grab-relative with Shift fine (waveHandles.js), kept inside the view.
+      const drag = smpDragRef.current || loopDragRef.current
+      if (!drag) return
+      const val = Math.max(viewStart, Math.min(viewStart + viewLen, Math.round(
+        moveHandleDrag(drag.d, e.clientX, e.shiftKey, width > 0 ? viewLen / width : 0))))
+      drag.span = drag.handle.endsWith('Start')
+        ? { start: Math.min(val, drag.span.end - 1), end: drag.span.end }
+        : { start: drag.span.start, end: Math.max(val, drag.span.start + 1) }
+      ;(smpDragRef.current ? setSmpDrag : setLoopDrag)(drag.span)
     }
 
-    // Snap a just-released handle to the nearest zero crossing. Async, so the
-    // commit happens after the snap resolves — a click-and-release with no
-    // movement still round-trips, which is the cheapest way to snap an existing
-    // point that was set before snapping existed.
-    const finishSmp = async (final, alt) => {
-      let { start, end } = final
-      if (snapZero && !alt) {
+    // Snap a just-released handle to the nearest zero crossing, then commit. Async:
+    // a click-and-release with no movement still round-trips, which is the cheapest
+    // way to snap an existing point. `exact` (Alt, or a Shift-fine drag) places the
+    // point where it was dropped. Nothing is committed when nothing changed (a
+    // plain click is not an undo entry, as on every kit control), or when a reset
+    // came in while the snap was in flight.
+    const finish = async ({ span, was, alt, d }, commit) => {
+      const seq = commitSeqRef.current
+      let { start, end } = span
+      if (snapZero && !(alt || d.usedFine)) {
         const [s, e2] = await Promise.all([
           snapToZeroCrossing(regionId, slotIndex, start, viewLen, width, numSamples),
           snapToZeroCrossing(regionId, slotIndex, end, viewLen, width, numSamples),
@@ -853,40 +928,24 @@ export default function SamplerWaveform({
         start = s
         end = Math.max(s + 1, e2)
       }
-      onCommitSmpPoints?.({ smpStart: start, smpLength: end - start })
+      if (seq !== commitSeqRef.current) return
+      if (start === was.start && end === was.end) return
+      commit(start, end)
     }
 
-    const finishLoop = async (final, alt) => {
-      let { start, end } = final
-      if (snapZero && !alt) {
-        const [s, e2] = await Promise.all([
-          snapToZeroCrossing(regionId, slotIndex, start, viewLen, width, numSamples),
-          snapToZeroCrossing(regionId, slotIndex, end, viewLen, width, numSamples),
-        ])
-        start = s
-        end = Math.max(s + 1, e2)
-      }
-      onCommitLoopPoints?.({ loopStart: start, loopEnd: end })
-    }
-
+    // The dropped position stays drawn until its commit has landed (the snap is a
+    // round trip), then the committed values take over: the handle never flicks back.
     const onUp = () => {
       if (panRef.current) { panRef.current = null; return }
-      if (smpDragRef.current) {
-        const { alt } = smpDragRef.current
-        smpDragRef.current = null
-        setSmpDrag((final) => {
-          if (final) finishSmp(final, alt)
-          return null
-        })
+      for (const [ref, setDrag, commit] of [
+        [smpDragRef, setSmpDrag, (start, end) => onCommitSmpPoints?.({ smpStart: start, smpLength: end - start })],
+        [loopDragRef, setLoopDrag, (start, end) => onCommitLoopPoints?.({ loopStart: start, loopEnd: end })],
+      ]) {
+        const drag = ref.current
+        if (!drag) continue
+        ref.current = null
+        finish(drag, commit).finally(() => { if (!ref.current) setDrag(null) })
         return
-      }
-      if (loopDragRef.current) {
-        const { alt } = loopDragRef.current
-        loopDragRef.current = null
-        setLoopDrag((final) => {
-          if (final) finishLoop(final, alt)
-          return null
-        })
       }
     }
 
@@ -896,31 +955,19 @@ export default function SamplerWaveform({
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
     }
-  }, [xToSample, onCommitLoopPoints, onCommitSmpPoints, numSamples, width,
-      clampView, snapZero, regionId, slotIndex, viewLen])
+  }, [onCommitLoopPoints, onCommitSmpPoints, numSamples, width, clampView, snapZero, regionId, slotIndex,
+      viewStart, viewLen])
 
   // ── Cursor feedback ─────────────────────────────────────────────────────────
   const [cursor, setCursor] = useState('default')
   const handleMouseMove = useCallback((e) => {
+    const handle = handleAt(e)
+    setHover(handle)
     if (numSamples <= 0) { setCursor('default'); return }
     if (isOverOverview(e)) { setCursor('pointer'); return }
-    const x = getLocalX(e)
-
-    const effectiveEnd = smpStart + (smpLength > 0 ? smpLength : numSamples - smpStart)
-    if (Math.abs(x - sampleToX(smpStart)) <= HANDLE_HIT
-      || Math.abs(x - sampleToX(effectiveEnd)) <= HANDLE_HIT) {
-      setCursor('ew-resize'); return
-    }
-
-    if (loopEnabled) {
-      if (Math.abs(x - sampleToX(loopStart)) <= HANDLE_HIT
-        || Math.abs(x - sampleToX(loopEnd || numSamples)) <= HANDLE_HIT) {
-        setCursor('ew-resize'); return
-      }
-    }
+    if (handle) { setCursor('ew-resize'); return }
     setCursor(zoomed ? 'grab' : 'default')
-  }, [numSamples, getLocalX, isOverOverview, smpStart, smpLength,
-      loopEnabled, loopStart, loopEnd, sampleToX, zoomed])
+  }, [numSamples, isOverOverview, handleAt, zoomed])
 
   // Expose the zoom actions to the panel's waveform header without making it
   // reach into this component's state.
@@ -934,12 +981,18 @@ export default function SamplerWaveform({
       style={{ cursor, display: 'block' }}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
-      onDoubleClick={(e) => { e.preventDefault(); zoomToFit() }}
+      onMouseLeave={() => setHover(null)}
+      onDoubleClick={(e) => {
+        e.preventDefault()
+        const handle = handleAt(e)
+        if (handle) resetOne(handle)
+        else zoomToFit()
+      }}
       {...hintAttrs({
         hint: numSamples > 0
-          ? `Waveform: ${sampleCountText(numSamples)} (${formatTime((numSamples / effRate) * 1000)}). Drag the top caps to trim, the bottom flags to set the loop.`
+          ? `Waveform: ${sampleCountText(numSamples)} (${formatTime((numSamples / effRate) * 1000)}). Drag the top bracket caps to trim, the bottom flags to set the loop${loopEnabled ? '' : ' (dashed: the loop is off)'}. Where the two meet, the top half takes the trim${loopEnabled ? ' and the bottom half the loop' : ''}.`
           : 'Waveform',
-        hintMods: 'Wheel: zoom · Shift+wheel: scroll · Drag: pan · Double-click: fit · Alt while dragging a handle: no zero-crossing snap',
+        hintMods: 'Wheel: zoom · Shift+wheel: scroll · Drag: pan · Double-click: fit · Handles: Shift fine, Alt no snap, Ctrl+click reset',
       })}
     />
   )

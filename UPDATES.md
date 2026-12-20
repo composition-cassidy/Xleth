@@ -23,6 +23,13 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Added
 
+- **Edit in External Editor**: right-click a sample to open its audio in your editor (Settings, Launchers). Save it or export a WAV beside it, then compare, listen, and Apply or Discard. The picture and root note stay.
+- **Pin the Inspector**: a line at its top says what it follows; the lock holds it on one item.
+- **Duplicate and delete patterns**: right-click a pattern in the list. One Ctrl+Z brings a deleted pattern and its blocks back.
+- **Undo for the mixer and effects**: Ctrl+Z now covers volume, pan, width, sends, the master, and adding, deleting, moving, bypassing or adjusting any effect. A whole drag is one step, and a deleted effect comes back in place with its settings, automation and sidechain links.
+- **Start from** in the Sampler: One-shot, Percussion, Vocal sustain, Pitched instrument, Loop until release, Stretch to note, Speech. One undo step; root, trim and loop points are not touched.
+- **Notes and Reel blocks point at each other**: hover one and the other is outlined.
+- **Loudness: Reset on play**, and separate Live, Since reset and Reference groups.
 - **Free layers replace grid cells and fullscreen layers**: every video track is now one layer on the canvas. You place and size it with **Track Motion** (the new name for Roam) and frame the video inside it with **PanCrop** (the new name for Lens), like in a video editor. Drag a layer in the Preview or type Position X/Y, Width, Height and Opacity in the Inspector; all of them can be keyed in Motion view.
 - **Auto-arrange**: the Layers tools lay your layers out as a collage (columns, rows, gap) in one undo step, either for the whole song or as Hold keys at the playhead, which is how you switch between arrangements now.
 - **Snapping**: a magnet in the Preview header makes a dragged layer catch the canvas edges and centre, a snap grid and the other layers. Hold Alt to place it freely; grid spacing and rotation step are in the Layers tools.
@@ -32,6 +39,13 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **Devices rack**: each lane keeps its track, domain and a chip per device on screen while you scroll. Fold all, and new devices scroll into view.
+- **Sample menu**: categories are one Move to submenu, and actions are grouped by audio and picture.
+- **Replaced samples** say Edited, and their row length, waveform and preview are the audio that really plays.
+- **Piano Roll**: selected notes stand out on the notes themselves, with a count; zoom follows the pointer; Escape cancels or deselects.
+- **Sampler**: controls that do nothing in the current mode dim and say why. Trim and loop points move with Stretch.
+- **Preview quality and project output** are labelled apart and link to each other.
+- **Undo says what it took back** in the title bar.
 - **Mixer strips show the track name instead of the FX list**: the insert list (and the gutter FX toggle) is gone; each strip prints its name on one line under its number, replacing the name written sideways along the meter. The chain is still in the Devices tab for the selected strip.
 - **Old projects are converted when opened**: cells and fullscreen layers become layers at the same place, snapshots and cues become Hold keys, Landings become eased keys, and cue transitions become master-effect Intensity keys (or layer fades for crossfade, sweep, push and slide). Snapshots, the cue lane and automatic gap sizing are gone. Save the converted project under a new name if you want to keep the old file for an older version.
 
@@ -39,6 +53,16 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **No save question after mixer or effect changes**: closing a project could silently drop them. They now count as unsaved work.
+- **Panels kept old track names and colours** after a rename, colour change or undo in the arrangement.
+- **Devices edited the wrong track** when the mixer had not been opened: they now follow the selected track.
+- **Undo left other panels behind**: the sample browser, Sampler and arrangement now always refresh.
+- **Menus and windows ran off the screen**: menus stay inside the window and above the taskbar, and the Sampler opens fully visible.
+- **Scrolling over a knob or fader changed it.**
+- **Space** stopped working after clicking a checkbox, opened dropdowns while it played, and fluttered when held.
+- **Escape in another panel closed the Sampler.**
+- **Removing media in use** asks first and says how many samples lose their picture and sound.
+- **Mixer faders kept the previous project's values** after loading another project.
 - **Waveforms follow the sample's audio**: clips on the timeline and the Split Syllables window now redraw after an audio swap (Browser, Sampler, Sandbox or relinked media), a syllable move, a tempo change or an undo, instead of staying stale until the clip was edited. Pitched, stretched and reversed clips also kept playing the old sound after a swap to a file of the same length; they now re-render. Clip waveforms no longer show Sampler-only settings such as Normalize, which clips do not play.
 - **Clips and pattern notes on the same tick now start on the same sample**: clips were converted to samples with floating-point maths that came out one sample early at about a quarter of positions at 44.1 kHz, while pattern notes were exact. Clips, pattern blocks, envelope gates, the metronome and export range edges now share one exact clock.
 - **Metronome clicks sit on the note grid**: at tempos where a beat is not a whole number of samples (140 BPM at 48 kHz, for example) about half the clicks were one sample late.

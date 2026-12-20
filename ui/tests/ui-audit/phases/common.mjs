@@ -33,14 +33,14 @@ export async function openDock(page, id) {
 export async function esc(page, n = 1) { for (let i = 0; i < n; i++) { await page.keyboard.press('Escape'); await sleep(150); } }
 
 /**
- * Add one stock effect to the Devices chain through the "Drop effects here" picker. The picker is opened with the keyboard
+ * Add one stock effect to the Devices chain through the "Add effect" picker. The picker is opened with the keyboard
  * and the pointer parked away, because with 20+ devices the drop zone sits at the window's right edge and a pointer left on
  * the menu opens a submenu that covers the rest of the root list.
  */
 export async function addEffect(page, category, label) {
   const ci = EFFECT_MENU.findIndex(([c]) => c === category);
   await esc(page, 3);
-  const z = page.getByText('Drop effects here').first();
+  const z = page.locator('button[data-hint^="Add an effect"]').first();
   await z.scrollIntoViewIfNeeded();
   await page.mouse.move(900, 300);
   await z.evaluate((e) => (e.closest('button,[role=button]') || e).focus());

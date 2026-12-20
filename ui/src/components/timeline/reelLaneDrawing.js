@@ -30,6 +30,17 @@ import {
 } from './reelLaneModel.js'
 import { getReelStill } from './reelStills.js'
 import { formatDelay } from '../../clones/cloneModel.js'
+import useNoteHoverStore from '../../stores/useNoteHoverStore.js'
+
+/**
+ * Tell the Piano Roll which note the pointer is on in a Reel lane: pass the
+ * hitTestReel() result on every hover move, and null when the pointer leaves the
+ * canvas or a drag starts. The roll outlines that note; every Reel block of the
+ * same note (other placements, loop passes) is outlined here too.
+ */
+export function publishReelHover(hit) {
+  useNoteHoverStore.getState().setHover(hit?.patternId ?? null, hit?.noteId ?? null)
+}
 
 /** The track id whose clips a lane row shows: the Clone itself, or a Reel lane's parent. */
 export function reelLaneTrackId(row) {
@@ -115,7 +126,10 @@ function paintThumb(ctx, img, x, y, w, h, reserveRight) {
  * Paint every visible Reel lane.
  *
  * @param {object} view   { ctx, w, h, scrollOffset, ppb, trackLayout, palette, mutedTrackIds }
- * @param {object} data   { reel: { byTrack, stillByRegion }, selection: { [patternId]: Set<noteId> } }
+ * @param {object} data   { reel: { byTrack, stillByRegion }, selection: { [patternId]: Set<noteId> },
+ *                          hover?: { patternId, noteId } | null }
+ *   `hover` is the note under the pointer in the Piano Roll or a Reel lane; left
+ *   out, it is read from the shared hover store (useNoteHoverStore).
  */
 export function drawReelLanes(view, data) {
   const { ctx, w, h, scrollOffset, ppb, trackLayout, palette, mutedTrackIds } = view
@@ -123,6 +137,10 @@ export function drawReelLanes(view, data) {
   const reel = data?.reel
   if (!rows || rows.length === 0 || !reel) return
   const selection = data.selection ?? {}
+  const hover = data.hover !== undefined ? data.hover : useNoteHoverStore.getState().hover
+  // -1 never matches: ids are positive.
+  const hoverPattern = hover ? hover.patternId : -1
+  const hoverNote = hover ? hover.noteId : -1
 
   // The viewport in ticks, padded so a clip widened to its 1px minimum at the very
   // edge is still visited.
@@ -199,6 +217,18 @@ export function drawReelLanes(view, data) {
           } else {
             // Too small for an outline: the whole sliver takes the selection colour.
             ctx.fillStyle = palette.select
+            ctx.fillRect(x0, y0, cw, ch)
+            ctx.fillStyle = bodyFill
+          }
+        } else if (track.noteIds[i] === hoverNote && track.patternIds[i] === hoverPattern && palette.ink) {
+          // The hovered note (here or in the Piano Roll): a 1px ink outline, quieter
+          // than the selection's 2px. Every placement of the note gets it.
+          if (cw >= 3 && ch >= 3) {
+            ctx.strokeStyle = palette.ink
+            ctx.lineWidth = 1
+            ctx.strokeRect(x0 + 0.5, y0 + 0.5, cw - 1, ch - 1)
+          } else {
+            ctx.fillStyle = palette.ink
             ctx.fillRect(x0, y0, cw, ch)
             ctx.fillStyle = bodyFill
           }

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { timelineEvents } from '../../timelineEvents.js'
-import { IconButton, NumberBox, Select, THIN_SPACE } from '../../ui-kit'
+import { Button, IconButton, NumberBox, Select, THIN_SPACE } from '../../ui-kit'
 import styles from './VideoCanvasSettingsPopover.module.css'
 import { iconComponent } from '../../ui-kit/icons'
+import { placeInViewport } from '../../ui-kit/placement'
 
 const IcLink = iconComponent('link')
 
@@ -78,6 +80,41 @@ function resolutionIdForDims(aspectId, w, h) {
 
 const notify = () => timelineEvents.dispatchEvent(new Event('timeline-grid-changed'))
 
+// Fired on window by this popover's "Preview quality…" link; the Preview header
+// answers by opening its View menu (preview resolution, Poster or Live frames).
+export const OPEN_PREVIEW_QUALITY_EVENT = 'open-preview-quality'
+
+// The popover's min-width plus a margin: its right edge is never left of this,
+// so it stays on screen under a trigger near the window's left edge.
+const MIN_RIGHT_EDGE = 248
+
+// Under a trigger near the bottom of the window the popover slides up far enough to stay on screen.
+// shortcut: 264 is its height with the custom size row showing, not a measurement; measure it if it grows.
+const popoverTop = (y) => placeInViewport({ x: 0, y, width: 0, height: 264, flipY: Infinity }).top
+
+/** "1920×1080 @ 60 fps": the project's output canvas as text, or null before the layout is known. */
+export function projectOutputText(layout) {
+  if (!layout) return null
+  return `${layout.canvasWidth ?? 1920}×${layout.canvasHeight ?? 1080} @ ${Number(layout.previewFps ?? 30)}${THIN_SPACE}fps`
+}
+
+/**
+ * The popover portalled to <body> with its top-right corner under `anchor`
+ * ({ right, bottom } in viewport px): its hosts scroll or clip, so a popover
+ * positioned inside them would be cut off.
+ */
+export function CanvasSettingsPopoverAt({ anchor, ...props }) {
+  return createPortal(
+    <div
+      className="tl-display-root"
+      style={{ position: 'fixed', left: Math.max(anchor.right, MIN_RIGHT_EDGE), top: popoverTop(anchor.bottom), width: 0, height: 0, zIndex: 210 }}
+    >
+      <VideoCanvasSettingsPopover {...props} />
+    </div>,
+    document.body,
+  )
+}
+
 export default function VideoCanvasSettingsPopover({ layout, setLayout, onClose, triggerRef }) {
   const [customSizeMode, setCustomSizeMode] = useState(false)
   const [dimsLocked, setDimsLocked] = useState(true)
@@ -109,7 +146,7 @@ export default function VideoCanvasSettingsPopover({ layout, setLayout, onClose,
   const resList      = RESOLUTION_PRESETS[canvasAspect] || []
   const resId        = resolutionIdForDims(canvasAspect, canvasW, canvasH)
   const showSizeInputs = customSizeMode || resId === 'custom'
-  const previewFps = Number(layout.previewFps ?? 60)
+  const previewFps = Number(layout.previewFps ?? 30)   // the engine's default (GridLayout::previewFps)
   const fpsOptions = FPS_OPTIONS.some(option => Number(option.value) === previewFps)
     ? FPS_OPTIONS
     : [...FPS_OPTIONS, { value: previewFps, label: String(previewFps) }]
@@ -193,7 +230,11 @@ export default function VideoCanvasSettingsPopover({ layout, setLayout, onClose,
   })
 
   return (
-    <div className={`tl-display-popover ${styles.popover}`} ref={popoverRef} role="group" aria-label="Project canvas">
+    <div className={`tl-display-popover ${styles.popover}`} ref={popoverRef} role="group" aria-label="Project output">
+      <div className={styles.head}>
+        <span className={styles.title}>Project output</span>
+        <span className={styles.note}>Saved with the project. The Export dialog starts from this size and frame rate.</span>
+      </div>
       <div className={`gsp-canvas-controls ${styles.controls}`}>
         <div className={`gsp-canvas-row ${styles.row}`}>
           <span className={styles.label}>Aspect</span>
@@ -266,9 +307,19 @@ export default function VideoCanvasSettingsPopover({ layout, setLayout, onClose,
             options={fpsOptions}
             onChange={handleFpsChange}
             ariaLabel="Project frame rate"
-            hint="Preview and export frame rate"
+            hint="Project frame rate: the Export dialog starts from it, and the Preview aims for it while playing"
           />
         </div>
+      </div>
+      <div className={styles.foot}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => { onClose(); window.dispatchEvent(new Event(OPEN_PREVIEW_QUALITY_EVENT)) }}
+          hint="Open the Preview's View menu: preview resolution and Poster or Live frames. Those are preview only and never change the export."
+        >
+          Preview quality…
+        </Button>
       </div>
     </div>
   )

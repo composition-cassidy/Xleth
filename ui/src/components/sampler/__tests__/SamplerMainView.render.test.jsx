@@ -256,7 +256,9 @@ describe('Sample view wiring (one commit per gesture, same payload as before)', 
     // The engine reports the 125 % bake (60000 smp) with the file's 48000 beside it.
     h.nextAudioInfo = { prepared: true, numSamples: 60000, duration: 1.25, rawNumSamples: 48000 }
     await h.mount([makeSlot({ prepStretch: 1.25 })])
-    expect(h.container.textContent).toContain('48.00\u2009kHz · 1.00\u2009s')
+    // Each length says what it is: the file's, the bake's, and the part a note plays.
+    expect(h.container.querySelector('[data-field="sourceLengths"]').textContent)
+      .toBe('48.00\u2009kHz · File 1.00\u2009s · Baked 1.25\u2009s · Trim 1.25\u2009s')
     await h.view('Playback')
     expect(h.container.textContent).toContain('1.00\u2009s → 1.25\u2009s')
   })
@@ -299,6 +301,217 @@ describe('Sample view wiring (one commit per gesture, same payload as before)', 
     await h.mount()
     await h.key(h.slider('Stretch'), 'ArrowUp')
     expect(h.lastCommit('prepStretch').payload.prepStretch).toBeGreaterThan(1)
+  })
+})
+
+describe('What the slot plays (file row)', () => {
+  it('names the sample, then the file, and labels file length apart from trim length', async () => {
+    await h.mount([makeSlot({ smpStart: 4800, smpLength: 24000 })], { name: 'Pitch 83' })
+    expect(h.container.querySelector('[data-field="sourceName"]').textContent).toBe('Pitch 83')
+    expect(h.container.querySelector('[data-field="sourceFile"]').textContent).toBe('x.wav')
+    expect(h.container.querySelector('[data-field="sourceLengths"]').textContent)
+      .toBe('48.00\u2009kHz · File 1.00\u2009s · Trim 500\u2009ms')
+  })
+
+  it('says when the region audio is a replacement, and which file plays', async () => {
+    await h.mount([makeSlot()], {
+      name: 'Pitch 83', audioFilePath: 'C:/p/cords.mp3', hasSwappedAudio: true, swappedAudioPath: 'C:/p/swapped/r7_cords_tuned.wav',
+    })
+    const file = h.container.querySelector('[data-field="sourceFile"]')
+    expect(file.textContent).toBe('Replaced: cords_tuned.wav')
+    expect(file.getAttribute('data-hint')).toContain('cords.mp3')
+    expect(file.getAttribute('data-hint')).toContain('Revert Audio')
+  })
+
+  it('refetches when the browser swaps or reverts the region audio (it only announces waveform-invalidate)', async () => {
+    await h.mount([makeSlot()])
+    expect(h.container.querySelector('[data-field="sourceFile"]').textContent).toBe('x.wav')
+    const getRegions = window.xleth.timeline.getRegions
+    window.xleth.timeline.getRegions = async () => (await getRegions()).map((r) => ({
+      ...r, hasSwappedAudio: true, swappedAudioPath: 'C:/p/swapped/r7_new.wav',
+    }))
+    const { timelineEvents } = await import('../../../timelineEvents.js')
+    await act(async () => {
+      timelineEvents.dispatchEvent(new CustomEvent('timeline-waveform-invalidate', { detail: { regionId: 7 } }))
+    })
+    await h.settle()
+    expect(h.container.querySelector('[data-field="sourceFile"]').textContent).toBe('Replaced: new.wav')
+  })
+
+  it('the root note says it is set by hand, not detected', async () => {
+    await h.mount()
+    expect(h.slider('Root').getAttribute('data-hint')).toContain('not detected')
+  })
+})
+
+describe('Controls that do nothing in the current mode', () => {
+  const field = (name) => h.container.querySelector(`[data-field="${name}"]`)
+
+  it('dims the loop controls and leads their hint with the reason while the loop is off', async () => {
+    await h.mount()
+    for (const f of ['crossfadeSamples', 'loopStart', 'loopEnd', 'loopMode', 'exitLoopOnRelease']) {
+      expect(field(f).hasAttribute('data-no-effect'), f).toBe(true)
+      expect(field(f).getAttribute('data-hint'), f).toMatch(/^No effect now: Notes, Past the end is not Loop\./)
+      // Dimmed, never disabled: it can still be set before the loop is switched on.
+      expect(field(f).getAttribute('aria-disabled'), f).toBeNull()
+      expect(field(f).disabled, f).not.toBe(true)
+    }
+    // Trim, fades and declick always act.
+    for (const f of ['smpStart', 'smpLength', 'fadeInMs', 'fadeOutMs', 'declickMs']) {
+      expect(field(f).hasAttribute('data-no-effect'), f).toBe(false)
+    }
+  })
+
+  it('lights them when the loop plays; Ping-pong leaves only the crossfade without effect', async () => {
+    await h.mount([makeSlot({ loopEnabled: true })])
+    for (const f of ['crossfadeSamples', 'loopStart', 'loopEnd', 'loopMode', 'exitLoopOnRelease']) {
+      expect(field(f).hasAttribute('data-no-effect'), f).toBe(false)
+    }
+    await h.choose('loopMode', 1)
+    expect(field('crossfadeSamples').getAttribute('data-hint')).toMatch(/^No effect now: Ping-pong/)
+    expect(field('loopStart').hasAttribute('data-no-effect')).toBe(false)
+  })
+
+  it('the stretch algorithm has no effect until something is baked', async () => {
+    await h.mount()
+    expect(field('prepAlgorithm').getAttribute('data-hint')).toMatch(/^No effect now: nothing is baked/)
+    await h.key(h.slider('Stretch'), 'ArrowUp')
+    expect(field('prepAlgorithm').hasAttribute('data-no-effect')).toBe(false)
+  })
+
+  it('Playback: legato needs Mono, glide shape needs a glide time, arp settings need the arp', async () => {
+    await h.mount()
+    await h.view('Playback')
+    expect(field('legatoEnabled').getAttribute('data-hint')).toMatch(/^No effect now: legato needs Voicing Mono/)
+    expect(field('portamentoCurve').hasAttribute('data-no-effect')).toBe(true)
+    expect(field('arpGate').getAttribute('data-hint')).toMatch(/^No effect now: the Arpeggiator is off/)
+    // The engine's stored 100 ms is not a glide while portamento is off: the knob reads what plays.
+    expect(h.slider('Time').getAttribute('aria-valuenow')).toBe('0')
+    await h.choose('monoEnabled', 'mono')
+    expect(field('legatoEnabled').hasAttribute('data-no-effect')).toBe(false)
+  })
+})
+
+describe('Start from', () => {
+  it('writes its fields in ONE commit on the selected slot and leaves root, trim and loop points alone', async () => {
+    await h.mount([makeSlot({ rootNote: 62, smpStart: 100, smpLength: 2000, loopStart: 300, loopEnd: 900 })])
+    const before = h.commits.length
+    await h.choose('startFrom', 'vocalSustain')
+    expect(h.commits.length).toBe(before + 1)
+    expect(h.commits.at(-1).payload).toEqual({
+      pitchEngine: 6, loopEnabled: true, longNoteMode: 0, crossfadeEnabled: true, loopMode: 0, exitLoopOnRelease: false,
+      slotIndex: 0,
+    })
+    // Nothing is selected afterwards: it is not a mode.
+    expect(h.container.querySelector('[data-field="startFrom"]').textContent).toBe('Start from')
+    expect(h.container.querySelector('[data-field="noteBehaviour"]').textContent).toBe('Loop')
+    expect(h.slider('Root').getAttribute('aria-valuetext')).toBe('Root, D4')
+  })
+
+  it('each choice lists exactly what it sets in its hint', async () => {
+    await h.mount()
+    await act(async () => { h.container.querySelector('[data-field="startFrom"]').click() })
+    const opt = document.querySelector('[role="listbox"] [role="option"][data-value="oneShot"]')
+    expect(opt.getAttribute('data-hint')).toContain('Sets Past the end Stop, Key up Ignored (every slot).')
+    await act(async () => { h.container.querySelector('[data-field="startFrom"]').click() })
+  })
+})
+
+describe('Time stretch and the trim', () => {
+  it('scales trim and loop points with the stretch, in the same commit', async () => {
+    h.nextAudioInfo = { rawNumSamples: 48000 }
+    await h.mount([makeSlot({ smpStart: 4800, smpLength: 9600, loopStart: 4800, loopEnd: 9600, crossfadeSamples: 100 })])
+    const before = h.commits.length
+    // Type 200 %: the playing copy doubles, so every position doubles with it.
+    await h.key(h.slider('Stretch'), 'Enter')
+    const input = h.container.querySelector('[data-field="prepStretch"] input')
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      set.call(input, '200')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await h.key(input, 'Enter')
+    expect(h.commits.length).toBe(before + 1)
+    expect(h.lastCommit('prepStretch').payload).toMatchObject({
+      prepStretch: 2, smpStart: 9600, smpLength: 19200, loopStart: 9600, loopEnd: 19200, crossfadeSamples: 200,
+    })
+  })
+
+  it('leaves an untrimmed slot at "to the end"', async () => {
+    h.nextAudioInfo = { rawNumSamples: 48000 }
+    await h.mount()
+    await h.key(h.slider('Stretch'), 'ArrowUp')
+    expect(h.lastCommit('prepStretch').payload).toMatchObject({ smpStart: 0, smpLength: 0, loopStart: 0, loopEnd: 0 })
+  })
+})
+
+describe('Waveform handles', () => {
+  const canvas = () => h.container.querySelector('[data-view="main"] canvas')
+  const mouse = (type, x, y, init = {}) => new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, ...init })
+  // jsdom has no layout, and the canvas sizes itself from its host: give the host
+  // 800 x 160 at (0, 0), so 48000 samples are 60 per px and the waveform area is
+  // 130 px tall under the overview and the ruler (30 px).
+  let sized
+  beforeEach(() => {
+    sized = [
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(800),
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(160),
+    ]
+  })
+  afterEach(() => { for (const s of sized) s.mockRestore() })
+
+  it('a drag keeps the grab offset, Shift moves a tenth as far and skips the snap, one commit on release', async () => {
+    await h.mount([makeSlot({ smpStart: 4800 })])
+    const before = h.commits.length
+    await act(async () => { canvas().dispatchEvent(mouse('mousedown', 82, 100)) })
+    await act(async () => { window.dispatchEvent(mouse('mousemove', 162, 100)) })
+    // Shift goes down at a standstill (the kit's drag law rebases on the move that first sees it).
+    await act(async () => { window.dispatchEvent(mouse('mousemove', 162, 100, { shiftKey: true })) })
+    await act(async () => { window.dispatchEvent(mouse('mousemove', 262, 100, { shiftKey: true })) })
+    await act(async () => { window.dispatchEvent(mouse('mouseup', 262, 100, { shiftKey: true })) })
+    await h.settle()
+    expect(h.commits.length).toBe(before + 1)
+    // 80 px at 60 samples per px, then 100 px at a tenth of that.
+    expect(h.lastCommit('smpStart').payload).toMatchObject({ smpStart: 4800 + 4800 + 600, smpLength: 48000 - 10200 })
+  })
+
+  it('a click that moves nothing commits nothing', async () => {
+    await h.mount([makeSlot({ smpStart: 4800 })])
+    const before = h.commits.length
+    await act(async () => { canvas().dispatchEvent(mouse('mousedown', 80, 100)) })
+    await act(async () => { window.dispatchEvent(mouse('mouseup', 80, 100)) })
+    await h.settle()
+    expect(h.commits.length).toBe(before)
+  })
+
+  it('Ctrl+click and double-click reset one handle; the other end stays', async () => {
+    await h.mount([makeSlot({ smpStart: 4800, smpLength: 24000 })])
+    await act(async () => { canvas().dispatchEvent(mouse('mousedown', 80, 100, { ctrlKey: true })) })
+    await h.settle()
+    expect(h.lastCommit('smpStart').payload).toMatchObject({ smpStart: 0, smpLength: 28800 })
+    // Trim end now sits at 28800 samples = 480 px.
+    await act(async () => { canvas().dispatchEvent(mouse('dblclick', 480, 100)) })
+    await h.settle()
+    expect(h.lastCommit('smpStart').payload).toMatchObject({ smpStart: 0, smpLength: 0 })
+  })
+
+  it('where trim and loop meet, the lower half takes the loop only while the loop plays', async () => {
+    // Loop off: the loop end (at the sample end, like the trim end) cannot steal the trim.
+    await h.mount([makeSlot()])
+    await act(async () => { canvas().dispatchEvent(mouse('mousedown', 800, 150)) })
+    await act(async () => { window.dispatchEvent(mouse('mousemove', 700, 150)) })
+    await act(async () => { window.dispatchEvent(mouse('mouseup', 700, 150)) })
+    await h.settle()
+    expect(h.lastCommit('smpLength').payload).toMatchObject({ smpStart: 0, smpLength: 42000 })
+    expect(h.lastCommit('loopEnd')).toBeUndefined()
+    await h.unmount()
+
+    await h.mount([makeSlot({ loopEnabled: true })])
+    await act(async () => { canvas().dispatchEvent(mouse('mousedown', 800, 150)) })
+    await act(async () => { window.dispatchEvent(mouse('mousemove', 700, 150)) })
+    await act(async () => { window.dispatchEvent(mouse('mouseup', 700, 150)) })
+    await h.settle()
+    expect(h.lastCommit('loopEnd').payload).toMatchObject({ loopStart: 0, loopEnd: 42000 })
   })
 })
 

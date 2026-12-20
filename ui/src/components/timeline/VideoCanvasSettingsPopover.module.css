@@ -19,6 +19,33 @@
     font-size: var(--type-12);
   }
 
+  /* What this popover sets, in words: it is the project's output, not the preview's quality. */
+  .head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: var(--space-2);
+  }
+
+  .title {
+    font-weight: var(--weight-semibold);
+  }
+
+  .note {
+    color: var(--ui-ink-2);
+    font-size: var(--type-11);
+    line-height: 1.45;
+  }
+
+  /* The way across to the preview's own settings. */
+  .foot {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: var(--space-2);
+    padding-top: var(--space-1);
+    border-top: 1px solid var(--ui-g4);
+  }
+
   .controls {
     display: flex;
     flex-direction: column;

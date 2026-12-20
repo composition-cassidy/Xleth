@@ -17,9 +17,15 @@
   .left {
     justify-self: start;
     min-width: 0;
+    max-width: 100%;   /* its own column: the status text never reaches the transport */
     /* Not hidden: File / Edit / View / Settings open their dropdowns inside this
      * box, and overflow: hidden clipped each one to the 30px menu row. */
     overflow: visible;
+  }
+
+  /* The menus keep their width; the status text beside them is what gives way. */
+  .left > nav {
+    flex: none;
   }
 
   .center {

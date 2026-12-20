@@ -23,6 +23,13 @@ describe('piano roll menu', () => {
     expect(comboOf(PIANO_ROLL_KEYMAP, 'nope')).toBeUndefined()
   })
 
+  it('names Ctrl+B for Duplicate and Ctrl+D for deselect (in the arrangement Ctrl+D duplicates)', () => {
+    const { items } = menu({ selectionCount: 2 })
+    expect(find(find(items, 'Edit').submenu, 'Duplicate').shortcut).toBe('Ctrl + B')
+    expect(find(find(items, 'Select').submenu, 'None').shortcut).toBe('Ctrl + D')
+    expect(comboOf(PIANO_ROLL_KEYMAP, 'escape')).toBe('Esc')
+  })
+
   it('runs the roll command with the row\'s id', () => {
     const { items, run } = menu({ selectionCount: 2 })
     find(find(items, 'Edit').submenu, 'Duplicate').onClick()

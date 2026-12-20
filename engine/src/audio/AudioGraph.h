@@ -201,6 +201,27 @@ public:
     // Move effect to new position in chain. Returns false if not found.
     bool moveEffect(int nodeId, int newPosition);
 
+    // ── One effect out and back in (undo, main thread) ──────────────────
+    // captureEffect: plugin, position, bypass, saved state and permanent
+    // effectInstanceId of one effect, so insertEffect puts the same effect back:
+    // automation and sidechain routes find it again by that id. Null when there is
+    // no such effect, when it is a placeholder for a missing plugin, or when the
+    // graph is not a plain chain (a position would not say where it was).
+    nlohmann::json captureEffect(int nodeId) const;
+    int insertEffect(const nlohmann::json& captured);
+
+    // What to call an effect in the undo history: a third-party plugin's own name, or
+    // a stock effect's plugin id (the renderer owns those labels).
+    std::string getEffectName(int nodeId) const;
+
+    // An effect's saved state, and putting an earlier one back. A stock effect
+    // whose states differ only in parameter values gets just those parameters, by
+    // the same path a knob uses: a full restore clears filter memory, which clicks
+    // when it happens during playback. Curves, band counts and third-party plugins
+    // take the full restore.
+    bool getEffectState(int nodeId, juce::MemoryBlock& out) const;
+    bool restoreEffectState(int nodeId, const juce::MemoryBlock& state);
+
     // Number of effect nodes (excludes I/O nodes).
     int getEffectCount() const;
 

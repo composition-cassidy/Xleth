@@ -64,7 +64,7 @@ describe('trackPlacement — pure helpers', () => {
     expect(buildPlacementMenuItems(TRACKS[3], LAYOUT).map(i => i.label)).toEqual(['Add to Video'])
     expect(buildPlacementMenuItems(TRACKS[0], LAYOUT).map(i => i.label)).toEqual(['Remove from Video'])
     expect(placementBadgeLabel(getTrackPlacement(1, LAYOUT))).toBe('Layer')
-    expect(placementBadgeLabel(getTrackPlacement(4, LAYOUT))).toBe('Unplaced')
+    expect(placementBadgeLabel(getTrackPlacement(4, LAYOUT))).toBe('Not in the video')
   })
 })
 

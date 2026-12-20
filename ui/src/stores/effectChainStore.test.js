@@ -1701,7 +1701,7 @@ describe('effectChainStore FX mode safety gate', () => {
     const result = await useEffectChainStore.getState().setGraphEffectBypassForTrack('7', 'fx-1', true)
 
     expect(result.ok).toBe(true)
-    expect(audio.setEffectBypass).toHaveBeenCalledWith(7, 210, true)
+    expect(audio.setEffectBypass).toHaveBeenCalledWith(7, 210, true, false)
     const node = useEffectChainStore.getState().graphStates['7'].nodes.find((n) => n.id === 'fx-1')
     expect(node.data.bypass).toBe(true)
     // Bypass is a processor state, not routing — the topology must not be re-synced.

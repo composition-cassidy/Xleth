@@ -29,7 +29,7 @@ export default async ({ page, sleep }) => {
   }
   // FX picker open
   await scroller.evaluate((e) => { e.scrollLeft = e.scrollWidth; }); await sleep(400);
-  const z = page.getByText('Drop effects here').first();
+  const z = page.locator('button[data-hint^="Add an effect"]').first();
   await page.mouse.move(900, 300);
   await z.evaluate((e) => (e.closest('button,[role=button]') || e).focus());
   await page.keyboard.press('Enter'); await sleep(400);

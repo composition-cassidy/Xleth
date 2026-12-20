@@ -5,6 +5,7 @@ import { IconButton } from '../Button';
 import MotionDiv from '../MotionDiv';
 import styles from './DeviceMenu.module.css';
 import { Icon } from '../icons';
+import { placeInViewport } from '../placement';
 
 export interface DeviceMenuItem {
   label: string;
@@ -23,7 +24,7 @@ export interface DeviceMenuProps {
   hint?: string;
 }
 
-interface Position { left: number; top?: number; bottom?: number }
+interface Position { left: number; top: number; maxHeight: number; up: boolean }
 
 const ITEM = '[role="menuitem"]:not(:disabled)';
 
@@ -48,12 +49,12 @@ export default function DeviceMenu({ label, children, items, hint }: DeviceMenuP
   useLayoutEffect(() => {
     if (!open || !triggerRef.current) return;
     const rect = triggerRef.current.getBoundingClientRect();
-    const pad = 8;
-    const width = 180;
-    const left = Math.max(pad, Math.min(rect.right - width, window.innerWidth - width - pad));
-    const opensUp = window.innerHeight - rect.bottom < 160 && rect.top > 160;
-    setPos(opensUp ? { left, bottom: window.innerHeight - rect.top + 4 } : { left, top: rect.bottom + 4 });
-  }, [open]);
+    // The popup is 180px wide; its rows are --row-h (24px), padding and border add 10.
+    const p = placeInViewport({
+      x: rect.right - 180, y: rect.bottom + 4, flipY: rect.top - 4, width: 180, height: items.length * 24 + 10, margin: 8,
+    });
+    setPos({ left: p.left, top: p.top, maxHeight: p.maxHeight, up: p.flippedY });
+  }, [open, items.length]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -113,13 +114,13 @@ export default function DeviceMenu({ label, children, items, hint }: DeviceMenuP
           <MotionDiv
             recipe="pop"
             exit
-            data-placement={pos.bottom !== undefined ? 'top' : 'bottom'}
+            data-placement={pos.up ? 'top' : 'bottom'}
             ref={popupRef}
             id={menuId}
             role="menu"
             aria-label={label}
             className={styles.popup}
-            style={pos}
+            style={{ left: pos.left, top: pos.top, maxHeight: pos.maxHeight, overflowY: 'auto' }}
             onKeyDown={onMenuKey}
           >
             {items.map((item) => (

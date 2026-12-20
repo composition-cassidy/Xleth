@@ -1,5 +1,7 @@
 import { Fragment, useState, useEffect, useRef, useCallback } from 'react'
 import { ToastStatusText } from './Toast.jsx'
+import { formatCombo } from '../windowing/managers/shortcutCatalog.ts'
+import { resolveCombos } from '../windowing/managers/shortcutOverrides.ts'
 import { usePanelRegistry } from '../windowing/registry/PanelRegistry'
 import { LAYOUT_PRESETS } from '../windowing/managers/PresetManager'
 import { Button, IconButton, motionMs, useMotionEnter } from '../ui-kit'
@@ -27,13 +29,13 @@ const EXPORT_AUDIO_LABEL = 'Export Audio\u2026'
 const EXPORT_VIDEO_LABEL = 'Export Video\u2026'
 
 export const FILE_DROPDOWN_ITEMS = [
-  { label: 'New Project', shortcut: 'Ctrl+N', group: 0 },
-  { label: 'Open Project', shortcut: 'Ctrl+O', group: 0 },
-  { label: 'Save', shortcut: 'Ctrl+S', group: 0 },
-  { label: 'Save As...', shortcut: 'Ctrl+Shift+S', group: 0 },
-  { label: 'Import Source', shortcut: 'Ctrl+I', group: 1 },
-  { label: EXPORT_AUDIO_LABEL, shortcut: 'Ctrl+E', group: 2 },
-  { label: EXPORT_VIDEO_LABEL, shortcut: 'Ctrl+Shift+E', group: 2 },
+  { label: 'New Project', command: 'file.new', group: 0 },
+  { label: 'Open Project', command: 'file.open', group: 0 },
+  { label: 'Save', command: 'file.save', group: 0 },
+  { label: 'Save As...', command: 'file.saveAs', group: 0 },
+  { label: 'Import Source', command: 'file.importSource', group: 1 },
+  { label: EXPORT_AUDIO_LABEL, command: 'file.exportAudio', group: 2 },
+  { label: EXPORT_VIDEO_LABEL, command: 'file.exportVideo', group: 2 },
   { label: 'Export as ZIP…', group: 2 },
   { label: CLEANUP_PROJECT_LABEL, group: 3 },
 ]
@@ -45,9 +47,9 @@ export const EDIT_DROPDOWN_ACTIONS = [
 ]
 
 export const VIEW_DROPDOWN_ACTIONS = [
-  { label: 'Zoom In', action: 'Zoom In', icon: IcMagnifyingGlassPlus, shortcut: 'Ctrl++' },
-  { label: 'Zoom Out', action: 'Zoom Out', icon: IcMagnifyingGlassMinus, shortcut: 'Ctrl+-' },
-  { label: 'RESET', action: 'Reset Zoom', text: true, shortcut: 'Ctrl+0' },
+  { label: 'Zoom In', action: 'Zoom In', icon: IcMagnifyingGlassPlus, command: 'view.zoomIn' },
+  { label: 'Zoom Out', action: 'Zoom Out', icon: IcMagnifyingGlassMinus, command: 'view.zoomOut' },
+  { label: 'RESET', action: 'Reset Zoom', text: true, command: 'view.resetZoom' },
 ]
 
 export const TITLEBAR_MENUS = [
@@ -115,6 +117,13 @@ function MenuPanel({ label, children, ...rest }) {
   )
 }
 
+// The key that works now: these commands can be rebound in Settings > Shortcuts.
+export function menuShortcut({ command, shortcut }) {
+  if (!command) return shortcut
+  const combo = resolveCombos(command)[0]
+  return combo ? formatCombo(combo).replace(/ \+ /g, '+') : undefined
+}
+
 function MenuRow({ label, shortcut, onSelect }) {
   return (
     <button type="button" role="menuitem" className={styles.row} onClick={onSelect}>
@@ -133,7 +142,7 @@ function GroupedRows({ items, onSelect }) {
   return items.map((item, i) => (
     <Fragment key={item.label}>
       {i > 0 && item.group !== items[i - 1].group ? <MenuRule /> : null}
-      <MenuRow label={item.label} shortcut={item.shortcut} onSelect={() => onSelect(item)} />
+      <MenuRow label={item.label} shortcut={menuShortcut(item)} onSelect={() => onSelect(item)} />
     </Fragment>
   ))
 }
@@ -160,7 +169,7 @@ function ViewDropdown({ onAction, onLayout }) {
   return (
     <MenuPanel label="View">
       {VIEW_DROPDOWN_ACTIONS.map((item) => (
-        <MenuRow key={item.action} label={item.action} shortcut={item.shortcut} onSelect={() => onAction(item.action)} />
+        <MenuRow key={item.action} label={item.action} shortcut={menuShortcut(item)} onSelect={() => onAction(item.action)} />
       ))}
       <MenuRule />
       <div role="group" aria-label="Layouts" data-testid="titlebar-view-layouts" className={styles.group}>

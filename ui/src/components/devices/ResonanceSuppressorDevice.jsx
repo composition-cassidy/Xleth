@@ -39,7 +39,7 @@ const IcPlus = iconComponent('plus')
 // Writes: knobs and handle drags preview at most once per frame, knobs commit
 // once on release (useDeviceParams); switches, add and remove commit once. The
 // focus-band edits go through the overlay's own action creators, as the legacy
-// docked band editor did. Stock parameters have no undo.
+// docked band editor did. One drag is one undo step.
 
 const P = {
   depth: { min: 0, max: 100, def: 50 },

@@ -4,7 +4,7 @@ import useMixerStore from '../../stores/mixerStore.js'
 import useEffectChainStore from '../../stores/effectChainStore.js'
 import useFxChainDragStore from '../../stores/fxChainDragStore.js'
 import RouteArrow from './RouteArrow.jsx'
-import { METER_FLOOR_DB, subscribeMeter } from './mixerMeterBus.js'
+import { METER_FLOOR_DB, masterPeakHold, resetMasterPeakHold, subscribeMasterPeakHold } from './mixerMeterBus.js'
 import { GAIN_FORMAT, dbToGain, gainToDb } from './mixerMath.js'
 import { StripName, useFxDropState, useMeterSubscribe } from './MixerStrip.jsx'
 import styles from './MixerStrip.module.css'
@@ -18,49 +18,46 @@ export function peakText(db) {
 }
 
 /**
- * The highest master level since the last reset, as a number. It reads the same
- * bus the meter beside it reads (the mixer's one peak poll): no timer, and "—"
- * until a level has actually arrived. Click or Enter resets it.
+ * The highest master level since the last reset, as a number: a hold, not the live level
+ * (the meter beside it is live). The hold itself lives in mixerMeterBus, fed by the mixer's
+ * one peak poll: no timer here, and "—" until a level has actually arrived. Click or Enter
+ * resets it, and so does the loudness dock's reset.
  */
 function MasterPeak() {
   const valueRef = useRef(null)
-  const holdRef = useRef(METER_FLOOR_DB)
 
-  const paint = useCallback(() => {
+  const paint = useCallback((db) => {
     const el = valueRef.current
     if (!el) return
-    const text = peakText(holdRef.current)
+    const over = db >= 0
+    const text = peakText(db)
     if (el.textContent !== text) el.textContent = text
-    el.parentElement?.setAttribute('aria-label', `Master peak since reset: ${text === NO_PEAK ? 'nothing measured' : text}. Activate to reset`)
-    if (holdRef.current >= 0) el.parentElement?.setAttribute('data-over', 'true')
+    el.parentElement?.setAttribute('aria-label', `Master max peak since reset: ${text === NO_PEAK ? 'nothing measured' : text}${over ? ', over' : ''}. Activate to reset`)
+    if (over) el.parentElement?.setAttribute('data-over', 'true')
     else el.parentElement?.removeAttribute('data-over')
   }, [])
 
-  useEffect(() => subscribeMeter(MASTER_FX_KEY, (levels) => {
-    const now = Math.max(levels[0] ?? METER_FLOOR_DB, levels[1] ?? METER_FLOOR_DB)
-    if (now > holdRef.current) {
-      holdRef.current = now
-      paint()
-    }
-  }), [paint])
+  useEffect(() => {
+    paint(masterPeakHold())
+    return subscribeMasterPeakHold(paint)
+  }, [paint])
 
   const reset = useCallback((e) => {
     e.stopPropagation()
-    holdRef.current = METER_FLOOR_DB
-    paint()
-  }, [paint])
+    resetMasterPeakHold()
+  }, [])
 
   return (
     <button
       type="button"
       className={styles.peak}
-      aria-label="Master peak since reset: nothing measured. Activate to reset"
-      data-hint="Highest master level since the last reset. Over 0 dB it is marked with the word Over."
-      data-hint-mods="Click: reset"
+      aria-label="Master max peak since reset: nothing measured. Activate to reset"
+      data-hint="Highest master output level since the last reset, held until you reset. At 0 dB the output is clipping and it says Over."
+      data-hint-mods="Click: reset the max peak and the clip light"
       data-testid="master-peak"
       onClick={reset}
     >
-      <span className={styles.peakLabel}>Peak</span>
+      <span className={styles.peakLabel}>Max peak</span>
       <span ref={valueRef} className={styles.peakValue}>{NO_PEAK}</span>
       <span className={styles.peakOver}>Over</span>
     </button>
@@ -92,6 +89,16 @@ export default function MasterStrip({ stripW = 72 }) {
     setMasterVolume(dbToGain(db))
   }, [setMasterVolume])
   const db = liveDb != null ? liveDb : gainToDb(masterVolume)
+
+  // One clear for the whole strip: resetting the max peak remounts the meter, which drops
+  // its clip light, and clearing the clip light resets the max peak.
+  const [meterEpoch, setMeterEpoch] = useState(0)
+  useEffect(() => subscribeMasterPeakHold((hold) => {
+    if (hold <= METER_FLOOR_DB) setMeterEpoch(n => n + 1)
+  }), [])
+  const handleClipChange = useCallback((clipped) => {
+    if (!clipped) resetMasterPeakHold()
+  }, [])
 
   const handleSelect = useCallback(() => setSelectedChainKey(MASTER_FX_KEY), [setSelectedChainKey])
   const handleContextMenu = useCallback((e) => {
@@ -141,7 +148,10 @@ export default function MasterStrip({ stripW = 72 }) {
         />
         {/* The same tick set, at the same y, as every strip: same rows, same scale. Numerals
             are printed here too (the gutter is at the far left of a long mixer). */}
-        <Meter label="Master" channels={2} tone="audio" clipLatch="latched" subscribe={subscribe} hint="Master level, in dB" />
+        <Meter
+          key={meterEpoch} label="Master" channels={2} tone="audio" clipLatch="latched" subscribe={subscribe}
+          onClipChange={handleClipChange} hint="Master level now, in dB. The max peak above holds the highest it has been."
+        />
       </div>
       <div className={styles.cableSpace} aria-hidden="true" />
       <RouteArrow targetTrackId={-1} targetName="Master" />

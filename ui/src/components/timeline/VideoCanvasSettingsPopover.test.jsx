@@ -7,7 +7,8 @@
 import React, { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
-import VideoCanvasSettingsPopover from './VideoCanvasSettingsPopover.jsx'
+import VideoCanvasSettingsPopover, { OPEN_PREVIEW_QUALITY_EVENT, projectOutputText } from './VideoCanvasSettingsPopover.jsx'
+import { THIN_SPACE } from '../../ui-kit'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -154,5 +155,56 @@ describe('VideoCanvasSettingsPopover — project canvas controls', () => {
     const patch = setGridLayout.mock.calls.at(-1)[0]
     expect(patch.canvasWidth).toBe(1280)
     expect(patch.canvasHeight).toBe(720) // 16:9 preserved
+  })
+})
+
+describe('VideoCanvasSettingsPopover — project output, not preview quality', () => {
+  beforeEach(() => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    installEngineMock()
+  })
+
+  afterEach(() => {
+    act(() => { root.unmount() })
+    container.remove()
+    vi.clearAllMocks()
+  })
+
+  it('names itself Project output and says it is saved with the project and feeds the export', async () => {
+    await renderPopover()
+    const pop = container.querySelector('[role="group"][aria-label="Project output"]')
+    expect(pop.textContent).toMatch(/Project output/)
+    expect(pop.textContent).toMatch(/Saved with the project\. The Export dialog starts from this size and frame rate\./)
+    const fps = canvasSelects().at(-1)
+    expect(fps.getAttribute('data-hint')).toMatch(/Project frame rate/)
+    expect(fps.getAttribute('data-hint')).not.toMatch(/^Preview/)
+  })
+
+  it('"Preview quality…" closes it and asks the Preview header for its View menu', async () => {
+    getGridLayout.mockResolvedValue(BASE_LAYOUT)
+    const onClose = vi.fn()
+    const asked = vi.fn()
+    window.addEventListener(OPEN_PREVIEW_QUALITY_EVENT, asked)
+    await act(async () => {
+      root.render(
+        <VideoCanvasSettingsPopover layout={BASE_LAYOUT} setLayout={() => {}} onClose={onClose} triggerRef={{ current: null }} />
+      )
+    })
+    const link = [...container.querySelectorAll('button')].find(b => /^Preview quality…$/.test(b.textContent))
+    expect(link.getAttribute('data-hint')).toMatch(/preview only and never change the export/)
+    await act(async () => { link.click() })
+    window.removeEventListener(OPEN_PREVIEW_QUALITY_EVENT, asked)
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(asked).toHaveBeenCalledTimes(1)
+    expect(setGridLayout).not.toHaveBeenCalled()
+    expect(setPreviewFps).not.toHaveBeenCalled()
+  })
+
+  it('projectOutputText prints the size and frame rate, with the engine defaults for missing fields', () => {
+    expect(projectOutputText({ canvasWidth: 1280, canvasHeight: 720, previewFps: 60 })).toBe(`1280×720 @ 60${THIN_SPACE}fps`)
+    expect(projectOutputText({})).toBe(`1920×1080 @ 30${THIN_SPACE}fps`)
+    expect(projectOutputText(null)).toBeNull()
   })
 })

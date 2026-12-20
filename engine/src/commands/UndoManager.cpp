@@ -70,6 +70,7 @@ private:
 } // namespace
 
 void UndoManager::noteNewEdit() {
+    liveKey_.clear();   // whatever was being dragged, this is a different edit
     // Branch detection (pre-push): if the savepoint lies in the redo history
     // we're about to discard, the savepoint command is being destroyed.
     // In the pop-on-undo model, that's the case when savepointIndex_ is
@@ -102,6 +103,33 @@ void UndoManager::pushUndoEntry(std::unique_ptr<Command> cmd) {
         std::cout << "[Undo] Stack overflow: dropped oldest entry"
                      " (max=" << maxHistory_ << ")\n";
     }
+}
+
+void UndoManager::setGesture(bool active) {
+    if (active && !gestureActive_) ++gesture_;
+    gestureActive_ = active;
+}
+
+bool UndoManager::continuesLiveEdit(const std::string& key) {
+    if (key.empty() || key != liveKey_ || liveGesture_ != gesture_) return false;
+    const auto now = std::chrono::steady_clock::now();
+    if (!gestureActive_ && now - liveAt_ >= mergeWindow_) return false;
+    liveAt_ = now;
+    return true;
+}
+
+void UndoManager::recordApplied(std::unique_ptr<Command> cmd, std::string key) {
+    if (!cmd) return;
+    const std::string desc = cmd->describe();
+    noteNewEdit();
+    if (openGroup_) openGroup_->commands.push_back(std::move(cmd));
+    else            pushUndoEntry(std::move(cmd));
+    liveKey_     = std::move(key);
+    liveGesture_ = gesture_;
+    liveAt_      = std::chrono::steady_clock::now();
+    std::cout << "[Undo] Record '" << desc << "'"
+              << " | undo=" << undoStack_.size()
+              << " redo=" << redoStack_.size() << "\n";
 }
 
 void UndoManager::execute(std::unique_ptr<Command> cmd, Timeline& timeline) {
@@ -159,6 +187,7 @@ bool UndoManager::isGroupOpen() const { return openGroup_ != nullptr; }
 
 void UndoManager::commitOpenGroup() {
     if (!openGroup_) return;
+    liveKey_.clear();   // the entry it was adding to is inside the closed group now
     std::unique_ptr<OpenGroup> group = std::move(openGroup_);
     if (group->commands.empty()) return;
 
@@ -177,6 +206,7 @@ void UndoManager::commitOpenGroup() {
 
 bool UndoManager::undo(Timeline& timeline) {
     commitOpenGroup();
+    liveKey_.clear();
     if (undoStack_.empty()) {
         std::cout << "[Undo] WARNING undo(): nothing to undo\n";
         return false;
@@ -201,6 +231,7 @@ bool UndoManager::undo(Timeline& timeline) {
 
 bool UndoManager::redo(Timeline& timeline) {
     commitOpenGroup();
+    liveKey_.clear();
     if (redoStack_.empty()) {
         std::cout << "[Undo] WARNING redo(): nothing to redo\n";
         return false;
@@ -275,6 +306,7 @@ int UndoManager::countByDomain(const std::string& domain) const {
 }
 
 void UndoManager::clear() {
+    liveKey_.clear();
     lastUnrecorded_.reset();
     openGroup_.reset();   // whatever it held is discarded with the rest
     const int u = getUndoCount(), r = getRedoCount();
@@ -288,6 +320,9 @@ void UndoManager::clear() {
 void UndoManager::markSavepoint() {
     // The edits an open group already made are part of what was just saved.
     commitOpenGroup();
+    // The next step of a drag in progress is past the save: it needs its own entry,
+    // or the project would read as clean.
+    liveKey_.clear();
     savepointIndex_ = undoStack_.size();
     savepointPoisoned_ = false;
     std::cout << "[Undo] Savepoint marked at depth " << savepointIndex_ << "\n";

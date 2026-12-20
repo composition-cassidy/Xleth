@@ -76,4 +76,16 @@ describe('LayerToolsRail', () => {
     expect(useLayerToolStore.getState().snapEnabled).toBe(false)
     expect(container.querySelector('[aria-label="Snap grid spacing"]').getAttribute('aria-disabled')).toBe('true')
   })
+
+  it('the canvas button is labelled as the project\'s output, and opens the Project output popover', async () => {
+    const section = container.querySelector('section[aria-label="Project output"]')
+    expect(section.textContent).toMatch(/Saved with the project; export starts from it\./)
+    const open = button(/1920×1080 · 30/)
+    expect(open.getAttribute('data-hint')).toMatch(/Preview quality is separate/)
+    expect(document.querySelector('[role="group"][aria-label="Project output"]')).toBeNull()
+    await act(async () => { open.click() })
+    const pop = document.querySelector('[role="group"][aria-label="Project output"]')
+    expect(pop).toBeTruthy()
+    expect([...pop.querySelectorAll('button')].some((b) => /^Preview quality…$/.test(b.textContent))).toBe(true)
+  })
 })

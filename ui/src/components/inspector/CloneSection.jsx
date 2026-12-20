@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Button, NumberBox, SegmentedControl } from '../../ui-kit'
+import { iconComponent } from '../../ui-kit/icons'
 import {
-  cloneKindLabel, clonesOf, isClone, isTrailClone, isVoiceClone, noteFilterFor, sourceOf, voiceNumberOf,
+  cloneFacts, cloneKindLabel, clonesOf, isClone, isTrailClone, isVoiceClone, noteFilterFor, sourceOf, voiceNumberOf,
 } from '../../clones/cloneModel.js'
 import { setCloneSettings } from '../../clones/cloneApi.js'
 import { normalizeClone, trailOpacityValueAt } from '../../motion/cloneMotion.js'
@@ -160,6 +161,41 @@ function TrailBody({ track, sourceName }) {
   )
 }
 
+const IcCaretDown = iconComponent('caret-down')
+const IcCaretRight = iconComponent('caret-right')
+
+/**
+ * What a Clone is, in the section itself (cloneModel.cloneFacts): the one line
+ * that matters most is always shown (picture only, the source makes the sound);
+ * the rest (whose notes, what is its own, what deleting the source does) opens
+ * under "How this clone works". Closed by default: the section stays short.
+ */
+function HowItWorks({ track, tracks }) {
+  const [open, setOpen] = useState(false)
+  const listId = useId()
+  const [first, ...rest] = cloneFacts(tracks, track)
+  if (!first) return null
+  return (
+    <div className={styles.how} data-testid="clone-how">
+      <p className={t.note}>{first}</p>
+      <button
+        type="button" className={styles.howToggle}
+        aria-expanded={open} aria-controls={open ? listId : undefined}
+        onClick={() => setOpen((o) => !o)}
+        data-hint="How this clone works: whose notes it shows, what is its own, and what deleting its source does"
+      >
+        {open ? <IcCaretDown className={styles.howChevron} aria-hidden="true" /> : <IcCaretRight className={styles.howChevron} aria-hidden="true" />}
+        How this clone works
+      </button>
+      {open ? (
+        <ul id={listId} className={styles.howList}>
+          {rest.map((line) => <li key={line}>{line}</li>)}
+        </ul>
+      ) : null}
+    </div>
+  )
+}
+
 /**
  * The Clone section of a Clone track. Props: track (getTracks shape, with `clone`),
  * tracks (every track: the source, the voice order).
@@ -184,6 +220,7 @@ export default function CloneSection({ track, tracks }) {
       {trail
         ? <TrailBody track={track} sourceName={sourceName} />
         : isVoiceClone(track) ? <VoiceBody track={track} tracks={tracks} sourceName={sourceName} /> : null}
+      <HowItWorks track={track} tracks={tracks} />
     </TrackSection>
   )
 }

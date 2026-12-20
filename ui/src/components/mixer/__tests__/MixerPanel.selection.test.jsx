@@ -96,6 +96,28 @@ describe('MixerPanel selection and layout', () => {
     await act(async () => root.unmount())
   })
 
+  it('follows a rename, a delete and a reorder made in the arrangement (timeline-tracks-changed)', async () => {
+    const { MixerPanel, useMixerStore } = await loadMixerPanelFixture()
+    const { timelineEvents } = await import('../../../timelineEvents.js')
+    window.xleth.timeline.getTracks.mockResolvedValue([makeTimelineTrack(7, 'Bass'), makeTimelineTrack(8, 'Keys')])
+    useMixerStore.setState({ visible: true, tracks: {}, trackOrder: [], selectedChainKey: null })
+    const { container, root } = renderPanel(MixerPanel)
+    await flushEffects()
+    expect(useMixerStore.getState().tracks[7].name).toBe('Bass')
+
+    // Renamed 7, deleted 8, added 9 in front.
+    window.xleth.timeline.getTracks.mockResolvedValue([makeTimelineTrack(9, 'Lead'), makeTimelineTrack(7, 'BASS')])
+    await act(async () => { timelineEvents.dispatchEvent(new Event('timeline-tracks-changed')) })
+    await flushEffects()
+
+    expect(useMixerStore.getState().tracks[7].name).toBe('BASS')
+    expect(useMixerStore.getState().tracks[8]).toBeUndefined()
+    expect(useMixerStore.getState().trackOrder).toEqual([9, 7])
+    expect(Array.from(container.querySelectorAll('[data-testid^="mixer-strip-"]')).map(el => el.dataset.testid))
+      .toEqual(['mixer-strip-9', 'mixer-strip-7'])
+    await act(async () => root.unmount())
+  })
+
   it('clears the selection when no mixer tracks remain', async () => {
     const { MixerPanel, useMixerStore, useTimelineFocusStore } = await loadMixerPanelFixture()
     window.xleth.timeline.getTracks.mockResolvedValue([])

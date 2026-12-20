@@ -388,6 +388,17 @@
     color: var(--ui-ink-2);
   }
 
+  /* The sample plays a replacement file: said in a word, not only by a glyph. */
+  .editedBadge {
+    flex: none;
+    padding: 0 var(--space-1);
+    border: 1px solid var(--ui-g4);
+    border-radius: var(--ui-radius-1);
+    color: var(--ui-ink);
+    font-size: var(--type-11);
+    line-height: 16px;
+  }
+
   .name {
     flex: 1 1 auto;
     min-width: 0;

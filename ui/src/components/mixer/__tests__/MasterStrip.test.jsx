@@ -82,6 +82,70 @@ describe('MasterStrip', () => {
     })
   })
 
+  // The readout is a hold, not the live level. It used to live in the strip, so hiding the
+  // mixer cleared an "Over" that the loudness dock beside it still showed.
+  describe('max peak', () => {
+    const master = (peak) => ({ tracks: {}, master: { hasTelemetry: true, peakL: peak, peakR: peak } })
+
+    async function setup() {
+      const fixture = await loadMasterStripFixture()
+      const bus = await import('../mixerMeterBus.js')
+      fixture.useMixerStore.setState({ master: { volume: 1 }, selectedChainKey: null })
+      return { ...fixture, bus }
+    }
+    const peakOf = (container) => container.querySelector('[data-testid="master-peak"]')
+
+    it('is labelled as a max, holds through a quiet passage, and says Over at 0 dB without losing its label', async () => {
+      const { MasterStrip, bus } = await setup()
+      const { container, root } = await renderMasterStrip(MasterStrip)
+      expect(peakOf(container).textContent).toBe('Max peak—Over')
+      expect(peakOf(container).hasAttribute('data-over')).toBe(false)
+
+      await act(async () => { bus.publishMeters(master(0.5)) })
+      expect(peakOf(container).textContent).toMatch(/−6\.0\sdB/)
+      expect(peakOf(container).hasAttribute('data-over')).toBe(false)
+
+      await act(async () => { bus.publishMeters(master(1)) })
+      await act(async () => { bus.publishMeters(master(0.05)) })
+      expect(peakOf(container).textContent).toMatch(/^Max peak0\.0\sdBOver$/)
+      expect(peakOf(container).getAttribute('data-over')).toBe('true')
+      expect(peakOf(container).getAttribute('aria-label')).toMatch(/max peak since reset: 0\.0\sdB, over\. Activate to reset/i)
+      await act(async () => { root.unmount() })
+    })
+
+    it('survives the strip being unmounted (the mixer hidden), and one click clears it', async () => {
+      const { MasterStrip, bus } = await setup()
+      const first = await renderMasterStrip(MasterStrip)
+      await act(async () => { bus.publishMeters(master(1)) })
+      await act(async () => { first.root.unmount() })
+
+      const { container, root } = await renderMasterStrip(MasterStrip)
+      expect(peakOf(container).getAttribute('data-over')).toBe('true')
+
+      await act(async () => { peakOf(container).dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+      expect(bus.masterPeakHold()).toBe(bus.METER_FLOOR_DB)
+      expect(peakOf(container).textContent).toBe('Max peak—Over')
+      expect(peakOf(container).hasAttribute('data-over')).toBe(false)
+      await act(async () => { root.unmount() })
+    })
+
+    it('clearing the clip light on the meter clears the max peak too', async () => {
+      const { MasterStrip, bus } = await setup()
+      const { container, root } = await renderMasterStrip(MasterStrip)
+      const clipLight = () => container.querySelector('button[aria-label="Master: clipped. Click to clear"]')
+      await act(async () => { bus.publishMeters(master(1)) })
+      // The light latches on the meter's next animation frame; act() flushes it on the way out.
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 60)) })
+      expect(clipLight()).not.toBeNull()
+
+      await act(async () => { clipLight().dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+
+      expect(bus.masterPeakHold()).toBe(bus.METER_FLOOR_DB)
+      expect(clipLight()).toBeNull()
+      await act(async () => { root.unmount() })
+    })
+  })
+
   it('shows the master level in dB with a unit', async () => {
     const { MasterStrip, useMixerStore } = await loadMasterStripFixture()
     useMixerStore.setState({ master: { volume: 0.5 }, selectedChainKey: null })

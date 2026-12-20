@@ -4,7 +4,8 @@ import { buildResolvedTrackColorMap } from './trackColorResolver.js'
 import useWorldProcessingStore from '../../stores/worldProcessingStore.js'
 import useGhostClipStore from '../../stores/ghostClipStore.js'
 import useNoteSelectionStore from '../../stores/useNoteSelectionStore.js'
-import { drawReelLanes, hitTestReel, reelHoverHint } from './reelLaneDrawing.js'
+import useNoteHoverStore from '../../stores/useNoteHoverStore.js'
+import { drawReelLanes, hitTestReel, reelHoverHint, publishReelHover } from './reelLaneDrawing.js'
 import { requestHintRefresh } from '../../ui-kit/hint'
 import { subscribeReelStills } from './reelStills.js'
 import { TRACK_HEIGHT, beatToPixel, beatToPlayheadPixel, tickToPixel } from '../../constants/timeline.js'
@@ -653,6 +654,10 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
   }, [noteSelection])
   // A still finished decoding: the plain block it replaces gets its thumbnail.
   useEffect(() => subscribeReelStills(() => requestContentRedraw('reel-still')), [])
+  // The note under the pointer (here or in the Piano Roll) changed: its Reel
+  // blocks gain or lose their outline. The store only notifies on a real change,
+  // so moving inside one note or over empty space repaints nothing.
+  useEffect(() => useNoteHoverStore.subscribe(() => requestContentRedraw('note-hover')), [])
 
   // ── Redraw when notation ghost clips change ───────────────────────────────
   useEffect(() => {
@@ -905,23 +910,28 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
 
   const handleMouseMove = useCallback((e) => {
     // Only handle hover (non-dragging) moves here; dragging is captured on window
-    if (isDraggingRef.current) return
+    if (isDraggingRef.current) { publishReelHover(null); return }
     const pos = getLocalXY(e)
     if (!pos) return
     const hit = activeTool !== 'pencil'
       ? clipControlHandlersRef.current.hitTest?.(pos.localX, pos.localY)
       : null
     updateHoveredClipControl(hit)
-    updateReelHint(reelHoverHint(hitTestReel(
+    const reelHit = hitTestReel(
       reelRef.current, trackLayoutRef.current,
       pos.localX, pos.localY, scrollOffsetRef.current, pixelsPerBeatRef.current,
-    ), tracksRef.current))
+    )
+    // The Reel block under the pointer marks its note in the open Piano Roll
+    // (and its other placements here); a no-op unless the note changed.
+    publishReelHover(reelHit)
+    updateReelHint(reelHoverHint(reelHit, tracksRef.current))
     toolRef.current?.onMouseMove(pos.localX, pos.localY, e)
   }, [activeTool, getLocalXY, updateHoveredClipControl, updateReelHint])
 
   const handleMouseLeave = useCallback(() => {
     if (!isDraggingRef.current) updateHoveredClipControl(null)
     updateReelHint(null)
+    publishReelHover(null)
   }, [updateHoveredClipControl, updateReelHint])
 
   const handleDoubleClick = useCallback((e) => {

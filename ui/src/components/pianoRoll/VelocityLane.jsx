@@ -162,7 +162,16 @@ const VelocityLane = forwardRef(function VelocityLane({
     redraw()
   }, [notes, selectedNoteIds, width, height, dragTick, dprEpoch, noteColor])
 
-  useImperativeHandle(ref, () => ({ redraw }), [width, height])
+  // cancelGesture (Escape): drop a stem drag or sweep in progress without committing it.
+  useImperativeHandle(ref, () => ({
+    redraw,
+    cancelGesture: () => {
+      if (!dragRef.current) return false
+      dragRef.current = null
+      setDragTick((t) => t + 1)
+      return true
+    },
+  }), [width, height])
 
   const getLocalXY = useCallback((e) => {
     const rect = containerRef.current?.getBoundingClientRect()

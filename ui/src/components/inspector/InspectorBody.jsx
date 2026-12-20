@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import useInspectorStore from '../../stores/useInspectorStore.js'
+import { IconButton } from '../../ui-kit'
+import { iconComponent } from '../../ui-kit/icons'
 import useNoteSelectionStore from '../../stores/useNoteSelectionStore.js'
 import useLensPanelMode from '../../lensRoam/lensPanelMode.js'
 import { useNoteSource } from '../../lensRoam/useLensKeys.js'
@@ -8,6 +10,9 @@ import ClipInspector from './ClipInspector.jsx'
 import PatternSourceInspector from './PatternSourceInspector.jsx'
 import MultiClipPanCrop from '../lensRoam/MultiClipPanCrop.jsx'
 import styles from './Inspector.module.css'
+
+const IcLock = iconComponent('lock-simple')
+const IcLockOpen = iconComponent('lock-simple-open')
 
 function Message({ children, testId = 'xleth-inspector-empty' }) {
   return (
@@ -20,33 +25,63 @@ function Message({ children, testId = 'xleth-inspector-empty' }) {
 /**
  * Selection-driven: a track shows its identity and video properties, a clip
  * its clip properties. Anything else says plainly what it can and cannot show.
+ * The line at the top says what the Inspector is following, and pins it.
  */
 export default function InspectorBody() {
-  const selection = useInspectorStore((s) => s.selection)
-  const clip = useInspectorStore((s) => s.clip)
-  const clipActions = useInspectorStore((s) => s.clipActions)
+  const pinned = useInspectorStore((s) => s.pinned)
+  const live = useInspectorStore((s) => s.selection)
+  const togglePin = useInspectorStore((s) => s.togglePin)
 
   // Advanced Lens editing follows the NOTES the user picked in the Piano Roll or
   // the Reel lane: the Lens panel of that note's source replaces the arrangement
   // selection while the notes were the last thing touched. Simple mode never does
   // this (Advanced only reveals more), and the arrangement selection is untouched.
+  // A pinned Inspector stays on its item: notes do not take it over.
   const advanced = useLensPanelMode((s) => s.mode) === 'advanced'
   const noteSelection = useNoteSelectionStore((s) => s.byPattern)
   const [lastTouched, setLastTouched] = useState('arrangement')
   // Order matters: when one click changes both (a Reel ghost selects its track AND
   // its note), the effect declared last wins, and that is the note.
-  useEffect(() => { setLastTouched('arrangement') }, [selection])
+  useEffect(() => { setLastTouched('arrangement') }, [live])
   useEffect(() => { if (Object.keys(noteSelection).length) setLastTouched('notes') }, [noteSelection])
-  const noteSource = useNoteSource(advanced && lastTouched === 'notes')
+  const followNotes = advanced && !pinned && lastTouched === 'notes'
+  const noteSource = useNoteSource(followNotes)
+  const fromNotes = followNotes && !!noteSource
 
-  if (advanced && lastTouched === 'notes' && noteSource) {
-    return (
-      <PatternSourceInspector
-        key={`${noteSource.trackId}:${noteSource.regionId}`}
-        selection={{ kind: 'blocks', count: 1, ...noteSource }}
-      />
-    )
-  }
+  const selection = pinned ?? (fromNotes ? { kind: 'blocks', count: 1, ...noteSource } : live)
+
+  return (
+    <div className={styles.frame}>
+      {selection ? (
+        <div className={styles.follow} data-pinned={pinned ? 'true' : undefined} data-testid="xleth-inspector-follow">
+          <span className={styles.followText}>
+            {pinned ? 'Pinned: stays on this item'
+              : fromNotes ? 'Follows the selected notes' : 'Follows the arrangement selection'}
+          </span>
+          <IconButton
+            size="sm"
+            label={pinned ? 'Unpin the Inspector' : 'Pin the Inspector to this item'}
+            pressed={!!pinned}
+            onClick={() => togglePin(selection)}
+            hint={pinned
+              ? 'Follow the selection again'
+              : 'Keep the Inspector on this item while you select other things'}
+            data-testid="xleth-inspector-pin"
+          >
+            {pinned ? <IcLock aria-hidden="true" /> : <IcLockOpen aria-hidden="true" />}
+          </IconButton>
+        </div>
+      ) : null}
+      <div className={styles.frameBody}>
+        <InspectorContent selection={selection} />
+      </div>
+    </div>
+  )
+}
+
+function InspectorContent({ selection }) {
+  const clip = useInspectorStore((s) => s.clip)
+  const clipActions = useInspectorStore((s) => s.clipActions)
 
   if (!selection) return <Message>Select a clip or track to edit its properties</Message>
 

@@ -69,6 +69,31 @@ bool EffectChainManager::setBypass(int nodeId, bool bypassed)
     return graph_->setBypass(nodeId, bypassed);
 }
 
+nlohmann::json EffectChainManager::captureEffect(int nodeId) const
+{
+    return graph_->captureEffect(nodeId);
+}
+
+int EffectChainManager::insertEffect(const nlohmann::json& captured)
+{
+    return graph_->insertEffect(captured);
+}
+
+std::string EffectChainManager::getEffectName(int nodeId) const
+{
+    return graph_->getEffectName(nodeId);
+}
+
+bool EffectChainManager::getEffectState(int nodeId, juce::MemoryBlock& out) const
+{
+    return graph_->getEffectState(nodeId, out);
+}
+
+bool EffectChainManager::restoreEffectState(int nodeId, const juce::MemoryBlock& state)
+{
+    return graph_->restoreEffectState(nodeId, state);
+}
+
 // ─── Query ──────────────────────────────────────────────────────────────────
 
 int EffectChainManager::getEffectCount() const

@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { Button, Checkbox, NumberBox, SectionHeader, Toggle, THIN_SPACE } from '../../ui-kit'
 import { timelineEvents } from '../../timelineEvents.js'
 import useLayerToolStore from '../../stores/useLayerToolStore.js'
-import VideoCanvasSettingsPopover from '../timeline/VideoCanvasSettingsPopover.jsx'
+import { CanvasSettingsPopoverAt } from '../timeline/VideoCanvasSettingsPopover.jsx'
 import MasterFxSection from '../masterFx/MasterFxSection.jsx'
 import { autoArrange, getTrackPlacement } from '../timeline/trackPlacement.js'
 import { fitGrid } from '../../lensRoam/freeLayers.js'
@@ -204,8 +203,8 @@ export default function LayerToolsRail() {
 
       <MasterFxSection />
 
-      <section className={styles.section} aria-label="Output">
-        <SectionHeader>Output</SectionHeader>
+      <section className={styles.section} aria-label="Project output">
+        <SectionHeader>Project output</SectionHeader>
         <div className={styles.body}>
           <Button
             ref={canvasTriggerRef}
@@ -216,23 +215,19 @@ export default function LayerToolsRail() {
               setPopoverAnchor((a) => (a ? null : { right: r.right, bottom: r.bottom }))
             }}
             aria-expanded={popoverAnchor != null}
-            hint="Project canvas: aspect, size and frame rate"
+            hint="Project output: the aspect, size and frame rate of the picture, saved with the project. The Export dialog starts from it. Preview quality is separate: View, in the Preview header."
           >
             <span className={styles.numbers}>{canvasW}×{canvasH} · {previewFps}{THIN_SPACE}fps</span>
           </Button>
-          {popoverAnchor && createPortal(
-            <div
-              className="tl-display-root"
-              style={{ position: 'fixed', left: popoverAnchor.right, top: popoverAnchor.bottom, width: 0, height: 0, zIndex: 210 }}
-            >
-              <VideoCanvasSettingsPopover
-                layout={layout}
-                setLayout={setLayout}
-                onClose={() => setPopoverAnchor(null)}
-                triggerRef={canvasTriggerRef}
-              />
-            </div>,
-            document.body,
+          <p className={styles.note}>Saved with the project; export starts from it.</p>
+          {popoverAnchor && (
+            <CanvasSettingsPopoverAt
+              anchor={popoverAnchor}
+              layout={layout}
+              setLayout={setLayout}
+              onClose={() => setPopoverAnchor(null)}
+              triggerRef={canvasTriggerRef}
+            />
           )}
         </div>
       </section>

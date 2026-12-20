@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { isStillSource } from './stillSource.js'
-import { timelineEvents } from '../timelineEvents.js'
-import { DEFAULT_LABELS, loadCustomLabels, labelColor } from '../constants/labels.js'
+import { coalesce, timelineEvents } from '../timelineEvents.js'
+import { DEFAULT_LABELS, loadCustomLabels } from '../constants/labels.js'
 import SampleGroup from './SampleGroup.jsx'
 import ContextMenu from './ContextMenu.jsx'
 import useSampleViewModeStore from '../stores/sampleViewModeStore.js'
@@ -10,24 +10,27 @@ import useBrowserStore from '../stores/browserStore.js'
 import useSampleHoverStore from '../stores/sampleHoverStore.js'
 import { usePanelRegistry } from '../windowing/registry/PanelRegistry.ts'
 import { getPickerPath, openFilePicker } from './filePicker/filePickerService.js'
-import { DrawToolIcon, EmptyState, SamplerIcon, SandboxIcon, SegmentedControl, SplitSyllablesIcon, Toggle } from '../ui-kit'
+import { EmptyState, SegmentedControl, Toggle } from '../ui-kit'
 import { moveRowFocus } from './browser/browserFormat.js'
+import { buildSampleMenu } from './browser/sampleMenu.js'
+import ExternalEditReview from './browser/ExternalEditReview.jsx'
+import useExternalEditStore from '../stores/externalEditStore.js'
+import { useToast } from './Toast.jsx'
 import { getMediaPort, startPreview } from './samplePreview.js'
 import styles from './browser/Browser.module.css'
 import { iconComponent } from '../ui-kit/icons'
 import { openColorGrade } from '../colorGrade/gradeActions.js'
 
-const IcArrowCounterClockwise = iconComponent('arrow-counter-clockwise')
-const IcExport = iconComponent('export')
-const IcPalette = iconComponent('palette')
 const IcList = iconComponent('list')
 const IcWaveform = iconComponent('waveform')
-const IcPencilSimpleLine = iconComponent('pencil-simple-line')
 const IcSpeakerSimpleHigh = iconComponent('speaker-simple-high')
 const IcSquaresFour = iconComponent('squares-four')
-const IcSwap = iconComponent('swap')
-const IcTrash = iconComponent('trash')
 const IcX = iconComponent('x')
+
+// A sample was renamed, moved, deleted or given other audio: the arrangement, the
+// Piano Roll, the Sampler and the Inspector each hold their own copy of the list.
+// keepAudio: every other sample's audio is still the one that is loaded.
+const announceRegions = () => timelineEvents.dispatchEvent(new CustomEvent('timeline-regions-changed', { detail: { keepAudio: true } }))
 
 /**
  * Sample Selector tab — organises all marked regions by label.
@@ -157,13 +160,15 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
     }
     init()
 
-    const onRegionsChanged = () => fetchRegions()
+    const onRegionsChanged = coalesce(fetchRegions)
     const onSourcesChanged = () => fetchSources()
 
     timelineEvents.addEventListener('timeline-regions-changed', onRegionsChanged)
+    timelineEvents.addEventListener('timeline-sampler-changed', onRegionsChanged)   // the rows print the root note
     timelineEvents.addEventListener('timeline-sources-changed', onSourcesChanged)
     return () => {
       timelineEvents.removeEventListener('timeline-regions-changed', onRegionsChanged)
+      timelineEvents.removeEventListener('timeline-sampler-changed', onRegionsChanged)
       timelineEvents.removeEventListener('timeline-sources-changed', onSourcesChanged)
     }
   }, [fetchRegions, fetchSources, deduplicateRegions])
@@ -259,6 +264,7 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
     }
     // Optimistic update
     setRegions(prev => prev.map(r => r.id === editingNameId ? { ...r, name: newName } : r))
+    announceRegions()
     setEditingNameId(null)
     setRenameError(null)
   }, [editingNameId, editingNameValue, regions])
@@ -277,6 +283,7 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
       console.warn('[Browser] modifyRegion failed:', e.message)
     }
     setRegions(prev => prev.map(r => r.id === region.id ? { ...r, label: newLabel } : r))
+    announceRegions()
   }, [])
 
   // ── Delete ─────────────────────────────────────────────────────────────────
@@ -287,6 +294,7 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
       console.warn('[Browser] removeRegion failed:', e.message)
     }
     setRegions(prev => prev.filter(r => r.id !== region.id))
+    announceRegions()
     if (activeSampleId === region.id) setActiveSampleId(null)
   }, [activeSampleId])
 
@@ -311,248 +319,112 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
     }
   }, [rootNotes, sources])
 
-  // ── Build context menu items ───────────────────────────────────────────────
+  // ── Context menu actions ──────────────────────────────────────────────────
+  const { showToast } = useToast()
+  const externalSessions = useExternalEditStore((st) => st.sessions)
+
   const contextMenuItems = useMemo(() => {
     if (!contextMenu) return []
     const region = contextMenu.region
     const src = sources[region.sourceId]
+    const patchRegion = (partial) => setRegions(prev => prev.map(r => (r.id === region.id ? { ...r, ...partial } : r)))
+    const audioChanged = () => timelineEvents.dispatchEvent(new CustomEvent('timeline-waveform-invalidate', { detail: { regionId: region.id } }))
+    const videoChanged = () => timelineEvents.dispatchEvent(new CustomEvent('timeline-video-invalidate', { detail: { regionId: region.id, sourceId: region.sourceId } }))
+    // Runs one engine call; a failure is said on screen, not only in the log.
+    const attempt = async (what, call) => {
+      let error
+      try {
+        const result = await call()
+        if (!result?.error) return result
+        error = result.error
+      } catch (e) { error = e?.message || e }
+      console.error(`[Browser] ${what} failed:`, error)
+      showToast(`${what} failed: ${error}`, 'error')
+      return null
+    }
 
-    return [
-      // Edit in Sample Picker
-      {
-        label: 'Edit in Sample Picker',
-        icon: DrawToolIcon,
-        onClick: () => {
-          if (src && onOpenPicker) {
-            onOpenPicker(src)
-          }
-        },
+    const actions = {
+      openSampler: () => timelineEvents.dispatchEvent(new CustomEvent('open-sampler-settings', { detail: { regionId: region.id } })),
+      openPicker: () => { if (src && onOpenPicker) onOpenPicker(src) },
+      editExternally: () => useExternalEditStore.getState().start(region),
+      splitSyllables: () => usePanelRegistry.getState().openPanel('splitSyllables', { region }),
+      openSandbox: () => {
+        useSandboxPanelStore.getState().setOpenTarget(region)
+        usePanelRegistry.getState().openPanel('sampleSandbox')
       },
-      // Rename
-      {
-        label: 'Rename',
-        icon: IcPencilSimpleLine,
-        onClick: () => startRename(region),
+      rename: () => startRename(region),
+      moveTo: (label) => changeLabel(region, label),
+      exportAudio: () => attempt('Export audio', () => window.xleth?.audio?.exportRegion(region.id)),
+      swapAudio: async () => {
+        let exportsDir = ''
+        try {
+          const info = await window.xleth?.project?.getInfo?.()
+          exportsDir = typeof info?.exportsDir === 'string' ? info.exportsDir : ''
+        } catch { /* the picker opens at its default folder */ }
+        const filePath = getPickerPath(await openFilePicker({
+          mode: 'openFile',
+          title: 'Select Processed Audio',
+          subtitle: 'Choose the replacement WAV for this sample.',
+          actionLabel: 'Select Sample',
+          initialDirectory: exportsDir || undefined,
+          filters: [{ name: 'WAV Audio', extensions: ['wav'] }],
+          legacyPicker: () => window.xleth?.audio?.openSwapAudioDialog(),
+        }))
+        if (!filePath) return
+        const result = await attempt('Swap audio', () => window.xleth?.audio?.swapRegionAudio(region.id, filePath))
+        if (!result?.success) return
+        patchRegion({ hasSwappedAudio: true, swappedAudioPath: result.swappedPath })
+        announceRegions()   // the new file's length comes back with the refetch
+        audioChanged()
       },
-      // Sampler Settings (Pitch regions only — they're the ones played via the sampler engine)
-      ...(region.label === 'Pitch' ? [{
-        label: 'Sampler Settings',
-        icon: SamplerIcon,
-        onClick: () => {
-          timelineEvents.dispatchEvent(new CustomEvent('open-sampler-settings', {
-            detail: { regionId: region.id }
-          }))
-        },
-      }] : []),
-      { type: 'separator' },
-      // Move to {Label} — flat items with color dots
-      ...allLabels
-        .filter(l => l !== region.label)
-        .map(l => ({
-          label: `Move to ${l}`,
-          icon: <span className={styles.swatch} style={{ background: labelColor(l) }} />,
-          onClick: () => changeLabel(region, l),
-        })),
-      { type: 'separator' },
-      // Split Syllables (only for Quote regions)
-      ...(region.label === 'Quote' ? [{
-        label: 'Split Syllables',
-        icon: SplitSyllablesIcon,
-        onClick: () => {
-          usePanelRegistry.getState().openPanel('splitSyllables', { region })
-        },
-      }] : []),
-      // Open in Sample Sandbox (any region — loads it as a fresh sandbox layer)
-      {
-        label: 'Open in Sample Sandbox',
-        icon: SandboxIcon,
-        onClick: () => {
-          useSandboxPanelStore.getState().setOpenTarget(region)
-          usePanelRegistry.getState().openPanel('sampleSandbox')
-        },
+      revertAudio: async () => {
+        const result = await attempt('Revert audio', () => window.xleth?.audio?.revertRegionAudio(region.id))
+        if (!result?.success) return
+        patchRegion({ hasSwappedAudio: false, swappedAudioPath: '' })
+        announceRegions()
+        audioChanged()
       },
-      { type: 'separator' },
-      // Export Audio
-      {
-        label: 'Export Audio',
-        icon: IcExport,
-        onClick: async () => {
-          try {
-            await window.xleth?.audio?.exportRegion(region.id)
-          } catch (e) {
-            console.error('[Browser] Export audio failed:', e)
-          }
+      // This sample's own grade (its source's grade is one click away in the window's stack view).
+      colorGrade: () => openColorGrade({ level: 'region', id: region.id }, {
+        name: region.name || 'Sample',
+        stack: {
+          source: { id: src.id, name: src.fileName ?? src.name ?? 'Source' },
+          clip: { level: 'region', id: region.id, name: region.name || 'Sample' },
         },
+      }),
+      exportVideo: () => attempt('Export video', () => window.xleth?.video?.exportRegion(region.id)),
+      swapVideo: async () => {
+        const filePath = getPickerPath(await openFilePicker({
+          mode: 'openFile',
+          title: 'Select Replacement Video',
+          subtitle: 'Choose the replacement video for this sample. Audio is unaffected.',
+          actionLabel: 'Select Video',
+          filters: [{ name: 'Video Files', extensions: ['mp4', 'avi', 'mov', 'mkv'] }],
+          legacyPicker: () => window.xleth?.video?.openSwapVideoDialog(),
+        }))
+        if (!filePath) return
+        const result = await attempt('Swap video', () => window.xleth?.video?.swapRegionVideo(region.id, filePath))
+        if (!result?.success) return
+        patchRegion({ hasSwappedVideo: true, swappedVideoPath: result.swappedPath, swappedVideoDurationMismatch: !!result.durationMismatch })
+        announceRegions()
+        // The proxy is being regenerated in the background: clear cached preview
+        // frames for this source so playback doesn't show the previous video.
+        videoChanged()
+        if (result.durationMismatch) {
+          showToast(`The replacement is ${result.replacementDurationSec?.toFixed(2)} s and the sample ${result.originalDurationSec?.toFixed(2)} s: it is cut to the sample's length, not stretched.`, 'info')
+        }
       },
-      // Swap Audio
-      {
-        label: 'Swap Audio',
-        icon: IcSwap,
-        onClick: async () => {
-          try {
-            let exportsDir = ''
-            try {
-              const info = await window.xleth?.project?.getInfo?.()
-              exportsDir = typeof info?.exportsDir === 'string' ? info.exportsDir : ''
-            } catch {}
-            const picked = await openFilePicker({
-              mode: 'openFile',
-              title: 'Select Processed Audio',
-              subtitle: 'Choose the replacement WAV for this sample.',
-              actionLabel: 'Select Sample',
-              initialDirectory: exportsDir || undefined,
-              filters: [{ name: 'WAV Audio', extensions: ['wav'] }],
-              legacyPicker: () => window.xleth?.audio?.openSwapAudioDialog(),
-            })
-            const filePath = getPickerPath(picked)
-            if (!filePath) return
-            const result = await window.xleth?.audio?.swapRegionAudio(region.id, filePath)
-            if (result?.success) {
-              setRegions(prev => prev.map(r => r.id === region.id
-                ? { ...r, hasSwappedAudio: true, swappedAudioPath: result.swappedPath }
-                : r))
-              // Invalidate the cached waveform + audio mapping for this region
-              // so TimelineView re-fetches peaks and re-maps against the swapped file.
-              timelineEvents.dispatchEvent(new CustomEvent('timeline-waveform-invalidate',
-                { detail: { regionId: region.id } }))
-            } else if (result?.error) {
-              console.error('[Browser] Swap audio failed:', result.error)
-            }
-          } catch (e) {
-            console.error('[Browser] Swap audio error:', e)
-          }
-        },
+      revertVideo: async () => {
+        const result = await attempt('Revert video', () => window.xleth?.video?.revertRegionVideo(region.id))
+        if (!result?.success) return
+        patchRegion({ hasSwappedVideo: false, swappedVideoPath: '' })
+        announceRegions()
+        videoChanged()
       },
-      // Revert Audio (only shown when region has swapped audio)
-      ...(region.hasSwappedAudio ? [{
-        label: 'Revert Audio',
-        icon: IcArrowCounterClockwise,
-        onClick: async () => {
-          try {
-            const result = await window.xleth?.audio?.revertRegionAudio(region.id)
-            if (result?.success) {
-              setRegions(prev => prev.map(r => r.id === region.id
-                ? { ...r, hasSwappedAudio: false, swappedAudioPath: '' }
-                : r))
-              timelineEvents.dispatchEvent(new CustomEvent('timeline-waveform-invalidate',
-                { detail: { regionId: region.id } }))
-            } else if (result?.error) {
-              console.error('[Browser] Revert audio failed:', result.error)
-            }
-          } catch (e) {
-            console.error('[Browser] Revert audio error:', e)
-          }
-        },
-      }] : []),
-      // ── Video (only for regions whose source actually has a video stream) ──
-      ...(src?.hasVideo ? [
-        { type: 'separator' },
-        // Color Grade: this sample's own grade (its source's grade is one
-        // click away in the window's stack view).
-        {
-          label: 'Color Grade…',
-          icon: IcPalette,
-          onClick: () => {
-            const sourceName = src.fileName ?? src.name ?? 'Source'
-            openColorGrade({ level: 'region', id: region.id }, {
-              name: region.name || 'Sample',
-              stack: {
-                source: { id: src.id, name: sourceName },
-                clip: { level: 'region', id: region.id, name: region.name || 'Sample' },
-              },
-            })
-          },
-        },
-        // Export Video
-        {
-          label: 'Export Video',
-          icon: IcExport,
-          onClick: async () => {
-            try {
-              const result = await window.xleth?.video?.exportRegion(region.id)
-              if (result?.error) console.error('[Browser] Export video failed:', result.error)
-            } catch (e) {
-              console.error('[Browser] Export video failed:', e)
-            }
-          },
-        },
-        // Swap Video
-        {
-          label: 'Swap Video',
-          icon: IcSwap,
-          onClick: async () => {
-            try {
-              const picked = await openFilePicker({
-                mode: 'openFile',
-                title: 'Select Replacement Video',
-                subtitle: 'Choose the replacement video for this sample. Audio is unaffected.',
-                actionLabel: 'Select Video',
-                filters: [{ name: 'Video Files', extensions: ['mp4', 'avi', 'mov', 'mkv'] }],
-                legacyPicker: () => window.xleth?.video?.openSwapVideoDialog(),
-              })
-              const filePath = getPickerPath(picked)
-              if (!filePath) return
-              const result = await window.xleth?.video?.swapRegionVideo(region.id, filePath)
-              if (result?.success) {
-                setRegions(prev => prev.map(r => r.id === region.id
-                  ? {
-                      ...r,
-                      hasSwappedVideo: true,
-                      swappedVideoPath: result.swappedPath,
-                      swappedVideoDurationMismatch: !!result.durationMismatch,
-                    }
-                  : r))
-                // The proxy is being regenerated in the background — clear any
-                // cached preview frames for this region's source so playback
-                // doesn't show stale frames from the previous video.
-                timelineEvents.dispatchEvent(new CustomEvent('timeline-video-invalidate',
-                  { detail: { regionId: region.id, sourceId: region.sourceId } }))
-                if (result.durationMismatch) {
-                  window.alert(
-                    `The replacement video is ${result.replacementDurationSec?.toFixed(2)}s long, `
-                    + `but this sample is ${result.originalDurationSec?.toFixed(2)}s. `
-                    + `Playback has been clamped to the original duration — the video is not stretched.`)
-                }
-              } else if (result?.error) {
-                console.error('[Browser] Swap video failed:', result.error)
-              }
-            } catch (e) {
-              console.error('[Browser] Swap video error:', e)
-            }
-          },
-        },
-        // Revert Video (only shown when region has swapped video)
-        ...(region.hasSwappedVideo ? [{
-          label: 'Revert Video',
-          icon: IcArrowCounterClockwise,
-          onClick: async () => {
-            try {
-              const result = await window.xleth?.video?.revertRegionVideo(region.id)
-              if (result?.success) {
-                setRegions(prev => prev.map(r => r.id === region.id
-                  ? { ...r, hasSwappedVideo: false, swappedVideoPath: '' }
-                  : r))
-                timelineEvents.dispatchEvent(new CustomEvent('timeline-video-invalidate',
-                  { detail: { regionId: region.id, sourceId: region.sourceId } }))
-              } else if (result?.error) {
-                console.error('[Browser] Revert video failed:', result.error)
-              }
-            } catch (e) {
-              console.error('[Browser] Revert video error:', e)
-            }
-          },
-        }] : []),
-      ] : []),
-      { type: 'separator' },
-      // Delete
-      {
-        label: 'Delete',
-        icon: IcTrash,
-        danger: true,
-        onClick: () => handleDelete(region),
-      },
-    ]
-  }, [contextMenu, sources, allLabels, onOpenPicker, startRename, changeLabel, handleDelete])
+      remove: () => handleDelete(region),
+    }
+    return buildSampleMenu({ region, hasVideo: !!src?.hasVideo, labels: allLabels, actions })
+  }, [contextMenu, sources, allLabels, onOpenPicker, startRename, changeLabel, handleDelete, showToast])
 
   // ── Select (+ preview) ─────────────────────────────────────────────────────
   // Selecting a sample makes it the active draw sample and, with Auto-preview on,
@@ -612,6 +484,8 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
         </div>
       )}
 
+      {Object.keys(externalSessions).length > 0 ? <ExternalEditReview regions={regions} sources={sources} /> : null}
+
       {/* ── Groups or empty state ──────────────────────────────────── */}
       <div
         ref={listRef}
@@ -664,6 +538,7 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
           x={contextMenu.x}
           y={contextMenu.y}
           items={contextMenuItems}
+          label={`Sample: ${contextMenu.region.name}`}
           onClose={closeContextMenu}
         />
       )}

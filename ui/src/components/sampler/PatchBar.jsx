@@ -15,7 +15,13 @@ const IcTrash = iconComponent('trash')
 // The option value encodes both roots, "user:my-patch" / "factory:tight-one-shot",
 // because a user patch and a factory one can share a slug.
 
-export default function PatchBar({ onSave, onLoad, disabled }) {
+//
+// "Start from" sits beside it: a starting configuration for the SELECTED slot
+// (samplerModes.js). It is a handful of settings written once, not a patch and
+// not a mode: nothing is selected afterwards, so the control always reads
+// "Start from".
+
+export default function PatchBar({ onSave, onLoad, disabled, startFrom = [], onStartFrom }) {
   const [patches, setPatches] = useState({ factory: [], user: [] })
   const [selected, setSelected] = useState('')
   const [naming, setNaming] = useState(false)
@@ -84,6 +90,18 @@ export default function PatchBar({ onSave, onLoad, disabled }) {
 
   return (
     <div className={styles.patch}>
+      <Select
+        size="sm"
+        className={styles.startFrom}
+        ariaLabel="Start from"
+        value=""
+        options={startFrom}
+        placeholder="Start from"
+        disabled={disabled || startFrom.length === 0}
+        onChange={(id) => { onStartFrom?.(id); flash('Applied') }}
+        hint="Set the selected slot up for a kind of sound: one write of a few settings (each choice lists them), one Ctrl+Z. Root, tune, trim and loop points are not touched."
+        data-field="startFrom"
+      />
       {naming ? (
         <input
           ref={inputRef}

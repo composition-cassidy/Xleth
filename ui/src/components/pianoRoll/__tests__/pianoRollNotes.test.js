@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  buildGhostNotes, drawNotes, formatShift, mixHex, noteLabel, noteStyle, sampleShiftSemitones, velocityAlpha,
+  buildGhostNotes, drawNoteHover, drawNotes, formatShift, mixHex, noteDrawWidth, noteLabel, noteStyle,
+  sampleShiftSemitones, selectionFill, velocityAlpha,
 } from '../pianoRollNotes.js'
 import { contrastRatio } from '../../../ui-kit/colorMath.ts'
 
@@ -52,12 +53,8 @@ describe('note style', () => {
     expect(noteStyle({ color: null, palette: PALETTE }).color).toBe('#33CED6')
   })
 
-  it('draws a label only when it fits, and outlines the selection in the select colour', () => {
-    const calls = []
-    const ctx = new Proxy({}, {
-      get: (t, p) => (p in t ? t[p] : p === 'measureText' ? (s) => ({ width: s.length * 6 }) : (...a) => calls.push([p, ...a])),
-      set: (t, p, v) => { t[p] = v; calls.push(['set', p, v]); return true },
-    })
+  it('draws a label only when it fits, and rings the selection in the select colour', () => {
+    const { ctx, calls } = recordingCtx()
     const style = noteStyle({ color: '#58B2CE', palette: PALETTE })
     const notes = [
       { id: 1, positionTicks: 0, durationTicks: 960, pitch: 60, velocity: 1 },   // 80px wide
@@ -66,7 +63,136 @@ describe('note style', () => {
     drawNotes(ctx, 800, 400, notes, new Set([1]), 80, 14, 0, (131 - 70) * 14, style)
     const texts = calls.filter((c) => c[0] === 'fillText').map((c) => c[1])
     expect(texts).toEqual(['C4'])
-    expect(calls.some((c) => c[0] === 'set' && c[1] === 'strokeStyle' && c[2] === '#33CED6')).toBe(true)
+    expect(filledIn(calls, '#33CED6').length).toBe(4)   // the four bars of the ring
+  })
+})
+
+// A 2D context that records every call and every property write, in order.
+function recordingCtx() {
+  const calls = []
+  const ctx = new Proxy({}, {
+    get: (t, p) => (p in t ? t[p] : p === 'measureText' ? (s) => ({ width: s.length * 6 }) : (...a) => calls.push([p, ...a])),
+    set: (t, p, v) => { t[p] = v; calls.push(['set', p, v]); return true },
+  })
+  return { ctx, calls }
+}
+
+/** The fillRect calls made while fillStyle was `colour`, as [x, y, w, h]. */
+function filledIn(calls, colour) {
+  const out = []
+  let fill = null
+  for (const c of calls) {
+    if (c[0] === 'set' && c[1] === 'fillStyle') fill = c[2]
+    else if (c[0] === 'fillRect' && fill === colour) out.push(c.slice(1))
+  }
+  return out
+}
+
+describe('selected notes', () => {
+  // Track colours across the wheel, plus the cases a fixed outline loses on:
+  // a colour equal to the select colour, near-white, near-black, and the pink
+  // of the recording this fix came from.
+  const COLOURS = ['#58B2CE', '#8D72E3', '#C7C368', '#DB6E3B', '#D76A8F', '#E85BB0', '#33CED6', '#FFFFFF', '#F4F0D0', '#101010', '#FFE94A', '#3A7D44']
+
+  it('shifts the fill visibly on every track colour, in light and dark themes', () => {
+    for (const [ink, ground] of [['#E6E6E6', '#141414'], ['#1A1A1A', '#F2F2F2']]) {
+      for (const color of COLOURS) {
+        const fill = selectionFill(color, ink, ground)
+        expect(contrastRatio(fill, color), `${color} on ${ground}`).toBeGreaterThanOrEqual(1.2)
+      }
+    }
+  })
+
+  it('moves toward ink (lighter in a dark theme), and away from it only when there is no room', () => {
+    const lum = (hex) => contrastRatio(hex, '#000000')
+    expect(lum(selectionFill('#D76A8F', '#E6E6E6', '#141414'))).toBeGreaterThan(lum('#D76A8F'))
+    expect(lum(selectionFill('#FFFFFF', '#E6E6E6', '#141414'))).toBeLessThan(lum('#FFFFFF'))
+  })
+
+  it('keeps the label readable on the shifted fill', () => {
+    for (const color of COLOURS) {
+      const style = noteStyle({ color, palette: PALETTE })
+      for (const a of [0.55, 1]) {
+        const fill = mixHex(style.selectFill, PALETTE.g0, Math.round(a * 20) / 20)
+        expect(contrastRatio(fill, style.inkFor(a, true)), color).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
+  it('is a ring on the grid, a gap, then the body: the ring never touches the note colour', () => {
+    // A note whose colour IS the select colour: a plain outline would vanish.
+    const { ctx, calls } = recordingCtx()
+    const style = noteStyle({ color: '#33CED6', palette: PALETTE })
+    const note = { id: 1, positionTicks: 0, durationTicks: 960, pitch: 60, velocity: 1 }   // x 0..80, row y 140..154
+    drawNotes(ctx, 800, 400, [note], new Set([1]), 80, 14, 0, (131 - 70) * 14, style)
+    const ring = filledIn(calls, '#33CED6')
+    // The ring is the row's outer pixel all round (79 wide: one short for the seam).
+    expect(ring).toEqual([[0, 140, 79, 1], [0, 153, 79, 1], [0, 141, 1, 12], [78, 141, 1, 12]])
+    const body = calls.filter((c) => c[0] === 'fillRect').map((c) => c.slice(1)).filter((r) => !ring.some((b) => b.join() === r.join()))
+    // The body starts 2px in: one pixel of grid shows between it and the ring.
+    expect(body).toEqual([[2, 142, 75, 10]])
+  })
+
+  it('snaps the ring to device pixels at a fractional zoom and scale', () => {
+    const { ctx, calls } = recordingCtx()
+    const style = noteStyle({ color: '#D76A8F', palette: PALETTE, dpr: 1.5 })
+    const note = { id: 1, positionTicks: 100, durationTicks: 960, pitch: 60, velocity: 1 }
+    drawNotes(ctx, 800, 400, [note], new Set([1]), 77.3, 14, 3.7, (131 - 70) * 14, style)
+    for (const [x, y, w, h] of filledIn(calls, '#33CED6')) {
+      for (const v of [x, y, x + w, y + h]) expect(Math.abs(v * 1.5 - Math.round(v * 1.5))).toBeLessThan(1e-6)
+    }
+  })
+
+  it('a sliver too small for a ring takes the select colour whole', () => {
+    const { ctx, calls } = recordingCtx()
+    const style = noteStyle({ color: '#D76A8F', palette: PALETTE })
+    const note = { id: 1, positionTicks: 0, durationTicks: 30, pitch: 60, velocity: 1 }   // 2.5px wide
+    drawNotes(ctx, 800, 400, [note], new Set([1]), 80, 14, 0, (131 - 70) * 14, style)
+    expect(filledIn(calls, '#33CED6')).toHaveLength(1)
+  })
+})
+
+describe('note seams and hover', () => {
+  it('stops 1px short so two butted notes of one pitch show a seam', () => {
+    expect(noteDrawWidth(80)).toBe(79)
+    expect(noteDrawWidth(3)).toBe(3)   // a sliver keeps its width
+    const { ctx, calls } = recordingCtx()
+    const style = noteStyle({ color: '#58B2CE', palette: PALETTE })
+    const notes = [
+      { id: 1, positionTicks: 0, durationTicks: 960, pitch: 60, velocity: 1 },
+      { id: 2, positionTicks: 960, durationTicks: 960, pitch: 60, velocity: 1 },
+    ]
+    drawNotes(ctx, 800, 400, notes, new Set(), 80, 14, 0, (131 - 70) * 14, style)
+    const bodies = calls.filter((c) => c[0] === 'fillRect').map((c) => c.slice(1))
+    expect(bodies).toEqual([[0, 141, 79, 12], [80, 141, 79, 12]])   // x = 79 is left unpainted
+  })
+
+  it('hover is a wash plus an ink ring; a selected note keeps its own ring; the edge adds a grip', () => {
+    const style = noteStyle({ color: '#58B2CE', palette: PALETTE })
+    const note = { id: 1, positionTicks: 0, durationTicks: 960, pitch: 60, velocity: 1 }
+    const args = [800, 400, note, 80, 14, 0, (131 - 70) * 14, style]
+
+    const plain = recordingCtx()
+    drawNoteHover(plain.ctx, ...args)
+    expect(plain.calls.filter((c) => c[0] === 'fillRect')).toHaveLength(1)
+    expect(plain.calls.some((c) => c[0] === 'set' && c[1] === 'strokeStyle' && c[2] === PALETTE.ink)).toBe(true)
+    expect(plain.calls.filter((c) => c[0] === 'strokeRect')).toHaveLength(1)
+
+    const selected = recordingCtx()
+    drawNoteHover(selected.ctx, ...args, { selected: true })
+    expect(selected.calls.filter((c) => c[0] === 'strokeRect')).toHaveLength(0)
+
+    const edge = recordingCtx()
+    drawNoteHover(edge.ctx, ...args, { edge: true })
+    const grip = edge.calls.filter((c) => c[0] === 'fillRect')[1].slice(1)
+    expect(grip).toEqual([75, 143, 2, 8])   // 2px bar inside the right end
+  })
+
+  it('draws nothing for a note outside the viewport', () => {
+    const style = noteStyle({ color: '#58B2CE', palette: PALETTE })
+    const { ctx, calls } = recordingCtx()
+    drawNoteHover(ctx, 800, 400, { id: 1, positionTicks: 960 * 40, durationTicks: 960, pitch: 60 }, 80, 14, 0, (131 - 70) * 14, style)
+    expect(calls.filter((c) => c[0] === 'fillRect' || c[0] === 'strokeRect')).toHaveLength(0)
   })
 })
 

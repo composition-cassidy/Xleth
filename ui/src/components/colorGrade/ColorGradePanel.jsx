@@ -420,7 +420,7 @@ export default function ColorGradePanel({ target, name = '' }) {
       </div>
 
       {menu ? (
-        <Menu x={menu.x} y={menu.y} flipX onClose={() => setMenu(null)} label="Color grade actions">
+        <Menu x={menu.x} y={menu.y} flipX={menu.x} onClose={() => setMenu(null)} label="Color grade actions">
           <MenuItem onSelect={() => { clipboard.copy(target.level, grade); setMenu(null) }}>
             Copy grade
           </MenuItem>

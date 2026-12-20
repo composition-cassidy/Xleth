@@ -6,6 +6,7 @@ import { formatSampleDuration } from './browser/browserFormat.js'
 import {
   getActivePreviewId,
   getMediaPort,
+  sampleAudio,
   subscribePreview,
   togglePreview,
 } from './samplePreview.js'
@@ -13,7 +14,7 @@ import styles from './browser/Browser.module.css'
 import { iconComponent } from '../ui-kit/icons'
 import { GradeIndicator } from './colorGrade/GradeStack.jsx'
 
-const IcArrowsLeftRightFill = iconComponent('arrows-left-right', 'fill')
+const DEFAULT_ROOT = 60   // the engine's root note for a sample nobody has set one on
 const IcPlay = iconComponent('play')
 const IcStopFill = iconComponent('stop', 'fill')
 
@@ -67,7 +68,10 @@ export default function SampleRow({
   }, [showWave, inView])
   const isPlaying = useSyncExternalStore(subscribePreview, getActivePreviewId) === region.id
 
-  const dur = Math.abs(region.endTime - region.startTime)
+  // The row describes the audio the sample plays: after a swap, the replacement's own length.
+  const originalDur = Math.abs(region.endTime - region.startTime)
+  const audio = sampleAudio(region, sourceFilePath)
+  const dur = audio.replaced && audio.end != null ? audio.end : originalDur
 
   useEffect(() => {
     let cancelled = false
@@ -138,7 +142,15 @@ export default function SampleRow({
     }
   }, [isEditing, onSelect, region.id])
 
-  const swapTitle = `Audio swapped: ${region.swappedAudioPath?.split(/[\\/]/).pop() ?? ''}. Preview plays the original; the swap is audible only on the timeline.`
+  // Without the engine's r<id>_ prefix, which only keeps same-named files apart.
+  const swapFile = region.swappedAudioPath?.split(/[\\/]/).pop()?.replace(/^r\d+_/, '') ?? ''
+  const swapTitle = `Replaced audio: plays ${swapFile} (${formatSampleDuration(dur)}) instead of its own ${formatSampleDuration(originalDur)}. The picture is unchanged. Revert Audio is in the right-click menu.`
+  // Root note: the one set in the Sampler; else one the source file itself names.
+  const rootSet = region.rootNote != null && region.rootNote !== DEFAULT_ROOT
+  const shownRoot = rootSet ? region.rootNote : rootNote
+  const rootTitle = rootSet
+    ? `Root note ${midiToNoteName(region.rootNote)}, set in the Sampler`
+    : shownRoot != null && shownRoot >= 0 ? `Root note ${midiToNoteName(shownRoot)}, named by the source file` : `Root note not set: plays as ${midiToNoteName(DEFAULT_ROOT)}`
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
@@ -192,9 +204,7 @@ export default function SampleRow({
 
       {/* Swap indicator */}
       {region.hasSwappedAudio && !isEditing && (
-        <span className={styles.rowGlyph} title={swapTitle} aria-label={swapTitle} role="img">
-          <IcArrowsLeftRightFill size={14} aria-hidden="true" />
-        </span>
+        <span className={styles.editedBadge} data-hint={swapTitle} aria-label={swapTitle} role="img">Edited</span>
       )}
 
       {/* Color Grade indicator: this sample has its own grade */}
@@ -202,22 +212,22 @@ export default function SampleRow({
 
       {/* Root note for Pitch */}
       {region.label === 'Pitch' && (
-        <span className={styles.note} title="Root note">
-          {rootNote != null && rootNote >= 0 ? midiToNoteName(rootNote) : '--'}
+        <span className={styles.note} data-hint={rootTitle}>
+          {shownRoot != null && shownRoot >= 0 ? midiToNoteName(shownRoot) : '--'}
         </span>
       )}
 
       {/* Duration */}
-      <span className={styles.duration}>{formatSampleDuration(dur)}</span>
+      <span className={styles.duration} data-hint={audio.replaced ? swapTitle : 'Length of this sample'}>{formatSampleDuration(dur)}</span>
 
       {/* Waveform strip on its own line (waveform list view), FL-browser style */}
       {showWave && (
         <div className={styles.rowWave} aria-hidden="true">
-          {inView && sourceFilePath && (
+          {inView && audio.filePath && (
             <WaveformThumb
-              filePath={sourceFilePath}
-              startTime={region.startTime}
-              endTime={region.endTime}
+              filePath={audio.filePath}
+              startTime={audio.start}
+              endTime={audio.end ?? originalDur}
               colorHex={waveHex}
               width={480}
               height={36}

@@ -3,7 +3,7 @@
 // bridge/test_clones_contract.js compares the two on a live engine).
 import { describe, expect, it } from 'vitest'
 import {
-  VOICE_PIN_AUTO, assignVoices, canHaveClones, clonesOf, formatDelay, isClone, isTrailClone, isVoiceClone,
+  VOICE_PIN_AUTO, assignVoices, canHaveClones, cloneFacts, clonesOf, formatDelay, isClone, isTrailClone, isVoiceClone,
   noteFilterFor, parseTint, sourceOf, trailClonesOf, trailOpacityAt, voiceClonesOf, voiceMapFor,
   voiceNumberOf, voicePinOptions,
 } from './cloneModel.js'
@@ -98,6 +98,32 @@ describe('trail helpers', () => {
     expect(formatDelay(480)).toBe('1/8')
     expect(formatDelay(1440)).toBe('3/8')
     expect(formatDelay(500)).toBe('500 ticks')
+  })
+  it('explains a Voice clone from the track list: picture only, whose notes, what is its own, what deleting the source does', () => {
+    const tracks = [
+      { id: 1, name: 'Lead', type: 'Pattern', order: 0, cloneOf: -1 },
+      { id: 5, name: 'Lead · Clone 1', type: 'Pattern', order: 1, cloneOf: 1, clone: { kind: 'Voice', lensMode: 'Linked' } },
+      { id: 6, name: 'Lead · Clone 2', type: 'Pattern', order: 2, cloneOf: 1, clone: { kind: 'Voice', lensMode: 'Own' } },
+    ]
+    const linked = cloneFacts(tracks, tracks[1])
+    expect(linked[0]).toBe('Picture only. It makes no sound: every note is still heard from Lead.')
+    expect(linked[1]).toContain("voice 1 of Lead's patterns")
+    expect(linked[3]).toContain("PanCrop is Lead's (Linked).")
+    expect(linked[4]).toBe('Delete Lead and this clone goes with it, in the same undo step.')
+    const own = cloneFacts(tracks, tracks[2])
+    expect(own[1]).toContain('voice 2 of Lead')
+    expect(own[3]).toContain('PanCrop is its own.')
+    expect(cloneFacts(tracks, tracks[0])).toEqual([])   // a source is not a Clone
+  })
+  it('explains a Trail clone: no notes or layer of its own, the source picture a delay later', () => {
+    const tracks = [
+      { id: 1, name: 'Lead', type: 'Pattern', order: 0, cloneOf: -1 },
+      { id: 6, name: 'Lead · Trail 1', type: 'Pattern', order: 1, cloneOf: 1, clone: { kind: 'Trail', delayTicks: 480 } },
+    ]
+    const facts = cloneFacts(tracks, tracks[1])
+    expect(facts[0]).toBe('Picture only. It makes no sound, and has no notes or layer of its own.')
+    expect(facts[1]).toContain("Lead's own picture 1/8 later")
+    expect(facts[3]).toBe('Delete Lead and this trail goes with it, in the same undo step.')
   })
   it('parses tints', () => {
     expect(parseTint('#F07A2A')).toEqual([240, 122, 42])

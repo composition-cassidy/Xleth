@@ -199,6 +199,10 @@
     width: 148px;
   }
 
+  .startFrom {
+    width: 104px;
+  }
+
   .patchName {
     width: 148px;
   }
@@ -319,6 +323,31 @@
     min-width: 44px;
     padding: 0 var(--space-1);
     text-align: right;
+  }
+
+  /* The file the slot plays, and its labelled lengths: they give way before the tools do. */
+  .wellFile,
+  .wellMeta {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .wellFile {
+    color: var(--ui-ink-2);
+  }
+
+  /* A replacement for the sample's own audio is said in words, and reads as text, not as a quiet caption. */
+  .wellFile[data-replaced] {
+    color: var(--ui-ink);
+  }
+
+  /* A control that does nothing in the current mode sits back until it is
+   * pointed at. It stays editable; its hint leads with the reason. */
+  .root [data-no-effect]:not(:hover, :focus-visible, [data-dragging="true"]),
+  .field:has([data-no-effect]:not(:hover, :focus-visible)) > .fieldLabel {
+    opacity: var(--ui-mute-opacity);
   }
 
   .flags,

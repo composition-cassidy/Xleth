@@ -1,3 +1,4 @@
+import { visibleViewport } from '../../ui-kit/placement.ts'
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { iconComponent } from '../../ui-kit/icons'
@@ -73,7 +74,8 @@ export default function XlethSelect({
     const minWidth = Math.max(rect.width, 180)
     const width = Math.min(minWidth, window.innerWidth - viewportPadding * 2)
     const left = clamp(rect.left, viewportPadding, window.innerWidth - width - viewportPadding)
-    const below = window.innerHeight - rect.bottom - viewportPadding
+    const seen = visibleViewport()   // not innerHeight: part of the window can be under the taskbar
+    const below = seen.bottom - rect.bottom - viewportPadding
     const above = rect.top - viewportPadding
     const opensUp = below < 180 && above > below
     const available = Math.max(120, opensUp ? above : below)
@@ -91,7 +93,7 @@ export default function XlethSelect({
           left,
           width,
           maxHeight,
-          top: Math.min(window.innerHeight - viewportPadding, rect.bottom + 4),
+          top: Math.min(seen.bottom - viewportPadding, rect.bottom + 4),
           placement: 'bottom',
         })
   }, [])

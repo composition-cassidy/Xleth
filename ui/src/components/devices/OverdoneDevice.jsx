@@ -21,7 +21,7 @@ import styles from './OverdoneDevice.module.css'
 //
 // Params (engine XlethOTTEffect::createLayout): every write is the generic
 // setEffectParameter, previewed at most once per frame during a drag and
-// committed once on release (useDeviceParams). Stock parameters have no undo.
+// committed once on release (useDeviceParams). One drag is one undo step.
 
 const P = {
   inputGain: { min: -24, max: 24, def: 0 },

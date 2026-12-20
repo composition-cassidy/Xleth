@@ -140,6 +140,16 @@ const METHODS = [
     returns: 'value',
     binary: null,
   },
+  // The pointer went down / up anywhere: one press is one undo entry for the live
+  // control it drags (fader, knob).
+  {
+    method: 'undo_setGesture',
+    channels: ['xleth:undo:setGesture'],
+    api: { 'undo.setGesture': 'xleth:undo:setGesture' },
+    handler: 'Undo_SetGesture',
+    returns: 'value',
+    binary: null,
+  },
   {
     method: 'undo_endGroup',
     channels: ['xleth:undo:endGroup'],

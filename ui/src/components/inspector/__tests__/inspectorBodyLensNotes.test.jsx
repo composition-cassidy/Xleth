@@ -32,7 +32,7 @@ beforeEach(() => {
       getPatternBlocks: vi.fn(async () => [{ id: 1, trackId: 6, patternId: 4 }]),
     },
   }
-  useInspectorStore.setState({ selection: { kind: 'track', trackId: 2 }, clip: null, clipActions: null })
+  useInspectorStore.setState({ selection: { kind: 'track', trackId: 2 }, pinned: null, clip: null, clipActions: null })
   useNoteSelectionStore.getState().clear()
   useLensPanelMode.setState({ mode: 'simple' })
   container = document.createElement('div')
@@ -81,5 +81,47 @@ describe('InspectorBody and the note selection', () => {
     await flush()
     expect(container.querySelector('[data-testid="source-inspector"]')).toBeNull()
     expect(container.querySelector('[data-testid="track-props"]')).not.toBeNull()
+  })
+})
+
+describe('InspectorBody pin', () => {
+  const pin = () => container.querySelector('[data-testid="xleth-inspector-pin"]')
+  const click = async (el) => { await act(async () => { el.click() }); await flush() }
+
+  it('says what it follows, and holds its item while the selection moves', async () => {
+    await mount()
+    expect(container.querySelector('[data-testid="xleth-inspector-follow"]').textContent).toContain('Follows the arrangement selection')
+    await click(pin())
+    expect(pin().getAttribute('aria-pressed')).toBe('true')
+    await act(async () => { useInspectorStore.setState({ selection: { kind: 'track', trackId: 3 } }) })
+    await flush()
+    expect(container.querySelector('[data-testid="track-props"]').textContent).toBe('2')
+    await click(pin())
+    expect(container.querySelector('[data-testid="track-props"]').textContent).toBe('3')
+  })
+
+  it('pinned: picked notes do not take the Inspector over in Advanced', async () => {
+    useLensPanelMode.setState({ mode: 'advanced' })
+    await mount()
+    await click(pin())
+    await pickNote()
+    expect(container.querySelector('[data-testid="source-inspector"]')).toBeNull()
+    expect(container.querySelector('[data-testid="track-props"]').textContent).toBe('2')
+  })
+
+  it('pins the note source when that is what is on show', async () => {
+    useLensPanelMode.setState({ mode: 'advanced' })
+    await mount()
+    await pickNote()
+    await click(pin())
+    await act(async () => { useNoteSelectionStore.getState().clear() })
+    await flush()
+    expect(container.querySelector('[data-testid="source-inspector"]').textContent).toBe('6:9:4')
+  })
+
+  it('nothing selected: no pin row', async () => {
+    useInspectorStore.setState({ selection: null })
+    await mount()
+    expect(container.querySelector('[data-testid="xleth-inspector-follow"]')).toBeNull()
   })
 })

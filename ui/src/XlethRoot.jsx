@@ -12,6 +12,7 @@ import PluginLoadingDialog from './components/PluginLoadingDialog.jsx'
 import MissingMediaDialog from './components/MissingMediaDialog.jsx'
 import DevThemeSwitcher from './components/debug/DevThemeSwitcher.jsx'
 import { ToastProvider, useToast } from './components/Toast.jsx'
+import { ExternalEditNotices } from './components/browser/ExternalEditReview.jsx'
 import UpdateBanner from './components/UpdateBanner.jsx'
 import { showUnsavedChangesDialog } from './components/UnsavedChangesDialog.jsx'
 import { showCleanupProjectDialog } from './components/CleanupProjectDialog.jsx'
@@ -26,6 +27,7 @@ import HintBar from './components/HintBar.jsx'
 import XlethRootContext from './windowing/contexts/XlethRootContext.jsx'
 import { usePanelRegistry } from './windowing/registry/PanelRegistry'
 import { runEditorCommand } from './windowing/managers/EditorCommandRegistry'
+import { announceHistoryStep, runHistoryStep } from './utils/historyStep.js'
 import { comboFromEvent } from './windowing/managers/shortcutCatalog.ts'
 import { load as loadShortcutOverrides, resolveCombos } from './windowing/managers/shortcutOverrides.ts'
 import { ElectronAdapter } from './windowing/managers/StatePersistence'
@@ -389,16 +391,16 @@ export async function handleXlethRootMenuAction(label, {
     case 'Undo':
       // The arrangement owns the gesture: it pops a compound edit (a paste is
       // an overwrite plus an insert) as one step, exactly as Ctrl+Z does.
-      if (!(await runEditorCommand('undo', 'timeline'))) await xl.undo.undo()
-      timelineEvents.dispatchEvent(new Event('timeline-tracks-changed'))
-      timelineEvents.dispatchEvent(new Event('timeline-track-layout-changed'))
-      timelineEvents.dispatchEvent(new Event('timeline-automation-changed'))
+      if (!(await runEditorCommand('undo', 'timeline'))) {
+        showToast?.(await runHistoryStep('undo', xl), 'info')
+        announceHistoryStep()
+      }
       break
     case 'Redo':
-      if (!(await runEditorCommand('redo', 'timeline'))) await xl.undo.redo()
-      timelineEvents.dispatchEvent(new Event('timeline-tracks-changed'))
-      timelineEvents.dispatchEvent(new Event('timeline-track-layout-changed'))
-      timelineEvents.dispatchEvent(new Event('timeline-automation-changed'))
+      if (!(await runEditorCommand('redo', 'timeline'))) {
+        showToast?.(await runHistoryStep('redo', xl), 'info')
+        announceHistoryStep()
+      }
       break
     case 'Delete':
       await runEditorCommand('deleteSelected')
@@ -776,6 +778,7 @@ function XlethRootInner() {
       </div>
 
       <HintBar />
+      <ExternalEditNotices />
 
       <RenderDialog
         isOpen={renderDialogOpen}

@@ -1,8 +1,10 @@
-import React, { useCallback, useMemo, useRef } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef } from 'react'
 import { Button, DeviceFrame } from '../../ui-kit'
 import useEffectChainStore from '../../stores/effectChainStore.js'
 import useVstStore from '../../stores/vstStore.js'
 import useEffectPresets from '../../fx-presets/useEffectPresets.js'
+import { getPresetAdapter } from '../../fx-presets/effectPresetAdapters.js'
+import { coalesce, timelineEvents } from '../../timelineEvents.js'
 import { EFFECT_EDITORS, resolveTrackId } from '../mixer/effectEditorOpeners.js'
 import { runEffectModuleInlineAction } from '../mixer/EffectModule.jsx'
 import { openPluginEditorWithLoading } from '../mixer/pluginEditorLoader.js'
@@ -85,6 +87,19 @@ function MigratedDevice({
   const presetType = reg.presetType ?? effect.pluginId
   const presets = useEffectPresets({ effectType: presetType, target, onApplied })
   const ab = useAbCompare({ effectType: presetType, target, onApplied })
+
+  // An undo or redo may have changed this effect: read it again and show it the way an
+  // applied preset is shown, so the selection and the open section stay.
+  useEffect(() => {
+    if (!target) return undefined
+    const onHistory = coalesce(async () => {
+      try { onApplied(await getPresetAdapter(presetType).captureState(target)) }
+      catch (err) { console.warn('[Device] re-read after undo failed:', err?.message) }
+    })
+    const on = (e) => { if (e.detail?.history) onHistory() }
+    timelineEvents.addEventListener('timeline-tracks-changed', on)
+    return () => timelineEvents.removeEventListener('timeline-tracks-changed', on)
+  }, [target, presetType, onApplied])
 
   const useEditorStore = reg.useEditorStore ?? NO_EDITOR_STORE
   const editorTarget = useEditorStore((s) => s?.target ?? null)

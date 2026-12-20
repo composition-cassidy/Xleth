@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useMixerStore, { peaksSnapshot } from '../../stores/mixerStore.js'
 import useEffectChainStore from '../../stores/effectChainStore.js'
 import useTimelineFocusStore from '../../stores/timelineFocusStore.js'
-import { timelineEvents } from '../../timelineEvents.js'
+import { coalesce, timelineEvents } from '../../timelineEvents.js'
 import { EmptyState, IconButton, MeterScale } from '../../ui-kit'
 import { clearAllMeterTelemetry, mergeMeterTelemetry } from './meterTelemetry.js'
 import { publishMeters } from './mixerMeterBus.js'
@@ -96,12 +96,11 @@ export default function MixerPanel() {
   // master) leave exactly this much at the bottom so their rows line up with the strips'.
   const [barH, setBarH] = useState(0)
   const identity = useMixerIdentity()
-  const previousFocusedTrackIdRef = useRef(null)
 
   useEffect(() => {
     if (!visible) return
     init()
-    const onTracksChanged = async () => {
+    const refreshTracks = async () => {
       try {
         const [list, layout] = await Promise.all([
           window.xleth?.timeline?.getTracks(),
@@ -111,13 +110,14 @@ export default function MixerPanel() {
         await refreshRouting()
       } catch {}
     }
+    const onTracksChanged = coalesce(refreshTracks)
     timelineEvents.addEventListener('timeline-tracks-changed', onTracksChanged)
     timelineEvents.addEventListener('timeline-track-layout-changed', onTracksChanged)
     timelineEvents.addEventListener('timeline-routing-changed', onTracksChanged)
     timelineEvents.addEventListener('timeline-clips-changed', onTracksChanged)
     timelineEvents.addEventListener('timeline-patterns-changed', onTracksChanged)
     const onProjectLoaded = async () => {
-      await onTracksChanged()
+      await refreshTracks()
       // Master volume is not part of the track list, so the tracks-changed
       // path never picks it up — refresh it explicitly on project load.
       await refreshMasterVolume()
@@ -138,14 +138,6 @@ export default function MixerPanel() {
       offProjectLoaded?.()
     }
   }, [visible, init, syncFromTimeline, refreshRouting, refreshMasterVolume])
-
-  useEffect(() => {
-    if (!visible) return
-    const previousFocusedTrackId = previousFocusedTrackIdRef.current
-    previousFocusedTrackIdRef.current = focusedTrackId
-    if (focusedTrackId == null || !tracks[focusedTrackId]) return
-    if (focusedTrackId !== previousFocusedTrackId) setSelectedChainKey(String(focusedTrackId))
-  }, [visible, focusedTrackId, tracks, setSelectedChainKey])
 
   useEffect(() => {
     if (!visible || selectedChainKey === 'master') return

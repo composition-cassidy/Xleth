@@ -10,6 +10,7 @@ import {
   buildPlacementMenuItems,
   commitReorder,
   placeTrack,
+  unplaceTrack,
 } from './trackPlacement.js'
 import {
   HOLD_THRESHOLD_PRESETS,
@@ -22,6 +23,7 @@ import { isTrailClone } from '../../clones/cloneModel.js'
 const IcDotsSixVertical = iconComponent('dots-six-vertical')
 const IcSlidersHorizontal = iconComponent('sliders-horizontal')
 const IcPlus = iconComponent('plus')
+const IcMinus = iconComponent('minus')
 
 const notifyTracks = () => timelineEvents.dispatchEvent(new Event('timeline-tracks-changed'))
 
@@ -149,15 +151,26 @@ export default function VideoTrackList({ tracks = [], layout, identity: identity
     }
   }, [])
 
+  // The grip's keyboard and menu alternative: one step towards the front (-1) or the back (+1).
+  const moveLayer = useCallback((trackId, delta) => {
+    const ids = placed.map((e) => e.track.id)
+    const from = ids.indexOf(trackId)
+    const to = from + delta
+    if (from < 0 || to < 0 || to >= ids.length) return
+    ids.splice(to, 0, ...ids.splice(from, 1))
+    commitReorder(ids, layout)
+  }, [placed, layout])
+
   const menuItems = useMemo(() => {
     if (!menu?.track) return []
     const track = menu.track
+    const at = placed.findIndex((e) => e.track.id === track.id)
     return [
-      {
-        label: 'Show in Inspector',
-        checked: !!track.videoFlipConfig?.enabled,
-        onClick: () => openTrackVideoProperties(track.id),
-      },
+      { label: 'Show in Inspector', onClick: () => openTrackVideoProperties(track.id) },
+      ...(at < 0 ? [] : [
+        { label: 'Bring Forward', disabled: at === 0, onClick: () => moveLayer(track.id, -1) },
+        { label: 'Send Backward', disabled: at === placed.length - 1, onClick: () => moveLayer(track.id, 1) },
+      ]),
       {
         label: 'Hold Last Frame',
         checked: !!track.videoHoldLastFrame,
@@ -178,7 +191,7 @@ export default function VideoTrackList({ tracks = [], layout, identity: identity
       { type: 'separator' },
       { label: 'Delete Track', danger: true, onClick: () => handleDeleteTrack(track) },
     ]
-  }, [menu, layout, openTrackVideoProperties, handleToggleHold, handleSetHoldThreshold, handleDeleteTrack])
+  }, [menu, layout, placed, moveLayer, openTrackVideoProperties, handleToggleHold, handleSetHoldThreshold, handleDeleteTrack])
 
   const renderRow = (track, placement, draggable, dragIdx) => {
     return (
@@ -198,8 +211,8 @@ export default function VideoTrackList({ tracks = [], layout, identity: identity
         }}
         onContextMenu={(e) => openMenu(track, e)}
         data-hint={draggable
-          ? `${track.name}: click to select it on the picture, double-click to show it in the Inspector, drag the grip to reorder.`
-          : `${track.name}: not in the video. Press + to add it as a layer.`}
+          ? `${track.name}: click to select it on the picture, double-click to show it in the Inspector, drag the grip to reorder. Right-click for more.`
+          : `${track.name}: not in the video, so it is not drawn. Press + to add it as a layer on top, filling the canvas.`}
       >
         <span
           className={`vtl-row-handle ${styles.handle}`}
@@ -211,17 +224,31 @@ export default function VideoTrackList({ tracks = [], layout, identity: identity
           <IcDotsSixVertical size={14} aria-hidden="true" />
         </span>
         <span className={`vtl-row-name ${styles.name}`} title={track.name}>{track.name}</span>
-        {placement.kind === 'unplaced' && (
+        {placement.kind === 'unplaced' ? (
           <IconButton
             size="sm"
             className="vtl-row-add"
             label={`Add ${track.name} to the video`}
+            hint={`Add ${track.name} to the video: a new layer on top of the others, filling the whole canvas. Then drag it on the picture to move and size it (Track Motion).`}
             onClick={(e) => {
               e.stopPropagation()
               placeTrack(track, layout)
             }}
           >
             <IcPlus aria-hidden="true" />
+          </IconButton>
+        ) : (
+          <IconButton
+            size="sm"
+            className="vtl-row-remove"
+            label={`Remove ${track.name} from the video`}
+            hint={`Remove ${track.name} from the video: its layer stops drawing. The track, its clips and its Track Motion stay, and + adds it back.`}
+            onClick={(e) => {
+              e.stopPropagation()
+              unplaceTrack(track, layout)
+            }}
+          >
+            <IcMinus aria-hidden="true" />
           </IconButton>
         )}
         <IconButton
@@ -247,7 +274,11 @@ export default function VideoTrackList({ tracks = [], layout, identity: identity
 
       <div className={`vtl-list ${styles.list}`} role="list" aria-label="Placed video tracks">
         {displayPlaced.length === 0 && (
-          <p className={styles.empty}>No layers yet. Add a track with +, or use Auto-arrange.</p>
+          <p className={styles.empty}>
+            {unplaced.length === 0
+              ? 'No tracks yet. Add a track in the arrangement, then add it to the video here.'
+              : 'Nothing is in the video yet. Press + on a track below to add it as a layer filling the canvas, or use Auto-arrange to add every track and lay them out.'}
+          </p>
         )}
         {displayPlaced.map((entry, idx) =>
           renderRow(entry.track, entry.placement, true, idx))}

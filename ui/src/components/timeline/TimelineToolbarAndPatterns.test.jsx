@@ -168,3 +168,23 @@ describe('patterns column', () => {
     expect(onNewPattern).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('the pattern menu', () => {
+  const patterns = { 3: { id: 3, name: 'Pattern 3', lengthTicks: 3840, notes: [] } }
+  const item = (label) => [...document.querySelectorAll('[role^="menuitem"]')].find((el) => el.textContent.trim() === label)
+
+  it('right-click duplicates and deletes a pattern', () => {
+    const onDuplicate = vi.fn()
+    const onDelete = vi.fn()
+    act(() => { root.render(<PatternListPanel patterns={patterns} onDuplicate={onDuplicate} onDelete={onDelete} onToggleCollapsed={vi.fn()} />) })
+    const open = () => act(() => {
+      container.querySelector('.pattern-list-row').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
+    })
+    open()
+    act(() => { item('Duplicate').click() })
+    expect(onDuplicate).toHaveBeenCalledWith(3)
+    open()
+    act(() => { item('Delete').click() })
+    expect(onDelete).toHaveBeenCalledWith(3)
+  })
+})

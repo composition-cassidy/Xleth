@@ -1,11 +1,21 @@
 /* Status toast in the top bar: one line of text, a level glyph, click to dismiss. Colour is
  * never the only signal (the glyph differs per level) and there is no glow. */
 @layer kit {
+  /* The line's place in the bar. It gives way to the transport, so it has to be able to shrink. */
+  .slot {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
   .toast {
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
     min-height: var(--hit-min);
+    /* Shrinks (the message ellipsizes) before it can run under the transport. */
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 320px;
     margin-left: var(--space-3);
     padding: 0 var(--space-2);

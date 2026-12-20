@@ -107,7 +107,8 @@ export function SheetFrame({
       {...dataAttributes}
       data-mo="pop"
       className={styles.sheet}
-      style={{ left: pos.x, top: pos.y }}
+      // Never past the bottom of the window from where it stands: the body scrolls instead.
+      style={{ left: pos.x, top: pos.y, maxHeight: `max(160px, calc(100vh - ${pos.y}px - var(--space-2)))` }}
       role="dialog"
       aria-label={ariaLabel ?? title}
       data-testid={testId}

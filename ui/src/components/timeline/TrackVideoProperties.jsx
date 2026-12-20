@@ -5,7 +5,7 @@ import VideoFlipSection from '../inspector/VideoFlipSection.jsx'
 import RowToggle from '../inspector/RowToggle.jsx'
 import { videoFxCount } from '../devices/video/videoFxCatalog.js'
 import { openVideoDevicesFor } from '../devices/video/openVideoDevices.js'
-import { getTrackPlacement, placementBadgeLabel, setLayerHold } from './trackPlacement.js'
+import { getTrackPlacement, placementBadgeLabel, placeTrack, setLayerHold, unplaceTrack } from './trackPlacement.js'
 import { HOLD_THRESHOLD_UNLIMITED } from './holdLastFrame.js'
 import useTrackIdentityColors from '../inspector/useTrackIdentityColors.js'
 import RoamPanel from '../lensRoam/RoamPanel.jsx'
@@ -44,9 +44,15 @@ const parseNum = (text) => {
  * A track in the Inspector. The header is identity (colour edge, name, type,
  * where it is placed) plus "Video effects (N)", which opens the Devices tab on
  * the track's picture. Then foldable sections in the order the picture is built:
- * Layer (hold between notes, corners), Track Motion and its keys, Hold last frame and Video flip (each switched on from its header;
+ * Layer (in the video or not, corners), Track Motion and its keys, Hold last frame and Video flip (each switched on from its header;
  * the body only exists while on). Same IPC calls as the old Video-tab detail
  * view; UI only.
+ *
+ * Hold is two stored switches that must BOTH be on for a gap to be held: the
+ * track's (videoHoldLastFrame, the section's header) and the layer's (its
+ * placement, 'behind' = may hold; see setLayerHold). The layer's is a veto
+ * under the track's, so it is a row INSIDE the Hold section, which only exists
+ * while the track's is on.
  *
  * Props:
  *   trackId – id of the track to show
@@ -192,7 +198,9 @@ export default function TrackVideoProperties({ trackId }) {
   const swatch = trail ? (track.clone?.tint ?? colors[track.id]) : colors[track.id]
 
   const cornerRadius = track.cornerRadius ?? 0
-  const holdSummary = [
+  // The layer's own switch vetoes the track's: with it off nothing is held on this layer.
+  const layerHoldOff = isLayer && !placement.hold
+  const holdSummary = layerHoldOff ? 'Off on this layer' : [
     GAP_OPTIONS.find((o) => o.value === gapMode)?.label,
     gapMode === 'timed' ? `${Number(thresholdBeats.toFixed(2))}${THIN_SPACE}beats` : null,
     holdKeepPlaying ? 'Keep playing' : 'Freeze',
@@ -243,19 +251,29 @@ export default function TrackVideoProperties({ trackId }) {
         {clone ? <CloneSection track={track} tracks={tracks} /> : <ClonesListSection track={track} tracks={tracks} />}
         <TrackSection
           id="cell" title="Layer"
-          summary={`Corners ${CORNER_FMT.format(cornerRadius)}`}
-          hint="This track's layer on the picture: its corners, and whether it stays up between notes"
+          summary={isLayer ? `Corners ${CORNER_FMT.format(cornerRadius)}` : 'Not in the video'}
+          hint="This track's layer on the picture: whether it is in the video, and its corners"
         >
-          {isLayer && (
-            <TRow label="Hold gaps">
-              <RowToggle
-                label="Hold last frame between notes"
-                on={placement.hold}
-                onChange={(next) => setLayerHold(track, layout, next)}
-                hint="Freeze this layer's last decoded frame across gaps instead of blinking out (with Hold last frame on)"
-              />
-            </TRow>
-          )}
+          <TRow label="Video">
+            {isLayer ? (
+              <Button
+                size="sm"
+                onClick={() => unplaceTrack(track, layout)}
+                hint="Remove this track's layer from the video: it stops drawing. The track, its clips and its Track Motion stay, and Add to video brings it back."
+              >
+                Remove from video
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                disabled={!layout}
+                onClick={() => placeTrack(track, layout)}
+                hint="Add this track to the video: a new layer on top of the others, filling the whole canvas. Move and size it with Track Motion below, or drag it on the picture."
+              >
+                Add to video
+              </Button>
+            )}
+          </TRow>
           <TRow label="Corners">
             <NumberBox
               label="Corner radius" hideLabel width={72}
@@ -288,11 +306,24 @@ export default function TrackVideoProperties({ trackId }) {
         <TrackSection
           id="hold" title="Hold last frame"
           summary={hold ? holdSummary : null}
-          hint="Freeze the final frame after the clip ends"
-          actions={<RowToggle label="Hold last frame" on={hold} onChange={handleToggleHold} hint="Freeze the final frame after the clip ends" />}
+          hint="Hold last frame: keep this track's picture up in the gaps between its clips or notes, instead of going blank"
+          actions={<RowToggle label="Hold last frame" on={hold} onChange={handleToggleHold} hint="Hold last frame, for the whole track: keep its picture up in the gaps between its clips or notes. The rows below choose which gaps and what fills them." />}
         >
           {hold ? (
             <>
+              {isLayer ? (
+                <TRow label="This layer">
+                  <RowToggle
+                    label="Hold on this layer"
+                    on={placement.hold}
+                    onChange={(next) => setLayerHold(track, layout, next)}
+                    hint="Whether this track's layer in the video holds. Off: the layer goes blank in every gap even though Hold last frame is on. Needs Hold last frame on, which is why it sits here."
+                  />
+                  {layerHoldOff ? <span className={t.note}>Off: this layer goes blank in gaps, whatever is set below.</span> : null}
+                </TRow>
+              ) : (
+                <p className={t.note}>This track is not in the video, so there is nothing to hold yet.</p>
+              )}
               <TRow label="Gaps">
                 <SegmentedControl
                   size="sm" label="Which gaps to hold" value={gapMode}

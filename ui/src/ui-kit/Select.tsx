@@ -1,3 +1,4 @@
+import { visibleViewport } from './placement';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -99,13 +100,14 @@ export default function Select<T = unknown>(props: SelectProps<T>) {
     const pad = 8;
     const width = Math.min(Math.max(rect.width, 180), window.innerWidth - pad * 2);
     const left = clamp(rect.left, pad, window.innerWidth - width - pad);
-    const below = window.innerHeight - rect.bottom - pad;
+    const seen = visibleViewport(); // not innerHeight: part of the window can be under the taskbar
+    const below = seen.bottom - rect.bottom - pad;
     const above = rect.top - pad;
     const opensUp = below < 180 && above > below;
     const maxHeight = Math.min(280, Math.max(120, opensUp ? above : below));
     setPosition(opensUp
       ? { left, width, maxHeight, bottom: Math.max(pad, window.innerHeight - rect.top + 4), placement: 'top' }
-      : { left, width, maxHeight, top: Math.min(window.innerHeight - pad, rect.bottom + 4), placement: 'bottom' });
+      : { left, width, maxHeight, top: Math.min(seen.bottom - pad, rect.bottom + 4), placement: 'bottom' });
   }, []);
 
   const close = useCallback(() => { setOpen(false); setPosition(null); }, []);
@@ -201,9 +203,16 @@ export default function Select<T = unknown>(props: SelectProps<T>) {
         if (!open) openPopup(selectedIndex); else moveHighlight(-1);
         break;
       case 'Enter':
-      case ' ':
         e.preventDefault();
         if (!open) openPopup(selectedIndex); else selectIndex(highlighted);
+        break;
+      case ' ':
+        // Closed, Space is the transport's (play / stop), as on every kit button. Open, it
+        // picks, and the transport must not hear it.
+        if (!open) break;
+        e.preventDefault();
+        e.stopPropagation();
+        selectIndex(highlighted);
         break;
       case 'Tab':
         close();

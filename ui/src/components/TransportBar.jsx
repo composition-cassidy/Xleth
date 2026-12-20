@@ -5,6 +5,7 @@ import useMixerStore from '../stores/mixerStore.js'
 import useAutoScrollStore from '../stores/autoScrollStore.js'
 import useMetronomeStore from '../stores/metronomeStore.js'
 import { isSamplePickerKeyTarget } from '../stores/samplePickerGate.js'
+import { isTextEntryElement } from '../windowing/managers/KeyboardManager.ts'
 import { IconButton, MotionDiv, NumberBox, THIN_SPACE, logScale, useAfterMount } from '../ui-kit'
 import styles from './TransportBar.module.css'
 import { iconComponent } from '../ui-kit/icons'
@@ -123,14 +124,19 @@ export default function TransportBar() {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKey = (e) => {
-      // Don't capture if focus is on an input (the tempo editor included)
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
+      // Typing owns every key (the tempo editor included). A checkbox or slider is not
+      // typing: clicking one must not switch the transport keys off. Reached with Tab, a
+      // checkbox still toggles on Space.
+      const el = e.target
+      if (isTextEntryElement(el)) return
+      if (e.code === 'Space' && el.tagName === 'INPUT' && el.matches(':focus-visible')) return
       // The Sample Picker sheet owns the spacebar (and other transport keys) while
       // focus is inside it. Out in the arrangement the transport keeps its keys.
       if (isSamplePickerKeyTarget(e)) return
 
       if (e.code === 'Space') {
         e.preventDefault()
+        if (e.repeat) return   // a held key is one press, not a flutter of play and stop
         if (spacebarMode === 'play-stop') {
           if (isPlaying) {
             window.xleth?.stop()
@@ -196,7 +202,7 @@ export default function TransportBar() {
         <IconButton
           label="Stop"
           onClick={() => window.xleth?.stop()}
-          hint="Stop"
+          hint="Stop and go back to the start"
         >
           <IcStop aria-hidden="true" />
         </IconButton>
@@ -247,7 +253,7 @@ export default function TransportBar() {
           parse={parseBpm}
           onCommit={commitBpm}
           hint="Tempo in BPM"
-          hintMods="Drag: change · Shift: fine · Double-click: type · Ctrl+click: 140"
+          hintMods="Drag or wheel: change · Shift: fine · Double-click: type · Ctrl+click: 140"
         />
         <IconButton
           label="Tempo lock"

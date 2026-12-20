@@ -54,6 +54,7 @@ import modStyles from './ModulatorEditors.module.css';
 import GraphAddMenu, { type GraphEffectSelection } from './GraphAddMenu';
 import canvasStyles from './GraphCanvas.module.css';
 import { iconComponent } from '../../../ui-kit/icons';
+import { placeInViewport, visibleViewport } from '../../../ui-kit/placement';
 
 const IcBezierCurve = iconComponent('bezier-curve');
 const IcCheck = iconComponent('check');
@@ -2092,10 +2093,9 @@ const NODE_MENU_WIDTH = 280;
 const NODE_MENU_EST_HEIGHT = 360;
 function menuPosition(x: number, y: number): React.CSSProperties {
   if (typeof window === 'undefined') return { left: x, top: y };
-  return {
-    left: Math.max(8, Math.min(x, window.innerWidth - NODE_MENU_WIDTH - 8)),
-    top: Math.max(8, Math.min(y, window.innerHeight - NODE_MENU_EST_HEIGHT)),
-  };
+  const p = placeInViewport({ x, y, width: NODE_MENU_WIDTH, height: NODE_MENU_EST_HEIGHT, flipY: Infinity, margin: 8 });
+  // A menu taller than the estimate scrolls inside the room below its top (.menu is overflow-y: auto).
+  return { left: p.left, top: p.top, maxHeight: visibleViewport().bottom - p.top - 8 };
 }
 
 export function filterExposeParameterDescriptors(

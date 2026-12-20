@@ -20,6 +20,10 @@ import { usePanelRegistry } from '../windowing/registry/PanelRegistry.ts'
  *   clipActions: the arrangement's own clip setters (same RPCs the clip menu
  *                used; each pushes its own engine undo entry).
  *
+ *   pinned:      null, or the selection the Inspector is held on. While pinned
+ *                the Inspector keeps showing that item and the arrangement
+ *                selection moves freely underneath (shownSelection()).
+ *
  * Callers outside the arrangement (the Preview's layer list, the track menu)
  * use requestTrackSelection(): the arrangement applies it to its own selection
  * so the highlighted track header and the Inspector never disagree.
@@ -41,8 +45,14 @@ export function selectedTrackIdOf(selection) {
   return null
 }
 
+/** What the Inspector shows: the pinned item if there is one, else the live selection. */
+export function shownSelection(state) {
+  return state.pinned ?? state.selection
+}
+
 const useInspectorStore = create((set, get) => ({
   selection: null,
+  pinned: null,
   clip: null,
   clipActions: null,
   trackSelectRequest: null,
@@ -51,6 +61,11 @@ const useInspectorStore = create((set, get) => ({
     if (sameSelection(get().selection, selection)) return
     set({ selection })
   },
+  // Pin holds the item on show; toggling again follows the selection again.
+  // `shown` is what the Inspector has on screen when that is not the arrangement
+  // selection (the source of the picked notes).
+  togglePin: (shown) => set((state) => ({ pinned: state.pinned ? null : (shown ?? state.selection) })),
+  unpin: () => { if (get().pinned) set({ pinned: null }) },
   setClipContext: (clip) => set({ clip }),
   setClipActions: (clipActions) => set({ clipActions }),
 

@@ -10,9 +10,11 @@ import PluginBrowser from '../plugins/PluginBrowser.jsx'
 import { pluginIdForPick } from '../../plugins/pickInsert.js'
 import useTrackIdentityColors from '../inspector/useTrackIdentityColors.js'
 import EffectDevice from './EffectDevice.jsx'
-import ChainHead from './ChainHead.jsx'
-import DeviceOrderStrip from './DeviceOrderStrip.jsx'
-import useDeviceRevealStore from './deviceRevealStore.js'
+import ChainHead, { ChainRail } from './ChainHead.jsx'
+import DeviceOrderStrip, { altArrowStep } from './DeviceOrderStrip.jsx'
+import { deviceName } from './deviceNames.js'
+import useDeviceRevealStore, { requestDeviceReveal } from './deviceRevealStore.js'
+import { deviceKey } from './deviceUiStore.js'
 import styles from './DeviceChain.module.css'
 
 const EMPTY_CHAIN = []
@@ -40,8 +42,9 @@ export function moveInOrder(order, nodeId, toIndex) {
 
 // The selected mixer track's insert chain as devices, left to right in signal
 // order (Devices tab). No track selected = the master chain.
-// orderSlot: an element to draw the order strip into (the Devices panel's lane rail, so the strip
-// costs no height); undefined = draw it inline above the chain; null = the slot is not mounted yet.
+// orderSlot: an element to draw the rail into (owner, Fold all, order strip: the Devices panel's
+// pinned lane rail, so it costs no height); undefined = draw it inline above the chain; null = the
+// slot is not mounted yet.
 export default function DeviceChain({ orderSlot }) {
   const selectedChainKey = useMixerStore((s) => s.selectedChainKey)
   const mixerTracks = useMixerStore((s) => s.tracks)
@@ -86,7 +89,11 @@ export default function DeviceChain({ orderSlot }) {
   }, [])
   const identity = useTrackIdentityColors(timelineTracks)
   const identityColor = master ? undefined : identity[Number(key)]
-  const chainName = master ? 'Master' : (mixerTracks[Number(key)]?.name || `Track ${key}`)
+  // The timeline's own name first: it is refetched on every 'timeline-tracks-changed', so a
+  // rename shows here at once, whether or not the mixer store has been synced yet.
+  const chainName = master ? 'Master' : (
+    timelineTracks.find((t) => t.id === Number(key))?.name || mixerTracks[Number(key)]?.name || `Track ${key}`
+  )
 
   const displayChain = dragOrder ?? chain
 
@@ -95,6 +102,18 @@ export default function DeviceChain({ orderSlot }) {
   const shownRef = useRef({ key, length: chain.length })
   const insertEnter = shownRef.current.key === key && chain.length === shownRef.current.length + 1
   useEffect(() => { shownRef.current = { key, length: chain.length } }, [key, chain.length])
+
+  // A device that is being added scrolls into view: first the chain store's placeholder
+  // (nodeId -1, appended on every insert from any surface), then the real device that replaces
+  // it, which may be wider.
+  const adding = chain.length > 0 && chain[chain.length - 1].nodeId === -1
+  const addingKeyRef = useRef(null)
+  useEffect(() => {
+    if (!adding && addingKeyRef.current !== key) { addingKeyRef.current = null; return }
+    addingKeyRef.current = adding ? key : null
+    rowRef.current?.querySelector(`[data-device-index="${chain.length - 1}"]`)
+      ?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+  }, [adding, key, chain.length])
 
   // A mixer strip's insert row asks for one device of a chain (deviceRevealStore): once that
   // chain is the one shown and the device exists, scroll it into view and outline it. The
@@ -117,6 +136,8 @@ export default function DeviceChain({ orderSlot }) {
       if (Math.abs(e.clientX - d.startX) < DRAG_THRESHOLD_PX) return
       d.active = true
       document.body.style.cursor = 'grabbing'
+      // Redraw now, so the dragged device is outlined before it has passed a neighbour.
+      setDragOrder((prev) => prev ?? d.base)
     }
     const els = Array.from(d.scope.current?.querySelectorAll('[data-device-index]') ?? [])
     const rects = els.map((el) => el.getBoundingClientRect())
@@ -167,33 +188,46 @@ export default function DeviceChain({ orderSlot }) {
   }, [addEffect, key])
   // Alt+Left/Right moves the focused device (or chip) one place. Text fields keep their own Alt keys.
   const moveByKey = (effect, index) => (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-    if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return
-    e.preventDefault()
-    const to = index + (e.key === 'ArrowLeft' ? -1 : 1)
-    if (to < 0 || to >= chain.length) return
+    const step = altArrowStep(e)
+    const to = index + step
+    if (!step || to < 0 || to >= chain.length) return
     moveEffect(key, effect.nodeId, to)
   }
 
-  const scrollToDevice = (effect) => {
-    rowRef.current?.querySelector(`[data-device-node="${effect.nodeId}"]`)?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
-  }
+  const graph = fxMode === 'graph'
+  const rail = (
+    <ChainRail
+      name={chainName}
+      identityColor={identityColor}
+      foldKeys={graph ? EMPTY_CHAIN : chain.map((fx) => deviceKey(key, fx.nodeId))}
+    >
+      {!graph && chain.length > 1 ? (
+        <DeviceOrderStrip
+          stripRef={stripRef}
+          items={displayChain.map((effect, index) => {
+            const live = Number.isInteger(effect.nodeId) && effect.nodeId >= 0
+            return {
+              key: getEffectChainRowKey(effect, index),
+              name: deviceName(effect, vstPlugins),
+              bypassed: !!effect.bypassed,
+              dragging: !!dragRef.current?.active && dragRef.current.nodeId === effect.nodeId,
+              attrs: { 'data-device-index': index, 'data-device-node': effect.nodeId },
+              // The same request a mixer insert row makes: scroll to the device and outline it.
+              onClick: () => { if (!suppressClickRef.current) requestDeviceReveal(key, index) },
+              onPointerDown: live ? startDrag(effect, index, stripRef) : undefined,
+              onKeyDown: live ? moveByKey(effect, index) : undefined,
+            }
+          })}
+        />
+      ) : null}
+    </ChainRail>
+  )
+  const railOut = orderSlot === undefined ? rail : (orderSlot ? createPortal(rail, orderSlot) : null)
 
-  const strip = chain.length > 1 ? (
-    <DeviceOrderStrip
-      chain={displayChain}
-      vstPlugins={vstPlugins}
-      stripRef={stripRef}
-      onChipPointerDown={(effect, index) => startDrag(effect, index, stripRef)}
-      onChipKeyDown={moveByKey}
-      onChipClick={(effect) => { if (!suppressClickRef.current) scrollToDevice(effect) }}
-    />
-  ) : null
-
-  if (fxMode === 'graph') {
+  if (graph) {
     return (
       <div className={styles.scroller} data-testid="xleth-device-chain">
+        {railOut}
         <div className={styles.row}>
           <ChainHead name={chainName} identityColor={identityColor} />
           <div className={styles.empty}>
@@ -210,8 +244,7 @@ export default function DeviceChain({ orderSlot }) {
 
   return (
     <div className={styles.scroller} data-testid="xleth-device-chain">
-      {strip && orderSlot === undefined ? strip : null}
-      {strip && orderSlot ? createPortal(strip, orderSlot) : null}
+      {railOut}
       <div className={styles.row} ref={rowRef} aria-label={`${chainName} devices`} role="list" onPointerDownCapture={revealedIndex >= 0 ? clearReveal : undefined}>
         <ChainHead name={chainName} identityColor={identityColor} />
         {displayChain.map((effect, index) => {
@@ -256,7 +289,7 @@ export default function DeviceChain({ orderSlot }) {
             setMenuPos((p) => (p ? null : { anchor: rect, el }))
           }}
         >
-          Drop effects here
+          {chain.length === 0 ? `No effects on ${chainName} yet. Click to add one.` : 'Add effect'}
         </button>
       </div>
       {menuPos ? (

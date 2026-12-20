@@ -7,6 +7,7 @@ import XlethRoot from './XlethRoot.jsx'
 import NodeEditorWindow from './NodeEditorWindow.jsx'
 import { ThemeProvider } from './theming/runtime/ThemeProvider'
 import { installWheelToHorizontalScroll } from './hooks/wheelToHorizontalScroll'
+import { installUndoGestures } from './utils/historyStep.js'
 
 // UI font weights
 import '@fontsource/inter/300.css'
@@ -46,6 +47,9 @@ useMotionStore.getState().hydrate()
 
 // Plain wheel over a sideways scrollbar scrolls it sideways (see hooks/wheelToHorizontalScroll.js).
 installWheelToHorizontalScroll()
+
+// One press of the pointer is one undo step for the control it drags.
+installUndoGestures()
 
 // Boot gate. The workspace window is created while the engine is still loading
 // its project, so this bundle is usually evaluated before the project is in.

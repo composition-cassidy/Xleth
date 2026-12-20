@@ -453,6 +453,21 @@ window.xleth = ({
     set: (key, value) => invoke('xleth:settings:set', key, value),
   },
 
+  // ── Edit in External Editor (electron-main/external-edit.js) ────────────────
+  // start writes the sample's current audio to a working WAV and opens it in
+  // the configured audio editor; onProcessed fires when a saved or exported
+  // .wav in that folder has stopped changing ({ regionId, filePath, info } or
+  // { regionId, filePath, error }); end stops watching (no id: every sample).
+  externalEdit: {
+    start: (regionId) => invoke('xleth:externalEdit:start', regionId),
+    end:   (regionId) => invoke('xleth:externalEdit:end', regionId),
+    onProcessed: (callback) => {
+      const h = (_e, data) => callback(data);
+      ipcRenderer.on('xleth:externalEdit:processed', h);
+      return () => ipcRenderer.removeListener('xleth:externalEdit:processed', h);
+    },
+  },
+
   // ── Session console log (Settings → Application → Logs) ─────────────────────
   // The buffer itself lives in the main process (electron-main/console-log.js);
   // the renderer only reads a summary and asks for exports. Deliberately no

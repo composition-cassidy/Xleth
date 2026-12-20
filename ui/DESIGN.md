@@ -421,7 +421,7 @@ scale, not a gain, and stays unsigned. A column of levels then reads `+7.1 dB` b
 | Shift + drag | fine |
 | Double-click | type a value |
 | Ctrl + click | reset to default |
-| Wheel | step |
+| Wheel | step, unless a panel scroll is passing over the control (`ui-kit/wheelScrollLatch.ts`: a scroll that began elsewhere stays a scroll until it pauses 350 ms) |
 | Arrow keys | nudge (Shift ×10) |
 
 The **whole cell, including its label, is draggable.** Controls expose `role="slider"` with an
@@ -610,8 +610,9 @@ strip `--device-fold-w` 28px wide. The detail dock opens at **304px** (1px borde
 4px padding, the 256px device, the chain's 18px horizontal scrollbar, FL-style so it reads as left/right).
 
 **Lanes.** The Devices tab stacks two lanes: **Audio** on top, **Video** (the track's picture) under it. Each lane
-has a text-only folder tab (neutral `--ui-g3` fill, no icon) on its top edge, sticky at the left of the one scroller that
-owns both axes, so the Audio | Video divide stays visible at any horizontal scroll. Both lanes are always shown;
+has a rail on its top edge, pinned on both axes of the one scroller: the text-only folder tab (neutral `--ui-g3` fill, no
+icon), the owner's swatch and name, the Video lane's scope ("This track's picture"), Fold all, and a chip per device (click
+scrolls to it). The chain head is pinned at the left. So any device on screen always has its owner and domain printed. Both lanes are always shown;
 at the default dock height the Video lane is one vertical scroll down (the Inspector's "Video effects" scrolls to it).
 
 **Title bar, identical on every device, in this order:**
@@ -646,14 +647,16 @@ after the name, the body dims to `--ui-mute-opacity`. Controls stay editable.
 
 **Chain (Devices tab).** The selected mixer track's insert chain (`useMixerStore.selectedChainKey`,
 `useEffectChainStore.chains[key]`), left to right, scrolling horizontally. No track selected =
-the master chain. Ends in a plain text drop zone, "Drop effects here", which opens the existing
+the master chain. The key follows the focused track from the store (`mixerStore.js`), whether or not the mixer is open.
+Ends in a text button, "Add effect" ("No effects on X yet. Click to add one." when empty), which opens the existing
 FX picker. Reorder = drag a device by its name: local preview while dragging, **one**
 `moveEffect` on drop. A track whose FX Graph owns its effects shows that, not a chain.
 
-**Undo.** Stock-effect parameters, bypass and chain moves have **no undo** in the engine today
-(null UndoManager; the only chain command is `LoadEffectChainCommand`). The devices keep exactly
-that behaviour; the one-step revert after a preset load remains. "Every edit is undoable"
-(DAW Floor) is open and needs engine work.
+**Undo.** Every effect edit (add, delete, move, bypass, parameters, bands, slots, curves, presets, A/B) and every mixer
+value (volume, pan, width, send, master) is in the app's one history. One press of the pointer is one step, however long it
+pauses (`installUndoGestures`); wheel and key steps under a second apart join. After an undo a device re-reads itself through
+the same `registerApplied` hook a preset uses, so its selection stays. Not covered: changes made inside a third-party
+plugin's own window, and the FX Graph, which keeps its own graph edits.
 
 **Debug logs** use the `[Device]` prefix.
 
@@ -715,8 +718,8 @@ present (`overflow-x: scroll`) and its height is **measured**, not assumed: the 
 that much at the bottom.
 
 **Master** is the same grid: head, its name, then a **peak readout** in the three rows a track
-gives to M/S/V, width and pan (the highest master level since the last reset, from the same meter bus, "—"
-until a level arrives, "Over" in words above 0 dB, click to reset), volume, fader and a meter **with
+gives to M/S/V, width and pan ("Max peak": the highest master level since the last reset, held in the meter bus so
+hiding the mixer keeps it, "—" until a level arrives, "Over" in words above 0 dB, click to reset), volume, fader and a meter **with
 numerals** (the gutter is at the far left of a long mixer). Its meter is 37 px against a track's 20; the
 Master is as wide as a strip. Same tick set at the same y as every strip.
 
@@ -745,8 +748,9 @@ pointer events; the Output Selects are the controls.
 "Off", an open control) unless the user opened it; the choice is kept (`xleth.mixer.loudnessDockOpen`,
 renderer-only). While metering is on it is always open. Open and off, or nothing measured: every value is
 "—" with its unit and no bars are drawn. Values go through `formatValue`; a true peak over the ceiling is flagged "Over" in words.
+The values sit in three captioned groups: Live, Since reset (with the reset button and Reset on play) and Reference only.
 The target is a labelled Select (platform targets, `none` omitted because the meter reads it as
-unset) writing the `xleth.export.loudnessTarget` key the export dialog shares.
+unset) writing `xleth.export.loudnessTarget`, which only the meter reads: export normalization is set in its own dialog.
 
 **Gallery.** `?view=ui-kit` shows 16 strips with mixed states from `MixerGalleryFixture` (MOCK
 data, gallery only; a test fails if anything else imports it): the gutter, the strip names, the Master's peak readout, at 72 and at 84 px.
@@ -1337,7 +1341,7 @@ pattern tracks Note fade and Slide note effect. Then the visual effect chain in 
 (local preview, **one** `setTrackVisualEffectChainOrder` on drop) or Move left / right. Outline, Drop shadow and Visual echo
 are composite-time stages that run after the chain wherever they sit; their devices say so. "Zoom/pan/rot (chain)" places
 the track's own animation at that point of the chain while it animates (and frames the cell statically otherwise). Ends in
-"Drop video effects here": the audio chain's `TrackContextMenu` picker, groups Per note and Chain.
+"Add video effect": the audio chain's `TrackContextMenu` picker, groups Per note and Chain.
 
 **Writes.** `videoFxWrites.js` is the one module that writes visual effects: every call is the one the legacy panel made,
 followed by `timeline-tracks-changed`. Chain entries have no ids; they are addressed by index, so the chain is refetched
@@ -1477,7 +1481,8 @@ macro lanes' DOM geometry, the curve canvases).
   changes, never per frame). The edge and the notes are **the colour of the track the pattern's first block sits on**,
   the Piano Roll's own rule (section 15): a pattern has no colour of its own in the project, and one that is not placed
   takes the value colour. The length in **steps with the unit** (`32 steps`) and the note count are in the row's hint.
-  The pattern open in the Piano Roll is the selected row (`--ui-select` outline). Enter or Space opens, F2 renames.
+  The pattern open in the Piano Roll is the selected row (`--ui-select` outline). Enter opens, F2 renames (Space is the transport's
+  key outside text fields), right-click duplicates or deletes.
 - **Pattern blocks** (round 3). A pattern block is the clip's shell with a different body: the **title strip in the
   track's colour** with the name in the automatic label ink, a **body at the identity colour's low lightness** (22 % over
   the lane ground), and the **mini piano roll** in the full colour. The notes are what say "pattern". The diagonal

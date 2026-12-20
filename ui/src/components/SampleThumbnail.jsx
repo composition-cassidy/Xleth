@@ -379,7 +379,7 @@ function SampleThumbnail({
         {region.hasSwappedAudio && (
           <span
             className="sample-thumbnail-swap-icon"
-            title={`Audio swapped: ${region.swappedAudioPath?.split(/[\\/]/).pop() ?? ''} — preview plays original, swap is audible only on timeline`}
+            title={`Replaced audio: ${region.swappedAudioPath?.split(/[\\/]/).pop()?.replace(/^r\d+_/, '') ?? ''}. This picture preview plays the original sound; the list view plays the replacement.`}
           >
             <IcArrowsLeftRightFill size={14} />
           </span>

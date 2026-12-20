@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHand
 import { PPQ, snapBeatToGrid, beatsToTicks, ticksToBeats, beatToPixel, pixelToBeat } from '../../constants/timeline.js'
 import { PITCH_MIN, PITCH_MAX, pitchLabel, visibleRows, gridTiers } from './pianoRollGeometry.js'
 import { readPianoRollPalette } from './pianoRollPalette.js'
-import { drawNotes, drawGhosts, noteStyle } from './pianoRollNotes.js'
+import { drawNotes, drawGhosts, drawNoteHover, noteStyle } from './pianoRollNotes.js'
+import useNoteHoverStore from '../../stores/useNoteHoverStore.js'
 import { DEFAULT_SCALE, isPitchInScale, snapPitchToScale } from './scales.js'
 import { snapTicksOf, quantizeStarts, sliceAt, sliceAlongLine, legatoResize, paintNotes } from './pianoRollEdits.js'
 
@@ -382,8 +383,35 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
   lookRef.current = { noteColor, labelMode, refSlot, ghosts, voiceCount }
   const noteStyleFor = (palette) => noteStyle({
     color: lookRef.current.noteColor, palette, labelMode: lookRef.current.labelMode, refSlot: lookRef.current.refSlot,
-    voiceCount: lookRef.current.voiceCount,
+    voiceCount: lookRef.current.voiceCount, dpr: window.devicePixelRatio || 1,
   })
+
+  // ── Note hover, shared with the Reel lane (stores/useNoteHoverStore.js) ──────
+  // The roll publishes the note under the pointer and draws whatever the store
+  // holds for its pattern, so a Reel block hovered in the arrangement marks its
+  // note here by the same path. The mark lives on the overlay: a hover never
+  // repaints the notes. Nothing is published without a pattern id.
+  const patternIdRef = useRef(patternId)
+  patternIdRef.current = patternId
+  // True while the pointer is on the hovered note's resize zone (the roll's own hover only).
+  const hoverEdgeRef = useRef(false)
+  const publishHover = (note, edge = false) => {
+    const pid = patternIdRef.current
+    if (pid == null) return
+    const changed = hoverEdgeRef.current !== edge
+    hoverEdgeRef.current = edge
+    const before = useNoteHoverStore.getState().hover
+    if (note) useNoteHoverStore.getState().setHover(pid, note.id)
+    else useNoteHoverStore.getState().clear(pid)
+    // Same note, only the grip changed: the store did not notify, so repaint here.
+    if (changed && before === useNoteHoverStore.getState().hover && !dragStateRef.current) redrawOverlayLayer()
+  }
+  useEffect(() => useNoteHoverStore.subscribe(() => {
+    // A gesture owns the overlay (and a settling one must not be repainted).
+    if (!dragStateRef.current) redrawOverlayLayer()
+  }), [])
+  // Another pattern opened, or the roll closed: that pattern's hover is not this roll's any more.
+  useEffect(() => () => { if (patternId != null) useNoteHoverStore.getState().clear(patternId) }, [patternId])
 
   // Apply DPR sizing
   useEffect(() => {
@@ -474,6 +502,8 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
   // to reach this effect, the exact thing the animator refactor removes.
   useEffect(() => {
     redraw()
+    // A hovered note that moved, vanished or changed selection: its mark follows.
+    if (!dragStateRef.current && useNoteHoverStore.getState().hover) redrawOverlayLayer()
   }, [notes, selectedNoteIds, width, height, patternLengthTicks, themeTick, dprEpoch,
       scale.enabled, scale.root, scale.mode, noteColor, labelMode, refSlot, ghosts, timeSel, voiceCount])
 
@@ -514,7 +544,9 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
   // appears in the same frame as the mousedown — never through a setState+
   // effect round trip. Debug mode times exactly that gap.
   const startGesture = useCallback((e, dragState) => {
+    dragState.pointerId = e.pointerId   // so Escape can release the capture (abortGesture)
     dragStateRef.current = dragState
+    publishHover(null) // the gesture's own preview replaces the hover mark
     if (containerRef.current) {
       try { containerRef.current.setPointerCapture(e.pointerId) } catch { /* already captured/released */ }
       containerRef.current.dataset.cursor = dragState.action === ACTION.RESIZE_NOTE ? 'ew-resize'
@@ -548,6 +580,7 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
       e.preventDefault()
       dragStateRef.current = {
         action: ACTION.PAN,
+        pointerId: e.pointerId,
         startClientX: e.clientX, startClientY: e.clientY,
         scrollXAtStart: sX, scrollYAtStart: sY,
       }
@@ -849,7 +882,7 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
     const ds = dragStateRef.current
 
     if (!ds) {
-      const { intent } = resolvePointerIntent({
+      const { intent, note } = resolvePointerIntent({
         localX, localY,
         notes: notesRef.current,
         activeTool: activeToolRef.current,
@@ -861,6 +894,7 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
       if (containerRef.current) {
         containerRef.current.dataset.cursor = cursorForIntent(intent, activeToolRef.current)
       }
+      publishHover(note, intent === 'resize-right')
       if (isPianoRollDebugEnabled()) {
         hoverDebugRef.current = { localX, localY, intent }
         redrawOverlayLayer()
@@ -904,6 +938,7 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
       // Became a drag: slice along the line from the press point.
       dragStateRef.current = {
         action: ACTION.SLICE_LINE,
+        pointerId: ds.pointerId,
         tick0: ds.tick0, pitch0: ds.pitch0,
         tick1: pixelToTick(localX, modifiers), pitch1: pixelToPitch(localY, { raw: true }),
       }
@@ -1182,20 +1217,29 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
     }
   }, [commit])
 
-  // pointercancel (e.g. Alt+Tab, OS gesture interrupt mid-drag): abort without
-  // committing anything — safer than the old window-mouseup approach, which
-  // could leave a stuck drag state if the real mouseup never arrived.
-  const handlePointerCancel = useCallback((e) => {
+  // Abort the gesture in progress without committing anything. Shared by
+  // pointercancel and Escape (cancelGesture on the handle). Returns whether a
+  // gesture was dropped. Escape passes `liveOnly`: a settling gesture has already
+  // committed, so there is nothing left to cancel and its preview must stay put.
+  function abortGesture(pointerId, liveOnly = false) {
+    const ds = dragStateRef.current
+    if (liveOnly && (!ds || ds.settling)) return false
     if (containerRef.current) {
-      try { containerRef.current.releasePointerCapture(e.pointerId) } catch { /* not captured */ }
+      try { containerRef.current.releasePointerCapture(pointerId ?? ds?.pointerId) } catch { /* not captured */ }
       containerRef.current.dataset.cursor = cursorForIntent('none', activeToolRef.current)
     }
-    if (!dragStateRef.current) return
-    if (dragStateRef.current.action === ACTION.SCRUB) onScrubRef.current?.(null)
+    if (!ds) return false
+    if (ds.action === ACTION.SCRUB) onScrubRef.current?.(null)
     dragStateRef.current = null
     redraw()
     redrawOverlayLayer()
-  }, [])
+    return true
+  }
+
+  // pointercancel (e.g. Alt+Tab, OS gesture interrupt mid-drag): abort without
+  // committing anything — safer than the old window-mouseup approach, which
+  // could leave a stuck drag state if the real mouseup never arrived.
+  const handlePointerCancel = useCallback((e) => { abortGesture(e.pointerId) }, [])
 
   // Debug-only: draws the actual hitbox/resize-zone rects the hit-resolver
   // just computed, plus the currently hovered intent — so the calibration in
@@ -1260,12 +1304,24 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
     ov.clearRect(0, 0, w, h)
     if (isPianoRollDebugEnabled()) drawDebugOverlay(ov)
     const ds = dragStateRef.current
-    if (!ds) return
-    const palette = resolvePalette()
     const ppb = pixelsPerBeatRef.current
     const pps = pixelsPerSemitoneRef.current
     const sX = scrollXRef.current
     const sY = scrollYRef.current
+    if (!ds) {
+      // No gesture: the overlay only carries the hover mark (this roll's own
+      // hover, or the note whose Reel block is under the pointer). The palette
+      // is read only when there is one to draw.
+      const hv = useNoteHoverStore.getState().hover
+      if (!hv || hv.patternId !== patternIdRef.current) return
+      const note = notesRef.current.find((n) => n.id === hv.noteId)
+      if (!note) return
+      drawNoteHover(ov, w, h, note, ppb, pps, sX, sY, noteStyleFor(resolvePalette()), {
+        selected: !!selectedNoteIdsRef.current?.has(note.id), edge: hoverEdgeRef.current,
+      })
+      return
+    }
+    const palette = resolvePalette()
 
     if (ds.action === ACTION.MOVE_NOTES || ds.action === ACTION.RESIZE_NOTE) {
       // The dragged notes ARE the preview: redrawn through the same drawNotes()
@@ -1286,7 +1342,9 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
             durationTicks: Math.max(MIN_NOTE_DURATION_TICKS, orig.durationTicks + deltaTicks),
           })
       }
-      drawNotes(ov, w, h, previewNotes, selectedNoteIdsRef.current, ppb, pps, sX, sY, noteStyleFor(palette))
+      // Copies being dragged out are drawn as what they become on release: the selection.
+      const previewSel = ds.clone ? (ds.cloneIds || (ds.cloneIds = new Set(ds.originals.keys()))) : selectedNoteIdsRef.current
+      drawNotes(ov, w, h, previewNotes, previewSel, ppb, pps, sX, sY, noteStyleFor(palette))
     } else if (ds.action === ACTION.LEGATO || ds.action === ACTION.DRAW_STRETCH || ds.action === ACTION.PAINT) {
       if (ds.preview?.length) {
         const sel = ds.action === ACTION.LEGATO ? selectedNoteIdsRef.current : new Set()
@@ -1344,6 +1402,9 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
   // handle never needs to be rebuilt to stay current.
   useImperativeHandle(ref, () => ({
     redraw: () => { redraw(); redrawOverlayLayer() },
+    // Escape: drop the drag, lasso, slice or paint in progress, committing nothing.
+    // False when no gesture is live (the caller then clears the selection instead).
+    cancelGesture: () => abortGesture(undefined, true),
     // Note under a client-space point (Alt+wheel note edits), or null.
     noteAt: (clientX, clientY) => {
       const rect = containerRef.current?.getBoundingClientRect()
@@ -1369,6 +1430,7 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
+      onPointerLeave={() => { if (!dragStateRef.current) publishHover(null) }}
       // Middle button: no browser autoscroll; the pan gesture owns it.
       onMouseDown={(e) => { if (e.button === 1 || e.button === 3 || e.button === 4) e.preventDefault() }}
       // X1/X2 must not navigate the window back/forward.

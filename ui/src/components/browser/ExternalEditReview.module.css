@@ -1,0 +1,70 @@
+/* A sample being edited in another program. One card per sample, above the list: it waits
+ * there without blocking anything, and Apply is the only thing that changes the project. */
+@layer kit {
+  .stack {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    max-height: 50%;
+    overflow-y: auto;
+    border-bottom: 1px solid var(--ui-g4);
+    background: var(--ui-g2);
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    color: var(--ui-ink);
+    font-family: var(--ui-font);
+    font-size: var(--type-12);
+  }
+
+  .card + .card {
+    border-top: 1px solid var(--ui-g4);
+  }
+
+  .title {
+    margin: 0;
+    overflow: hidden;
+    font-weight: var(--weight-semibold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .text {
+    margin: 0;
+    color: var(--ui-ink-2);
+    font-size: var(--type-11);
+    line-height: 1.4;
+  }
+
+  .compare {
+    border-collapse: collapse;
+    color: var(--ui-ink-2);
+    font-size: var(--type-11);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .compare th {
+    padding: 1px var(--space-2) 1px 0;
+    font-weight: var(--weight-medium);
+    text-align: left;
+  }
+
+  .compare td {
+    padding: 1px var(--space-2) 1px 0;
+  }
+
+  .compare tr[data-changed] td:last-child {
+    color: var(--ui-ink);
+    font-weight: var(--weight-semibold);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+}

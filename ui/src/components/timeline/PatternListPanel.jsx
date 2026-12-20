@@ -6,6 +6,7 @@ import { tokenValue } from '../../theming/tokenValue.ts'
 import { useThemeEpoch } from '../../theming/useThemeEpoch.js'
 import useTrackIdentityColors from '../inspector/useTrackIdentityColors.js'
 import usePianoRollStore from '../../stores/usePianoRollStore.js'
+import ContextMenu from '../ContextMenu.jsx'
 import styles from './PatternListPanel.module.css'
 import { iconComponent } from '../../ui-kit/icons'
 
@@ -118,10 +119,13 @@ export default function PatternListPanel({
   onOpenPianoRoll,        // (patternId) => void
   onNewPattern,           // () => void
   onRename,               // (patternId, name) => void
+  onDuplicate,            // (patternId) => void
+  onDelete,               // (patternId) => void (undoable, its blocks go with it)
   collapsed = false,
   onToggleCollapsed,
 }) {
   const [hoverId, setHoverId] = useState(null)
+  const [menu, setMenu] = useState(null)   // { patternId, x, y }
   const trackColors = useTrackIdentityColors(tracks)
   const ownerColors = useMemo(() => patternOwnerColors(blocks, trackColors), [blocks, trackColors])
   // The pattern open in the Piano Roll is the selected one.
@@ -240,15 +244,20 @@ export default function PatternListPanel({
                   onDragStart={(e) => handleDragStart(e, p)}
                   onDragEnd={handleDragEnd}
                   onClick={() => { if (!isEditing) handleClick(p.id) }}
+                  onContextMenu={(e) => {
+                    if (isEditing) return
+                    e.preventDefault()
+                    setMenu({ patternId: p.id, x: e.clientX, y: e.clientY })
+                  }}
                   onKeyDown={(e) => {
                     if (isEditing || e.target !== e.currentTarget) return
-                    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClick(p.id) }
+                    if (e.key === 'Enter') { e.preventDefault(); handleClick(p.id) }
                     else if (e.key === 'F2') { e.preventDefault(); startEdit(p) }
                   }}
                   onMouseEnter={() => setHoverId(p.id)}
                   onMouseLeave={() => setHoverId(null)}
                   data-hint={`${label}: ${patternStepsLabel(p.lengthTicks)}, ${noteCount} ${noteCount === 1 ? 'note' : 'notes'}${color ? '' : ', not placed'}`}
-                  data-hint-mods="Click: open in the Piano Roll · Drag onto a pattern track · Double-click or F2: rename"
+                  data-hint-mods="Click: open in the Piano Roll · Drag onto a pattern track · Double-click or F2: rename · Right-click: duplicate, delete"
                 >
                   {/* The owning track's colour (the thread from lane to strip to here); the value
                       colour while the pattern is not placed on any track. */}
@@ -289,6 +298,17 @@ export default function PatternListPanel({
           </div>
         )}
       </div>
+      {menu && patterns[menu.patternId] ? (
+        <ContextMenu
+          x={menu.x} y={menu.y} label="Pattern" onClose={() => setMenu(null)}
+          items={[
+            { label: 'Open in Piano Roll', onClick: () => handleClick(menu.patternId) },
+            { label: 'Rename', onClick: () => startEdit(patterns[menu.patternId]) },
+            ...(onDuplicate ? [{ label: 'Duplicate', onClick: () => onDuplicate(menu.patternId) }] : []),
+            ...(onDelete ? [{ type: 'separator' }, { label: 'Delete', danger: true, onClick: () => onDelete(menu.patternId) }] : []),
+          ]}
+        />
+      ) : null}
     </div>
   )
 }

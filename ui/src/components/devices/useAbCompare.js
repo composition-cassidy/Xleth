@@ -7,8 +7,8 @@ import { getPresetAdapter } from '../../fx-presets/effectPresetAdapters.js'
 // getters, apply = a burst of the existing setters. No new RPC.
 //
 // Side B starts as a copy of A, so the first switch is silent. Every later
-// switch stores the current side and applies the other. Like parameter edits,
-// a switch is not an undo entry (stock-effect parameters have no undo).
+// switch stores the current side and applies the other. Like any other edit of the
+// effect, a switch is one undo step.
 
 export default function useAbCompare({ effectType, target, onApplied }) {
   const [side, setSide] = useState('a')

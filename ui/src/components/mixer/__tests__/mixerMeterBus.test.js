@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  METER_FLOOR_DB, levelsOf, meterSubscriberCount, peakToDb, publishMeters, subscribeMeter,
+  METER_FLOOR_DB, levelsOf, masterPeakHold, meterSubscriberCount, peakToDb, publishMeters, resetMasterPeakHold,
+  subscribeMasterPeakHold, subscribeMeter,
 } from '../mixerMeterBus.js'
 import { createPeakEntry } from '../meterTelemetry.js'
 
@@ -49,5 +50,23 @@ describe('mixerMeterBus', () => {
     expect(meterSubscriberCount()).toBe(0)
     publishMeters({ tracks: {}, master: createPeakEntry() })
     expect(push).not.toHaveBeenCalled()
+  })
+
+  it('holds the master max peak through quieter blocks, with nobody subscribed, until reset', () => {
+    const master = (peak) => ({ tracks: {}, master: { ...createPeakEntry(), hasTelemetry: true, peakL: peak, peakR: peak / 2 } })
+    resetMasterPeakHold()
+    const seen = vi.fn()
+    unsubs.push(subscribeMasterPeakHold(seen))
+
+    publishMeters(master(1))
+    expect(masterPeakHold()).toBeCloseTo(0, 6)
+    publishMeters(master(0.1))               // a quiet passage: the hold does not follow it down
+    publishMeters({ tracks: {}, master: createPeakEntry() })   // telemetry gone (mixer hidden)
+    expect(masterPeakHold()).toBeCloseTo(0, 6)
+    expect(seen).toHaveBeenCalledTimes(1)
+
+    resetMasterPeakHold()
+    expect(masterPeakHold()).toBe(METER_FLOOR_DB)
+    expect(seen).toHaveBeenLastCalledWith(METER_FLOOR_DB)
   })
 })

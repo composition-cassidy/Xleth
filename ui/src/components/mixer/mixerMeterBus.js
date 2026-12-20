@@ -2,6 +2,7 @@
 // Meters. It adds no timer: publishMeters() is called right after the loop merges
 // a getAllPeaks reply into peaksSnapshot, and each kit Meter then animates its own
 // ballistics on requestAnimationFrame (and sleeps when settled).
+// The master's max peak is kept here too, fed by the same call.
 
 export const METER_FLOOR_DB = -120
 
@@ -30,8 +31,37 @@ export function levelsOf(entry) {
   return [peakToDb(entry.peakL), peakToDb(entry.peakR)]
 }
 
+// ── Master max peak ──────────────────────────────────────────────────────────
+// The highest master level since the last reset. It lives here, not in the strip, so hiding
+// the mixer (which unmounts the strip) does not silently clear an "Over", and so the
+// loudness dock's reset can clear it along with its own held values.
+let masterPeakHoldDb = METER_FLOOR_DB
+const holdListeners = new Set()
+
+function setMasterPeakHold(db) {
+  masterPeakHoldDb = db
+  for (const fn of holdListeners) fn(db)
+}
+
+export function masterPeakHold() {
+  return masterPeakHoldDb
+}
+
+/** Called with the new hold whenever it rises or is reset (METER_FLOOR_DB). Returns the unsubscribe. */
+export function subscribeMasterPeakHold(fn) {
+  holdListeners.add(fn)
+  return () => { holdListeners.delete(fn) }
+}
+
+export function resetMasterPeakHold() {
+  setMasterPeakHold(METER_FLOOR_DB)
+}
+
 /** Push the current snapshot to every subscribed meter. */
 export function publishMeters(snapshot) {
+  const master = levelsOf(snapshot.master)
+  const masterNow = Math.max(master[0], master[1])
+  if (masterNow > masterPeakHoldDb) setMasterPeakHold(masterNow)
   for (const [key, set] of subscribers) {
     const levels = levelsOf(key === 'master' ? snapshot.master : snapshot.tracks[key])
     for (const push of set) push(levels)

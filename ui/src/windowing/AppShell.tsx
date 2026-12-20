@@ -105,12 +105,20 @@ export function floatingPanelKey(panels: PanelStateMap): string {
     .join('|');
 }
 
+/** The floating windows on screen. floatingPanelKey keeps hidden ones (they stay mounted), so it does not change when one opens. */
+export function visibleFloatingKey(panels: PanelStateMap): string {
+  return WINDOW_PANEL_IDS
+    .filter((panelId) => panels[panelId].mode === 'floating' && !panels[panelId].hidden)
+    .join('|');
+}
+
 export function AppShell() {
   const hasDom = typeof window !== 'undefined';
   const workAreaRef = useRef<HTMLDivElement>(null);
   const lastWorkAreaRectRef = useRef<WorkAreaRect | null>(null);
 
   const floatingPanelIds = useRegistryValue((state) => floatingPanelKey(state.panels));
+  const visibleFloatingIds = useRegistryValue((state) => visibleFloatingKey(state.panels));
   const floatingPanelIdList = floatingPanelIds === ''
     ? []
     : floatingPanelIds.split('|') as PanelId[];
@@ -195,12 +203,12 @@ export function AppShell() {
   // an F-key, a pop-out) gets its bounds clamped to the work area right away,
   // not only on the next window resize.
   useEffect(() => {
-    if (floatingPanelIds === '') return;
+    if (visibleFloatingIds === '') return;
     const rect = getRegisteredWorkAreaRect();
     if (rect.width > 0 && rect.height > 0) {
       usePanelRegistry.getState().clampFloatingPanelsToWorkArea(rect.width, rect.height);
     }
-  }, [floatingPanelIds]);
+  }, [visibleFloatingIds]);
 
   const renderPanel = (panelId: PanelId) => {
     const PanelBody = PANEL_BODIES[panelId];

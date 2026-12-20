@@ -21,6 +21,7 @@
   /* ── Identity: colour edge, name, what it is and where it sits ─────────── */
   .head {
     display: flex;
+    flex: none;
     align-items: center;
     gap: var(--space-2);
     min-height: 44px;
@@ -57,12 +58,11 @@
     white-space: nowrap;
   }
 
+  /* Wraps rather than ellipsizes: where the track sits in the video is the part at the end. */
   .meta {
-    overflow: hidden;
     color: var(--ui-ink-2);
     font-size: var(--type-11);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .headActions {

@@ -138,6 +138,26 @@ describe('Piano Roll toolbar', () => {
     expect(useSampleHoverStore.getState().regionId).toBeNull()
   })
 
+  it('prints how many notes are selected, and nothing when none are', () => {
+    renderToolbar()
+    expect(container.querySelector('[data-testid="piano-roll-selection-count"]')).toBeNull()
+    renderToolbar({ selectionCount: 14 })
+    const count = container.querySelector('[data-testid="piano-roll-selection-count"]')
+    expect(count.textContent).toBe('14 selected')
+    expect(count.getAttribute('aria-label')).toBe('14 notes selected')
+    renderToolbar({ selectionCount: 1 })
+    expect(container.querySelector('[data-testid="piano-roll-selection-count"]').getAttribute('aria-label')).toBe('1 note selected')
+  })
+
+  it('names the duplicate and deselect keys from the keymap, on the menu button and beside the count', () => {
+    const keymap = { duplicate: ['Ctrl+b'], deselect: ['Ctrl+d'], escape: ['Escape'] }
+    renderToolbar({ selectionCount: 3, keymap })
+    expect(container.querySelector('[aria-label="Piano roll menu"]').getAttribute('data-hint-mods'))
+      .toBe('Every row shows its shortcut · Duplicate: Ctrl + B · Deselect: Ctrl + D')
+    expect(container.querySelector('[data-testid="piano-roll-selection-count"]').getAttribute('data-hint-mods'))
+      .toBe('Ctrl + B: duplicate · Ctrl + D or Esc: deselect · Right-click empty grid: deselect')
+  })
+
   it('has one pattern control and no duplicated title label', () => {
     renderToolbar()
     const text = container.textContent

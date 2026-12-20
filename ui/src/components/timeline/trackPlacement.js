@@ -127,8 +127,11 @@ export async function placeTrack(track, layout) {
 }
 
 /**
- * Whether the layer keeps its last frame between notes (when the track has Hold
- * Last Frame on). Edits ONLY that flag — zOrder and box are untouched.
+ * Whether the layer may keep its last frame between notes. It is a per-layer
+ * veto under the track's Hold last frame switch: the engine holds a gap only
+ * when BOTH are on (FrameCollector.cpp: buildHeldRequest needs the track's
+ * videoHoldLastFrame, and only 'behind' layers ever call it). New layers have
+ * it on. Edits ONLY that flag — zOrder and box are untouched.
  */
 export async function setLayerHold(track, layout, hold) {
   const placement = hold ? 'behind' : 'front'
@@ -233,5 +236,5 @@ export function buildPlacementMenuItems(track, layout) {
 
 /** Human-readable badge label for a placement (for the list row + Track Detail). */
 export function placementBadgeLabel(placement) {
-  return placement?.kind === 'layer' ? 'Layer' : 'Unplaced'
+  return placement?.kind === 'layer' ? 'Layer' : 'Not in the video'
 }

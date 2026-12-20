@@ -40,7 +40,8 @@
     cursor: pointer;
   }
 
-  .item:is(:hover, :focus-visible) {
+  /* [data-open]: the row whose submenu is showing. */
+  .item:is(:hover, :focus-visible, [data-open]) {
     background: var(--ui-g3);
   }
 

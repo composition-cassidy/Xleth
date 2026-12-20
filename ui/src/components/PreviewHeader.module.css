@@ -92,6 +92,17 @@
     padding: 0 var(--space-2) var(--space-1);
     color: var(--ui-ink);
     font-size: var(--type-12);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A sentence in the View menu (what the menu affects, why the preview is
+   * reduced). Capped so a sentence wraps instead of widening the menu. */
+  .menuText {
+    max-width: 248px;
+    padding: 0 var(--space-2) var(--space-1);
+    color: var(--ui-ink-2);
+    font-size: var(--type-11);
+    line-height: 1.45;
   }
 
   @container (max-width: 720px) {

@@ -220,6 +220,34 @@ export function cloneKindLabel(track) {
   return k === 'Trail' ? 'Trail clone' : k === 'Voice' ? 'Voice clone' : null
 }
 
+/**
+ * "How this clone works": a few plain lines for one Clone, built from the track
+ * list (its source's name, its voice, its PanCrop mode, its delay). Every line
+ * states a rule of docs/XLETH_CLONE_SPEC.md ("What every Clone is", "Voice
+ * clones", "Trail clones"); change the spec and these together. The first line
+ * is the one to show without a click. [] for a track that is not a Clone.
+ */
+export function cloneFacts(tracks, track) {
+  if (!isClone(track)) return []
+  const source = sourceOf(tracks, track)?.name ?? 'its source'
+  if (isTrailClone(track)) {
+    return [
+      `Picture only. It makes no sound, and has no notes or layer of its own.`,
+      `It replays ${source}'s own picture ${formatDelay(track.clone?.delayTicks)} later (not its voice clones), so whatever changes ${source}'s picture changes the trail.`,
+      `Its own: Delay, Tint, Opacity and an added Track Motion offset.`,
+      `Delete ${source} and this trail goes with it, in the same undo step.`,
+    ]
+  }
+  const own = track.clone?.lensMode === 'Own'
+  return [
+    `Picture only. It makes no sound: every note is still heard from ${source}.`,
+    `No notes of its own. It shows voice ${voiceNumberOf(tracks, track) ?? '?'} of ${source}'s patterns, so editing ${source}'s notes changes it at once.`,
+    `A note lands here when every voice before it is busy with another note, or when you pin it here (Voice, in the piano roll). With no note to play it shows nothing.`,
+    `Its own: its place on the picture, Track Motion, masks and video effects. PanCrop is ${own ? 'its own' : `${source}'s (Linked)`}.`,
+    `Delete ${source} and this clone goes with it, in the same undo step.`,
+  ]
+}
+
 /** The voice-pin choices for a source: Auto, the source, then each Voice clone. */
 export function voicePinOptions(tracks, sourceId) {
   const source = (tracks ?? []).find((t) => t.id === sourceId)

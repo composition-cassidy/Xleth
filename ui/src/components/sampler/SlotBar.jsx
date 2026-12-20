@@ -108,7 +108,7 @@ export default function SlotBar({
         format={noteName} parse={parseNote}
         onChange={(x) => actions.setField('rootNote', Math.round(x))}
         onCommit={(x) => actions.commitField('rootNote', Math.round(x))}
-        hint="Root note: the key that plays this slot at its own pitch. Type a note (C4) or drag."
+        hint="Root note, set by you for this slot: the key that plays it at its own pitch. It is not detected from the audio (the browser's note is, per source file). Type a note (C4) or drag."
         data-field="rootNote"
       />
       <ModNumberBox

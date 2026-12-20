@@ -6,7 +6,10 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import useEffectChainStore from '../../../stores/effectChainStore.js'
 import useMixerStore from '../../../stores/mixerStore.js'
+import { timelineEvents } from '../../../timelineEvents.js'
 import DeviceChain, { moveInOrder, reorderIndexForPointer } from '../DeviceChain.jsx'
+import useDeviceRevealStore from '../deviceRevealStore.js'
+import useDeviceUiStore from '../deviceUiStore.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -33,6 +36,8 @@ beforeEach(() => {
   window.xleth = { audio, timeline: { getTracks: async () => [{ id: 3, name: 'Kick' }] } }
   useEffectChainStore.setState({ chains: {}, fxModes: {} })
   useMixerStore.setState({ selectedChainKey: '3', tracks: { 3: { id: 3, name: 'Kick' } } })
+  useDeviceUiStore.setState({ folded: {}, scrollLeft: {} })
+  useDeviceRevealStore.setState({ request: null })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -43,7 +48,18 @@ afterEach(() => {
   container.remove()
   document.body.innerHTML = ''
   delete window.xleth
+  delete Element.prototype.scrollIntoView
 })
+
+const owner = () => container.querySelector('[data-testid="xleth-chain-owner"]').textContent
+const folded = () => Array.from(container.querySelectorAll('section[aria-label]')).map((s) => s.getAttribute('data-folded') === 'true')
+const railButton = (text) => Array.from(container.querySelectorAll('[data-testid="xleth-chain-rail"] button')).find((b) => b.textContent === text)
+/** Records which elements were scrolled into view (jsdom has no scrollIntoView). */
+const trackScrolls = () => {
+  const scrolled = []
+  Element.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this) }
+  return scrolled
+}
 
 describe('reorder maths', () => {
   const rects = [0, 200, 400].map((left) => ({ left, width: 180 }))
@@ -66,7 +82,76 @@ describe('DeviceChain', () => {
     expect(devices).toEqual(['Delay device', 'Reverb device, off'])
     expect(container.querySelector('[role="list"]').getAttribute('aria-label')).toBe('Kick devices')
     const items = Array.from(container.querySelectorAll('[role="listitem"], button'))
-    expect(items[items.length - 1].textContent).toBe('Drop effects here')
+    expect(items[items.length - 1].textContent).toBe('Add effect')
+  })
+
+  it('an empty chain says what to do', async () => {
+    audio.getEffectChain = vi.fn(async () => '[]')
+    act(() => root.render(<DeviceChain />))
+    await flush()
+    const buttons = container.querySelectorAll('button')
+    expect(buttons[buttons.length - 1].textContent).toBe('No effects on Kick yet. Click to add one.')
+  })
+
+  it('the rail and the head name the owner, and follow a rename on timeline-tracks-changed', async () => {
+    act(() => root.render(<DeviceChain />))
+    await flush()
+    expect(owner()).toBe('Kick')
+    // The mixer store still says Kick: the name must come from the refetched timeline tracks.
+    window.xleth.timeline.getTracks = async () => [{ id: 3, name: 'Bass' }]
+    act(() => { timelineEvents.dispatchEvent(new Event('timeline-tracks-changed')) })
+    await flush()
+    expect(owner()).toBe('Bass')
+    expect(container.querySelector('[data-testid="xleth-device-chain-head"]').textContent).toBe('Bass')
+    expect(container.querySelector('[role="list"]').getAttribute('aria-label')).toBe('Bass devices')
+  })
+
+  it('a click on an order chip scrolls its device into view and outlines it until the next press', async () => {
+    const scrolled = trackScrolls()
+    act(() => root.render(<DeviceChain />))
+    await flush()
+    const slot = container.querySelector('[role="listitem"][data-device-index="1"]')
+    act(() => container.querySelector('[role="toolbar"] [data-device-index="1"]').click())
+    expect(scrolled).toEqual([slot])
+    expect(slot.getAttribute('data-revealed')).toBe('true')
+    act(() => { slot.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) })
+    expect(slot.getAttribute('data-revealed')).toBeNull()
+  })
+
+  it('a device that is being added scrolls into view', async () => {
+    const scrolled = trackScrolls()
+    act(() => root.render(<DeviceChain />))
+    await flush()
+    expect(scrolled).toEqual([])
+    // What addEffect does first: append a placeholder.
+    act(() => useEffectChainStore.setState((s) => ({
+      chains: { ...s.chains, 3: [...s.chains[3], { nodeId: -1, pluginId: 'chorus', position: 2, bypassed: false }] },
+    })))
+    expect(scrolled).toEqual([container.querySelector('[role="listitem"][data-device-index="2"]')])
+  })
+
+  it('Fold all folds every device (each keeps its on/off switch), per track for the session', async () => {
+    act(() => root.render(<DeviceChain />))
+    await flush()
+    expect(folded()).toEqual([false, false])
+    act(() => railButton('Fold all').click())
+    expect(folded()).toEqual([true, true])
+    act(() => container.querySelector('button[aria-label="Delay on"]').click())
+    await flush()
+    expect(audio.setEffectBypass).toHaveBeenCalledWith(3, 11, true)
+
+    // Another track's devices are not folded; coming back, this track's still are.
+    audio.getEffectChain = vi.fn(async () => JSON.stringify([{ nodeId: 41, pluginId: 'chorus', position: 0, bypassed: false }]))
+    act(() => useMixerStore.setState({ selectedChainKey: '4', tracks: { 3: { id: 3, name: 'Kick' }, 4: { id: 4, name: 'Lead' } } }))
+    await flush()
+    expect(folded()).toEqual([false])
+    expect(railButton('Fold all')).toBeUndefined() // one device: its own fold button is enough
+    audio.getEffectChain = vi.fn(async () => JSON.stringify(TRACK_CHAIN))
+    act(() => useMixerStore.setState({ selectedChainKey: '3' }))
+    await flush()
+    expect(folded()).toEqual([true, true])
+    act(() => railButton('Unfold all').click())
+    expect(folded()).toEqual([false, false])
   })
 
   it('no track selected shows the master chain', async () => {

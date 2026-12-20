@@ -28,13 +28,13 @@ export default function TrackContextMenu({
   submenuClassName = '',
 }) {
   const [openSubIdx, setOpenSubIdx] = useState(-1)
-  const [subPos, setSubPos] = useState({ x: 0, y: 0, flipX: undefined })
+  const [subPos, setSubPos] = useState({ x: 0, y: 0, flipX: undefined, flipY: undefined })
 
   const openSub = (i, e) => {
     const row = e.currentTarget.getBoundingClientRect()
     // The parent menu's left edge: a submenu with no room on the right opens beside it on the left.
     const parent = e.currentTarget.closest('[role="menu"]')?.getBoundingClientRect()
-    setSubPos({ x: row.right - 2, y: row.top, flipX: parent ? parent.left : row.left })
+    setSubPos({ x: row.right - 2, y: row.top, flipX: parent ? parent.left : row.left, flipY: row.bottom })
     setOpenSubIdx(i)
   }
 
@@ -60,6 +60,7 @@ export default function TrackContextMenu({
           x={subPos.x}
           y={subPos.y}
           flipX={subPos.flipX}
+          flipY={subPos.flipY}
           onClose={onClose}
           label={`${items[openSubIdx].label} submenu`}
           className={joinClassNames('track-context-submenu', submenuClassName || menuClassName)}

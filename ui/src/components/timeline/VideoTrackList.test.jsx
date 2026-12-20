@@ -106,6 +106,54 @@ describe('VideoTrackList', () => {
     expect(timeline.setTrackOrder).not.toHaveBeenCalled()
   })
 
+  it('every layer row has a visible Remove from the video button; the + and its hint say where a new layer goes', async () => {
+    await render()
+    const row5 = rows().find(r => r.querySelector('.vtl-row-name').textContent === 'T5')
+    expect(row5.querySelector('.vtl-row-remove')).toBeNull()
+    expect(row5.querySelector('.vtl-row-add').getAttribute('data-hint')).toMatch(/on top of the others, filling the whole canvas/)
+    expect(row5.getAttribute('data-hint')).toMatch(/not in the video, so it is not drawn/)
+
+    const row2 = rows().find(r => r.querySelector('.vtl-row-name').textContent === 'T2')
+    const remove = row2.querySelector('.vtl-row-remove')
+    expect(remove.getAttribute('aria-label')).toBe('Remove T2 from the video')
+    await act(async () => { useInspectorStore.setState({ selection: null }) })
+    await act(async () => { remove.click() })
+    await flush()
+    expect(timeline.setFullscreenLayers.mock.calls.at(-1)[0].map(l => l.trackId)).toEqual([1, 3, 4])
+    expect(useInspectorStore.getState().selection).not.toEqual({ kind: 'track', trackId: 2 })   // the button is not a row click
+  })
+
+  it('the menu reorders without the grip: Bring Forward / Send Backward, disabled at the ends', async () => {
+    await render(TRACKS.map(t => (t.id === 4 ? { ...t, videoFlipConfig: { enabled: true } } : t)))
+    const open = async (name) => {
+      const row = rows().find(r => r.querySelector('.vtl-row-name').textContent === name)
+      await act(async () => {
+        row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 }))
+      })
+      await flush()
+    }
+    await open('T4')                                                // frontmost
+    expect(menuItemByLabel('Bring Forward').getAttribute('aria-disabled')).toBe('true')
+    // An action, not a state: it used to carry the Video flip check mark.
+    expect(menuItemByLabel('Show in Inspector').getAttribute('aria-checked')).toBe('false')
+    await act(async () => { menuItemByLabel('Send Backward').click() })
+    await flush()
+    // [T4, T2, T1, T3] → [T2, T4, T1, T3] → dense z [3, 2, 1, 0]
+    const seen = Object.fromEntries(timeline.setPlacementZOrder.mock.calls.map(([id, z]) => [id, z]))
+    expect(seen).toEqual({ 2: 3, 4: 2, 1: 1, 3: 0 })
+    expect(timeline.setTrackOrder).not.toHaveBeenCalled()
+
+    await open('T5')                                                // not in the video: nothing to reorder
+    expect(menuItemByLabel('Bring Forward')).toBeFalsy()
+  })
+
+  it('the empty list says how to get a layer, and differs when there are no tracks at all', async () => {
+    await render(TRACKS, { ...LAYOUT, fullscreenLayers: [] })
+    expect(container.textContent).toMatch(/Nothing is in the video yet\. Press \+ on a track below/)
+    await render([], { ...LAYOUT, fullscreenLayers: [] })
+    expect(container.textContent).toMatch(/No tracks yet/)
+  })
+
   it('drag row 0 down past two rows reorders the DOM and commits new zOrders via setPlacementZOrder (no setTrackOrder)', async () => {
     await render()
     const placedSel = () => container.querySelector('.vtl-list:not(.vtl-list--unplaced)')

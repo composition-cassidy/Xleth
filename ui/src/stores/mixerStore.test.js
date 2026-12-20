@@ -626,3 +626,65 @@ describe('mixerStore output routing', () => {
     expect(sources).not.toContain('Bus')
   })
 })
+
+// A loaded project reuses track ids. The strips used to keep the closed project's fader, pan
+// and width for every reused id, because init() and syncFromTimeline() both prefer what the
+// mixer "already has".
+describe('mixerStore on project load', () => {
+  let projectLoaded
+  const engineTrack = { id: 1, name: 'Lead', volume: 0.25, pan: -0.5, stereoSpread: 0.5, muted: false, solo: false }
+
+  beforeEach(() => {
+    vi.resetModules()
+    projectLoaded = null
+    globalThis.window = {
+      xleth: {
+        onProjectLoaded: vi.fn((callback) => { projectLoaded = callback; return () => {} }),
+        timeline: {
+          getTracks: vi.fn(async () => [engineTrack]),
+          getTrackLayout: vi.fn(async () => null),
+          getRouting: vi.fn(async () => []),
+        },
+        audio: { getMasterVolume: vi.fn(async () => 0.5) },
+      },
+    }
+  })
+
+  afterEach(() => {
+    delete globalThis.window
+  })
+
+  const oldProjectTrack = { id: 1, name: 'Bass', volume: 1, pan: 0, spread: 1, muted: false, solo: false, visualOnly: false }
+
+  it('takes volume, pan, width and master volume from the engine for a reused track id', async () => {
+    const { default: useMixerStore } = await loadMixerStoreFixture()
+    seedTracks(useMixerStore, [oldProjectTrack])
+    expect(projectLoaded).toBeTypeOf('function')
+
+    projectLoaded()
+    await vi.waitFor(() => expect(useMixerStore.getState().tracks[1].name).toBe('Lead'))
+
+    expect(useMixerStore.getState().tracks[1]).toMatchObject({ volume: 0.25, pan: -0.5, spread: 0.5 })
+    expect(useMixerStore.getState().master.volume).toBe(0.5)
+  })
+
+  it('clears the held master max peak, which belonged to the closed project', async () => {
+    await loadMixerStoreFixture()
+    const bus = await import('../components/mixer/mixerMeterBus.js')
+    bus.publishMeters({ tracks: {}, master: { hasTelemetry: true, peakL: 1, peakR: 1 } })
+    expect(bus.masterPeakHold()).toBeCloseTo(0, 6)
+
+    projectLoaded()
+
+    expect(bus.masterPeakHold()).toBe(bus.METER_FLOOR_DB)
+  })
+
+  it('an ordinary init (the mixer being shown again) still keeps the faders it has', async () => {
+    const { default: useMixerStore } = await loadMixerStoreFixture()
+    seedTracks(useMixerStore, [oldProjectTrack])
+
+    await useMixerStore.getState().init()
+
+    expect(useMixerStore.getState().tracks[1]).toMatchObject({ name: 'Lead', volume: 1, pan: 0, spread: 1 })
+  })
+})

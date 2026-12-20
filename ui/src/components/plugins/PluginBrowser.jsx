@@ -1,3 +1,4 @@
+import { visibleViewport } from '../../ui-kit/placement.ts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import usePluginLibraryStore from '../../stores/pluginLibraryStore.js'
@@ -68,7 +69,8 @@ function normaliseAnchor(anchor) {
 }
 
 function viewport() {
-  return { w: window.innerWidth, h: window.innerHeight }
+  const seen = visibleViewport()
+  return { w: seen.right, h: seen.bottom }
 }
 
 export default function PluginBrowser({ anchor, anchorEl = null, onPick, onClose, actions = EMPTY }) {

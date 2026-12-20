@@ -403,7 +403,8 @@
     line-height: 16px;
   }
 
-  /* Over 0 dB: said in a word and in the clip colour, never colour alone. */
+  /* At 0 dB: said in a word and in the clip colour, never colour alone. The "Max peak" label
+   * stays, so the held number is never mistaken for the live level. */
   .peakOver {
     display: none;
     color: var(--theme-semantic-danger-text, var(--ui-rec-text));
@@ -418,10 +419,6 @@
 
   .peak[data-over="true"] > .peakOver {
     display: block;
-  }
-
-  .peak[data-over="true"] > .peakLabel {
-    display: none;
   }
 
   /* ── The gutter: what every strip shares, printed once ─────────────────────────────── */

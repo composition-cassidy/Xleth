@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react'
+import { isWheelScrolling } from '../../ui-kit/wheelScrollLatch.ts'
 
 // ── Canonical continuous-control drag law ───────────────────────────────────
 // The grab-relative vertical drag used by every FL-style continuous control
@@ -121,15 +122,37 @@ export function useDragLaw({
   }, [])
 
   const onWheel = useCallback((e) => {
+    // Shift+wheel arrives as deltaX on Windows, so a deltaY-only read made the
+    // fine step a no-op there (and committed the unchanged value).
+    const delta = e.deltaY || e.deltaX
+    if (!delta) return
     e.preventDefault()
     const s = stateRef.current
     const sensitivity = e.shiftKey ? 500 : 100
-    const nextNorm = clamp01(s.toNorm(s.value) - (e.deltaY / sensitivity) / 20)
+    const nextNorm = clamp01(s.toNorm(s.value) - (delta / sensitivity) / 20)
     const next = s.fromNorm(nextNorm)
     liveValueRef.current = next
     s.onLiveChange?.(next)
     s.onCommit?.(next)
   }, [])
+
+  // ── The wheel needs a NON-passive native listener ─────────────────────────
+  // React registers onWheel passively, so the preventDefault above is ignored
+  // there: the value stepped AND the panel scrolled. Give `wheelRef` (a
+  // callback ref) to the element that takes the wheel, IN PLACE OF
+  // onWheel={drag.onWheel}. It attaches the listener the way ui-kit/useValueDrag
+  // attaches its own, under the same `__kitWheel` mark (hooks/
+  // wheelToHorizontalScroll reads it), and like the kit's it leaves the wheel
+  // alone for a pinch zoom and while a panel scroll is passing over the control.
+  const wheelElRef = useRef(null)
+  const wheelRef = useCallback((node) => {
+    const prev = wheelElRef.current
+    if (prev?.__kitWheel) prev.removeEventListener('wheel', prev.__kitWheel)
+    wheelElRef.current = node
+    if (!node) return
+    node.__kitWheel = (e) => { if (!e.ctrlKey && !isWheelScrolling()) onWheel(e) }
+    node.addEventListener('wheel', node.__kitWheel, { passive: false })
+  }, [onWheel])
 
   return {
     dragRef,
@@ -140,5 +163,6 @@ export function useDragLaw({
     onPointerUp,
     onPointerCancel: onPointerUp,
     onWheel,
+    wheelRef,
   }
 }

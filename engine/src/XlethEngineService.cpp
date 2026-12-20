@@ -55,6 +55,7 @@
 #include "commands/PatternBlockBatchCommands.h"
 #include "commands/AutomationBatchCommands.h"
 #include "commands/EffectChainCommands.h"
+#include "commands/LiveEditCommand.h"
 #include "commands/ColorGradeCommands.h"
 #include "model/ColorGrade.h"
 #include "video/GradeFrameSampler.h"
@@ -292,6 +293,22 @@ static void publishLiveTimelineEdit(int onlyClipId = -1)
     if (!audioEngine || g_mixOnExportTimeline) return;
     if (onlyClipId >= 0) audioEngine->getMixEngine().refreshTimelineSnapshotForClip(onlyClipId);
     else                 audioEngine->getMixEngine().refreshTimelineSnapshot();
+}
+
+// Used by the mixer and effect handlers ("Undo for mixer and effect edits") and the sends.
+static std::string mixOwnerName(int trackId)
+{
+    const TrackInfo* t = (trackId >= 0 && g_timeline) ? g_timeline->getTrack(trackId) : nullptr;
+    return t ? t->name : std::string("Master");
+}
+
+// A fader, pan, width or send: one float, already written.
+static void recordMixValue(const std::string& key, const std::string& label, float before,
+                           std::function<float()> read, std::function<void(const float&)> write)
+{
+    if (!g_undoManager || read() == before || g_undoManager->continuesLiveEdit(key)) return;
+    g_undoManager->recordApplied(std::make_unique<LiveEditCommand<float>>(
+        label, before, std::move(read), std::move(write)), key);
 }
 
 // Roll one session's clip back to the values captured when it opened.
@@ -10089,8 +10106,23 @@ JsonApi::Value Timeline_SetTrackSendGain(const JsonApi::CallbackInfo& info)
     const int   sourceTrackId = info[0].As<JsonApi::Number>().Int32Value();
     const int   targetTrackId = info[1].As<JsonApi::Number>().Int32Value();
     const float gain          = info[2].As<JsonApi::Number>().FloatValue();
-    auto result = g_timeline->setTrackSendGain(sourceTrackId, targetTrackId, gain);
-    if (result.ok()) publishLiveTimelineEdit();   // a live knob: bypasses UndoManager
+    // A live knob: applied and published per step, one undo entry per drag.
+    auto read = [sourceTrackId, targetTrackId] {
+        if (const TrackInfo* t = g_timeline->getTrack(sourceTrackId))
+            for (const auto& send : t->sends)
+                if (send.targetTrackId == targetTrackId) return send.gain;
+        return 0.0f;
+    };
+    const float before = read();
+    const auto result = g_timeline->setTrackSendGain(sourceTrackId, targetTrackId, gain);
+    if (result.ok()) {
+        publishLiveTimelineEdit();
+        recordMixValue("send:" + std::to_string(sourceTrackId) + ":" + std::to_string(targetTrackId),
+            "Send from " + mixOwnerName(sourceTrackId) + " to " + mixOwnerName(targetTrackId), before, read,
+            [sourceTrackId, targetTrackId](const float& g) {
+                g_timeline->setTrackSendGain(sourceTrackId, targetTrackId, g);   // the undo hook publishes
+            });
+    }
     JsonApi::Object ret = JsonApi::Object::New(env);
     ret.Set("ok", JsonApi::Boolean::New(env, result.ok()));
     if (!result.ok())
@@ -20475,6 +20507,17 @@ JsonApi::Value Undo_BeginGroup(const JsonApi::CallbackInfo& info)
     return JsonApi::Number::New(env, g_undoManager->beginGroup(std::move(label)));
 }
 
+// undo_setGesture(active) → undefined
+// The pointer went down (true) or up (false) anywhere in the app. One press is one
+// undo entry for whatever live control it drags. See UndoManager, "Live edits".
+JsonApi::Value Undo_SetGesture(const JsonApi::CallbackInfo& info)
+{
+    JsonApi::Env env = info.Env();
+    if (g_undoManager && info.Length() > 0 && info[0].IsBoolean())
+        g_undoManager->setGesture(info[0].As<JsonApi::Boolean>().Value());
+    return env.Undefined();
+}
+
 // undo_endGroup(token) → bool  (false: that group was already closed)
 JsonApi::Value Undo_EndGroup(const JsonApi::CallbackInfo& info)
 {
@@ -22122,9 +22165,186 @@ JsonApi::Value Audio_SetTestDeviceOutputLatencySamplesForDiagnostics(const JsonA
     return JsonApi::Boolean::New(env, true);
 }
 
+// ── Undo for mixer and effect edits ───────────────────────────────────────────
+// These controls are applied on every step of a drag, so nothing here delays or
+// replaces the write: the handler applies it as before, and the history gets one
+// entry per drag holding the value from before it (UndoManager, "Live edits").
+// Every handler below takes a trailing `undoable` argument, default true. The FX
+// Graph passes false when it re-applies what its own graph state already records.
+
+static bool undoableArg(const JsonApi::CallbackInfo& info, size_t index)
+{
+    return info.Length() <= index || !info[index].IsBoolean()
+        || info[index].As<JsonApi::Boolean>().Value();
+}
+
+static void applyMixValue(const std::string& key, const std::string& label, float value,
+                          std::function<float()> read, std::function<void(const float&)> write)
+{
+    const float before = read();
+    write(value);
+    recordMixValue(key, label, before, std::move(read), std::move(write));
+}
+
+// The display name an effect edit is described by: a plugin's own name, or a stock
+// effect's id, which the renderer turns into its label.
+static std::string effectLabel(const char* verb, const std::string& name, int trackId)
+{
+    return std::string(verb) + " effect \"" + name + "\" on " + mixOwnerName(trackId);
+}
+
+// Any edit of one effect's own settings (a parameter, a filter slot, a curve). `edit`
+// makes it and returns whether the engine took it. The effect is found again by its
+// permanent instance id: node ids change when a chain is rebuilt.
+template <class Edit>
+static bool applyEffectStateEdit(int trackId, int nodeId, bool undoable, Edit&& edit)
+{
+    auto& mix = audioEngine->getMixEngine();
+    const std::string id = undoable && g_undoManager ? mix.getEffectInstanceIdForNode(trackId, nodeId)
+                                                     : std::string{};
+    const std::string key = "fx:" + std::to_string(trackId) + ":" + id;
+    if (id.empty() || g_undoManager->continuesLiveEdit(key)) return edit();
+
+    auto read = [&mix, trackId, id]() -> juce::MemoryBlock {
+        juce::MemoryBlock state;
+        mix.getEffectState(trackId, mix.getEffectNodeIdForInstance(trackId, id), state);
+        return state;
+    };
+    const juce::MemoryBlock before = read();
+    if (!edit()) return false;
+    if (before.getSize() > 0 && read() != before)
+        g_undoManager->recordApplied(std::make_unique<LiveEditCommand<juce::MemoryBlock>>(
+            effectLabel("Edit", mix.getEffectName(trackId, nodeId), trackId), before, read,
+            [&mix, trackId, id](const juce::MemoryBlock& state) {
+                mix.restoreEffectState(trackId, mix.getEffectNodeIdForInstance(trackId, id), state);
+            }), key);
+    return true;
+}
+
+// Is the effect there, and where: adding and deleting are the same edit in opposite
+// directions, and "null" is the effect not being in the chain.
+static void recordEffectPresence(int trackId, const std::string& instanceId,
+                                 const nlohmann::json& before, const std::string& label)
+{
+    auto& mix = audioEngine->getMixEngine();
+    g_undoManager->recordApplied(std::make_unique<LiveEditCommand<nlohmann::json>>(
+        label, before,
+        [&mix, trackId, instanceId] {
+            return mix.captureEffect(trackId, mix.getEffectNodeIdForInstance(trackId, instanceId));
+        },
+        [&mix, trackId, instanceId](const nlohmann::json& effect) {
+            if (effect.is_object()) { mix.insertEffect(trackId, effect); return; }
+            const int nodeId = mix.getEffectNodeIdForInstance(trackId, instanceId);
+            if (nodeId < 0) return;
+            if (trackId < 0) mix.removeMasterEffect(nodeId);
+            else             mix.removeEffect(trackId, nodeId);
+        }), {});
+}
+
+// A chain edit that one captured effect cannot describe (a missing plugin's placeholder,
+// a hand-wired graph): the whole chain before and after, as an FX chain load does it.
+static void recordWholeChain(int trackId, const nlohmann::json& before, const std::string& label)
+{
+    auto& mix = audioEngine->getMixEngine();
+    auto read = [&mix, trackId] {
+        return trackId < 0 ? mix.getMasterEffectChainJSON() : mix.getEffectChainJSON(trackId);
+    };
+    g_undoManager->recordApplied(std::make_unique<LiveEditCommand<nlohmann::json>>(
+        label, before, read,
+        [&mix, trackId](const nlohmann::json& chain) {
+            if (trackId < 0) mix.loadMasterEffectChainFromJSON(chain);
+            else             mix.loadEffectChainFromJSON(trackId, chain);
+        }), {});
+}
+
+static int addEffectUndoable(int trackId, const std::string& pluginId, int position, bool undoable)
+{
+    auto& mix = audioEngine->getMixEngine();
+    const int nodeId = trackId < 0 ? mix.addMasterEffect(pluginId, position)
+                                   : mix.addEffect(trackId, pluginId, position);
+    if (nodeId < 0) return nodeId;
+    audioEngine->refreshLivePresentationLatency();
+    if (undoable && g_undoManager)
+        recordEffectPresence(trackId, mix.getEffectInstanceIdForNode(trackId, nodeId), nullptr,
+                             effectLabel("Add", mix.getEffectName(trackId, nodeId), trackId));
+    return nodeId;
+}
+
+static bool removeEffectUndoable(int trackId, int nodeId, bool undoable)
+{
+    auto& mix = audioEngine->getMixEngine();
+    const bool record = undoable && g_undoManager;
+    const std::string id    = mix.getEffectInstanceIdForNode(trackId, nodeId);
+    const std::string label = record ? effectLabel("Delete", mix.getEffectName(trackId, nodeId), trackId) : std::string{};
+    const nlohmann::json effect = record ? mix.captureEffect(trackId, nodeId) : nlohmann::json(nullptr);
+    const nlohmann::json chain  = record && !effect.is_object()
+        ? (trackId < 0 ? mix.getMasterEffectChainJSON() : mix.getEffectChainJSON(trackId))
+        : nlohmann::json(nullptr);
+
+    const bool ok = trackId < 0 ? mix.removeMasterEffect(nodeId) : mix.removeEffect(trackId, nodeId);
+    if (!ok) return false;
+    audioEngine->refreshLivePresentationLatency();
+    if (record) {
+        if (effect.is_object()) recordEffectPresence(trackId, id, effect, label);
+        else                    recordWholeChain(trackId, chain, label);
+    }
+    return true;
+}
+
+static bool moveEffectUndoable(int trackId, int nodeId, int newPosition, bool undoable)
+{
+    auto& mix = audioEngine->getMixEngine();
+    const std::string id = mix.getEffectInstanceIdForNode(trackId, nodeId);
+    auto read = [&mix, trackId, id] {
+        return mix.captureEffect(trackId, mix.getEffectNodeIdForInstance(trackId, id)).value("position", -1);
+    };
+    auto write = [&mix, trackId, id](const int& position) {
+        const int node = mix.getEffectNodeIdForInstance(trackId, id);
+        if (node < 0 || position < 0) return false;
+        return trackId < 0 ? mix.moveMasterEffect(node, position) : mix.moveEffect(trackId, node, position);
+    };
+    const bool record = undoable && g_undoManager && mix.captureEffect(trackId, nodeId).is_object();
+    const int before = record ? read() : -1;
+    const bool ok = trackId < 0 ? mix.moveMasterEffect(nodeId, newPosition)
+                                : mix.moveEffect(trackId, nodeId, newPosition);
+    if (!ok) return false;
+    audioEngine->refreshLivePresentationLatency();
+    if (record && read() != before)
+        g_undoManager->recordApplied(std::make_unique<LiveEditCommand<int>>(
+            effectLabel("Move", mix.getEffectName(trackId, nodeId), trackId), before, read,
+            [write](const int& position) { write(position); }), {});
+    return true;
+}
+
+static bool setEffectBypassUndoable(int trackId, int nodeId, bool bypassed, bool undoable)
+{
+    auto& mix = audioEngine->getMixEngine();
+    const std::string id = mix.getEffectInstanceIdForNode(trackId, nodeId);
+    auto read = [&mix, trackId, id] {
+        const auto chain = nlohmann::json::parse(trackId < 0 ? mix.getMasterEffectChainState()
+                                                             : mix.getEffectChainState(trackId));
+        for (const auto& slot : chain)
+            if (slot.value("effectInstanceId", std::string{}) == id) return slot.value("bypassed", false);
+        return false;
+    };
+    auto set = [&mix, trackId](int node, bool b) {
+        return trackId < 0 ? mix.setMasterEffectBypass(node, b) : mix.setEffectBypass(trackId, node, b);
+    };
+    const bool record = undoable && g_undoManager && !id.empty();
+    const bool before = record && read();
+    if (!set(nodeId, bypassed)) return false;
+    audioEngine->refreshLivePresentationLatency();
+    if (record && before != bypassed)
+        g_undoManager->recordApplied(std::make_unique<LiveEditCommand<bool>>(
+            effectLabel(bypassed ? "Bypass" : "Enable", mix.getEffectName(trackId, nodeId), trackId),
+            before, read,
+            [&mix, trackId, id, set](const bool& b) { set(mix.getEffectNodeIdForInstance(trackId, id), b); }), {});
+    return true;
+}
+
 // audio_setTrackVolume(trackId, volume) -> undefined
-// Writes the atomic RT parameter and the model's TrackInfo in one call.
-// No undo tracking; use for continuous fader moves and automation.
+// Writes the atomic RT parameter and the model's TrackInfo in one call. One drag
+// is one undo entry.
 JsonApi::Value Audio_SetTrackVolume(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
@@ -22141,9 +22361,16 @@ JsonApi::Value Audio_SetTrackVolume(const JsonApi::CallbackInfo& info)
     const float vol     = info[1].As<JsonApi::Number>().FloatValue();
     BridgeCallLog log("audio.setTrackVolume");
 
-    audioEngine->getMixEngine().setTrackVolume(trackId, vol);
-    if (auto* t = g_timeline->getTrackMutable(trackId))
-        t->volume = vol;
+    applyMixValue("vol:" + std::to_string(trackId), "Volume of " + mixOwnerName(trackId), vol,
+        [trackId] {
+            const TrackInfo* t = g_timeline->getTrack(trackId);
+            return t ? t->volume : 0.0f;
+        },
+        [trackId](const float& v) {
+            audioEngine->getMixEngine().setTrackVolume(trackId, v);
+            if (auto* t = g_timeline->getTrackMutable(trackId))
+                t->volume = v;
+        });
 
     log.done(std::to_string(trackId) + "=" + std::to_string(vol));
     return env.Undefined();
@@ -22167,9 +22394,16 @@ JsonApi::Value Audio_SetTrackPan(const JsonApi::CallbackInfo& info)
     const float pan     = std::clamp(info[1].As<JsonApi::Number>().FloatValue(), -1.0f, 1.0f);
     BridgeCallLog log("audio.setTrackPan");
 
-    audioEngine->getMixEngine().setTrackPan(trackId, pan);
-    if (auto* t = g_timeline->getTrackMutable(trackId))
-        t->pan = pan;
+    applyMixValue("pan:" + std::to_string(trackId), "Pan of " + mixOwnerName(trackId), pan,
+        [trackId] {
+            const TrackInfo* t = g_timeline->getTrack(trackId);
+            return t ? t->pan : 0.0f;
+        },
+        [trackId](const float& v) {
+            audioEngine->getMixEngine().setTrackPan(trackId, v);
+            if (auto* t = g_timeline->getTrackMutable(trackId))
+                t->pan = v;
+        });
 
     log.done(std::to_string(trackId) + "=" + std::to_string(pan));
     return env.Undefined();
@@ -22193,9 +22427,16 @@ JsonApi::Value Audio_SetTrackSpread(const JsonApi::CallbackInfo& info)
     const float spread  = info[1].As<JsonApi::Number>().FloatValue();
     BridgeCallLog log("audio.setTrackSpread");
 
-    audioEngine->getMixEngine().setTrackSpread(trackId, spread);
-    if (auto* t = g_timeline->getTrackMutable(trackId))
-        t->stereoSpread = spread;
+    applyMixValue("width:" + std::to_string(trackId), "Width of " + mixOwnerName(trackId), spread,
+        [trackId] {
+            const TrackInfo* t = g_timeline->getTrack(trackId);
+            return t ? t->stereoSpread : 0.0f;
+        },
+        [trackId](const float& v) {
+            audioEngine->getMixEngine().setTrackSpread(trackId, v);
+            if (auto* t = g_timeline->getTrackMutable(trackId))
+                t->stereoSpread = v;
+        });
 
     log.done(std::to_string(trackId) + "=" + std::to_string(spread));
     return env.Undefined();
@@ -22216,7 +22457,10 @@ JsonApi::Value Audio_SetMasterVolume(const JsonApi::CallbackInfo& info)
         return env.Undefined();
     }
     const float vol = info[0].As<JsonApi::Number>().FloatValue();
-    audioEngine->getMixEngine().setMasterVolume(vol);
+    auto& mix = audioEngine->getMixEngine();
+    applyMixValue("vol:master", "Volume of Master", vol,
+                  [&mix] { return mix.getMasterVolume(); },
+                  [&mix](const float& v) { mix.setMasterVolume(v); });
     return env.Undefined();
 }
 
@@ -22302,12 +22546,11 @@ JsonApi::Value Audio_AddEffect(const JsonApi::CallbackInfo& info)
     const int position         = info[2].As<JsonApi::Number>().Int32Value();
     BridgeCallLog log("audio.addEffect");
 
-    const int nodeId = audioEngine->getMixEngine().addEffect(trackId, pluginId, position);
+    const int nodeId = addEffectUndoable(trackId, pluginId, position, undoableArg(info, 3));
     if (nodeId < 0) {
         JsonApi::Error::New(env, "Failed to add effect (unknown pluginId or chain full)").ThrowAsJavaScriptException();
         return env.Undefined();
     }
-    audioEngine->refreshLivePresentationLatency();
 
     JsonApi::Object result = JsonApi::Object::New(env);
     result.Set("nodeId", JsonApi::Number::New(env, nodeId));
@@ -22332,8 +22575,7 @@ JsonApi::Value Audio_RemoveEffect(const JsonApi::CallbackInfo& info)
     const int nodeId  = info[1].As<JsonApi::Number>().Int32Value();
     BridgeCallLog log("audio.removeEffect");
 
-    const bool ok = audioEngine->getMixEngine().removeEffect(trackId, nodeId);
-    if (ok) audioEngine->refreshLivePresentationLatency();
+    const bool ok = removeEffectUndoable(trackId, nodeId, undoableArg(info, 2));
 #ifdef XLETH_DEBUG
     if (!ok) DBG("[Bridge] removeEffect FAILED track=" + std::to_string(trackId) + " node=" + std::to_string(nodeId));
 #endif
@@ -22359,8 +22601,7 @@ JsonApi::Value Audio_MoveEffect(const JsonApi::CallbackInfo& info)
     const int newPosition = info[2].As<JsonApi::Number>().Int32Value();
     BridgeCallLog log("audio.moveEffect");
 
-    const bool ok = audioEngine->getMixEngine().moveEffect(trackId, nodeId, newPosition);
-    if (ok) audioEngine->refreshLivePresentationLatency();
+    const bool ok = moveEffectUndoable(trackId, nodeId, newPosition, undoableArg(info, 3));
 #ifdef XLETH_DEBUG
     if (!ok) DBG("[Bridge] moveEffect FAILED track=" + std::to_string(trackId) + " node=" + std::to_string(nodeId));
 #endif
@@ -22386,8 +22627,7 @@ JsonApi::Value Audio_SetEffectBypass(const JsonApi::CallbackInfo& info)
     const bool bypassed = info[2].As<JsonApi::Boolean>().Value();
     BridgeCallLog log("audio.setEffectBypass");
 
-    const bool ok = audioEngine->getMixEngine().setEffectBypass(trackId, nodeId, bypassed);
-    if (ok) audioEngine->refreshLivePresentationLatency();
+    const bool ok = setEffectBypassUndoable(trackId, nodeId, bypassed, undoableArg(info, 3));
 #ifdef XLETH_DEBUG
     if (!ok) DBG("[Bridge] setEffectBypass FAILED track=" + std::to_string(trackId) + " node=" + std::to_string(nodeId) + " bypassed=" + (bypassed ? "true" : "false"));
 #endif
@@ -22460,7 +22700,9 @@ JsonApi::Value Audio_SetEffectParameter(const JsonApi::CallbackInfo& info)
     const float       value   = info[3].As<JsonApi::Number>().FloatValue();
     BridgeCallLog log("audio.setEffectParameter");
 
-    const bool ok = audioEngine->getMixEngine().setEffectParameter(trackId, nodeId, paramId, value);
+    const bool ok = applyEffectStateEdit(trackId, nodeId, undoableArg(info, 4), [&] {
+        return audioEngine->getMixEngine().setEffectParameter(trackId, nodeId, paramId, value);
+    });
     if (ok) audioEngine->refreshLivePresentationLatency();
 #ifdef XLETH_DEBUG
     if (!ok) DBG("[Bridge] setEffectParameter FAILED track=" + std::to_string(trackId) + " node=" + std::to_string(nodeId) + " param=" + paramId);
@@ -22668,12 +22910,11 @@ JsonApi::Value Audio_AddMasterEffect(const JsonApi::CallbackInfo& info)
     const int position         = info[1].As<JsonApi::Number>().Int32Value();
     BridgeCallLog log("audio.addMasterEffect");
 
-    const int nodeId = audioEngine->getMixEngine().addMasterEffect(pluginId, position);
+    const int nodeId = addEffectUndoable(-1, pluginId, position, undoableArg(info, 2));
     if (nodeId < 0) {
         JsonApi::Error::New(env, "Failed to add master effect (unknown pluginId or chain full)").ThrowAsJavaScriptException();
         return env.Undefined();
     }
-    audioEngine->refreshLivePresentationLatency();
 
     JsonApi::Object result = JsonApi::Object::New(env);
     result.Set("nodeId", JsonApi::Number::New(env, nodeId));
@@ -22697,8 +22938,7 @@ JsonApi::Value Audio_RemoveMasterEffect(const JsonApi::CallbackInfo& info)
     const int nodeId = info[0].As<JsonApi::Number>().Int32Value();
     BridgeCallLog log("audio.removeMasterEffect");
 
-    const bool ok = audioEngine->getMixEngine().removeMasterEffect(nodeId);
-    if (ok) audioEngine->refreshLivePresentationLatency();
+    const bool ok = removeEffectUndoable(-1, nodeId, undoableArg(info, 1));
 #ifdef XLETH_DEBUG
     if (!ok) DBG("[Bridge] removeMasterEffect FAILED node=" + std::to_string(nodeId));
 #endif
@@ -22723,8 +22963,7 @@ JsonApi::Value Audio_MoveMasterEffect(const JsonApi::CallbackInfo& info)
     const int newPosition = info[1].As<JsonApi::Number>().Int32Value();
     BridgeCallLog log("audio.moveMasterEffect");
 
-    const bool ok = audioEngine->getMixEngine().moveMasterEffect(nodeId, newPosition);
-    if (ok) audioEngine->refreshLivePresentationLatency();
+    const bool ok = moveEffectUndoable(-1, nodeId, newPosition, undoableArg(info, 2));
 #ifdef XLETH_DEBUG
     if (!ok) DBG("[Bridge] moveMasterEffect FAILED node=" + std::to_string(nodeId));
 #endif
@@ -22749,8 +22988,7 @@ JsonApi::Value Audio_SetMasterEffectBypass(const JsonApi::CallbackInfo& info)
     const bool bypassed = info[1].As<JsonApi::Boolean>().Value();
     BridgeCallLog log("audio.setMasterEffectBypass");
 
-    const bool ok = audioEngine->getMixEngine().setMasterEffectBypass(nodeId, bypassed);
-    if (ok) audioEngine->refreshLivePresentationLatency();
+    const bool ok = setEffectBypassUndoable(-1, nodeId, bypassed, undoableArg(info, 2));
 #ifdef XLETH_DEBUG
     if (!ok) DBG("[Bridge] setMasterEffectBypass FAILED node=" + std::to_string(nodeId) + " bypassed=" + (bypassed ? "true" : "false"));
 #endif
@@ -26412,7 +26650,9 @@ JsonApi::Value Audio_EQ_AddBand(const JsonApi::CallbackInfo& info)
 
     auto* eq = getEQ(env, trackId, nodeId);
     if (!eq) return JsonApi::Number::New(env, -1);
-    return JsonApi::Number::New(env, eq->addBand());
+    int band = -1;
+    applyEffectStateEdit(trackId, nodeId, true, [&] { band = eq->addBand(); return band >= 0; });
+    return JsonApi::Number::New(env, band);
 }
 
 // audio_eqRemoveBand(trackId, nodeId, bandIndex) → boolean
@@ -26435,7 +26675,8 @@ JsonApi::Value Audio_EQ_RemoveBand(const JsonApi::CallbackInfo& info)
 
     auto* eq = getEQ(env, trackId, nodeId);
     if (!eq) return JsonApi::Boolean::New(env, false);
-    return JsonApi::Boolean::New(env, eq->removeBand(bandIndex));
+    return JsonApi::Boolean::New(env, applyEffectStateEdit(trackId, nodeId, true,
+        [&] { return eq->removeBand(bandIndex); }));
 }
 
 // audio_eqSetBandParam(trackId, nodeId, bandIndex, paramName, value) → boolean
@@ -26461,7 +26702,8 @@ JsonApi::Value Audio_EQ_SetBandParam(const JsonApi::CallbackInfo& info)
 
     auto* eq = getEQ(env, trackId, nodeId);
     if (!eq) return JsonApi::Boolean::New(env, false);
-    return JsonApi::Boolean::New(env, eq->setBandParam(bandIndex, pName, value));
+    return JsonApi::Boolean::New(env, applyEffectStateEdit(trackId, nodeId, true,
+        [&] { return eq->setBandParam(bandIndex, pName, value); }));
 }
 
 // audio_eqGetResponseCurve(trackId, nodeId) → Float32Array (5 x 512 floats, dB)
@@ -26636,7 +26878,8 @@ JsonApi::Value Audio_EQ_SetGlobalParam(const JsonApi::CallbackInfo& info)
 
     auto* eq = getEQ(env, trackId, nodeId);
     if (!eq) return JsonApi::Boolean::New(env, false);
-    return JsonApi::Boolean::New(env, eq->setParameterValue(pName, value));
+    return JsonApi::Boolean::New(env, applyEffectStateEdit(trackId, nodeId, true,
+        [&] { return eq->setParameterValue(pName, value); }));
 }
 
 // audio_eqGetGlobalParams(trackId, nodeId) → JSON string {linphase, oversample}
@@ -26717,7 +26960,9 @@ JsonApi::Value Audio_Filter_AddSlot(const JsonApi::CallbackInfo& info)
 
     auto* filt = getFilter(env, trackId, nodeId);
     if (!filt) return JsonApi::Number::New(env, -1);
-    return JsonApi::Number::New(env, filt->addSlot());
+    int slot = -1;
+    applyEffectStateEdit(trackId, nodeId, true, [&] { slot = filt->addSlot(); return slot >= 0; });
+    return JsonApi::Number::New(env, slot);
 }
 
 // audio_filterRemoveSlot(trackId, nodeId, slotIndex) → boolean
@@ -26740,7 +26985,8 @@ JsonApi::Value Audio_Filter_RemoveSlot(const JsonApi::CallbackInfo& info)
 
     auto* filt = getFilter(env, trackId, nodeId);
     if (!filt) return JsonApi::Boolean::New(env, false);
-    return JsonApi::Boolean::New(env, filt->removeSlot(slotIndex));
+    return JsonApi::Boolean::New(env, applyEffectStateEdit(trackId, nodeId, true,
+        [&] { return filt->removeSlot(slotIndex); }));
 }
 
 // audio_filterSetSlotParam(trackId, nodeId, slotIndex, paramName, value) → boolean
@@ -26766,7 +27012,8 @@ JsonApi::Value Audio_Filter_SetSlotParam(const JsonApi::CallbackInfo& info)
 
     auto* filt = getFilter(env, trackId, nodeId);
     if (!filt) return JsonApi::Boolean::New(env, false);
-    const bool ok = filt->setSlotParam(slotIndex, pName, value);
+    const bool ok = applyEffectStateEdit(trackId, nodeId, true,
+        [&] { return filt->setSlotParam(slotIndex, pName, value); });
 
     // Enabling/disabling a per-slot Envelope, or toggling its slide-note opt-in,
     // changes which tracks need a note/clip gate timeline built (and how), so the
@@ -26988,7 +27235,8 @@ JsonApi::Value Audio_Apex_SetBandCurve(const JsonApi::CallbackInfo& info)
 
     auto* apex = getApex(trackId, nodeId);
     if (!apex) return JsonApi::Boolean::New(env, false);
-    return JsonApi::Boolean::New(env, apex->setBandCurveJSON(band, curve));
+    return JsonApi::Boolean::New(env, applyEffectStateEdit(trackId, nodeId, true,
+        [&] { return apex->setBandCurveJSON(band, curve); }));
 }
 
 // audio_apexResetBandCurve(trackId, nodeId, band) → boolean
@@ -27012,7 +27260,8 @@ JsonApi::Value Audio_Apex_ResetBandCurve(const JsonApi::CallbackInfo& info)
 
     auto* apex = getApex(trackId, nodeId);
     if (!apex) return JsonApi::Boolean::New(env, false);
-    return JsonApi::Boolean::New(env, apex->resetBandCurve(band));
+    return JsonApi::Boolean::New(env, applyEffectStateEdit(trackId, nodeId, true,
+        [&] { return apex->resetBandCurve(band); }));
 }
 
 // audio_getEffectLatency(trackId, nodeId) →
@@ -27160,7 +27409,8 @@ JsonApi::Value Audio_WS_SetCurvePoints(const JsonApi::CallbackInfo& info)
             if (!p.is_array() || p.size() < 2) continue;
             pts.push_back({p[0].get<float>(), p[1].get<float>()});
         }
-        return JsonApi::Boolean::New(env, ws->setControlPoints(pts));
+        return JsonApi::Boolean::New(env, applyEffectStateEdit(trackId, nodeId, true,
+            [&] { return ws->setControlPoints(pts); }));
     } catch (...) {
         return JsonApi::Boolean::New(env, false);
     }
@@ -27187,12 +27437,15 @@ JsonApi::Value Audio_WS_SetPreset(const JsonApi::CallbackInfo& info)
     auto* ws = getWS(env, trackId, nodeId);
     if (!ws) return JsonApi::Boolean::New(env, false);
 
-    ws->setPreset(presetIndex);
-    // If switching to Custom (0), the audio thread sets lutDirty_ instead of
-    // calling regenerateLUT(). Trigger the real regeneration here on the
-    // message thread.
-    if (presetIndex == 0)
-        ws->checkAndRegenerateLUT();
+    applyEffectStateEdit(trackId, nodeId, true, [&] {
+        ws->setPreset(presetIndex);
+        // If switching to Custom (0), the audio thread sets lutDirty_ instead of
+        // calling regenerateLUT(). Trigger the real regeneration here on the
+        // message thread.
+        if (presetIndex == 0)
+            ws->checkAndRegenerateLUT();
+        return true;
+    });
     return JsonApi::Boolean::New(env, true);
 }
 

@@ -14,6 +14,8 @@
 // therefore recognised by WHEEL_OWNER_SELECTOR and left alone too, so editing
 // a parameter never also scrolls the device chain.
 
+import { isWheelScrolling, noteWheelScroll } from '../ui-kit/wheelScrollLatch.ts'
+
 const LINE_PX = 16
 // Mark any wheel-driven control that is not one of these with data-wheel-owner.
 export const WHEEL_OWNER_SELECTOR =
@@ -80,11 +82,15 @@ export function installWheelToHorizontalScroll(target = window) {
     if (e.defaultPrevented) return
     const start = e.target
     if (!start || start.nodeType !== 1) return
-    if (start.closest(WHEEL_OWNER_SELECTOR)) return
+    // A kit value control leaves the wheel alone while a scroll runs (wheelScrollLatch):
+    // keep scrolling across it.
+    const owner = start.closest(WHEEL_OWNER_SELECTOR)
+    if (owner && !(owner.__kitWheel && isWheelScrolling())) return
     const el = findSidewaysWheelTarget(e, start)
     if (!el) return
     el.scrollLeft += normaliseDelta(e, el)
     e.preventDefault()
+    noteWheelScroll()
   }
   target.addEventListener('wheel', onWheel, { passive: false })
   return () => target.removeEventListener('wheel', onWheel)

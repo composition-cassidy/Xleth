@@ -896,6 +896,15 @@ public:
     bool removeMasterEffect(int nodeId);
     bool moveMasterEffect(int nodeId, int newPosition);
     bool setMasterEffectBypass(int nodeId, bool bypassed);
+
+    // ── Undo of effect edits (main thread) ──────────────────────────────
+    // One effect out and back in, and its saved state alone (see AudioGraph).
+    // trackId == -1 selects the master chain.
+    nlohmann::json captureEffect(int trackId, int nodeId) const;
+    int  insertEffect(int trackId, const nlohmann::json& captured);
+    std::string getEffectName(int trackId, int nodeId) const;
+    bool getEffectState(int trackId, int nodeId, juce::MemoryBlock& out) const;
+    bool restoreEffectState(int trackId, int nodeId, const juce::MemoryBlock& state);
     std::string getMasterEffectChainState() const;
 
     // ── Plugin registry ──────────────────────────────────────────────────────

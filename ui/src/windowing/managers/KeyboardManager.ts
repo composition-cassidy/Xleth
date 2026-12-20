@@ -60,7 +60,7 @@ const NON_TEXT_INPUT_TYPES = new Set([
   'button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit',
 ]);
 
-function isTextEntryElement(element: Element | null): boolean {
+export function isTextEntryElement(element: Element | null): boolean {
   if (!element) return false;
   if (element instanceof HTMLElement && element.isContentEditable) return true;
   if (element instanceof HTMLInputElement) return !NON_TEXT_INPUT_TYPES.has(element.type);

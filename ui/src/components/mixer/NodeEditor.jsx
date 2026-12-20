@@ -16,6 +16,13 @@ import { pluginIdForPick } from '../../plugins/pickInsert.js'
 import ContextMenu from '../ContextMenu.jsx'
 import Fader from '../controls/Fader.jsx'
 import { quantizedFromNorm } from '../../utils/sliderHelpers.js'
+import { placeInViewport } from '../../ui-kit/placement'
+
+// The gain popup opens centred above the click (.ne-gain-popup: 160px wide, a label and a fader), inside the window.
+function gainPopupStyle(at) {
+  const { left, top } = placeInViewport({ x: at.x - 80, y: at.y - 50, width: 160, height: 64, flipY: Infinity })
+  return { left, top }
+}
 
 // ── Plugin display names ────────────────────────────────────────────────────
 
@@ -318,7 +325,7 @@ export default function NodeEditor({ storeKey }) {
       {gainEditor && (
         <div
           className="ne-gain-popup"
-          style={{ left: gainEditor.x - 80, top: gainEditor.y - 50 }}
+          style={gainPopupStyle(gainEditor)}
         >
           <div className="ne-gain-label">
             Gain: {Math.round(gainEditor.gain * 100)}%

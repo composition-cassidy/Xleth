@@ -9,7 +9,7 @@ import { slotDisplayName } from '../sampler/SlotTabs.jsx'
 import useSampleHoverStore from '../../stores/sampleHoverStore.js'
 import { DEFAULT_LABELS } from '../../constants/labels.js'
 import TrackContextMenu from '../timeline/TrackContextMenu.jsx'
-import { buildPianoRollMenu, buildScaleMenu, shortModeLabel } from './pianoRollMenu.js'
+import { buildPianoRollMenu, buildScaleMenu, comboOf, shortModeLabel } from './pianoRollMenu.js'
 import styles from './PianoRoll.module.css'
 import { iconComponent } from '../../ui-kit/icons'
 
@@ -173,7 +173,12 @@ export default function PianoRollToolbar({
           aria-haspopup="menu"
           onClick={openMenu('main')}
           hint="Menu: edit, select, view, quick notation, MIDI import"
-          hintMods="Every row shows its shortcut"
+          hintMods={[
+            'Every row shows its shortcut',
+            // The two keys that differ from the arrangement, where Ctrl+D duplicates.
+            comboOf(keymap, 'duplicate') && `Duplicate: ${comboOf(keymap, 'duplicate')}`,
+            comboOf(keymap, 'deselect') && `Deselect: ${comboOf(keymap, 'deselect')}`,
+          ].filter(Boolean).join(' · ')}
         >
           <IcList size={16} />
         </IconButton>
@@ -366,6 +371,24 @@ export default function PianoRollToolbar({
           },
         ]}
       />
+
+      {/* How many notes are selected, in the roll itself: the ring on a note can be
+          off screen, and the Reel lane and velocity lane only show it elsewhere. */}
+      {selectionCount > 0 ? (
+        <span
+          className={styles.selectionCount}
+          role="status"
+          aria-label={`${selectionCount} ${selectionCount === 1 ? 'note' : 'notes'} selected`}
+          data-testid="piano-roll-selection-count"
+          data-hint={`${selectionCount} ${selectionCount === 1 ? 'note' : 'notes'} selected in this pattern`}
+          data-hint-mods={[
+            // Printed from the keymap: Ctrl+D deselects here (FL's key), it does not duplicate.
+            comboOf(keymap, 'duplicate') && `${comboOf(keymap, 'duplicate')}: duplicate`,
+            comboOf(keymap, 'deselect') && `${[comboOf(keymap, 'deselect'), comboOf(keymap, 'escape')].filter(Boolean).join(' or ')}: deselect`,
+            'Right-click empty grid: deselect',
+          ].filter(Boolean).join(' · ')}
+        >{`${selectionCount} selected`}</span>
+      ) : null}
 
       <span className={styles.spacer} />
 

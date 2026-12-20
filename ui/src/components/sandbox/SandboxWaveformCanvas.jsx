@@ -1965,7 +1965,7 @@ export default function SandboxWaveformCanvas() {
         zoomByWheel(e.deltaY, Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, w))))
       } else if (e.shiftKey || e.deltaX !== 0) {
         e.preventDefault()
-        const delta = e.shiftKey ? e.deltaY : e.deltaX
+        const delta = e.deltaX || e.deltaY   // Shift+wheel arrives as deltaX on Windows
         panByFraction((delta / Math.max(1, w)) * 0.9)
       }
     }

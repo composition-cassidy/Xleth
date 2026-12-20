@@ -66,6 +66,13 @@ public:
     // Set bypass state on an effect node.  Returns false if not found.
     bool setBypass(int nodeId, bool bypassed);
 
+    // One effect out and back in, and its state alone (undo). See AudioGraph.
+    nlohmann::json captureEffect(int nodeId) const;
+    int  insertEffect(const nlohmann::json& captured);
+    std::string getEffectName(int nodeId) const;
+    bool getEffectState(int nodeId, juce::MemoryBlock& out) const;
+    bool restoreEffectState(int nodeId, const juce::MemoryBlock& state);
+
     // ── FX Chain Library (main thread) ──────────────────────────────────
     //
     // Build this chain from an ORDERED preset description:

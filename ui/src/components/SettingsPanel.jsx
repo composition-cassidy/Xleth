@@ -55,6 +55,7 @@ import { timelineEvents } from '../timelineEvents.js'
 import { getPickerPath, openFilePicker } from './filePicker/filePickerService.js'
 import { IMAGE_EXTENSIONS } from './filePicker/filePickerHelpers.js'
 import { iconComponent } from '../ui-kit/icons'
+import ExternalEditorSetting from './settings/ExternalEditorSetting.jsx'
 
 const IcArrowsClockwise = iconComponent('arrows-clockwise')
 const IcCheckFill = iconComponent('check', 'fill')
@@ -97,7 +98,7 @@ export const SETTINGS_CATEGORIES = [
   { id: 'graphics', tab: 'application', label: 'Graphics', summary: 'GPU and preview diagnostics' },
   { id: 'appearance', tab: 'application', label: 'Appearance', summary: 'Theme, accent color, brightness, UI scale, and motion' },
   { id: 'shortcuts', tab: 'application', label: 'Shortcuts', summary: 'View and customise keyboard shortcuts' },
-  { id: 'launchers', tab: 'application', label: 'Launchers', summary: 'Quick-launch external tools from the toolbar' },
+  { id: 'launchers', tab: 'application', label: 'Launchers', summary: 'The external audio editor, and quick-launch tools in the toolbar' },
   { id: 'logs', tab: 'application', label: 'Logs', summary: 'Export this session\'s console log' },
 ]
 
@@ -1653,6 +1654,8 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
     }
 
     return (
+      <>
+      <ExternalEditorSetting />
       <SettingsSection title="Quick launchers">
         {launchers.length === 0 && pendingLauncher == null && (
           <SettingsHint>No quick launchers configured.</SettingsHint>
@@ -1719,6 +1722,7 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
           </div>
         )}
       </SettingsSection>
+      </>
     )
   }
 

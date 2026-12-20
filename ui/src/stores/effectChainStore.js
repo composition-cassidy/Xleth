@@ -1,4 +1,6 @@
 import { create } from 'zustand'
+import { timelineEvents } from '../timelineEvents.js'
+import { withSharedUndoGroup } from '../components/timeline/undoGroup.js'
 import {
   closeEffectEditorForNode,
   closeAllEffectEditors,
@@ -1224,7 +1226,8 @@ async function applyGraphBypassStates(set, get, key, graphState, options = {}) {
     if (engineNodeId == null) continue
     const bypassed = node?.data?.bypass === true
     try {
-      await setEffectBypass(Number(key), engineNodeId, bypassed)
+      // false: re-applies what graphState holds, which has its own undo step.
+      await setEffectBypass(Number(key), engineNodeId, bypassed, false)
       applied.push({ engineNodeId, bypassed })
     } catch (e) {
       ;(options.warn ?? console.warn)?.('[FXG] graph bypass apply failed', {
@@ -2505,7 +2508,7 @@ const useEffectChainStore = create((set, get) => ({
     const setEffectBypass = options.setEffectBypass ?? defaultAudioApi().setEffectBypass
     if (typeof setEffectBypass !== 'function') return { ok: false, reason: 'engine_unavailable' }
     try {
-      const ok = await setEffectBypass(Number(access.key), engineNodeId, bypassed === true)
+      const ok = await setEffectBypass(Number(access.key), engineNodeId, bypassed === true, false)   // the graph edit below is the undo step
       if (ok === false) return { ok: false, reason: 'engine_bypass_failed' }
     } catch (e) {
       ;(options.warn ?? console.warn)?.('[FXG] graph bypass toggle failed', {
@@ -3395,7 +3398,8 @@ const useEffectChainStore = create((set, get) => ({
       // parameter) opens at 0 %, not APEX's 100 %. Set it on the just-created node
       // before the chain refresh so the panel shows 0 % from the first open.
       if (pluginId === 'gloss' && nodeId != null) {
-        globalThis.window?.xleth?.audio?.setEffectParameter?.(trackId, nodeId, 'bandmix', 0)
+        // Part of adding it, not an edit of its own: no undo step.
+        globalThis.window?.xleth?.audio?.setEffectParameter?.(trackId, nodeId, 'bandmix', 0, false)
       }
       // P4 kept use: counts once if this node is still in the engine's chain
       // after 20 s or at the next project save. A stableId insert is stored by
@@ -3420,7 +3424,10 @@ const useEffectChainStore = create((set, get) => ({
     return true
   },
 
-  removeEffect: async (key, nodeId) => {
+  // The effect and any automation clips deleted with it are one undo step.
+  removeEffect: (key, nodeId) => withSharedUndoGroup('Delete effect', () => get().applyRemoveEffect(key, nodeId)),
+
+  applyRemoveEffect: async (key, nodeId) => {
     if (!isChainFxMode(get(), key)) return false
 
     // Deletion contract (Phase C): an effect with bound automation clips must
@@ -3516,6 +3523,20 @@ const useEffectChainStore = create((set, get) => ({
 // Re-fetch chain when any window mutates the graph
 globalThis.window?.xleth?.onGraphChanged?.((key) => {
   useEffectChainStore.getState().fetchChain(key)
+})
+
+// An undo or redo can add, delete, move or bypass an effect, and one that comes back has a
+// new nodeId. An editor still open on an effect that is gone closes with it.
+timelineEvents.addEventListener('timeline-tracks-changed', async (e) => {
+  if (!e.detail?.history) return
+  const { chains, fetchChain } = useEffectChainStore.getState()
+  for (const [key, before] of Object.entries(chains)) {
+    if (!isChainFxMode(useEffectChainStore.getState(), key)) continue
+    markChainMutationStarted(key)
+    await fetchChain(key)
+    const alive = new Set((useEffectChainStore.getState().chains[key] ?? []).map((fx) => fx.nodeId))
+    for (const fx of before ?? []) if (!alive.has(fx.nodeId)) closeEffectEditorForNode(key, fx.nodeId)
+  }
 })
 
 // On project load, all AudioGraph nodeIds have been reassigned by fromJSON.

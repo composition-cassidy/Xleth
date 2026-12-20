@@ -7,7 +7,9 @@
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    flex: 0 0 auto;
+    /* Fills the lane, so the row runs the full scroll width and its pinned head (ChainHead,
+     * sticky left) stays on screen however far the longer lane scrolls. */
+    flex: 1 0 auto;
     min-width: 0;
     min-height: 0;
   }

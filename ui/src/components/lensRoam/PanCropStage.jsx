@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { timelineEvents } from '../../timelineEvents.js'
+import { coalesce, timelineEvents } from '../../timelineEvents.js'
 import useInspectorStore from '../../stores/useInspectorStore.js'
 import { cellGeometry } from '../../lensRoam/lensRoamModel.js'
 import { panCropTarget } from '../../lensRoam/panCropTarget.js'
@@ -45,8 +45,9 @@ export default function PanCropStage() {
 
   useEffect(() => {
     load()
-    EVENTS.forEach((e) => timelineEvents.addEventListener(e, load))
-    return () => EVENTS.forEach((e) => timelineEvents.removeEventListener(e, load))
+    const on = coalesce(load)
+    EVENTS.forEach((e) => timelineEvents.addEventListener(e, on))
+    return () => EVENTS.forEach((e) => timelineEvents.removeEventListener(e, on))
   }, [load])
 
   const found = useMemo(() => panCropTarget(selection, data, playheadTick()), [selection, data])

@@ -75,6 +75,23 @@ describe('Voice clone', () => {
     expect(tl.setCloneSettings).toHaveBeenCalledWith(5, { lensMode: 'Own' })
   })
 
+  it('says it is picture only up front; "How this clone works" opens the rest', async () => {
+    const tracks = cloneTracks()
+    act(() => root.render(<CloneSection track={tracks[1]} tracks={tracks} />))
+    await flush()
+    const how = byTestId('clone-how')
+    expect(how.textContent).toContain('Picture only. It makes no sound: every note is still heard from Lead.')
+    const toggle = how.querySelector('button')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(how.querySelector('ul')).toBeNull()
+    await click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    const lines = [...how.querySelectorAll('li')].map((li) => li.textContent)
+    expect(lines).toHaveLength(4)
+    expect(lines[0]).toContain("voice 1 of Lead's patterns")
+    expect(lines[3]).toBe('Delete Lead and this clone goes with it, in the same undo step.')
+  })
+
   it('plays text', () => {
     expect(playsText(null)).toBe('counting notes…')
     expect(playsText(1)).toBe('plays 1 note')

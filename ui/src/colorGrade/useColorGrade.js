@@ -17,7 +17,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
-import { timelineEvents } from '../timelineEvents.js'
+import { coalesce, timelineEvents } from '../timelineEvents.js'
 import {
   GRADE_CHANGED, cancelGrade, commitGrade, getAllGrades, getGrade, previewGrade,
 } from './gradeApi.js'
@@ -36,7 +36,7 @@ export const GRADE_REFRESH_EVENTS = [
 
 function useRefreshOn(events, refresh) {
   useEffect(() => {
-    const on = () => refresh()
+    const on = coalesce(refresh)
     events.forEach((e) => timelineEvents.addEventListener(e, on))
     const offLoad = window.xleth?.onProjectLoaded?.(on)
     return () => {
@@ -221,6 +221,7 @@ let summaryWired = false
 /** Start keeping the summary current. Idempotent; called by the first reader. */
 export function wireGradeSummary() {
   const refresh = () => useGradeSummaryStore.getState().refresh()
+  const onEvent = coalesce(refresh)
   if (summaryWired) {
     // Already listening. A reader that mounts before the first answer (or
     // after the store was emptied) still gets one fetch.
@@ -228,7 +229,7 @@ export function wireGradeSummary() {
     return
   }
   summaryWired = true
-  GRADE_REFRESH_EVENTS.forEach((e) => timelineEvents.addEventListener(e, refresh))
+  GRADE_REFRESH_EVENTS.forEach((e) => timelineEvents.addEventListener(e, onEvent))
   window.xleth?.onProjectLoaded?.(refresh)
   refresh()
 }

@@ -1,6 +1,53 @@
 /* The Inspector's Clones list (a source Pattern track's Clones, read-only).
  * Tokens only; a Trail's swatch is its tint (data), set as --swatch. */
 @layer kit {
+  /* "How this clone works": one line always shown, the rest behind a quiet fold. */
+  .how {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .howToggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-height: var(--hit-min);
+    padding: 0 var(--space-1) 0 0;
+    border: 0;
+    border-radius: 2px;
+    background: none;
+    color: var(--ui-ink-2);
+    font: inherit;
+    font-size: var(--type-11);
+    cursor: pointer;
+  }
+
+  .howToggle:hover { color: var(--ui-ink); }
+
+  .howToggle:focus-visible {
+    outline: 1px solid var(--ui-select);
+    outline-offset: 1px;
+  }
+
+  .howChevron {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+
+  .howList {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0 0 0 var(--space-4);
+    color: var(--ui-ink-2);
+    font-size: var(--type-11);
+    line-height: 1.45;
+  }
+
   .list {
     display: flex;
     flex-direction: column;

@@ -1,12 +1,9 @@
 @layer kit {
-  /* Pinned to the left of the Devices scroller so it stays on screen while the chain scrolls. */
+  /* Lives in the lane rail (ChainHead.jsx ChainRail), which the Devices panel pins on both
+   * axes, so the strip stays on screen while the chain scrolls. */
   .strip {
-    position: sticky;
-    left: 0;
-    z-index: 1;
     box-sizing: border-box;
     display: flex;
-    align-self: flex-start;
     align-items: center;
     gap: var(--space-1);
     width: max-content;
@@ -32,16 +29,22 @@
     font-family: var(--ui-font);
     font-size: var(--type-12);
     line-height: 1;
-    cursor: grab;
+    cursor: pointer;
     touch-action: none;
     user-select: none;
+  }
+
+  .chip[data-movable="true"] {
+    cursor: grab;
   }
 
   .chip:hover {
     border-color: var(--ui-boundary);
   }
 
-  .chip:focus-visible {
+  /* The chip being dragged wears the same outline as its device in the chain. */
+  .chip:focus-visible,
+  .chip[data-dragging="true"] {
     outline: 1px solid var(--ui-select);
   }
 

@@ -3,6 +3,9 @@ import { create } from 'zustand'
 import { flatTrackLayout, normalizeTrackLayout } from '../components/timeline/trackFolderLayout.js'
 import { timelineEvents } from '../timelineEvents.js'
 import { createPeakEntry, prunePeakSnapshotTracks } from '../components/mixer/meterTelemetry.js'
+import { resetMasterPeakHold } from '../components/mixer/mixerMeterBus.js'
+import { onTrackFocusRequest } from './timelineFocusStore.js'
+import { withSharedUndoGroup } from '../components/timeline/undoGroup.js'
 import {
   MAX_SENDS, SEND_GAIN_MAX, findTrackSidechain, routeOnly, toggleDestination,
 } from '../components/mixer/routeSets.js'
@@ -388,7 +391,9 @@ const useMixerStore = create((set, get) => ({
     ))
   },
 
-  init: async () => {
+  // `adoptEngine` (a project load) drops what the mixer "already has" for a track id: a loaded
+  // project reuses ids, so those faders belong to the project that was just closed.
+  init: async ({ adoptEngine = false } = {}) => {
     try {
       const [allTracks, rawAllLayout, engineMasterVolume] = await Promise.all([
         window.xleth?.timeline?.getTracks(),
@@ -402,7 +407,7 @@ const useMixerStore = create((set, get) => ({
       // Clones have no audio (docs/XLETH_CLONE_SPEC.md): no strip, no route, no send.
       const { list, layout: rawLayout } = withoutCloneTracks(allTracks, rawAllLayout)
       const trackLayout = normalizeTrackLayout(rawLayout, list)
-      const prev = get().tracks
+      const prev = adoptEngine ? {} : get().tracks
       const tracks = {}
       const trackOrder = []
       const outputRoutes = normalizeOutputRoutesFromTracks(list)
@@ -754,7 +759,7 @@ const useMixerStore = create((set, get) => ({
     return get().setTrackRoutes(sourceId, next)
   },
 
-  /** Live level of an existing send (knob drag). Not undo-tracked, like the fader. */
+  /** Live level of an existing send (knob drag). One drag is one undo step, like the fader. */
   setSendGain: (trackId, targetTrackId, gain) => {
     const sourceId = normalizeOutputTargetId(trackId)
     const targetId = normalizeOutputTargetId(targetTrackId)
@@ -865,7 +870,10 @@ const useMixerStore = create((set, get) => ({
     }
   },
 
-  setEffectExternalSidechain: async ({
+  // The route and the effect's own "listen to the sidechain" switch: one undo step.
+  setEffectExternalSidechain: (args, options) => withSharedUndoGroup('Sidechain', () => get().applyEffectExternalSidechain(args, options)),
+
+  applyEffectExternalSidechain: async ({
     targetTrackId,
     targetNodeId,
     effectInstanceId,
@@ -1106,5 +1114,27 @@ const useMixerStore = create((set, get) => ({
     })
   },
 }))
+
+// A project load restores volume / pan / width engine-side, and syncFromTimeline never copies
+// those (so a refetch cannot fight a fader drag). Without this the strips of a newly loaded
+// project kept the previous project's fader positions wherever a track id was reused, whether
+// or not the mixer was open. The master's held max peak belongs to the old project too.
+globalThis.window?.xleth?.onProjectLoaded?.(() => {
+  resetMasterPeakHold()
+  useMixerStore.getState().init({ adoptEngine: true })
+})
+
+// An undo or redo can move a fader, a pan or a send, and the strips otherwise keep the
+// value they last set.
+timelineEvents.addEventListener('timeline-tracks-changed', (e) => {
+  if (e.detail?.history) useMixerStore.getState().init({ adoptEngine: true })
+})
+
+// The focused track's chain is the one Devices and the mixer show. Here, not in MixerPanel:
+// with the mixer closed, Devices kept editing the previously focused track.
+onTrackFocusRequest((trackId) => {
+  const { tracks, setSelectedChainKey } = useMixerStore.getState()
+  if (tracks[trackId]) setSelectedChainKey(String(trackId))
+})
 
 export default useMixerStore

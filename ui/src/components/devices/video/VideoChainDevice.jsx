@@ -386,7 +386,9 @@ export default function VideoChainDevice({
       presentation={presentation}
       moreItems={[
         ...moveItems,
-        { label: `Remove ${name}`, danger: true, onSelect: () => removeChainEffect(trackId, index) },
+        // "Delete", as in the Audio lane: the entry is gone from the chain. A per-note device says
+        // "Remove" because it is only switched off and hidden.
+        { label: `Delete ${name}`, danger: true, onSelect: () => removeChainEffect(trackId, index) },
       ]}
       onPopOut={() => openWindow({ trackId, kind: 'chain', key: index })}
       onClose={onClose}

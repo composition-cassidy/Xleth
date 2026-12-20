@@ -71,5 +71,7 @@ export type { GhostExitOptions, MotionChannel, MotionRecipe, MotionTier } from '
 
 export { Menu, MenuItem, MenuSeparator, MenuCustom } from './Menu';
 export type { MenuProps, MenuItemProps } from './Menu';
+export { placeInViewport, visibleViewport, VIEWPORT_MARGIN } from './placement';
+export type { PlaceRequest, Placement, Viewport } from './placement';
 export { default as Dialog, DialogText, DialogList, DialogListItem } from './Dialog';
 export type { DialogProps } from './Dialog';

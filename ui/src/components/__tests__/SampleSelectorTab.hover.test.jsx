@@ -3,6 +3,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SampleSelectorTab from '../SampleSelectorTab.jsx'
+import { ToastProvider } from '../Toast.jsx'
 import useSampleHoverStore from '../../stores/sampleHoverStore.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -31,7 +32,7 @@ describe('Sample Selector follows the Piano Roll sample list', () => {
     document.body.appendChild(container)
     root = createRoot(container)
     await act(async () => {
-      root.render(<SampleSelectorTab onOpenPicker={() => {}} activeSampleId={null} setActiveSampleId={() => {}} />)
+      root.render(<ToastProvider><SampleSelectorTab onOpenPicker={() => {}} activeSampleId={null} setActiveSampleId={() => {}} /></ToastProvider>)
       await Promise.resolve()
     })
   })

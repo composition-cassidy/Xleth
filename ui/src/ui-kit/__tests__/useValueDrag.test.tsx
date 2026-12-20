@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseValue } from '../parse';
 import { useValueDrag, type UseValueDragOptions } from '../useValueDrag';
 import { linearScale, logScale } from '../valueScale';
+import { resetWheelScroll } from '../wheelScrollLatch';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -22,6 +23,7 @@ function flushFrame() {
 }
 
 beforeEach(() => {
+  resetWheelScroll();
   frames = [];
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
   vi.stubGlobal('cancelAnimationFrame', () => { frames = []; });

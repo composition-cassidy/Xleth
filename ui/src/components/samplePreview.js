@@ -1,4 +1,5 @@
 import { buildAudioUrl, buildMediaServerUrl } from '../constants/labels.js'
+import { timelineEvents } from '../timelineEvents.js'
 
 // The Browser's one audio preview: a singleton <audio> element, so only one
 // sample sounds at a time. It is the SAME path the sample row's play button has
@@ -10,6 +11,21 @@ let previewAudio = null
 let previewStopTimer = null
 let activeId = null
 const listeners = new Set()
+
+// Bumped when a sample's audio is replaced, so a file written again under the same
+// name is not played from the browser's media cache.
+let audioVersion = 0
+export function bumpPreviewVersion() { audioVersion += 1 }
+timelineEvents.addEventListener('timeline-waveform-invalidate', bumpPreviewVersion)
+
+/** The audio a sample plays now: its replacement file, whole, or its range of the source. */
+export function sampleAudio(region, sourceFilePath) {
+  if (region.hasSwappedAudio && region.swappedAudioPath) {
+    const end = region.swappedAudioDurationSec > 0 ? region.swappedAudioDurationSec : null
+    return { filePath: region.swappedAudioPath, start: 0, end, replaced: true }
+  }
+  return { filePath: sourceFilePath, start: region.startTime, end: region.endTime, replaced: false }
+}
 
 function emit() {
   for (const listener of listeners) listener(activeId)
@@ -46,11 +62,12 @@ export function stopPreview() {
  */
 export function startPreview({ region, sourceFilePath, mediaPort }) {
   stopPreview()
-  if (!sourceFilePath) return false
+  const { filePath, start, end } = sampleAudio(region, sourceFilePath)
+  if (!filePath) return false
 
   const audioUrl = mediaPort
-    ? buildMediaServerUrl(mediaPort, sourceFilePath)
-    : buildAudioUrl(sourceFilePath)
+    ? buildMediaServerUrl(mediaPort, filePath) + (audioVersion ? `&v=${audioVersion}` : '')
+    : buildAudioUrl(filePath)
   const audio = new Audio(audioUrl)
   previewAudio = audio
   activeId = region.id
@@ -64,7 +81,7 @@ export function startPreview({ region, sourceFilePath, mediaPort }) {
   audio.addEventListener('loadedmetadata', () => {
     if (previewAudio !== audio) return
 
-    try { audio.currentTime = region.startTime } catch (err) {
+    try { audio.currentTime = start } catch (err) {
       console.error('[Browser] Preview seek error:', err)
       finishPreview()
       return
@@ -73,8 +90,8 @@ export function startPreview({ region, sourceFilePath, mediaPort }) {
     audio.play().then(() => {
       if (previewAudio !== audio) return
       // Start the cut timer only once media playback has genuinely begun.
-      const durationMs = Math.max(0, (region.endTime - region.startTime) * 1000)
-      previewStopTimer = setTimeout(finishPreview, durationMs)
+      // A replacement whose length is not known plays to its own end.
+      if (end !== null) previewStopTimer = setTimeout(finishPreview, Math.max(0, (end - start) * 1000))
     }).catch(err => {
       console.error('[Browser] Preview error:', err?.name, err?.message || err)
       finishPreview()

@@ -229,10 +229,12 @@ describe('Select (same keyboard behaviour as XlethSelect)', () => {
     expect(document.activeElement).toBe(trigger());
   });
 
-  it('Space and Enter open; ArrowUp wraps; Escape closes and keeps focus on the trigger', () => {
+  it('Enter opens, Space is left to the transport; ArrowUp wraps; Escape closes and keeps focus on the trigger', () => {
     render(<Select value="auto" options={options} ariaLabel="Decode" />);
     act(() => trigger().focus());
     key(trigger(), ' ');
+    expect(popup()).toBeNull();
+    key(trigger(), 'Enter');
     expect(popup()).not.toBeNull();
     key(trigger(), 'ArrowUp'); // wraps from Auto to the last enabled option
     expect(optionEls()[3].getAttribute('data-highlighted')).toBe('true');

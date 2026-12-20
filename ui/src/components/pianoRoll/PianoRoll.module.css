@@ -155,6 +155,18 @@
     white-space: nowrap;
   }
 
+  /* "14 selected": plain text, the selection colour only on a 2px tick so it ties
+   * to the rings on the notes without becoming a second bright chip in the row. */
+  .selectionCount {
+    padding-left: var(--space-2);
+    border-left: 2px solid var(--ui-select);
+    color: var(--ui-ink);
+    font-size: var(--type-11);
+    font-variant-numeric: tabular-nums;
+    line-height: 14px;
+    white-space: nowrap;
+  }
+
   .spacer {
     flex: 1 1 auto;
     min-width: 0;

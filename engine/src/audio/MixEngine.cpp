@@ -3970,6 +3970,72 @@ std::string MixEngine::getMasterEffectChainState() const
     return state.dump();
 }
 
+// ── Undo of effect edits ──────────────────────────────────────────────────────
+
+nlohmann::json MixEngine::captureEffect(int trackId, int nodeId) const
+{
+    std::lock_guard<std::mutex> lock(chainsMutex_);
+    if (trackId < 0)
+        return masterEffectChain_ ? masterEffectChain_->captureEffect(nodeId) : nlohmann::json(nullptr);
+    auto it = effectChains_.find(trackId);
+    if (it == effectChains_.end() || !it->second) return nullptr;
+    return it->second->captureEffect(nodeId);
+}
+
+int MixEngine::insertEffect(int trackId, const nlohmann::json& captured)
+{
+    // See addEffect: the automation plan's resolved handles are rebuilt on the flag.
+    automationBindingsDirty_.store(true, std::memory_order_release);
+    // TWO-STRIKE: instantiates the plugin under the lock, like addEffect. The state goes
+    // in under the same lock, so the audio thread never renders it at its defaults.
+    std::lock_guard<std::mutex> lock(chainsMutex_);
+    ChainSnapshotPublisher chainSnapshotPublisher{this};
+    EffectChainManager* chain = nullptr;
+    if (trackId < 0)
+        chain = masterEffectChain_.get();
+    else if (auto it = effectChains_.find(trackId); it != effectChains_.end())
+        chain = it->second.get();
+    if (chain == nullptr) return -1;
+    const int nodeId = chain->insertEffect(captured);
+    if (nodeId >= 0)
+        pendingLatencyCompensationReset_.store(true, std::memory_order_release);
+    return nodeId;
+}
+
+std::string MixEngine::getEffectName(int trackId, int nodeId) const
+{
+    std::lock_guard<std::mutex> lock(chainsMutex_);
+    if (trackId < 0)
+        return masterEffectChain_ ? masterEffectChain_->getEffectName(nodeId) : std::string{};
+    auto it = effectChains_.find(trackId);
+    return it != effectChains_.end() && it->second ? it->second->getEffectName(nodeId) : std::string{};
+}
+
+bool MixEngine::getEffectState(int trackId, int nodeId, juce::MemoryBlock& out) const
+{
+    std::lock_guard<std::mutex> lock(chainsMutex_);
+    if (trackId < 0)
+        return masterEffectChain_ && masterEffectChain_->getEffectState(nodeId, out);
+    auto it = effectChains_.find(trackId);
+    return it != effectChains_.end() && it->second && it->second->getEffectState(nodeId, out);
+}
+
+bool MixEngine::restoreEffectState(int trackId, int nodeId, const juce::MemoryBlock& state)
+{
+    std::lock_guard<std::mutex> lock(chainsMutex_);
+    ChainSnapshotPublisher chainSnapshotPublisher{this};
+    EffectChainManager* chain = nullptr;
+    if (trackId < 0)
+        chain = masterEffectChain_.get();
+    else if (auto it = effectChains_.find(trackId); it != effectChains_.end())
+        chain = it->second.get();
+    if (chain == nullptr) return false;
+    const bool ok = chain->restoreEffectState(nodeId, state);
+    if (ok)
+        pendingLatencyCompensationReset_.store(true, std::memory_order_release);
+    return ok;
+}
+
 // ── Stable effect-instance lookup ─────────────────────────────────────────────
 
 int MixEngine::getEffectNodeIdForInstance(int trackId,

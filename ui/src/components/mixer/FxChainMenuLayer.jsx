@@ -14,6 +14,7 @@ import {
   filterChains, findUnavailablePluginIds, groupChainsByFolder,
 } from '../../fx-chains/chainDocument.js'
 import { iconComponent } from '../../ui-kit/icons'
+import { placeInViewport } from '../../ui-kit/placement'
 
 const IcBooks = iconComponent('books')
 const IcCaretRight = iconComponent('caret-right')
@@ -285,18 +286,14 @@ export default function FxChainMenuLayer() {
     }
   }, [menu, dismiss])
 
-  // Clamp into the viewport once the menu has a measured size.
+  // Keep the menu inside the visible window once it has a measured size, and again when the
+  // Library list opens inside it (it slides up; flipping would pull the row from under the pointer).
   useEffect(() => {
     const el = menuRef.current
     if (!el || !menu) return
-    const rect = el.getBoundingClientRect()
-    if (rect.right > window.innerWidth) {
-      el.style.left = `${Math.max(4, window.innerWidth - rect.width - 4)}px`
-    }
-    if (rect.bottom > window.innerHeight) {
-      el.style.top = `${Math.max(4, window.innerHeight - rect.height - 4)}px`
-    }
-  }, [menu])
+    const p = placeInViewport({ x: menu.x, y: menu.y, width: el.offsetWidth, height: el.offsetHeight, flipY: Infinity })
+    Object.assign(el.style, { left: `${p.left}px`, top: `${p.top}px`, maxHeight: `${p.maxHeight}px`, overflowY: 'auto' })
+  }, [menu, libraryOpen])
 
   useEffect(() => () => { if (holdTimer.current) clearTimeout(holdTimer.current) }, [])
 
@@ -583,7 +580,9 @@ export default function FxChainMenuLayer() {
                 onChoose={handleChooseSaved}
                 onFlyout={(entry, rowKey, el) => {
                   const rect = el.getBoundingClientRect()
-                  setFlyout({ chain: entry, rowKey, x: rect.right + 3, y: rect.top - 4 })
+                  // .fxchain-flyout: 174px wide, two rows.
+                  const p = placeInViewport({ x: rect.right + 3, y: rect.top - 4, width: 174, height: 66, flipX: rect.left - 3 })
+                  setFlyout({ chain: entry, rowKey, x: p.left, y: p.top })
                 }}
               />
             )}

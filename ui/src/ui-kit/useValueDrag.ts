@@ -34,6 +34,7 @@ import {
   type DragState,
 } from './valueDragCore';
 import { clampToScale, scaleBounds, type Scale } from './valueScale';
+import { isWheelScrolling } from './wheelScrollLatch';
 
 export interface UseValueDragOptions {
   value: number;
@@ -283,6 +284,7 @@ export function useValueDrag(options: UseValueDragOptions) {
     if (o.disabled || editingRef.current || dragRef.current || e.ctrlKey) return;
     const delta = e.deltaY || e.deltaX; // Shift+wheel arrives as deltaX on Windows
     if (!delta) return;
+    if (isWheelScrolling()) return; // a panel scroll passing over this control
     e.preventDefault();
     const next = stepValue(
       { scale: o.scale, step: o.step, stepNorm: o.stepNorm, quantize: o.quantize },

@@ -1,6 +1,7 @@
 /* The Devices tab: an Audio lane over a Video lane. One scroller owns both axes, so a
- * sideways scroll moves both chains together; the folder tabs are sticky at the left
- * and never move, which keeps the Audio | Video divide readable at any scroll. */
+ * sideways scroll moves both chains together; each lane's rail (folder tab, owner, order
+ * strip) is sticky at the left AND at the top of its lane, so which track and which domain
+ * (Audio | Video) a device belongs to is readable at any scroll. */
 @layer kit {
   .scroller {
     box-sizing: border-box;
@@ -8,6 +9,9 @@
     min-width: 0;
     min-height: 0;
     overflow: auto;
+    /* A device scrolled into view (order strip, a mixer insert row, a new device) stops clear
+     * of the pinned rail above it and the pinned chain head (--device-fold-w) at its left. */
+    scroll-padding: calc(var(--space-5) + var(--space-1) + 2px) 0 0 calc(var(--device-fold-w) + var(--space-2));
     /* A well (g0): the device frames in it are the raised chrome (g1). */
     background: var(--ui-g0);
   }
@@ -58,20 +62,33 @@
     flex-direction: column;
   }
 
-  /* The folder tab: its own row above the lane's edge, pinned to the scroller's left. */
+  /* The lane's rail: its own row above the lane, as wide as the whole scroll width and opaque,
+   * pinned to the top of the scroller for as long as its lane is under it (the next lane's
+   * rail pushes it out). Its bottom border is the lane's edge: the tab's colour, running the
+   * full width under the tab. z 3: above the pinned chain heads (z 2) that scroll under it. */
   .tabRail {
     position: sticky;
-    left: 0;
-    z-index: 2;
-    align-self: flex-start;
+    top: 0;
+    z-index: 3;
     display: flex;
     height: var(--space-5);
-    padding: 0 var(--space-1);
-    margin-top: var(--space-1);
+    padding-top: var(--space-1);
+    border-bottom: 2px solid var(--ui-g3);
+    background: var(--ui-g0);
   }
 
-  /* Where the Audio chain draws its device-order strip: the free space beside the folder tab. */
-  .orderSlot {
+  /* What the rail shows, pinned to the scroller's left: the folder tab, then the chain's slot. */
+  .railPin {
+    position: sticky;
+    left: 0;
+    display: flex;
+    flex: 0 0 auto;
+    height: 100%;
+    padding: 0 var(--space-1);
+  }
+
+  /* Where a lane's chain draws its owner, its scope, Fold all and its device-order strip. */
+  .railSlot {
     display: flex;
     align-items: center;
     min-width: 0;
@@ -94,10 +111,8 @@
     clip-path: polygon(0 100%, var(--space-2) 0, calc(100% - var(--space-2)) 0, 100% 100%);
   }
 
-  /* The lane's edge: the tab's colour, running the full width under it. */
   .laneBody {
     display: flex;
     flex: 0 0 auto;
-    border-top: 2px solid var(--ui-g3);
   }
 }

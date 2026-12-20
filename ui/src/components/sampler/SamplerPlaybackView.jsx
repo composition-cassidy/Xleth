@@ -6,6 +6,7 @@ import { ModNumberBox } from './kitMod.jsx'
 import PreviewRoutingControl from './PreviewRoutingControl.jsx'
 import { PREP_ALGOS } from './SamplerMainView.jsx'
 import { formatOffset, formatSigned2, formatTime, parseOffset } from './samplerFormat.js'
+import { effectProps, noEffectReasons } from './samplerModes.js'
 import {
   MANGLE_GROUPS, MANGLE_HINTS, MANGLE_MAX, MANGLE_OFF, displayChain, mangleAmountIsBipolar,
   mangleChainHint, mangleInstanceActive, mangleModeLabel,
@@ -124,6 +125,9 @@ export default function SamplerPlaybackView({
   const sync = s.arpTempoSync !== false
   const algo = PREP_ALGOS.find((a) => a.value === s.prepAlgorithm)?.label ?? '—'
   const baked = (sourceDuration || 0) * (s.prepStretch ?? 1) * 1000
+  // Controls that do nothing in the current mode: dimmed, with the reason leading their hint.
+  const reasons = noEffectReasons(s)
+  const fx = (field, hint) => effectProps(reasons, field, hint)
 
   return (
     <div className={styles.playback} data-view="playback">
@@ -150,7 +154,7 @@ export default function SamplerPlaybackView({
             <Toggle
               size="sm" on={!!s.legatoEnabled}
               onChange={(next) => actions.commitField('legatoEnabled', next)}
-              hint="Legato: an overlapping note continues the current one instead of restarting it"
+              {...fx('legatoEnabled', 'Legato: an overlapping note continues the current one instead of restarting it')}
               data-field="legatoEnabled"
             >Legato</Toggle>
           </div>
@@ -161,7 +165,7 @@ export default function SamplerPlaybackView({
             <div className={styles.knobRow}>
               <Knob
                 label="Time" unit="ms" min={0} max={2000} defaultValue={0} quantize={round}
-                value={s.portamentoTimeMs ?? 0}
+                value={s.portamentoEnabled ? (s.portamentoTimeMs ?? 0) : 0}
                 onChange={(v) => { const ms = Math.round(v); actions.setFields({ portamentoTimeMs: ms, portamentoEnabled: ms > 0 }) }}
                 onCommit={(v) => { const ms = Math.round(v); actions.commit({ portamentoTimeMs: ms, portamentoEnabled: ms > 0 }) }}
                 hint="Glide time between notes. 0 ms turns glide off."
@@ -173,7 +177,7 @@ export default function SamplerPlaybackView({
                 value={s.portamentoCurve ?? 0}
                 onChange={(v) => actions.setField('portamentoCurve', Number(v.toFixed(3)))}
                 onCommit={(v) => actions.commit({ portamentoCurve: Number(v.toFixed(3)) })}
-                hint="Glide shape: negative starts fast, positive starts slow, 0 is linear"
+                {...fx('portamentoCurve', 'Glide shape: negative starts fast, positive starts slow, 0 is linear')}
                 data-field="portamentoCurve"
               />
             </div>
@@ -181,7 +185,7 @@ export default function SamplerPlaybackView({
               label="Glide" width={84} value={s.portamentoMode ?? 0}
               options={[{ value: 0, label: 'Always' }, { value: 1, label: 'Scaled' }]}
               onChange={(v) => actions.commitField('portamentoMode', Number(v))}
-              hint="Always: every note glides for the full time. Scaled: glide time scales with the interval."
+              {...fx('portamentoMode', 'Always: every note glides for the full time. Scaled: glide time scales with the interval.')}
               data-field="portamentoMode"
             />
           </div>
@@ -209,20 +213,20 @@ export default function SamplerPlaybackView({
               <FieldSelect
                 label="Range" value={s.arpRange ?? 1} options={ARP_RANGES}
                 onChange={(v) => actions.commitField('arpRange', Number(v))} data-field="arpRange"
-                hint="How many octaves the arpeggio spans"
+                {...fx('arpRange', 'How many octaves the arpeggio spans')}
               />
               <FieldSelect
                 label="Direction" value={Math.max(0, Math.min(3, s.arpDirection ?? 0))}
                 options={ARP_DIRECTIONS}
                 onChange={(v) => actions.commitField('arpDirection', Number(v))} data-field="arpDirection"
-                hint="Sticky holds the order the notes were played in"
+                {...fx('arpDirection', 'Sticky holds the order the notes were played in')}
               />
               <div className={styles.field}>
                 <span className={styles.fieldLabel}>Rate</span>
                 <Toggle
                   size="sm" on={sync}
                   onChange={(next) => actions.commitField('arpTempoSync', next)}
-                  hint="Step length as a note value at the project tempo; off = milliseconds"
+                  {...fx('arpTempoSync', 'Step length as a note value at the project tempo; off = milliseconds')}
                   data-field="arpTempoSync"
                 >Sync</Toggle>
                 {sync ? (
@@ -230,7 +234,7 @@ export default function SamplerPlaybackView({
                     size="sm" className={styles.arpRate} ariaLabel="Arpeggiator rate"
                     value={s.arpDivision ?? 8} options={ARP_DIVISIONS}
                     onChange={(v) => actions.commitField('arpDivision', Number(v))}
-                    hint="Step length as a note value" data-field="arpDivision"
+                    {...fx('arpDivision', 'Step length as a note value')} data-field="arpDivision"
                   />
                 ) : null}
               </div>
@@ -242,7 +246,7 @@ export default function SamplerPlaybackView({
                   value={s.arpFreeTimeMs ?? 125}
                   onChange={(v) => actions.setField('arpFreeTimeMs', Math.round(v))}
                   onCommit={(v) => actions.commit({ arpFreeTimeMs: Math.round(v) })}
-                  hint="Step length in milliseconds" data-field="arpFreeTimeMs"
+                  {...fx('arpFreeTimeMs', 'Step length in milliseconds')} data-field="arpFreeTimeMs"
                 />
               )}
               <Knob
@@ -250,7 +254,7 @@ export default function SamplerPlaybackView({
                 value={(s.arpGate ?? 0.8) * 100}
                 onChange={(v) => actions.setField('arpGate', Math.round(v) / 100)}
                 onCommit={(v) => actions.commit({ arpGate: Math.round(v) / 100 })}
-                hint="How much of each step the note sounds" data-field="arpGate"
+                {...fx('arpGate', 'How much of each step the note sounds')} data-field="arpGate"
               />
             </div>
           </div>

@@ -1,7 +1,11 @@
 @layer kit {
   /* Which chain this is: the track name, vertical, on its identity colour edge. As tall as
-   * a device. */
+   * a device. Pinned to the left of the Devices scroller (z 2: above a device's title stripe,
+   * under the lane rail), so the chain's owner stays on screen while the chain scrolls sideways. */
   .head {
+    position: sticky;
+    left: 0;
+    z-index: 2;
     box-sizing: border-box;
     display: flex;
     flex: 0 0 var(--device-fold-w);
@@ -25,5 +29,49 @@
     text-overflow: ellipsis;
     writing-mode: vertical-rl;
     transform: rotate(180deg);
+  }
+
+  /* ── The lane rail: owner, scope, Fold all, order strip. One line, as tall as the lane tab. */
+  .rail {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    height: var(--space-5);
+    font-family: var(--ui-font);
+    font-size: var(--type-12);
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .owner {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--space-1);
+    max-width: 200px;
+    color: var(--ui-ink);
+    font-weight: var(--weight-semibold);
+  }
+
+  /* The track's identity colour: the same colour as its lane, its mixer strip and the device stripes. */
+  .swatch {
+    flex: 0 0 auto;
+    width: 10px;
+    height: 10px;
+    border: 1px solid var(--ui-boundary);
+    background: var(--chain-id, var(--ui-g4));
+  }
+
+  .ownerName {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* What the lane processes ("This track's picture"). Quiet: it is a fact, not a control. */
+  .scope {
+    flex: 0 0 auto;
+    color: var(--ui-ink-2);
   }
 }

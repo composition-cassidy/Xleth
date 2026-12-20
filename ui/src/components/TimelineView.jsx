@@ -112,6 +112,7 @@ import useMixerStore from '../stores/mixerStore.js'
 import { openTrackFromHeader } from './timeline/openTrackFromHeader.js'
 import { useToast } from './Toast.jsx'
 import { showConfirm } from './ConfirmDialog.jsx'
+import { announceHistoryStep, runHistoryStep } from '../utils/historyStep.js'
 import { usePanelVisibility } from '../windowing/contexts/PanelVisibilityContext'
 import { usePanelRegistry } from '../windowing/registry/PanelRegistry.ts'
 import useInspectorStore, { revealInspector, deriveInspectorSelection } from '../stores/useInspectorStore.js'
@@ -949,7 +950,7 @@ export default function TimelineView({
 
   // ── Fetch tracks from engine ───────────────────────────────────────────────
 
-  const fetchTracks = useCallback(async () => {
+  const loadTracks = useCallback(async () => {
     try {
       const [t, rawLayout] = await Promise.all([
         window.xleth?.timeline?.getTracks(),
@@ -970,6 +971,22 @@ export default function TimelineView({
       }
     } catch { /* engine not ready */ }
   }, [])
+
+  // The Inspector, Layers, Devices, Mixer and Piano Roll each keep their own copy
+  // of the track list and refresh it on 'timeline-tracks-changed'. A track edit
+  // made here (rename, colour, mute, delete, undo) must announce itself or those
+  // panels go on showing the old track. Our own listener skips the echo.
+  const selfTracksNotifyRef = useRef(false)
+  const selfHistoryRef = useRef(false)
+  const announceTracks = useCallback(() => {
+    selfTracksNotifyRef.current = true
+    try { timelineEvents.dispatchEvent(new Event('timeline-tracks-changed')) }
+    finally { selfTracksNotifyRef.current = false }
+  }, [])
+  const fetchTracks = useCallback(async () => {
+    await loadTracks()
+    announceTracks()
+  }, [loadTracks, announceTracks])
 
   // Every clip mutation ends in a refetch, and two overlapping mutations resolve
   // in ARRIVAL order — so a slow snapshot taken before a move could land after
@@ -1202,7 +1219,7 @@ export default function TimelineView({
   }, [selectedClipIds, selectedBlockIds, patternBlocks, snapGranularity, fetchClips, applyClipDelta])
 
   useEffect(() => {
-    fetchTracks()
+    loadTracks()
     fetchClips()
     fetchRegions()
     fetchSources()
@@ -1211,8 +1228,16 @@ export default function TimelineView({
     fetchAutomationAll()
 
     // Refresh regions/clips when samples are added/removed via SamplePicker
-    const onRegionsChanged = () => { loadedRegionAudioRef.current.clear(); fetchTracks(); fetchRegions(); fetchSources() }
-    const onClipsChanged = () => { fetchTracks(); fetchClips() }
+    const onRegionsChanged = (e) => {
+      if (selfHistoryRef.current) return
+      // An undo, a rename or a move leaves every sample's loaded audio as it is.
+      if (!e.detail?.history && !e.detail?.keepAudio) loadedRegionAudioRef.current.clear()
+      loadTracks(); fetchRegions(); fetchSources()
+    }
+    const onClipsChanged = () => {
+      if (selfHistoryRef.current) return
+      loadTracks(); fetchClips()
+    }
     const onPatternsChanged = () => { fetchPatterns() }
     const onPatternBlocksChanged = () => { fetchPatternBlocks() }
     const onPatternChanged = () => { fetchPatterns() }
@@ -1236,13 +1261,14 @@ export default function TimelineView({
       })
     }
     const onTracksChanged = (e) => {
+      if (selfTracksNotifyRef.current || selfHistoryRef.current) return
       const { trackId, patch } = e.detail || {}
       if (trackId != null && patch && typeof patch === 'object') {
         setTracks((prev) => prev.map((track) =>
           track.id === trackId ? { ...track, ...patch } : track
         ))
       } else {
-        fetchTracks()
+        loadTracks()
       }
     }
     const onRegionAudioLoaded = (e) => {
@@ -1265,6 +1291,7 @@ export default function TimelineView({
       // is addressing a stale clip. Same reasoning as closeAllEffectEditors()
       // on project load in effectChainStore.js.
       closeAllClipFxEditors()
+      useInspectorStore.getState().unpin()
       fetchTracks(); fetchClips(); fetchRegions(); fetchSources(); fetchPatterns(); fetchPatternBlocks()
       fetchAutomationAll()
       // The grid panels keep the old project's layout otherwise (issue #26).
@@ -1282,7 +1309,7 @@ export default function TimelineView({
       timelineEvents.removeEventListener('timeline-automation-reveal', onAutomationReveal)
       offProjectLoaded?.()
     }
-  }, [fetchTracks, fetchClips, fetchRegions, fetchSources, fetchPatterns, fetchPatternBlocks, fetchAutomationAll])
+  }, [loadTracks, fetchTracks, fetchClips, fetchRegions, fetchSources, fetchPatterns, fetchPatternBlocks, fetchAutomationAll])
 
   // ── Rebuild audio mappings when regions change (e.g. on project load) ──────
   useEffect(() => {
@@ -1835,12 +1862,12 @@ export default function TimelineView({
       if (folderId == null || folderId < 0) throw new Error('Folder creation rejected')
       setSelectedTrackIds(new Set())
       setEditingFolderId(folderId)
-      await fetchTracks()
+      await loadTracks()
       notifyTrackLayoutChanged()
     } catch (error) {
       console.warn('[Timeline] createTrackFolder failed', error)
     }
-  }, [fetchTracks, normalizedFolderLayout, notifyTrackLayoutChanged, selectedTrackIds, tracks])
+  }, [loadTracks, normalizedFolderLayout, notifyTrackLayoutChanged, selectedTrackIds, tracks])
 
   const commitFolderLayout = useCallback(async (nextLayout) => {
     setFolderLayout(nextLayout)
@@ -1867,34 +1894,34 @@ export default function TimelineView({
     try {
       const ok = await window.xleth?.timeline?.setTrackFolderCollapsed?.(folderId, collapsed)
       if (ok === false) throw new Error('Collapse rejected')
-      await fetchTracks()
+      await loadTracks()
       notifyTrackLayoutChanged()
     } catch (error) {
       console.warn('[Timeline] setTrackFolderCollapsed failed', error)
     }
-  }, [fetchTracks, notifyTrackLayoutChanged])
+  }, [loadTracks, notifyTrackLayoutChanged])
 
   const handleRenameFolder = useCallback(async (folderId, name) => {
     try {
       const ok = await window.xleth?.timeline?.setTrackFolderName?.(folderId, name)
       if (ok === false) throw new Error('Rename rejected')
-      await fetchTracks()
+      await loadTracks()
       notifyTrackLayoutChanged()
     } catch (error) {
       console.warn('[Timeline] setTrackFolderName failed', error)
     }
-  }, [fetchTracks, notifyTrackLayoutChanged])
+  }, [loadTracks, notifyTrackLayoutChanged])
 
   const handleRemoveFolder = useCallback(async (folderId) => {
     try {
       const ok = await window.xleth?.timeline?.removeTrackFolder?.(folderId)
       if (ok === false) throw new Error('Folder removal rejected')
-      await fetchTracks()
+      await loadTracks()
       notifyTrackLayoutChanged()
     } catch (error) {
       console.warn('[Timeline] removeTrackFolder failed', error)
     }
-  }, [fetchTracks, notifyTrackLayoutChanged])
+  }, [loadTracks, notifyTrackLayoutChanged])
 
   // "+" button opens a small type picker (Clip vs Pattern) instead of always
   // defaulting to a Clip track that then needs a manual convert.
@@ -2039,8 +2066,9 @@ export default function TimelineView({
       useMixerStore.getState().syncFromTimeline(next)
       return next
     })
+    announceTracks()
     console.log(`[Timeline] Track ${id} renamed to "${name}"`)
-  }, [])
+  }, [announceTracks])
 
   const handlePatternRename = useCallback(async (id, name) => {
     if (window.xleth?.timeline?.setPatternName) {
@@ -2830,37 +2858,80 @@ export default function TimelineView({
     }
   }, [applyClipDelta, fetchClips, fetchPatternBlocks, withUndoGroup])
 
+  // A new pattern with the same sample, length and notes. Returns its id, or null.
+  const copyPattern = useCallback(async (orig) => {
+    const newPatternId = await window.xleth?.timeline?.addPattern({
+      name: nextUniqueCopyName(orig.name),
+      regionId: orig.regionId,
+      lengthTicks: orig.lengthTicks,
+    })
+    if (newPatternId == null || newPatternId < 0) return null
+    if (orig.notes?.length > 0) {
+      // addNotesBatch assigns fresh ids in list order, so each note's Lens
+      // override lands on its own copy's new id.
+      await window.xleth?.timeline?.addNotesBatch(newPatternId, orig.notes.map(toNewNoteCopy))
+    }
+    return newPatternId
+  }, [nextUniqueCopyName])
+
+  const handleDuplicatePattern = useCallback(async (patternId) => {
+    const orig = patterns[patternId]
+    if (!orig) return
+    try {
+      const newPatternId = await withUndoGroup('Duplicate pattern', () => copyPattern(orig))
+      await fetchPatterns()
+      timelineEvents.dispatchEvent(new Event('timeline-patterns-changed'))
+      if (newPatternId != null) {
+        timelineEvents.dispatchEvent(new CustomEvent('open-piano-roll', { detail: { patternId: newPatternId } }))
+      }
+    } catch (err) {
+      console.error('[Timeline] duplicate pattern failed:', err)
+      showToast(`Could not duplicate the pattern: ${err?.message ?? err}`, 'error')
+    }
+  }, [patterns, copyPattern, fetchPatterns, showToast, withUndoGroup])
+
+  // The engine takes the pattern's blocks with it, in one undo step: no dialog, a
+  // line that says what went and how to get it back.
+  const handleRemovePattern = useCallback(async (patternId) => {
+    const orig = patterns[patternId]
+    if (!orig) return
+    const placed = patternBlocks.filter((b) => b.patternId === patternId).length
+    try {
+      await window.xleth?.timeline?.removePattern(patternId)
+      setCurrentPatternIdByTrack((prev) => Object.fromEntries(Object.entries(prev).filter(([, id]) => id !== patternId)))
+      timelineEvents.dispatchEvent(new Event('timeline-patterns-changed'))
+      timelineEvents.dispatchEvent(new Event('timeline-pattern-blocks-changed'))
+      showToast(`Deleted ${orig.name}${placed ? ` and its ${placed} block${placed === 1 ? '' : 's'}` : ''}. Ctrl+Z brings it back.`, 'info')
+    } catch (err) {
+      console.error('[Timeline] removePattern failed:', err)
+      showToast(`Could not delete the pattern: ${err?.message ?? err}`, 'error')
+    }
+  }, [patterns, patternBlocks, setCurrentPatternIdByTrack, showToast])
+
   const handleMakeUniquePatternBlock = useCallback(async (blockId) => {
     const block = patternBlocks.find(b => b.id === blockId)
     if (!block) return
     const orig = patterns[block.patternId]
     if (!orig) return
     try {
-      const newPatternId = await window.xleth?.timeline?.addPattern({
-        name: nextUniqueCopyName(orig.name),
-        regionId: orig.regionId,
-        lengthTicks: orig.lengthTicks,
+      const made = await withUndoGroup('Make unique copy', async () => {
+        const patternId = await copyPattern(orig)
+        if (patternId == null) return null
+        await window.xleth?.timeline?.removePatternBlock(blockId)
+        const id = await window.xleth?.timeline?.addPatternBlock({
+          trackId: block.trackId,
+          patternId,
+          positionTicks: block.positionTicks,
+          durationTicks: block.durationTicks,
+          offsetTicks: block.offsetTicks ?? 0,
+        })
+        if (block.loopEnabled && id != null && id >= 0) {
+          await window.xleth?.timeline?.setPatternBlockLoop(id, true)
+        }
+        return { patternId, blockId: id }
       })
-      if (newPatternId == null || newPatternId < 0) return
-      if (orig.notes?.length > 0) {
-        // addNotesBatch assigns fresh ids in list order, so each note's Lens
-        // override lands on its own copy's new id.
-        await window.xleth?.timeline?.addNotesBatch(
-          newPatternId,
-          orig.notes.map(toNewNoteCopy)
-        )
-      }
-      await window.xleth?.timeline?.removePatternBlock(blockId)
-      const newBlockId = await window.xleth?.timeline?.addPatternBlock({
-        trackId: block.trackId,
-        patternId: newPatternId,
-        positionTicks: block.positionTicks,
-        durationTicks: block.durationTicks,
-        offsetTicks: block.offsetTicks ?? 0,
-      })
-      if (block.loopEnabled && newBlockId != null && newBlockId >= 0) {
-        await window.xleth?.timeline?.setPatternBlockLoop(newBlockId, true)
-      }
+      if (!made) return
+      const { patternId: newPatternId, blockId: newBlockId } = made
       await fetchPatterns()
       await fetchPatternBlocks()
       timelineEvents.dispatchEvent(new Event('timeline-patterns-changed'))
@@ -2873,7 +2944,7 @@ export default function TimelineView({
     } catch (err) {
       console.error('[SelectTool] makeUniquePatternBlock failed:', err)
     }
-  }, [patternBlocks, patterns, fetchPatterns, fetchPatternBlocks, setCurrentPatternIdByTrack, nextUniqueCopyName])
+  }, [patternBlocks, patterns, copyPattern, fetchPatterns, fetchPatternBlocks, setCurrentPatternIdByTrack, withUndoGroup])
 
   // ── Automation clips (Phase B) — move/resize mirror the pattern-block
   // handlers above; make-unique is a single engine command (NOT the
@@ -3551,25 +3622,14 @@ export default function TimelineView({
 
   // Everything an undo or redo can have touched.
   //
-  // Tracks and clips are requested together, so the two reads reach the engine
-  // back to back instead of one waiting on the other's reply. Pattern blocks and
-  // automation are NOT fetched here: the events below already make this
-  // component's own listeners refetch them (the same events the Piano Roll, the
-  // mixer and the automation store follow), so fetching them here as well did
-  // each of those reads twice per keypress.
+  // Tracks, clips and regions are requested together, so the reads reach the engine
+  // back to back instead of one waiting on the other's reply, and this component's
+  // listeners for them skip the announcement (selfHistoryRef). Patterns, blocks and
+  // automation are NOT fetched here: their own listeners do it on the same events.
   const refreshAfterHistoryStep = async () => {
-    // Regions too: audio swaps and syllable edits are undo-tracked.
-    const core = Promise.all([fetchTracks(), fetchClips(), fetchRegions()])
-    timelineEvents.dispatchEvent(new Event('timeline-track-layout-changed'))
-    timelineEvents.dispatchEvent(new Event('timeline-pattern-blocks-changed'))
-    // Pattern notes are undo-tracked too, note Lens overrides (Nudge / Own keys)
-    // included: without this Motion view and the Edit header's motion marker
-    // keep drawing an undone override.
-    timelineEvents.dispatchEvent(new Event('timeline-patterns-changed'))
-    // Automation lanes/clips/envelopes are undo-tracked too — without this an
-    // undone point edit stays on the canvas (and, worse, the canvas hit-tests
-    // against points the engine no longer has).
-    timelineEvents.dispatchEvent(new Event('timeline-automation-changed'))
+    const core = Promise.all([loadTracks(), fetchClips(), fetchRegions()])
+    selfHistoryRef.current = true
+    try { announceHistoryStep() } finally { selfHistoryRef.current = false }
     await core
   }
 
@@ -3588,14 +3648,12 @@ export default function TimelineView({
       if (command.id === 'undo') {
         // One entry per press. A gesture made of several engine calls is one
         // entry already (see withUndoGroup).
-        await window.xleth?.undo?.undo()
-        console.log('[Keyboard] Undo')
+        showToast(await runHistoryStep('undo'), 'info')
         await refreshAfterHistoryStep()
         return
       }
       if (command.id === 'redo') {
-        await window.xleth?.undo?.redo()
-        console.log('[Keyboard] Redo')
+        showToast(await runHistoryStep('redo'), 'info')
         await refreshAfterHistoryStep()
         return
       }
@@ -4234,6 +4292,16 @@ export default function TimelineView({
       if (prev.blocks !== selectedBlockIds && selectedBlockIds.size > 0) changed = 'blocks'
       if (prev.clips !== selectedClipIds && selectedClipIds.size > 0) changed = 'clips'
     }
+    // One kind of selection at a time: picking a track drops the clips and blocks,
+    // picking clips or blocks drops the tracks. Otherwise the outlined header and
+    // the Inspector name different things, and Delete removes whichever stale set
+    // is left (a track, after the clip you meant is gone).
+    if (changed === 'tracks') {
+      if (selectedClipIds.size > 0) setSelectedClipIds(new Set())
+      if (selectedBlockIds.size > 0) setSelectedBlockIds(new Set())
+    } else if (changed && selectedTrackIds.size > 0) {
+      setSelectedTrackIds(new Set())
+    }
     setInspectorSelection(deriveInspectorSelection({
       clipIds: selectedClipIds,
       blockIds: selectedBlockIds,
@@ -4252,13 +4320,27 @@ export default function TimelineView({
   // Requests from outside the arrangement (the Preview's layer list).
   useEffect(() => {
     if (!trackSelectRequest) return
+    setFocusedTrackId(trackSelectRequest.trackId)   // Devices and the mixer follow, as on a header click
     setSelectedTrackIds(new Set([trackSelectRequest.trackId]))
     setSelectedClipIds(new Set())
     setSelectedBlockIds(new Set())
-  }, [trackSelectRequest])
+  }, [trackSelectRequest, setFocusedTrackId])
 
-  // The single selected clip's data, refreshed with every clip fetch.
-  const inspectorClipId = selectedClipIds.size === 1 ? [...selectedClipIds][0] : null
+  // The Inspector's clip: the pinned one while it is pinned, else the single
+  // selected clip. Refreshed with every clip fetch.
+  const inspectorPinned = useInspectorStore((st) => st.pinned)
+  const unpinInspector = useInspectorStore((st) => st.unpin)
+  const inspectorClipId = inspectorPinned
+    ? (inspectorPinned.kind === 'clip' ? inspectorPinned.clipId : null)
+    : (selectedClipIds.size === 1 ? [...selectedClipIds][0] : null)
+  // A pin must not outlive its item: a deleted track or clip releases it.
+  useEffect(() => {
+    if (!inspectorPinned) return
+    const gone = inspectorPinned.kind === 'clip'
+      ? !clips.some((c) => c.id === inspectorPinned.clipId)
+      : (inspectorPinned.trackId != null && !tracks.some((t) => t.id === inspectorPinned.trackId))
+    if (gone) unpinInspector()
+  }, [inspectorPinned, clips, tracks, unpinInspector])
   useEffect(() => {
     if (inspectorClipId == null) { setInspectorClip(null); return }
     const clip = clips.find((c) => c.id === inspectorClipId)
@@ -4411,6 +4493,8 @@ export default function TimelineView({
                 timelineEvents.dispatchEvent(new CustomEvent('open-piano-roll', { detail: { patternId } }))
               }}
               onRename={handlePatternRename}
+              onDuplicate={handleDuplicatePattern}
+              onDelete={handleRemovePattern}
               onNewPattern={() => handleNewPatternForTrack()}
             />
 

@@ -68,7 +68,7 @@ function ToastLine({ toast, dismiss }) {
   useGhostExit(ref, { pin: true, shiftY: 4 })
   const Glyph = LEVEL_GLYPH[toast.level] || IcInfo
   return (
-    <span role={toast.level === 'error' ? 'alert' : 'status'}>
+    <span className={styles.slot} role={toast.level === 'error' ? 'alert' : 'status'}>
       <button
         ref={ref}
         type="button"

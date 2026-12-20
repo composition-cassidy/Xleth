@@ -5,6 +5,14 @@
 // per audio block when disabled and a full K-weighting pass when enabled, so the
 // user opts in and the choice persists.
 //
+// It is a meter and nothing else: the Target and Ceiling are marks to read against,
+// and nothing here changes what is heard or exported. Two kinds of value are shown
+// and kept apart: LIVE (Momentary, Short-term: they fall with the signal) and SINCE
+// RESET (Integrated, Range, Max true peak: they accumulate until a reset, so the max
+// true peak stays put when the music gets quieter). What resets them: the reset
+// button, "Reset on play", switching metering on, a new or loaded project, and the
+// audio device being re-prepared (a sample-rate change, the end of an export).
+//
 // Polling deliberately has no loop of its own: MixerPanel already runs one
 // 125 ms poll for the peak meters, and pollMasterLoudness() below hangs off it.
 // A second timer would double the IPC wakeups for the same 8 Hz of data.
@@ -13,11 +21,13 @@
 // measured, every value reads "—" with its unit, and the bars are not drawn.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { IconButton, Select, Toggle, formatValue } from '../ui-kit'
+import { Checkbox, IconButton, Select, Toggle, formatValue } from '../ui-kit'
 import { tokenValue } from '../theming/tokenValue.ts'
 import { useThemeEpoch } from '../theming/useThemeEpoch.js'
 import { PLATFORM_TARGETS } from '../constants/loudnessTargets.js'
+import { getTransportState, subscribe as subscribeTransport } from '../transportStore.js'
 import useMixerUiStore from './mixer/mixerUiStore.js'
+import { resetMasterPeakHold } from './mixer/mixerMeterBus.js'
 import styles from './MasterLoudnessMeter.module.css'
 import { iconComponent } from '../ui-kit/icons'
 
@@ -30,13 +40,13 @@ const IcCaretDoubleRight = iconComponent('caret-double-right')
 const NO_MEASUREMENT = -200
 
 export const LOUDNESS_ENABLED_KEY = 'xleth.meter.loudnessEnabled'
-// Shared with ExportDialog: the platform you are mastering for is the same
-// question in both places, so the meter's target follows the export picker
-// rather than adding a second control that could disagree with it.
+/** Clear the since-reset values each time playback starts. Off unless the user asks. */
+export const LOUDNESS_RESET_ON_PLAY_KEY = 'xleth.meter.loudnessResetOnPlay'
+// The meter's own reference target. The key says "export" for history only: the export
+// dialog (RenderDialog) keeps its Loudness normalization choice in the export presets and
+// never reads this, so picking a target here cannot switch normalization on or off there.
 const LOUDNESS_TARGET_KEY = 'xleth.export.loudnessTarget'
-// 'none' is an export-side choice (do not renormalize the render), not a
-// mastering target, and it is what ExportDialog defaults to. The meter reads it as
-// "unset" and falls back here; any real platform pick still wins.
+// 'none' is not a mastering target; a stored 'none' reads as "unset" and falls back here.
 const DEFAULT_METER_TARGET = 'youtube'
 
 // Bar scale. -50 LUFS is well below anything a master sits at and 0 LUFS is the
@@ -76,6 +86,54 @@ export function readLoudnessEnabledPreference() {
   } catch {
     return false
   }
+}
+
+export function readResetOnPlayPreference() {
+  try {
+    return localStorage.getItem(LOUDNESS_RESET_ON_PLAY_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+// ── Reset ────────────────────────────────────────────────────────────────────
+
+// Everything held "since reset", cleared together: the engine's integrated loudness, range
+// and max true peak (one analyzer reset; it has no partial one) and the Master strip's max
+// peak, so a single reset clears every "Over" on the master.
+export async function resetHeldLoudness() {
+  resetMasterPeakHold()
+  try {
+    await window.xleth?.audio?.resetMasterLoudness?.()
+  } catch {
+    // no-op: the next poll reports whatever the engine actually holds
+  }
+  publish(EMPTY_SNAPSHOT)
+}
+
+// Reset on play. Rides the shared transport poll (no timer or IPC of its own) and fires on
+// stopped → playing only: a loop wrap never passes through "stopped", so a looping pass keeps
+// accumulating, while a fresh play (from stop or from pause) starts clean. Module-level, not
+// tied to the dock: the engine keeps metering while the mixer is hidden, so the reset has to
+// keep happening then too.
+// shortcut: the poll is 4 Hz, so the reset lands up to ~250 ms after playback starts and that
+// opening slice is not measured; upgrade by resetting inside the engine's play handler.
+let stopWatchingTransport = null
+let wasPlaying = false
+
+export function watchTransportForReset(on) {
+  if (on === (stopWatchingTransport != null)) return
+  if (!on) {
+    stopWatchingTransport()
+    stopWatchingTransport = null
+    return
+  }
+  wasPlaying = !!getTransportState()?.isPlaying
+  stopWatchingTransport = subscribeTransport((state) => {
+    const playing = !!state?.isPlaying
+    if (playing && !wasPlaying) resetHeldLoudness()
+    wasPlaying = playing
+  })
 }
 
 // Called once per peak-poll tick from MixerPanel. No-ops unless the dock is
@@ -240,6 +298,7 @@ function Readout({ label, value, unit, over, hint }) {
 export default function MasterLoudnessMeter() {
   const [values, setValues] = useState(snapshot)
   const [enabled, setEnabled] = useState(readLoudnessEnabledPreference)
+  const [resetOnPlay, setResetOnPlay] = useState(readResetOnPlayPreference)
   const [target, setTarget] = useState(resolveTarget)
   // While metering is off the dock is a 28px rail unless the user opened it (the choice is
   // kept, renderer-only). While metering is on it is always open: a running meter is shown.
@@ -273,6 +332,11 @@ export default function MasterLoudnessMeter() {
     window.xleth?.audio?.setMasterLoudnessEnabled?.(enabled)
   }, [enabled])
 
+  // Deliberately no cleanup: the watch outlives the dock (see watchTransportForReset).
+  useEffect(() => {
+    watchTransportForReset(enabled && resetOnPlay)
+  }, [enabled, resetOnPlay])
+
   useEffect(() => {
     const onStorage = (e) => {
       if (e.key === LOUDNESS_TARGET_KEY) setTarget(resolveTarget())
@@ -293,13 +357,13 @@ export default function MasterLoudnessMeter() {
     setTarget(resolveTarget())
   }, [])
 
-  const handleReset = useCallback(async () => {
+  const handleResetOnPlay = useCallback((next) => {
+    setResetOnPlay(next)
     try {
-      await window.xleth?.audio?.resetMasterLoudness?.()
+      localStorage.setItem(LOUDNESS_RESET_ON_PLAY_KEY, next ? '1' : '0')
     } catch {
-      // no-op: the next poll reports whatever the engine actually holds
+      // no-op: the choice still applies for this session
     }
-    publish(EMPTY_SNAPSHOT)
   }, [])
 
   const handleTarget = useCallback((key) => {
@@ -347,10 +411,6 @@ export default function MasterLoudnessMeter() {
           size="sm" on={enabled} onChange={handleToggle}
           hint={enabled ? 'Master loudness metering is on. Click to turn it off.' : 'Turn on BS.1770-4 loudness metering of the master bus.'}
         >{enabled ? 'On' : 'Off'}</Toggle>
-        <IconButton
-          size="sm" label="Reset loudness" onClick={handleReset}
-          hint="Reset integrated loudness, loudness range and true peak"
-        ><IcArrowCounterClockwise size={14} aria-hidden="true" /></IconButton>
         {enabled ? null : (
           <IconButton
             size="sm" label="Collapse the loudness dock" onClick={() => setUserOpen(false)}
@@ -364,7 +424,7 @@ export default function MasterLoudnessMeter() {
         <Select
           size="sm" className={styles.target} ariaLabel="Loudness target" value={target.key}
           options={TARGET_OPTIONS} onChange={handleTarget}
-          hint="Platform target for the marker and the true-peak ceiling. Shared with the export dialog."
+          hint="Platform to mix against. A reference only: nothing is enforced, and the export dialog's Loudness normalization is set separately."
         />
       </div>
 
@@ -372,20 +432,55 @@ export default function MasterLoudnessMeter() {
         ? <LoudnessBars values={values} targetLufs={target.targetLufs} />
         : <p className={styles.status} role="status">Metering is off. Turn it on to measure the master bus.</p>}
 
-      <div className={styles.readouts}>
-        <Readout label="Momentary" value={levelText(values.momentary)} unit="LUFS" hint="Momentary loudness, 400 ms" />
-        <Readout label="Short-term" value={levelText(values.shortTerm)} unit="LUFS" hint="Short-term loudness, 3 s" />
-        <Readout label="Integrated" value={levelText(values.integrated)} unit="LUFS" hint="Integrated loudness since the last reset" />
-        <Readout label="Range" value={lraText} unit="LU" hint="Loudness range since the last reset" />
-        <Readout
-          label="True peak" value={levelText(values.truePeakDbtp)} unit="dBTP" over={peakOver}
-          hint="True peak since the last reset. Flagged when it is over the target ceiling."
-        />
+      <div className={styles.group} role="group" aria-label="Live loudness">
+        <div className={styles.groupHead} data-hint="Live: these follow the signal and fall when the music gets quieter.">
+          <span className={styles.groupTitle}>Live</span>
+        </div>
+        <Readout label="Momentary" value={levelText(values.momentary)} unit="LUFS" hint="Momentary loudness now: the last 400 ms." />
+        <Readout label="Short-term" value={levelText(values.shortTerm)} unit="LUFS" hint="Short-term loudness now: the last 3 s." />
       </div>
 
-      <div className={styles.targets}>
-        <Readout label="Target" value={targetText} unit="LUFS" hint={`${target.label} loudness target`} />
-        <Readout label="Ceiling" value={ceilingText} unit="dBTP" hint={`${target.label} true-peak ceiling`} />
+      <div className={styles.group} role="group" aria-label="Loudness since reset">
+        <div
+          className={styles.groupHead}
+          data-hint="Held since the last reset: these do not fall when the music gets quieter."
+        >
+          <span className={styles.groupTitle}>Since reset</span>
+          <IconButton
+            size="sm" label="Reset integrated loudness, range and max true peak" onClick={resetHeldLoudness}
+            hint="Reset what is held: integrated loudness, range, max true peak and the Master strip's max peak. A loaded project, switching metering on and an export also reset."
+          ><IcArrowCounterClockwise size={14} aria-hidden="true" /></IconButton>
+        </div>
+        <Readout
+          label="Integrated" value={levelText(values.integrated)} unit="LUFS"
+          hint="Integrated loudness of everything played since the last reset. Silence is gated out."
+        />
+        <Readout label="Range" value={lraText} unit="LU" hint="Loudness range since the last reset." />
+        <Readout
+          label="Max true peak" value={levelText(values.truePeakDbtp)} unit="dBTP" over={peakOver}
+          hint="Highest true peak since the last reset, held until you reset. Over means above the ceiling. Measured before the output clips at 0 dBFS."
+        />
+        <Checkbox
+          className={styles.option} checked={resetOnPlay} onChange={handleResetOnPlay}
+          hint="Reset the held values each time playback starts. A loop wrapping round does not reset. The reset lands up to 0.25 s after the start."
+        >Reset on play</Checkbox>
+      </div>
+
+      <div className={styles.group} role="group" aria-label="Reference marks, not enforced">
+        <div
+          className={styles.groupHead}
+          data-hint="Marks to mix against, not enforced: nothing here limits or normalizes playback. Only the export dialog's Loudness normalization applies a target."
+        >
+          <span className={styles.groupTitle}>Reference only</span>
+        </div>
+        <Readout
+          label="Target" value={targetText} unit="LUFS"
+          hint={`${target.label} loudness target: the mark on the bars. Not enforced during playback.`}
+        />
+        <Readout
+          label="Ceiling" value={ceilingText} unit="dBTP"
+          hint={`${target.label} true-peak ceiling. A max true peak above it is flagged Over. Not a limiter: playback is not changed.`}
+        />
       </div>
 
     </section>

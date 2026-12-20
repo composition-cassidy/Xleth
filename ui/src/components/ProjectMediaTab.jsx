@@ -5,6 +5,7 @@ import { useXlethRootContext } from '../windowing/contexts/XlethRootContext.jsx'
 import SourceCard from './SourceCard.jsx'
 import ContextMenu from './ContextMenu.jsx'
 import { useToast } from './Toast.jsx'
+import { showConfirm } from './ConfirmDialog.jsx'
 import { DEFAULT_LABELS, loadCustomLabels, labelColor } from '../constants/labels.js'
 import { getPickerPaths, openFilePicker } from './filePicker/filePickerService.js'
 import { EmptyState, IconButton, PianoRollIcon, SamplerIcon } from '../ui-kit'
@@ -316,11 +317,22 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
       icon: IcTrash,
       danger: true,
       onClick: async () => {
-        const id = contextMenu.source.id
+        const { id, name } = contextMenu.source
+        // Not in the undo history, and the samples cut from it stay behind without a
+        // picture or sound. Nothing is asked when no sample uses it: import brings it back.
+        const regions = await window.xleth?.timeline?.getRegions?.().catch(() => null)
+        const used = Array.isArray(regions) ? regions.filter((r) => r.sourceId === id).length : 0
+        if (used > 0 && !(await showConfirm({
+          title: 'Remove media in use',
+          text: `${used} sample${used === 1 ? ' is' : 's are'} cut from "${name}". Without it ${used === 1 ? 'it loses its' : 'they lose their'} picture and sound. Ctrl+Z does not bring it back.`,
+          confirmLabel: 'Remove',
+        }))) return
         try {
           await window.xleth?.project?.removeSource(id)
         } catch (e) {
           console.error(`[Browser] Engine removeSource failed: id=${id}`, e)
+          showToast(`Could not remove "${name}": ${e?.message ?? e}`, 'error')
+          return
         }
         setSources(prev => prev.filter(s => s.id !== id))
         setThumbnails(prev => {

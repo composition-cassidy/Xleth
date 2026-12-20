@@ -13,6 +13,7 @@ import Slider from '../Slider';
 import { VALUE_HINT_MODS, VALUE_HINT_MODS_NO_WHEEL, valueHintMods } from '../hint';
 import { useValueDrag } from '../useValueDrag';
 import { linearScale } from '../valueScale';
+import { resetWheelScroll } from '../wheelScrollLatch';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,6 +21,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  resetWheelScroll();
   vi.stubGlobal('requestAnimationFrame', () => 0);
   vi.stubGlobal('cancelAnimationFrame', () => {});
   HTMLCanvasElement.prototype.getContext = (() => null) as never;
@@ -71,6 +73,7 @@ describe('useValueDrag wheel option', () => {
     const onCommit = vi.fn();
     render(<Harness wheel={false} onCommit={onCommit} />);
     wheel(slider());
+    resetWheelScroll(); // that wheel went to the container: the scroll has to end first
     render(<Harness wheel onCommit={onCommit} />);
     wheel(slider());
     expect(onCommit).toHaveBeenCalledTimes(1);

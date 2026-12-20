@@ -1,5 +1,6 @@
 #pragma once
 #include "Command.h"
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -34,6 +35,29 @@ public:
     void execute(std::unique_ptr<Command> cmd, Timeline& timeline);
     bool undo(Timeline& timeline);
     bool redo(Timeline& timeline);
+
+    // ─── Live edits (faders, knobs) ───────────────────────────────────────────
+    // A control being dragged is applied on every step, long before there is an
+    // edit to record, and one drag is ONE entry. The handler does this per step:
+    //
+    //   if (!undo.continuesLiveEdit(key)) { read the old value; apply; recordApplied(cmd, key); }
+    //   else                              { apply; }
+    //
+    // `key` names the target ("vol:3", "fx:3:<instance id>"). A step continues the
+    // newest entry when it has the same key, nothing else touched the history since
+    // (a save, undo, or any other edit ends the run), and it belongs to the same
+    // press of the pointer: setGesture(true) on press starts a new one, and while it
+    // is held a pause of any length does not split the drag. With no press in
+    // progress (wheel, arrow keys, a commit just after release) steps less than
+    // mergeWindow apart are one edit.
+    //
+    // recordApplied() does not run the command, take the mutation lock or fire the
+    // post-mutation hook: the edit is already live and the timeline's content has
+    // not changed.
+    bool continuesLiveEdit(const std::string& key);
+    void recordApplied(std::unique_ptr<Command> cmd, std::string key);
+    void setGesture(bool active);
+    void setMergeWindow(std::chrono::milliseconds window) { mergeWindow_ = window; }
 
     bool canUndo() const;
     bool canRedo() const;
@@ -164,6 +188,15 @@ private:
     };
     std::unique_ptr<OpenGroup> openGroup_;
     int nextGroupToken_ = 1;
+
+    // The live edit still being added to: its target, the press it belongs to and
+    // when its last step came. Empty key = none.
+    std::string liveKey_;
+    int  liveGesture_ = 0;
+    std::chrono::steady_clock::time_point liveAt_{};
+    int  gesture_ = 0;
+    bool gestureActive_ = false;
+    std::chrono::milliseconds mergeWindow_{ 1000 };
 
     // The most recent command that ran but was not recorded. Held only so the
     // caller's pointer to it stays valid; see execute().

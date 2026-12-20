@@ -2,7 +2,7 @@
 // Video view (round 2 step 17: video effects are devices; nothing is left in the
 // Inspector). Select the track, open its picture with the Inspector's "Video
 // effects" button, then add each per-note device and each chain effect through
-// "Drop video effects here". p76 shoots the chain.
+// "Add video effect". p76 shoots the chain.
 export default async ({ page, sleep }) => {
   const out = [];
   await page.keyboard.up('Control'); await page.keyboard.press('Escape'); await sleep(200);
@@ -18,7 +18,7 @@ export default async ({ page, sleep }) => {
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   const add = async (group, label) => {
     try {
-      await page.getByRole('button', { name: 'Drop video effects here' }).first().click({ timeout: 4000 }); await sleep(300);
+      await page.locator('button[data-hint^="Add a video effect"]').first().click({ timeout: 4000 }); await sleep(300);
       await page.getByRole('menuitem', { name: new RegExp('^' + esc(group)) }).first().click({ timeout: 3000 }); await sleep(250);
       await page.locator('[role="menuitem"], [role="menuitemcheckbox"]', { hasText: new RegExp('^\\s*' + esc(label) + '\\s*$') }).last().click({ timeout: 3000 });
       await sleep(700);

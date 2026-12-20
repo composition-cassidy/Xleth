@@ -811,6 +811,40 @@ target_link_libraries(test_effect_chain_commands PRIVATE
     XlethEngineModel
 )
 
+# ── test_live_edit_undo ───────────────────────────────────────────────────────
+# Undo of faders and effect edits: one entry per drag (UndoManager live edits,
+# LiveEditCommand), and one effect out of a real MixEngine chain and back in with
+# its state, place and permanent id.
+add_executable(test_live_edit_undo
+    test/test_live_edit_undo.cpp
+)
+
+target_link_libraries(test_live_edit_undo PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_formats
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_compile_definitions(test_live_edit_undo PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+target_link_options(test_live_edit_undo PRIVATE /STACK:8388608)
+
 # ── test_envelope_parameter_modulation ────────────────────────────────────────
 # Pure evaluator for the FX Graph Envelope Controller as a graph-owned parameter
 # modulation source: graphState parse, gate-region merge, closed-form ADSR, and
@@ -4501,6 +4535,7 @@ set(XLETH_ENGINE_TESTS
     test_regenerable_files
     test_undo
     test_effect_chain_commands
+    test_live_edit_undo
     test_track_routing
     test_sidechain_routes
     test_clip_modulation_evaluator

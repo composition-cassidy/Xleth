@@ -26,6 +26,7 @@ import EqCanvas from '../mixer/EqCanvas.jsx'
 import useDeviceUiStore from './deviceUiStore.js'
 import styles from './EqDevice.module.css'
 import { iconComponent } from '../../ui-kit/icons'
+import { placeInViewport } from '../../ui-kit/placement'
 
 const IcCheck = iconComponent('check')
 const IcDotsThree = iconComponent('dots-three')
@@ -368,10 +369,10 @@ function BandTypeMenu({ menu, band, onType, onDuplicate, onDelete, onClose }) {
   }, [onClose])
 
   if (!band) return null
-  const left = Math.min(menu.x, window.innerWidth - 168)
-  const top = Math.min(menu.y, window.innerHeight - 280)
+  // .menu is 160px wide; 280 is its height with every band type listed.
+  const { left, top, maxHeight } = placeInViewport({ x: menu.x, y: menu.y, width: 160, height: 280, flipY: Infinity })
   return createPortal(
-    <div ref={ref} data-mo="context" className={styles.menu} role="menu" aria-label={`Band ${menu.index + 1} type`} style={{ left, top }}>
+    <div ref={ref} data-mo="context" className={styles.menu} role="menu" aria-label={`Band ${menu.index + 1} type`} style={{ left, top, maxHeight, overflowY: 'auto' }}>
       {BAND_TYPES.map((label, i) => (
         <button
           key={label}

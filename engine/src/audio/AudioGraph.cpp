@@ -39,6 +39,8 @@
 #include "audio/PluginIdentity.h"
 #include "audio/GraphEffectParameters.h"
 
+#include <cmath>
+#include <map>
 #include <algorithm>
 #include <cstdio>
 #include <limits>
@@ -880,6 +882,138 @@ bool AudioGraph::removeEffect(int nodeId)
     updateLinearOrder();
     rebuildImmediate();
     return true;
+}
+
+nlohmann::json AudioGraph::captureEffect(int nodeId) const
+{
+    const auto it = nodes_.find(nodeId);
+    if (it == nodes_.end() || missingNodes_.count(nodeId) > 0 || !isGraphLinear())
+        return nullptr;
+    const auto pos = std::find(linearOrder_.begin(), linearOrder_.end(), nodeId);
+    if (pos == linearOrder_.end()) return nullptr;
+
+    nlohmann::json out{
+        { "pluginId",         it->second.pluginId },
+        { "effectInstanceId", it->second.effectInstanceId },
+        { "position",         static_cast<int>(pos - linearOrder_.begin()) },
+        { "bypassed",         false },
+        { "x",                it->second.x },
+        { "y",                it->second.y },
+    };
+    for (const auto& slot : getChainState())
+        if (slot.value("nodeId", -1) == nodeId)
+            out["bypassed"] = slot.value("bypassed", false);
+
+    juce::MemoryBlock state;
+    if (getEffectState(nodeId, state) && state.getSize() > 0)
+        out["state"] = juce::Base64::toBase64(state.getData(), state.getSize()).toStdString();
+    return out;
+}
+
+int AudioGraph::insertEffect(const nlohmann::json& captured)
+{
+    if (!captured.is_object()) return -1;
+    const int nodeId = addEffect(captured.value("pluginId", std::string{}),
+                                 captured.value("position", 0));
+    if (nodeId < 0) return -1;
+
+    setNodeEffectInstanceId(nodeId, captured.value("effectInstanceId", std::string{}));
+    setNodePosition(nodeId, captured.value("x", 0.0f), captured.value("y", 0.0f));
+    juce::MemoryOutputStream state;
+    if (juce::Base64::convertFromBase64(state, juce::String(captured.value("state", std::string{})))
+        && state.getDataSize() > 0)
+        setEffectStateInformation(nodeId, state.getData(), static_cast<int>(state.getDataSize()));
+    // After the state: a stock effect's state carries a bypass parameter of its own.
+    setBypass(nodeId, captured.value("bypassed", false));
+    return nodeId;
+}
+
+std::string AudioGraph::getEffectName(int nodeId) const
+{
+    if (const auto it = vstDescriptions_.find(nodeId); it != vstDescriptions_.end()
+        && it->second.name.isNotEmpty())
+        return it->second.name.toStdString();
+    const auto it = nodes_.find(nodeId);
+    return it != nodes_.end() ? it->second.pluginId : std::string{};
+}
+
+bool AudioGraph::getEffectState(int nodeId, juce::MemoryBlock& out) const
+{
+    if (!graph_) return false;
+    const auto it = nodes_.find(nodeId);
+    if (it == nodes_.end() || missingNodes_.count(nodeId) > 0) return false;
+    auto* node = graph_->getNodeForId(it->second.apgNodeId);
+    auto* proc = node != nullptr ? node->getProcessor() : nullptr;
+    if (proc == nullptr) return false;
+    out.reset();
+    proc->getStateInformation(out);
+    return true;
+}
+
+namespace {
+
+// Takes the <PARAM id= value=> elements out of a stock effect's state XML.
+std::map<juce::String, double> extractStateParams(juce::XmlElement& xml)
+{
+    std::map<juce::String, double> params;
+    for (auto* child = xml.getFirstChildElement(); child != nullptr;)
+    {
+        auto* next = child->getNextElement();
+        if (child->hasTagName("PARAM"))
+        {
+            params[child->getStringAttribute("id")] = child->getDoubleAttribute("value");
+            xml.removeChildElement(child, true);
+        }
+        child = next;
+    }
+    return params;
+}
+
+// Same parameters, same values. A value that went through a parameter's 0..1 range and
+// back can differ in its last digits.
+bool sameParams(const std::map<juce::String, double>& a, const std::map<juce::String, double>& b)
+{
+    return a.size() == b.size()
+        && std::equal(a.begin(), a.end(), b.begin(), [](const auto& x, const auto& y) {
+               return x.first == y.first
+                   && std::abs(x.second - y.second) <= 1.0e-5 * std::max(1.0, std::abs(y.second));
+           });
+}
+
+} // namespace
+
+bool AudioGraph::restoreEffectState(int nodeId, const juce::MemoryBlock& state)
+{
+    juce::MemoryBlock current;
+    if (state.getSize() == 0 || !getEffectState(nodeId, current)) return false;
+    if (current == state) return true;
+
+    if (getEffect(nodeId) != nullptr)
+    {
+        const auto parse = [](const juce::MemoryBlock& block) {
+            return juce::AudioProcessor::getXmlFromBinary(block.getData(), static_cast<int>(block.getSize()));
+        };
+        auto from = parse(current);
+        auto to   = parse(state);
+        if (from && to)
+        {
+            const auto now  = extractStateParams(*from);
+            const auto then = extractStateParams(*to);
+            if (from->isEquivalentTo(to.get(), true))
+            {
+                for (const auto& [id, value] : then)
+                    if (const auto it = now.find(id); it != now.end() && it->second != value)
+                        setEffectParameter(nodeId, id.toStdString(), static_cast<float>(value));
+                // A setting that rewrites others when it changes (a preset selector) can
+                // undo part of this; then only the full restore below is exact.
+                auto check = getEffectState(nodeId, current) ? parse(current) : nullptr;
+                if (check && sameParams(extractStateParams(*check), then)
+                    && check->isEquivalentTo(to.get(), true))
+                    return true;
+            }
+        }
+    }
+    return setEffectStateInformation(nodeId, state.getData(), static_cast<int>(state.getSize()));
 }
 
 bool AudioGraph::moveEffect(int nodeId, int newPosition)

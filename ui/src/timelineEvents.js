@@ -21,3 +21,17 @@
  *   'piano-roll-dock'           — request to dock floating piano roll back into its tab
  */
 export const timelineEvents = new EventTarget()
+
+/**
+ * One call per burst: events dispatched back to back run `fn` once, after the last.
+ * For a panel that refetches the same data on several of the events above (an undo
+ * announces them all).
+ */
+export function coalesce(fn) {
+  let queued = false
+  return () => {
+    if (queued) return
+    queued = true
+    queueMicrotask(() => { queued = false; fn() })
+  }
+}
