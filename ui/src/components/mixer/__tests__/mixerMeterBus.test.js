@@ -69,4 +69,13 @@ describe('mixerMeterBus', () => {
     expect(masterPeakHold()).toBe(METER_FLOOR_DB)
     expect(seen).toHaveBeenLastCalledWith(METER_FLOOR_DB)
   })
+
+  it('a reset also clears the engine clip count, and works with no engine', () => {
+    const resetMasterClip = vi.fn(() => Promise.resolve(true))
+    globalThis.window = { xleth: { audio: { resetMasterClip } } }
+    resetMasterPeakHold()
+    expect(resetMasterClip).toHaveBeenCalledTimes(1)
+    delete globalThis.window
+    expect(() => resetMasterPeakHold()).not.toThrow()
+  })
 })

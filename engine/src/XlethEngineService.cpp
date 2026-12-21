@@ -934,6 +934,8 @@ struct ExportProgressSnapshot {
     double normalizationPeakSafetyGainDb       = 0.0;
     double normalizationFinalPredictedIntegratedLufs = 0.0;
     double normalizationFinalPredictedTruePeakDbtp   = 0.0;
+    // Samples the master's safety clamp cut flat during the render (success path).
+    std::uint64_t clippedSamples = 0;
 };
 std::mutex                   g_exportStateMutex;
 ExportProgressSnapshot       g_exportProgress;
@@ -20782,7 +20784,22 @@ JsonApi::Value Audio_GetMasterPeak(const JsonApi::CallbackInfo& info)
     JsonApi::Object o = JsonApi::Object::New(env);
     o.Set("peakL", JsonApi::Number::New(env, audioEngine->getMixEngine().getMasterPeakL()));
     o.Set("peakR", JsonApi::Number::New(env, audioEngine->getMixEngine().getMasterPeakR()));
+    // Since audio_resetMasterClip: samples the output clamp cut flat, and their highest level.
+    o.Set("clippedSamples", JsonApi::Number::New(env, static_cast<double>(audioEngine->getMixEngine().getMasterClippedSamples())));
+    o.Set("clipPeak", JsonApi::Number::New(env, audioEngine->getMixEngine().getMasterClipPeak()));
     return o;
+}
+
+// audio_resetMasterClip() → true. Clears the clipped-sample count and its peak.
+JsonApi::Value Audio_ResetMasterClip(const JsonApi::CallbackInfo& info)
+{
+    JsonApi::Env env = info.Env();
+    if (!isInitialised()) {
+        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    audioEngine->getMixEngine().resetMasterClip();
+    return JsonApi::Boolean::New(env, true);
 }
 
 // audio_getMasterLoudness() → { enabled, momentary, shortTerm, integrated,
@@ -20807,6 +20824,7 @@ JsonApi::Value Audio_GetMasterLoudness(const JsonApi::CallbackInfo& info)
     o.Set("shortTermMax", JsonApi::Number::New(env, s.shortTermMax));
     o.Set("lra",          JsonApi::Number::New(env, s.lra));
     o.Set("truePeakDbtp", JsonApi::Number::New(env, s.truePeakDbtp));
+    o.Set("samplePeakDbfs", JsonApi::Number::New(env, s.samplePeakDbfs));
     return o;
 }
 
@@ -24618,6 +24636,8 @@ JsonApi::Value Audio_ExportStart(const JsonApi::CallbackInfo& info)
         AudioExporter exporter;
         AudioExporter::NormalizationReport normReport;
         bool ok = false;
+        // The live callback is suspended, so every block the counter sees from here is the export's.
+        const std::uint64_t clippedBefore = mixer.getMasterClippedSamples();
         try {
             ok = exporter.exportAudio(
                 *g_timeline,
@@ -24648,12 +24668,14 @@ JsonApi::Value Audio_ExportStart(const JsonApi::CallbackInfo& info)
         // chain's AudioProcessorGraph only gets a *deferred* render-sequence
         // rebuild. Flag the restore so the message thread re-prepares for real;
         // resuming here regardless keeps the device running either way.
+        const std::uint64_t clippedInExport = mixer.getMasterClippedSamples() - clippedBefore;
         mixer.setNonRealtime(false);
         audioEngine->resumeCallback();
         g_exportPendingRealtimeRestore.store(true, std::memory_order_release);
 
         {
             std::lock_guard<std::mutex> lk(g_exportStateMutex);
+            g_exportProgress.clippedSamples = clippedInExport;
             if (g_exportCancel.load())      g_exportProgress.phase = "cancelled";
             else if (ok)                    { g_exportProgress.phase = "done"; g_exportProgress.percent = 1.0f; }
             else if (g_exportProgress.phase != "cancelled") g_exportProgress.phase = "error";
@@ -24709,6 +24731,7 @@ JsonApi::Value Audio_ExportGetProgress(const JsonApi::CallbackInfo& info)
     o.Set("phase",      JsonApi::String::New(env, g_exportProgress.phase));
     o.Set("outputPath", JsonApi::String::New(env, g_exportProgress.outputPath));
     o.Set("error",      JsonApi::String::New(env, g_exportProgress.error));
+    o.Set("clippedSamples", JsonApi::Number::New(env, static_cast<double>(g_exportProgress.clippedSamples)));
     if (g_exportProgress.hasNormalizationReport) {
         JsonApi::Object norm = JsonApi::Object::New(env);
         norm.Set("applied",                        JsonApi::Boolean::New(env, g_exportProgress.normalizationApplied));

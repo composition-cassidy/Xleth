@@ -68,6 +68,7 @@ const EMPTY_SNAPSHOT = {
   shortTermMax: NO_MEASUREMENT,
   lra: 0,
   truePeakDbtp: NO_MEASUREMENT,
+  samplePeakDbfs: NO_MEASUREMENT,
 }
 
 // ── Shared snapshot, published by the mixer's peak-poll loop ─────────────────
@@ -160,8 +161,8 @@ export function isMeasured(value) {
 }
 
 /** "−14.2" with a true minus and one decimal, or "—" when nothing has been measured. */
-export function levelText(value) {
-  return isMeasured(value) ? formatValue(value, 'dB', { unitless: true }) : '—'
+export function levelText(value, { signed = false } = {}) {
+  return isMeasured(value) ? formatValue(value, 'dB', { unitless: true, signed }) : '—'
 }
 
 // 0 → the left of the bar, SCALE_MAX_LUFS → the right. Unmeasured reads empty.
@@ -453,12 +454,16 @@ export default function MasterLoudnessMeter() {
         </div>
         <Readout
           label="Integrated" value={levelText(values.integrated)} unit="LUFS"
-          hint="Integrated loudness of everything played since the last reset. Silence is gated out."
+          hint="Integrated loudness of everything played since the last reset, including notes you audition from the Piano Roll or keyboard during playback. Silence is gated out."
         />
         <Readout label="Range" value={lraText} unit="LU" hint="Loudness range since the last reset." />
         <Readout
-          label="Max true peak" value={levelText(values.truePeakDbtp)} unit="dBTP" over={peakOver}
-          hint="Highest true peak since the last reset, held until you reset. Over means above the ceiling. Measured before the output clips at 0 dBFS."
+          label="Max true peak" value={levelText(values.truePeakDbtp, { signed: true })} unit="dBTP" over={peakOver}
+          hint="Highest true peak since the last reset: the level between the samples, 4x oversampled. Held until you reset; Over means above the ceiling. Measured before the output clips at 0 dBFS, and includes notes you audition during playback."
+        />
+        <Readout
+          label="Max sample peak" value={levelText(values.samplePeakDbfs, { signed: true })} unit="dBFS"
+          hint="Highest sample value since the last reset, not oversampled. The true peak above can be higher: it also catches the peaks between samples."
         />
         <Checkbox
           className={styles.option} checked={resetOnPlay} onChange={handleResetOnPlay}

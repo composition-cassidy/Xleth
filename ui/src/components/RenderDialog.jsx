@@ -58,7 +58,7 @@ function makeAudioDefaults() {
 // Small, self-contained progress view for the Audio destination — mirrors
 // ProgressPanel's layout but carries the loudness-normalization report
 // the video pipeline has no equivalent of.
-function AudioProgress({ phase, progress, errorMsg, normReport, activeMaxDbtp, outputPath, onCancel, onOpenFolder, onClose }) {
+function AudioProgress({ phase, progress, errorMsg, normReport, clippedSamples = 0, activeMaxDbtp, outputPath, onCancel, onOpenFolder, onClose }) {
   const running = phase === 'running'
   const peakMeasured = normReport && normReport.finalPredictedTruePeakDbtp > NO_MEASUREMENT_SENTINEL
   const peakPass = peakMeasured && normReport.finalPredictedTruePeakDbtp <= activeMaxDbtp
@@ -89,6 +89,21 @@ function AudioProgress({ phase, progress, errorMsg, normReport, activeMaxDbtp, o
             <span>
               {formatDbtp(normReport.finalPredictedTruePeakDbtp)}
               {peakMeasured && <> <span className={styles.verdict} data-pass={peakPass || undefined} data-over={!peakPass || undefined}>{peakPass ? 'Pass' : 'Over'}</span></>}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {phase === 'done' && clippedSamples > 0 && (
+        <div className={styles.report} role="table" aria-label="Clipping report">
+          <div
+            className={styles.reportRow}
+            data-hint="The mix went over 0 dBFS and the output cut these samples flat, so the file has them clipped. Nothing was limited: turn the master or the loudest tracks down to remove them."
+          >
+            <span>Clipped</span>
+            <span>
+              {`${clippedSamples.toLocaleString('en-US')} sample${clippedSamples === 1 ? '' : 's'} at 0\u2009dBFS`}
+              {' '}<span className={styles.verdict} data-over>Over</span>
             </span>
           </div>
         </div>
@@ -144,6 +159,7 @@ export default function RenderDialog({ isOpen, onClose, destinationHint, request
   const [progress, setProgress] = useState(0)
   const [errorMsg, setErrorMsg] = useState('')
   const [normReport, setNormReport] = useState(null)
+  const [clippedSamples, setClippedSamples] = useState(0)
   const [renderPhase, setRenderPhase]   = useState(0)
   const [currentFrame, setCurrentFrame] = useState(0)
   const [totalFrames, setTotalFrames]   = useState(0)
@@ -224,6 +240,7 @@ export default function RenderDialog({ isOpen, onClose, destinationHint, request
         setPhase('running')
       } else if (p.phase === 'done') {
         setPhase('done'); setProgress(1); setNormReport(p.normalization || null)
+        setClippedSamples(Number(p.clippedSamples) || 0)
       } else if (p.phase === 'cancelled') {
         setPhase('cancelled')
       } else {
@@ -272,6 +289,7 @@ export default function RenderDialog({ isOpen, onClose, destinationHint, request
     setProgress(0)
     setErrorMsg('')
     setNormReport(null)
+    setClippedSamples(0)
     setRenderPhase(0)
     setCurrentFrame(0)
     setTotalFrames(0)
@@ -536,6 +554,7 @@ export default function RenderDialog({ isOpen, onClose, destinationHint, request
               progress={progress}
               errorMsg={errorMsg}
               normReport={normReport}
+              clippedSamples={clippedSamples}
               activeMaxDbtp={activeMaxDbtp}
               outputPath={outputPath}
               onCancel={cancel}

@@ -53,15 +53,22 @@ export function subscribeMasterPeakHold(fn) {
   return () => { holdListeners.delete(fn) }
 }
 
+/** Raise the hold to `db` if it is higher (the engine's exact clip peak, between polls). */
+export function raiseMasterPeakHold(db) {
+  if (db > masterPeakHoldDb) setMasterPeakHold(db)
+}
+
 export function resetMasterPeakHold() {
   setMasterPeakHold(METER_FLOOR_DB)
+  // The engine's clipped-sample count (the transport bar's Clip mark) is the same
+  // "over since reset", so one reset clears both.
+  Promise.resolve(globalThis.window?.xleth?.audio?.resetMasterClip?.()).catch(() => {})
 }
 
 /** Push the current snapshot to every subscribed meter. */
 export function publishMeters(snapshot) {
   const master = levelsOf(snapshot.master)
-  const masterNow = Math.max(master[0], master[1])
-  if (masterNow > masterPeakHoldDb) setMasterPeakHold(masterNow)
+  raiseMasterPeakHold(Math.max(master[0], master[1]))
   for (const [key, set] of subscribers) {
     const levels = levelsOf(key === 'master' ? snapshot.master : snapshot.tracks[key])
     for (const push of set) push(levels)

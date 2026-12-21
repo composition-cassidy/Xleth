@@ -412,8 +412,20 @@ public:
     void setDiagnosticTapSink(DiagnosticTapSink* sink);
 
     // ── Peak meters (thread-safe reads) ──────────────────────────────────────
+    // Measured BEFORE the output's safety clamp, so a master over reads as how
+    // far over it went (+9.7 dB), not a flat 0 dB.
     float getMasterPeakL() const { return masterPeakL_.load(std::memory_order_relaxed); }
     float getMasterPeakR() const { return masterPeakR_.load(std::memory_order_relaxed); }
+
+    // Samples the safety clamp cut flat at 0 dBFS since the last reset, and the
+    // highest level they reached. Measurement only: the clamp itself is unchanged.
+    std::uint64_t getMasterClippedSamples() const { return masterClippedSamples_.load(std::memory_order_relaxed); }
+    float getMasterClipPeak() const { return masterClipPeak_.load(std::memory_order_relaxed); }
+    void resetMasterClip()
+    {
+        masterClippedSamples_.store(0, std::memory_order_relaxed);
+        masterClipPeak_.store(0.0f, std::memory_order_relaxed);
+    }
 
     // ── Master loudness meter (BS.1770-4, opt-in) ────────────────────────────
     // Taps the same point as DiagnosticTapPoint::PostMasterOutput — post master
@@ -433,6 +445,7 @@ public:
         double shortTermMax  = xleth::dsp::LoudnessAnalyzer::kNoMeasurement;  // LUFS
         double lra           = 0.0;                                           // LU
         double truePeakDbtp  = xleth::dsp::LoudnessAnalyzer::kNoMeasurement;  // dBTP
+        double samplePeakDbfs = xleth::dsp::LoudnessAnalyzer::kNoMeasurement; // dBFS, not oversampled
     };
 
     // Main thread. Enabling clears the previous measurement: resuming an
@@ -1382,6 +1395,10 @@ private:
     // Peak meters
     std::atomic<float> masterPeakL_{0.0f};
     std::atomic<float> masterPeakR_{0.0f};
+    std::atomic<std::uint64_t> masterClippedSamples_{0};
+    std::atomic<float>         masterClipPeak_{0.0f};
+    // Clamps the master output to [-1, +1] and publishes the meters above.
+    void clampAndMeterMasterOutput(juce::AudioBuffer<float>& buffer, int numSamples) noexcept;
 
     // ── Master loudness meter ───────────────────────────────────────────────
     // masterLoudnessInUse_ is the audio thread's claim on the analyzer. It lets

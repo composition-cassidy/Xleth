@@ -2990,6 +2990,7 @@ MixEngine::MasterLoudnessSnapshot MixEngine::getMasterLoudness() const
     s.shortTermMax = r.shortTermMax;
     s.lra          = r.lra;
     s.truePeakDbtp = r.truePeakDbtp;
+    s.samplePeakDbfs = r.samplePeakDbfs;
 
     s.momentary = masterLoudness_.getCurrentMomentaryLufs();
     s.shortTerm = masterLoudness_.getCurrentShortTermLufs();
@@ -7297,22 +7298,7 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             renderPreviewSamplers(outputBuffer, numSamples, sampleRateForPreview,
                                   transport.getBPM(), stoppedChainsPtr.get());
 
-        for (int ch = 0; ch < outputBuffer.getNumChannels(); ++ch)
-        {
-            float* data = outputBuffer.getWritePointer(ch);
-            for (int s = 0; s < numSamples; ++s)
-            {
-                if (data[s] > 1.0f)       data[s] = 1.0f;
-                else if (data[s] < -1.0f) data[s] = -1.0f;
-            }
-        }
-
-        const float mL = outputBuffer.getMagnitude(0, 0, numSamples);
-        const float mR = outputBuffer.getNumChannels() >= 2
-                       ? outputBuffer.getMagnitude(1, 0, numSamples)
-                       : 0.0f;
-        masterPeakL_.store(mL, std::memory_order_relaxed);
-        masterPeakR_.store(mR, std::memory_order_relaxed);
+        clampAndMeterMasterOutput(outputBuffer, numSamples);
         return;
     }
 
@@ -8249,9 +8235,6 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         cachedMasterLatencyEpoch_ = masterEpoch;
     }
 
-    float masterPeakL = 0.0f;
-    float masterPeakR = 0.0f;
-
     auto emitTrackDiagnosticTap = [&](DiagnosticTapPoint point,
                                       int slot,
                                       const TrackSlot& trackSlot,
@@ -8966,15 +8949,7 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
     }
 
     // ── Clamp output to [-1, +1] (hard safety limit; replace with soft limiter in P3) ──
-    for (int ch = 0; ch < outputBuffer.getNumChannels(); ++ch)
-    {
-        float* data = outputBuffer.getWritePointer(ch);
-        for (int s = 0; s < numSamples; ++s)
-        {
-            if (data[s] > 1.0f)       data[s] = 1.0f;
-            else if (data[s] < -1.0f) data[s] = -1.0f;
-        }
-    }
+    clampAndMeterMasterOutput(outputBuffer, numSamples);
 
     if (rtDiagEnabled)
     {
@@ -9001,14 +8976,6 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
 
     const uint64_t outputPostStartNs = rtDiagEnabled ? steadyNowNs() : 0;
 
-    // Recompute master peaks from clamped output
-    masterPeakL = outputBuffer.getMagnitude(0, 0, numSamples);
-    if (outputBuffer.getNumChannels() >= 2)
-        masterPeakR = outputBuffer.getMagnitude(1, 0, numSamples);
-
-    masterPeakL_.store(masterPeakL, std::memory_order_relaxed);
-    masterPeakR_.store(masterPeakR, std::memory_order_relaxed);
-
     if (rtDiagEnabled)
     {
         recordTelemetryTiming(xleth::audio::AudioTelemetrySampleKind::OutputPost,
@@ -9023,6 +8990,37 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
 
     // Debug logging (throttled to ~1 Hz)
     maybeLogDebug(numSamples, sampleRate);
+}
+
+// ── Master safety clamp + its meters ─────────────────────────────────────────
+// The clamp is what it always was: anything past ±1 is cut flat (NaN passes
+// through untouched, as before). On the way it measures each channel's peak
+// BEFORE the clamp, for the master meter, and counts the samples it cut.
+void MixEngine::clampAndMeterMasterOutput(juce::AudioBuffer<float>& buffer, int numSamples) noexcept
+{
+    float peak[2] = { 0.0f, 0.0f };
+    std::uint64_t clipped = 0;
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+    {
+        float* data = buffer.getWritePointer(ch);
+        float chPeak = 0.0f;
+        for (int s = 0; s < numSamples; ++s)
+        {
+            const float a = std::abs(data[s]);
+            if (a > chPeak) chPeak = a;
+            if (a > 1.0f) { data[s] = data[s] > 0.0f ? 1.0f : -1.0f; ++clipped; }
+        }
+        if (ch < 2) peak[ch] = chPeak;
+    }
+    masterPeakL_.store(peak[0], std::memory_order_relaxed);
+    masterPeakR_.store(peak[1], std::memory_order_relaxed);
+    if (clipped > 0)
+    {
+        masterClippedSamples_.fetch_add(clipped, std::memory_order_relaxed);
+        const float blockPeak = std::max(peak[0], peak[1]);
+        if (blockPeak > masterClipPeak_.load(std::memory_order_relaxed))
+            masterClipPeak_.store(blockPeak, std::memory_order_relaxed);
+    }
 }
 
 // ── Debug logging ────────────────────────────────────────────────────────────

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const MEASURED = {
   enabled: true, momentary: -13.04, shortTerm: -14.2, integrated: -14.2, momentaryMax: -9, shortTermMax: -12,
-  lra: 3.14, truePeakDbtp: -2.5,
+  lra: 3.14, truePeakDbtp: -2.5, samplePeakDbfs: -3.9,
 }
 
 const RESET_LABEL = 'Reset integrated loudness, range and max true peak'
@@ -107,6 +107,8 @@ describe('MasterLoudnessMeter dock', () => {
     expect(readout(container, 'Integrated')).toBe('−14.2LUFS')
     expect(readout(container, 'Range')).toBe('3.1LU')
     expect(readout(container, 'Max true peak')).toBe('−2.5dBTP')
+    // Sample peak is its own readout in its own unit, never folded into the true peak.
+    expect(readout(container, 'Max sample peak')).toBe('−3.9dBFS')
     expect(container.querySelector('canvas')).not.toBeNull()
     expect(container.textContent).not.toContain('Over')
     await act(async () => root.unmount())
@@ -186,7 +188,7 @@ describe('MasterLoudnessMeter dock', () => {
     expect(group('Live loudness').textContent).toMatch(/^Live/)
     expect(labels(group('Live loudness'))).toEqual(['Momentary', 'Short-term'])
     expect(group('Loudness since reset').textContent).toMatch(/^Since reset/)
-    expect(labels(group('Loudness since reset'))).toEqual(['Integrated', 'Range', 'Max true peak'])
+    expect(labels(group('Loudness since reset'))).toEqual(['Integrated', 'Range', 'Max true peak', 'Max sample peak'])
     expect(group('Loudness since reset').querySelector(`button[aria-label="${RESET_LABEL}"]`)).not.toBeNull()
     // The header no longer carries a reset that could be read as "reset the whole meter".
     expect(container.querySelector('header').querySelector(`button[aria-label="${RESET_LABEL}"]`)).toBeNull()

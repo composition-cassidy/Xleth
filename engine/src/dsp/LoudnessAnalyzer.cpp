@@ -416,6 +416,8 @@ LoudnessAnalyzer::Results LoudnessAnalyzer::getResults() const
 
     if (truePeakLinear_ > 0.0 || samplePeakLinear_ > 0.0)
         r.truePeakDbtp = 20.0 * std::log10(std::max(truePeakLinear_, samplePeakLinear_));
+    if (samplePeakLinear_ > 0.0)
+        r.samplePeakDbfs = 20.0 * std::log10(samplePeakLinear_);
 
     // ── Integrated: absolute gate is already applied at insertion ────────────
     {

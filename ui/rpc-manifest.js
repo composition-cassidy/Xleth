@@ -1979,6 +1979,14 @@ const METHODS = [
     binary: null,
   },
   {
+    method: 'audio_resetMasterClip',
+    channels: ['xleth:audio:resetMasterClip'],
+    api: { 'audio.resetMasterClip': 'xleth:audio:resetMasterClip' },
+    handler: 'Audio_ResetMasterClip',
+    returns: 'value',
+    binary: null,
+  },
+  {
     method: 'audio_getTrackPeak',
     channels: ['xleth:audio:getTrackPeak'],
     api: { 'audio.getTrackPeak': 'xleth:audio:getTrackPeak' },

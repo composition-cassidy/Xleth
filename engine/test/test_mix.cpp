@@ -898,6 +898,23 @@ static void testPeakMeters()
     std::cout << "    Master peaks: L=" << masterL << " R=" << masterR << "\n";
     CHECK(masterL > 0.0f, "master peak L > 0 during playback");
     CHECK(masterR > 0.0f, "master peak R > 0 during playback");
+    CHECK(engine.getMasterClippedSamples() == 0, "nothing clipped at unity");
+
+    // Pushed 4x over: the output is still clamped to 0 dBFS, but the meter reads
+    // the level before the clamp and the clamped samples are counted.
+    engine.setMasterVolume(4.0f);
+    block.clear();
+    engine.processBlock(block, 512, transport);
+    const float overPeak = engine.getMasterPeakL();
+    std::cout << "    Over: peak=" << overPeak << " clipped=" << engine.getMasterClippedSamples()
+              << " clipPeak=" << engine.getMasterClipPeak() << "\n";
+    CHECK(block.getMagnitude(0, 512) <= 1.0f, "output is still clamped to 0 dBFS");
+    CHECK(overPeak > 1.0f, "master peak reads the level before the clamp");
+    CHECK(engine.getMasterClippedSamples() > 0, "clamped samples are counted");
+    CHECK(std::abs(engine.getMasterClipPeak() - std::max(overPeak, engine.getMasterPeakR())) < 1.0e-6f,
+          "clip peak is the highest pre-clamp level");
+    engine.resetMasterClip();
+    CHECK(engine.getMasterClippedSamples() == 0 && engine.getMasterClipPeak() == 0.0f, "reset clears the clip count");
 
     transport.pause();
     tempDir.deleteRecursively();

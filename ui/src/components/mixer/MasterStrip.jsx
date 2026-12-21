@@ -52,7 +52,7 @@ function MasterPeak() {
       type="button"
       className={styles.peak}
       aria-label="Master max peak since reset: nothing measured. Activate to reset"
-      data-hint="Highest master output level since the last reset, held until you reset. At 0 dB the output is clipping and it says Over."
+      data-hint="Highest master output level since the last reset, held until you reset. Measured before the output's 0 dBFS safety clip: above 0 dB the output is clipping, it says Over, and the number is how far over."
       data-hint-mods="Click: reset the max peak and the clip light"
       data-testid="master-peak"
       onClick={reset}

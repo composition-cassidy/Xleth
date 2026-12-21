@@ -1,0 +1,41 @@
+/* The transport bar's clip mark (MasterClipChip.jsx). Same language as the Master strip's
+ * "Over": the clip colour on the outline, the word and the number in the danger text colour,
+ * so the state is never colour alone. Shown only after an over; nothing at rest. */
+@layer kit {
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: var(--ctl-h-sm);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--ui-clip);
+    border-radius: var(--ui-radius-1);
+    background: var(--ui-g0);
+    color: var(--theme-semantic-danger-text, var(--ui-rec-text));
+    font-family: var(--ui-font);
+    font-size: var(--type-11);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: var(--cursor-pointer);
+    -webkit-app-region: no-drag;
+  }
+
+  .chip:hover {
+    background: var(--ui-g1);
+  }
+
+  .chip:focus-visible {
+    outline: 1px solid var(--ui-select);
+    outline-offset: 1px;
+  }
+
+  .word {
+    font-weight: var(--weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .level {
+    font-family: var(--ui-font-mono);
+  }
+}

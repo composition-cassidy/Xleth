@@ -84,6 +84,7 @@ public:
         double shortTermMax  {kNoMeasurement}; // LUFS, max of the 3 s window
         double lra           {0.0};            // LU, EBU Tech 3342 (0 when undefined)
         double truePeakDbtp  {kNoMeasurement}; // dBTP, 4x oversampled
+        double samplePeakDbfs{kNoMeasurement}; // dBFS, the loudest sample itself
     };
 
     LoudnessAnalyzer() = default;

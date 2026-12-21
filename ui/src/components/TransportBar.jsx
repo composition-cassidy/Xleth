@@ -8,6 +8,7 @@ import { isSamplePickerKeyTarget } from '../stores/samplePickerGate.js'
 import { isTextEntryElement } from '../windowing/managers/KeyboardManager.ts'
 import { IconButton, MotionDiv, NumberBox, THIN_SPACE, logScale, useAfterMount } from '../ui-kit'
 import styles from './TransportBar.module.css'
+import MasterClipChip from './MasterClipChip.jsx'
 import { iconComponent } from '../ui-kit/icons'
 
 const IcCrosshair = iconComponent('crosshair')
@@ -292,6 +293,7 @@ export default function TransportBar() {
       >
         <IcCrosshair aria-hidden="true" />
       </IconButton>
+      <MasterClipChip />
     </div>
   )
 }

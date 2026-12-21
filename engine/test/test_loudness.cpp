@@ -562,6 +562,61 @@ static void testTruePeak(double sr)
         const auto r = LoudnessAnalyzer::analyze(buf, sr);
         CHECK(r.truePeakDbtp >= 20.0 * std::log10(0.8) - 0.01,
               "trailing sample peak must still be reported, got " << r.truePeakDbtp);
+        CHECK(std::abs(r.samplePeakDbfs - 20.0 * std::log10(0.8)) < 0.01,
+              "sample peak is the loudest sample, got " << r.samplePeakDbfs);
+    }
+}
+
+// ── True peak: EBU Tech 3341 cases 15-19 ─────────────────────────────────────
+// The synthesisable true-peak signals of Tech 3341 (cases 20-23 need the EBU's
+// own files): sines at fs/4, fs/6 and fs/8 whose samples miss the crest by a
+// known phase. A sine's continuous peak is its amplitude whatever the phase, so
+// the expected true peak is exact; the tolerance is the spec's +0.2 / -0.4 dB.
+// The sample peak is reported apart from the true peak and must be the samples.
+static void testTruePeakTech3341(double sr)
+{
+    std::cout << "true peak, EBU Tech 3341 cases 15-19 @ " << sr << " Hz\n";
+
+    struct Case { int tech; double cyclesPerSample; double phaseDeg; double peakDb; };
+    const Case cases[] = {
+        { 15, 1.0 / 4.0,  0.0, -6.0 },
+        { 16, 1.0 / 4.0, 45.0, -6.0 },
+        { 17, 1.0 / 6.0, 60.0, -6.0 },
+        { 18, 1.0 / 8.0, 67.5, -6.0 },
+        { 19, 1.0 / 4.0, 45.0,  3.0 },
+    };
+
+    for (const auto& c : cases)
+    {
+        const double amp = std::pow(10.0, c.peakDb / 20.0);
+        const double phase = c.phaseDeg * juce::MathConstants<double>::pi / 180.0;
+        const int n = static_cast<int>(sr);
+        juce::AudioBuffer<float> buf(2, n);
+        double samplePeak = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = static_cast<float>(amp * std::sin(juce::MathConstants<double>::twoPi * c.cyclesPerSample * i + phase));
+            buf.setSample(0, i, v);
+            buf.setSample(1, i, v);
+        }
+        applyEdgeFade(buf);
+        for (int i = 0; i < n; ++i) samplePeak = std::max(samplePeak, std::abs(double(buf.getSample(0, i))));
+        const double samplePeakDb = 20.0 * std::log10(samplePeak);
+
+        const auto r = LoudnessAnalyzer::analyze(buf, sr);
+        const double err = r.truePeakDbtp - c.peakDb;
+        std::cout << "    case " << c.tech << "  TP=" << std::fixed << std::setprecision(3)
+                  << r.truePeakDbtp << " dBTP (want " << c.peakDb << ", error " << err
+                  << ")  sample peak=" << r.samplePeakDbfs << " dBFS\n";
+
+        CHECK(err <= 0.2 && err >= -0.4,
+              "Tech 3341 case " << c.tech << ": true peak " << r.truePeakDbtp
+              << " dBTP is outside " << c.peakDb << " +0.2/-0.4");
+        CHECK(std::abs(r.samplePeakDbfs - samplePeakDb) < 0.01,
+              "Tech 3341 case " << c.tech << ": sample peak " << r.samplePeakDbfs
+              << " should be the loudest sample, " << samplePeakDb);
+        CHECK(r.truePeakDbtp >= r.samplePeakDbfs - 1.0e-9,
+              "Tech 3341 case " << c.tech << ": true peak below the sample peak");
     }
 }
 
@@ -745,6 +800,8 @@ int main(int argc, char** argv)
 
     testTruePeak(kSR48);
     testTruePeak(kSR44);
+    testTruePeakTech3341(kSR48);
+    testTruePeakTech3341(kSR44);
 
     testStreamingEquivalence(kSR48);
     testDegenerate();
