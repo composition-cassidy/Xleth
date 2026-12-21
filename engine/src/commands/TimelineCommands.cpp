@@ -1412,6 +1412,29 @@ std::string SetTrackVisualOnlyCommand::describe() const {
            + " Track " + std::to_string(trackId_);
 }
 
+// ─── SetTrackVideoHiddenCommand ──────────────────────────────────────────────
+
+SetTrackVideoHiddenCommand::SetTrackVideoHiddenCommand(int trackId, bool newHidden, const Timeline& timeline)
+    : trackId_(trackId), newHidden_(newHidden)
+{
+    const TrackInfo* t = timeline.getTrack(trackId);
+    oldHidden_ = t ? t->videoHidden : false;
+}
+
+void SetTrackVideoHiddenCommand::execute(Timeline& timeline) {
+    if (TrackInfo* t = timeline.getTrackMutable(trackId_))
+        t->videoHidden = newHidden_;
+}
+
+void SetTrackVideoHiddenCommand::undo(Timeline& timeline) {
+    if (TrackInfo* t = timeline.getTrackMutable(trackId_))
+        t->videoHidden = oldHidden_;
+}
+
+std::string SetTrackVideoHiddenCommand::describe() const {
+    return std::string(newHidden_ ? "Hide Picture" : "Show Picture") + " Track " + std::to_string(trackId_);
+}
+
 // ─── SetTrackSoloCommand ──────────────────────────────────────────────────────
 
 SetTrackSoloCommand::SetTrackSoloCommand(int trackId, bool newSolo, const Timeline& timeline)

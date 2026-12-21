@@ -280,6 +280,21 @@
   outline: none;
 }
 
+/* The docked panel that owns the keyboard (the Edit menu acts on it; keys go to it when the
+   pointer is over a panel without shortcuts) shows a 2px top edge in its type colour. Lighter
+   than a selection outline, and drawn over the content so no layout moves. */
+.xleth-panel-frame.is-docked.is-focused::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--xleth-windowing-panel-color);
+  pointer-events: none;
+  z-index: 6;
+}
+
 .xleth-panel-frame.is-docked {
   position: relative;
   z-index: var(--xleth-z-window-docked);

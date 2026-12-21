@@ -1893,6 +1893,9 @@ struct TrackInfo {
     bool        muted        = false;
     bool        solo         = false;
     bool        visualOnly   = false;
+    // The track's picture is hidden; its audio plays on (the eye in the track header).
+    // `muted` still hides both. Saved only when true, so older projects load unchanged.
+    bool        videoHidden  = false;
     int         order        = 0;
 
     float videoX       = 0.0f;
@@ -2001,6 +2004,8 @@ struct TrackInfo {
     CloneLensMode                   cloneLensMode = CloneLensMode::Linked;   // Voice only
     TrailSettings                   trail;                                   // Trail only
     bool isClone() const { return cloneOf >= 0; }
+    // No picture from this track: muted (sound and picture) or its picture hidden.
+    bool pictureHidden() const { return muted || videoHidden; }
     bool isVoiceClone() const { return cloneOf >= 0 && cloneKind == CloneKind::Voice; }
     bool isTrailClone() const { return cloneOf >= 0 && cloneKind == CloneKind::Trail; }
 

@@ -89,6 +89,17 @@
     border-top: 1px solid var(--ui-g4);
   }
 
+  /* The picked notes' block: an edge in the selection colour down its whole length, so the
+     controls inside it never read as the source-wide ones above. */
+  .advanced[data-scope="picked"] {
+    box-shadow: inset 2px 0 0 var(--ui-select);
+  }
+
+  .scopeLine {
+    color: var(--ui-ink-3);
+    font-weight: var(--weight-regular);
+  }
+
   .subhead {
     display: flex;
     align-items: center;

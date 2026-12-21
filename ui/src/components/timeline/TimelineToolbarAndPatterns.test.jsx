@@ -133,7 +133,10 @@ describe('patterns column', () => {
     const edge = (row) => row.firstElementChild.style.background
     expect(edge(rows[0])).toMatch(/rgb\(215, 106, 143\)|#D76A8F/i)
     expect(edge(rows[1])).toBe('var(--ui-value)')
-    expect(rows[0].getAttribute('data-hint')).toBe(`Pattern 1: 16${T}steps, 5 notes`)
+    // Placed twice: the hint and a "×2" on the row say an edit changes both.
+    expect(rows[0].getAttribute('data-hint')).toBe(`Pattern 1: 16${T}steps, 5 notes, placed 2 times: editing it changes all 2`)
+    expect(rows[0].textContent).toContain('×2')
+    expect(rows[1].getAttribute('data-hint')).toMatch(/, not placed$/)
   })
 
   it('patternPreviewRects: x by time, y by pitch within the pattern own range, every note at least 1px wide', () => {

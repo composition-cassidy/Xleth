@@ -56,6 +56,19 @@ describe('InspectorBody and the note selection', () => {
     expect(container.querySelector('[data-testid="source-inspector"]')).toBeNull()
   })
 
+  it('Simple: picked notes are named, with a switch that hands them the Inspector', async () => {
+    await mount()
+    expect(container.querySelector('[data-testid="xleth-inspector-notes-cue"]')).toBeNull()
+    await pickNote()
+    const cue = container.querySelector('[data-testid="xleth-inspector-notes-cue"]')
+    expect(cue.textContent).toContain('1 note picked in the Piano Roll')
+    await act(async () => { cue.querySelector('button').click() })
+    await flush()
+    expect(useLensPanelMode.getState().mode).toBe('advanced')
+    expect(container.querySelector('[data-testid="xleth-inspector-notes-cue"]')).toBeNull()
+    expect(container.querySelector('[data-testid="source-inspector"]').textContent).toBe('6:9:4')
+  })
+
   it('Advanced: picking a note shows the Lens panel of its source {track, region}', async () => {
     useLensPanelMode.setState({ mode: 'advanced' })
     await mount()

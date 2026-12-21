@@ -16,7 +16,7 @@ import { EmptyState } from '../../ui-kit'
 import { iconComponent } from '../../ui-kit/icons'
 import { timelineEvents } from '../../timelineEvents.js'
 import { PPQ, snapBeatToGrid, beatsToTicks } from '../../constants/timeline.js'
-import { registerEditorCommand } from '../../windowing/managers/EditorCommandRegistry'
+import { registerEditorCommand, registerSelectionSummary } from '../../windowing/managers/EditorCommandRegistry'
 import { register as registerKeyboardBinding } from '../../windowing/managers/KeyboardManager'
 import { usePanelVisibility } from '../../windowing/contexts/PanelVisibilityContext'
 import { usePanelRegistry } from '../../windowing/registry/PanelRegistry.ts'
@@ -24,7 +24,7 @@ import useQuickNotationStore from '../../stores/quickNotationStore.js'
 import useNoteSelectionStore, { sameIdSet } from '../../stores/useNoteSelectionStore.js'
 import usePianoRollStore from '../../stores/usePianoRollStore.js'
 import { useToast } from '../Toast.jsx'
-import { announceHistoryStep, runHistoryStep } from '../../utils/historyStep.js'
+import { announceHistoryStep, countPhrase, runHistoryStep } from '../../utils/historyStep.js'
 import { DEFAULT_SCALE, nextScalePitch } from './scales.js'
 import * as Edits from './pianoRollEdits.js'
 import { useXlethRootContext } from '../../windowing/contexts/XlethRootContext.jsx'
@@ -173,6 +173,7 @@ function escapeBelongsElsewhere() {
 // Chromium clipboard permission or window-focus state.
 let pianoRollClipboard = null
 
+const noteCount = (n) => countPhrase([[n, 'note']])
 const EMPTY_ID_SET = new Set()
 const IcCaret = iconComponent('caret-down')
 
@@ -598,12 +599,18 @@ export default function PianoRoll({
     const ids = selectedNoteIdsRef.current
     if (!ids || ids.size === 0) return false
     await commitNotes(Edits.deleteNotes(notesRef.current, ids), { select: new Set() })
+    showToast(`Piano Roll: deleted ${noteCount(ids.size)}`, 'info')
     return true
-  }, [commitNotes])
+  }, [commitNotes, showToast])
 
   useEffect(() => (
     registerEditorCommand('pianoRoll', 'deleteSelected', deleteSelectedNotes)
   ), [deleteSelectedNotes])
+
+  // The hint bar's "Keys: Piano Roll · 4 notes selected".
+  useEffect(() => registerSelectionSummary('pianoRoll', () => (
+    selectedNoteIds.size ? `${noteCount(selectedNoteIds.size)} selected` : 'no notes selected'
+  )), [selectedNoteIds])
 
   const handleMoveNote = useCallback(async (noteId, posTicks, pitch) => {
     try {
@@ -854,6 +861,7 @@ export default function PianoRoll({
         ?? beatsToTicks(snapBeatToGrid(Math.max(0, scrollXRef.current / pixelsPerBeatRef.current), {}, snapRef.current))
       const added = payload.notes.map((n) => ({ ...n, positionTicks: anchor + (n.positionTicks | 0), _select: true }))
       await commitNotes([...cur(), ...added])
+      showToast(`Piano Roll: pasted ${noteCount(added.length)}`, 'info')
     }
     const setTool = (tool) => () => setActiveTool(tool)
     // One history for the whole project: this may take back a clip or track edit.
@@ -870,14 +878,23 @@ export default function PianoRoll({
       toolDelete: setTool('delete'),
       undo: undoRedo('undo'),
       redo: undoRedo('redo'),
-      copy: () => (sel().size ? copySelection() : false),
+      copy: () => {
+        if (!sel().size || !copySelection()) return false
+        showToast(`Piano Roll: copied ${noteCount(sel().size)}`, 'info')
+        return true
+      },
       cut: () => {
         if (!sel().size || !copySelection()) return false
+        showToast(`Piano Roll: cut ${noteCount(sel().size)}`, 'info')
         return commitNotes(Edits.deleteNotes(cur(), sel()), { select: new Set() })
       },
       paste,
       selectAll: () => setSelectedNoteIds(new Set(cur().map((n) => n.id))),
-      deselect: () => { setSelectedNoteIds(new Set()); setTimeSel(null) },
+      deselect: () => {
+        // FL Studio's key, which duplicates in the arrangement: say what it did here.
+        if (sel().size) showToast('Piano Roll: deselected. Duplicate is Ctrl+B', 'info')
+        setSelectedNoteIds(new Set()); setTimeSel(null)
+      },
       escape: () => {
         if (escapeBelongsElsewhere()) return false
         // A drag, lasso, slice, paint or velocity drag in progress: drop it, commit nothing.
@@ -903,6 +920,7 @@ export default function PianoRoll({
         const { notes: next, range } = Edits.duplicateRight(cur(), sel(), timeSelRef.current, snapTicks)
         if (next === cur()) return false
         if (timeSelRef.current && range) setTimeSel(range)
+        showToast(`Piano Roll: duplicated ${noteCount(next.length - cur().length)}`, 'info')
         return commitNotes(next)
       },
       delete: () => (sel().size ? deleteSelectedNotes() : false),
@@ -1092,7 +1110,9 @@ export default function PianoRoll({
 
   const notes = pattern?.notes || []
   notesRef.current = notes
-  const { noteColor, ghosts, voices } = usePatternContext(patternId, pattern, { ghostsEnabled: showGhosts })
+  const openedBlockId = usePianoRollStore((s) => s.blockId)
+  const { noteColor, ghosts, voices, placements, openedBlockId: liveBlockId, track: contextTrack, trackColor } =
+    usePatternContext(patternId, pattern, { ghostsEnabled: showGhosts, blockId: openedBlockId })
   // Voice pins (Clones): offered only when a track playing this pattern has Voice
   // clones. One engine command for the whole selection (one undo step); the roll
   // refetches on the 'timeline-patterns-changed' it dispatches.
@@ -1198,6 +1218,11 @@ export default function PianoRoll({
       <div className={styles.toolbarWrap}>
       <PianoRollToolbar
         patternName={pattern?.name || 'Pattern'}
+        track={contextTrack} trackColor={trackColor}
+        placements={placements}
+        onMakeUnique={liveBlockId != null
+          ? () => timelineEvents.dispatchEvent(new CustomEvent('make-unique-pattern-block', { detail: { blockId: liveBlockId } }))
+          : null}
         activeTool={activeTool} onToolChange={setActiveTool}
         slideMode={slideMode} onSlideModeChange={setSlideMode}
         scale={scale} onScaleChange={setScale}

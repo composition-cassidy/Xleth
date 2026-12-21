@@ -158,6 +158,24 @@ export function resolveHoveredPanel(): PanelId | null {
   return hoveredPanel;
 }
 
+/** Whether a panel has shortcuts of its own (so a key pressed over it goes to it). */
+export function panelTakesKeys(panel: PanelId): boolean {
+  const scope: ScopeId = `panel:${panel}`;
+  for (const reg of registrations) if (reg.scope === scope) return true;
+  return false;
+}
+
+/**
+ * The panel a key pressed now would go to first: the one under the pointer when it has
+ * shortcuts of its own, else the focused panel (dispatchMain's order). For the hint bar's
+ * "Keys:" line; it changes nothing.
+ */
+export function resolveKeyTargetPanel(): PanelId | null {
+  const hovered = resolveHoveredPanel();
+  if (hovered && panelTakesKeys(hovered)) return hovered;
+  return resolveFocusedPanel() ?? hovered;
+}
+
 function panelIdOfTarget(target: EventTarget | null): PanelId | null {
   if (typeof Element === 'undefined' || !(target instanceof Element)) return null;
   const id = target.closest('[data-panel-id]')?.getAttribute('data-panel-id');

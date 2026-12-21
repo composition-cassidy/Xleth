@@ -1,5 +1,4 @@
-import { SectionHeader } from '../../ui-kit'
-import inspector from '../inspector/Inspector.module.css'
+import InspectorSection from '../inspector/InspectorSection.jsx'
 import GradeStack from './GradeStack.jsx'
 import styles from './colorGrade.module.css'
 
@@ -15,13 +14,12 @@ import styles from './colorGrade.module.css'
  */
 export default function GradeSection({ stack, note }) {
   return (
-    <section className={inspector.section} aria-label="Color" data-testid="xleth-inspector-color">
-      <SectionHeader>Color</SectionHeader>
+    <InspectorSection id="color" title="Color" testId="xleth-inspector-color">
       {note ? <p className={styles.caption}>{note}</p> : null}
       {/* "Open", not "Edit": the Inspector's Edit buttons open a clip's
           vibrato and scratch editors, and two meanings for one word in one
           panel would be a trap. */}
       <GradeStack stack={stack} openLabel="Open" />
-    </section>
+    </InspectorSection>
   )
 }

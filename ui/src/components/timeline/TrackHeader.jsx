@@ -42,7 +42,7 @@ export default function TrackHeader({
   hasMotion = false,
   cloneKind = null,
   trackHeight = TRACK_HEIGHT,
-  onMute, onSolo, onPearl, lit, onVisualOnly, onRename, onRequestContextMenu, onFocus, onSelect,
+  onMute, onSolo, onPearl, lit, onVisualOnly, onChannel, onRename, onRequestContextMenu, onFocus, onSelect,
   onDragStart, onDragOver, onDrop,
   onOpenColorPicker,
   onOpenInMixer,
@@ -225,9 +225,11 @@ export default function TrackHeader({
         <Icon name="dots-three" />
       </IconButton>
 
-      {/* Output pearl + Visual only. The pearl is lit when the track is heard (filled vs hollow,
-          never colour alone); click = on/off, right-click = solo (ui-kit/pearlRules.ts). A muted
-          track also dims its stripe, chip and lane content.
+      {/* Sound and picture: two switches (trackChannels.js). The speaker is the output pearl in
+          glyph form: lit when the track is heard, click = sound on/off, right-click / Shift+click
+          / S = solo (ui-kit/pearlRules.ts; solo still turns the other tracks fully off). The eye
+          shows or hides the track's picture; its sound is unaffected. A muted track (both off)
+          also dims its stripe, chip and lane content.
           A Clone has no audio: its one control is Hide video (its mute flag hides only its
           picture; muting or soloing the source never hides it). */}
       <div className={styles.cluster} role="group" aria-label={`${track.name} state`}>
@@ -242,16 +244,25 @@ export default function TrackHeader({
         ) : (
           <>
             <Pearl
-              lit={lit ?? !track.muted}
+              lit={(lit ?? !track.muted) && !track.visualOnly}
               label={track.name}
-              onToggle={() => (onPearl ? onPearl(track.id, 'toggle') : onMute?.(track.id))}
+              noun="sound"
+              data-kind="sound"
+              glyph={<Icon name={(lit ?? !track.muted) && !track.visualOnly ? 'speaker-simple-high' : 'speaker-simple-x'} />}
+              onToggle={() => (onChannel ? onChannel(track.id, 'audio') : onPearl ? onPearl(track.id, 'toggle') : onMute?.(track.id))}
               onSolo={() => (onPearl ? onPearl(track.id, 'solo') : onSolo?.(track.id))}
+              hint={track.visualOnly ? 'Sound off: the picture still plays' : 'Sound: click to turn on or off'}
+              hintMods="Right-click (or Shift+click, S): solo, which also hides the other tracks' pictures · Right-click the only lit one: everything back on"
             />
-            <Toggle
-              size="sm" className={styles.state} data-kind="visual"
-              on={!!track.visualOnly} onChange={() => onVisualOnly(track.id)}
-              glyph={<Icon name="eye" />} aria-label={`Visual only ${track.name}`}
-              hint="Visual only: silences audio, keeps grid triggers"
+            <Pearl
+              lit={!track.muted && !track.videoHidden}
+              label={track.name}
+              noun="picture"
+              data-kind="picture"
+              glyph={<Icon name={!track.muted && !track.videoHidden ? 'eye' : 'eye-slash'} />}
+              onToggle={() => (onChannel ? onChannel(track.id, 'video') : onVisualOnly?.(track.id))}
+              hint={track.videoHidden ? 'Picture hidden: the sound still plays' : 'Picture: click to show or hide this track in the video'}
+              hintMods="The sound is not affected. The speaker turns the sound off"
             />
           </>
         )}

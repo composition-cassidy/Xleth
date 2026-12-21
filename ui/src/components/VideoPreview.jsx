@@ -6,6 +6,8 @@ import LayersRail from './layers/LayersRail.jsx'
 import LayerToolsRail from './layers/LayerToolsRail.jsx'
 import GridEditFlyout from './grid/GridEditFlyout.jsx'
 import PreviewHeader from './PreviewHeader.jsx'
+import PreviewStatusOverlay from './PreviewStatusOverlay.jsx'
+import usePreviewStatus from './usePreviewStatus.js'
 import ProxyBatchBadge from './ProxyBatchBadge.jsx'
 import { tokenValue } from '../theming/tokenValue.ts'
 import useLayerToolStore from '../stores/useLayerToolStore.js'
@@ -1069,6 +1071,7 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
     }
   }, [eyedropperActive])
 
+  const status = usePreviewStatus(mode)
   const narrow = useNarrow(containerRef, GRID_RAILS_MIN_WIDTH)
   // Rails beside the picture when they fit; otherwise a flyout beside the panel,
   // and the picture keeps the whole stage.
@@ -1103,11 +1106,9 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
         {railsInStage && <LayersRail />}
         <div className={styles.area} data-grid-editing={railsInStage ? 'true' : undefined} ref={canvasAreaRef}>
           <canvas ref={canvasRef} width={960} height={540} className={styles.canvas} />
-          {!hasFrame && (
-            <div className={styles.placeholder} role="status">
-              {mode === 'no-shm' || mode === 'shm-error' ? 'Preview unavailable' : 'No frame yet'}
-            </div>
-          )}
+          {status
+            ? <PreviewStatusOverlay status={status} onShowLayers={railsOpen ? null : () => setRailsOpen(true)} />
+            : !hasFrame && <div className={styles.placeholder} role="status">No frame yet</div>}
           {/* Track Motion handles for the selected layer: a canvas of its own over the picture. */}
           {layerTool === 'pancrop'
             ? <PanCropStage />

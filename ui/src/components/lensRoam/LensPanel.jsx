@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  Button, NumberBox, SectionHeader, SegmentedControl, Select,
+  Button, NumberBox, ScopeChip, SectionHeader, SegmentedControl, Select,
 } from '../../ui-kit'
+import InspectorSection from '../inspector/InspectorSection.jsx'
+import { termHint } from '../../glossary.js'
 import { cellGeometry, lensIsNeutral } from '../../lensRoam/lensRoamModel.js'
 import { ZOOM_SCALE, degFmt, pctFmt, zoomFmt } from '../../lensRoam/lensFormats.js'
 import useLensPanelMode from '../../lensRoam/lensPanelMode.js'
@@ -25,7 +27,7 @@ import { ClipLensAdvanced, SourceLensExtras } from './LensAdvanced.jsx'
 // presets with Strength and Short notes. Advanced adds the layer stack and the
 // keyframe lanes (LensAdvanced.jsx). The choice is remembered per user.
 
-const FIT_OPTIONS = [
+export const FIT_OPTIONS = [
   { value: 'Stretch', label: 'Stretch', hint: 'Stretch the source to the layer, ignoring its shape. What projects made before PanCrop do.' },
   { value: 'Cover', label: 'Cover', hint: 'Fill the layer and crop what overflows. Zoom 1.00 is this fit.' },
   { value: 'Contain', label: 'Contain', hint: 'Fit the whole source inside the layer and leave the rest empty.' },
@@ -42,6 +44,14 @@ const FLIP_OPTIONS = [
   { value: 'Horizontal', label: 'Horizontal', hint: 'Always mirror left to right, after the framing.' },
   { value: 'Vertical', label: 'Vertical', hint: 'Always mirror top to bottom, after the framing.' },
 ]
+
+// The section's heading says who an edit here reaches, in words and as a chip: a source's
+// PanCrop reaches every note that plays it; the picked notes have their own section below
+// (LensAdvanced), with a different heading and tint.
+const PANCROP_SCOPE = {
+  clip: { title: 'PanCrop for this clip', chip: 'This clip', hint: 'Edits here change this clip only' },
+  source: { title: 'PanCrop for every note', chip: 'All notes', hint: 'Edits here change every note that plays this sample on this track' },
+}
 
 function Row({ label, children }) {
   return (
@@ -96,10 +106,13 @@ export default function LensPanel({ target, cellTrackId, context, frameRef, clip
   const advanced = panelMode === 'advanced'
   const copied = usePanCropClipboard((s) => s.copied)
 
+  const scope = PANCROP_SCOPE[target.kind] ?? PANCROP_SCOPE.source
+  const chip = <ScopeChip hint={scope.hint}>{scope.chip}</ScopeChip>
+
   if (!ready) {
     return (
       <section className={styles.section} aria-label="PanCrop">
-        <SectionHeader>PanCrop</SectionHeader>
+        <SectionHeader actions={chip} hint={termHint('panCrop')}>{scope.title}</SectionHeader>
         <p className={lens.context}>{context}</p>
         <p className={lens.note}>Loading PanCrop…</p>
       </section>
@@ -121,14 +134,16 @@ export default function LensPanel({ target, cellTrackId, context, frameRef, clip
     : pasteSourcePanCrop(target.trackId, target.regionId))
 
   return (
-    <section className={styles.section} aria-label="PanCrop" data-testid="xleth-lens-panel">
-      <SectionHeader>PanCrop</SectionHeader>
+    <InspectorSection
+      id={`pancrop.${target.kind}`} title={scope.title} label="PanCrop" actions={chip} testId="xleth-lens-panel"
+      hint={termHint('panCrop', scope.hint)}
+    >
       <div className={lens.modeRow}>
         <p className={lens.context} title={context} data-testid="xleth-lens-context">{context}</p>
         <SegmentedControl
           size="sm" label="PanCrop panel mode" options={MODE_OPTIONS} value={panelMode}
           onChange={setPanelMode}
-          hint="Simple is the framing and the presets. Advanced adds the keyframe lanes. Nothing in Simple moves."
+          hint="Simple is the framing and the presets. Advanced adds the keyframe lanes and per-note editing: notes you pick in the Piano Roll then take over the Inspector. Nothing in Simple moves."
         />
       </div>
 
@@ -235,6 +250,6 @@ export default function LensPanel({ target, cellTrackId, context, frameRef, clip
       {target.kind === 'clip' && advanced && (
         <ClipLensAdvanced clipId={target.clipId} trackId={cellTrackId} lens={value} clipTiming={clipTiming} />
       )}
-    </section>
+    </InspectorSection>
   )
 }

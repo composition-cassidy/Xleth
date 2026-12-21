@@ -23,7 +23,7 @@ function writeFolded(id, folded) {
   } catch { /* storage can be blocked */ }
 }
 
-function useFold(id) {
+export function useFold(id) {
   const [folded, setFolded] = useState(() => readFolded().has(id))
   const toggle = useCallback(() => {
     setFolded((f) => { writeFolded(id, !f); return !f })

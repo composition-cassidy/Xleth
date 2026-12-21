@@ -791,6 +791,8 @@ export default function RoamOverlayCanvas({ aspect }) {
 
     const onDown = (e) => {
       if (e.button !== 0 || isPicking()) return
+      // The preview's own status card and its buttons sit over the picture: not a layer pick.
+      if (e.target?.closest?.('[data-preview-status]')) return
       const p = local(e)
       if (live.current.penActive) { penDown(e, p); return }
       const hit = hitTest(p, e)

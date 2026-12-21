@@ -15,6 +15,7 @@
  *   'timeline-automation-changed' — automation lane/clip/envelope added, moved, resized, or removed
  *   'open-piano-roll'           — request to open piano roll (detail: { patternId, blockId })
  *   'close-piano-roll'          — request to close piano roll
+ *   'make-unique-pattern-block' — give one block its own copy of its pattern (detail: { blockId })
  *   'open-sampler-settings'     — request to open sampler panel (detail: { patternId })
  *   'close-sampler-settings'    — request to close sampler panel
  *   'piano-roll-detach'         — request to detach piano roll into a floating panel

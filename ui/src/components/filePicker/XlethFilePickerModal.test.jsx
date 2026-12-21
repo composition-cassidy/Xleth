@@ -167,7 +167,7 @@ describe('XlethFilePickerModal', () => {
 
     await waitFor(() => expect(document.body.textContent).toContain('Pitch 1.wav'))
     expect(document.body.querySelector('[data-picker-path]').value).toBe(DESKTOP)
-    expect(document.body.textContent).toContain('0:01 sec')
+    expect(document.body.textContent).toContain('1.00\u2009s')
 
     await act(async () => {
       document.body.querySelector('[aria-label="Favorite current folder"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))

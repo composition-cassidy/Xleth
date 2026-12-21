@@ -79,4 +79,63 @@
     font-size: var(--type-12);
     pointer-events: none;
   }
+
+  /* Why there is no picture (usePreviewStatus): same type as the placeholder, centred
+     on the black canvas. Only the buttons take the pointer, so layer drags still reach
+     the overlay canvas around them. */
+  .status {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    padding: var(--space-4);
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .statusTitle {
+    margin: 0;
+    color: var(--ui-ink);
+    font-size: var(--type-13);
+    font-weight: 600;
+  }
+
+  .statusDetail {
+    margin: 0;
+    max-width: 44ch;
+    color: var(--ui-ink-3);
+    font-size: var(--type-12);
+  }
+
+  .statusActions {
+    display: flex;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    pointer-events: auto;
+  }
+
+  /* A gap at the playhead is normal while editing, so it is a quiet line at the bottom,
+     not a message over the picture. */
+  .gapChip {
+    position: absolute;
+    left: 50%;
+    bottom: var(--space-3);
+    z-index: 4;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0 var(--space-1) 0 var(--space-2);
+    border: 1px solid var(--ui-g4);
+    border-radius: var(--ui-radius-1);
+    background: color-mix(in srgb, var(--ui-g1) 85%, transparent);
+    color: var(--ui-ink-3);
+    font-size: var(--type-12);
+    line-height: 24px;
+    white-space: nowrap;
+  }
 }

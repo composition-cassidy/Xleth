@@ -1,4 +1,6 @@
-export const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a']
+import { formatSampleDuration } from '../browser/browserFormat.js'
+
+export const AUDIO_EXTENSIONS =['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a']
 export const VIDEO_EXTENSIONS = ['mp4', 'avi', 'mov', 'mkv', 'webm', 'wmv']
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'bmp', 'webp', 'gif']
 
@@ -92,15 +94,11 @@ export function formatFileSize(bytes) {
   return `${text} ${units[unit]}`
 }
 
+// Same rule as the Samples list: seconds with decimals under a minute, a clock above.
 export function formatDuration(seconds) {
   const value = Number(seconds)
   if (!Number.isFinite(value) || value < 0) return ''
-  const total = Math.round(value)
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-  return `${m}:${String(s).padStart(2, '0')} sec`
+  return formatSampleDuration(value)
 }
 
 export function formatLength(entry, durationSeconds) {

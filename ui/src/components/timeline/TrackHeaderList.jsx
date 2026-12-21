@@ -38,7 +38,7 @@ function motionTrackIdSet(ids) {
 export default function TrackHeaderList({
   tracks,
   focusedTrackId, onFocusTrack, onOpenInMixer,
-  onAddTrack, onMute, onSolo, onPearl, onVisualOnly, onRename, onRequestContextMenu,
+  onAddTrack, onMute, onSolo, onPearl, onVisualOnly, onChannel, onRename, onRequestContextMenu,
   onSetTrackColor,
   folderLayout,
   selectedTrackIds = new Set(),
@@ -300,6 +300,7 @@ export default function TrackHeaderList({
           onMute={onMute}
           onSolo={onSolo}
           onPearl={onPearl}
+          onChannel={onChannel}
           lit={clone ? undefined : isHeard({ id: track.id, muted: !!track.muted, soloed: !!track.solo }, pearlItems)}
           onVisualOnly={onVisualOnly}
           onRename={onRename}

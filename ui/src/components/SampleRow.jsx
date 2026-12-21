@@ -17,6 +17,8 @@ import { GradeIndicator } from './colorGrade/GradeStack.jsx'
 const DEFAULT_ROOT = 60   // the engine's root note for a sample nobody has set one on
 const IcPlay = iconComponent('play')
 const IcStopFill = iconComponent('stop', 'fill')
+const IcWaveform = iconComponent('waveform')
+const IcFilmStrip = iconComponent('film-strip')
 
 /**
  * One sample in the Browser list: a 24px row, the label's identity colour as a
@@ -145,6 +147,8 @@ export default function SampleRow({
   // Without the engine's r<id>_ prefix, which only keeps same-named files apart.
   const swapFile = region.swappedAudioPath?.split(/[\\/]/).pop()?.replace(/^r\d+_/, '') ?? ''
   const swapTitle = `Replaced audio: plays ${swapFile} (${formatSampleDuration(dur)}) instead of its own ${formatSampleDuration(originalDur)}. The picture is unchanged. Revert Audio is in the right-click menu.`
+  const videoSwapFile = region.swappedVideoPath?.split(/[\\/]/).pop()?.replace(/^r\d+_/, '') ?? ''
+  const videoSwapTitle = `Replaced picture: shows ${videoSwapFile || 'another video'} instead of its own. The audio is unchanged. Revert Video is in the right-click menu.`
   // Root note: the one set in the Sampler; else one the source file itself names.
   const rootSet = region.rootNote != null && region.rootNote !== DEFAULT_ROOT
   const shownRoot = rootSet ? region.rootNote : rootNote
@@ -202,9 +206,16 @@ export default function SampleRow({
         <span className={styles.name} title={`${region.name} (${sourceName || '?'})`}>{region.name}</span>
       )}
 
-      {/* Swap indicator */}
+      {/* Swap indicators: audio and picture are replaced independently, so each has its own mark */}
       {region.hasSwappedAudio && !isEditing && (
-        <span className={styles.editedBadge} data-hint={swapTitle} aria-label={swapTitle} role="img">Edited</span>
+        <span className={styles.editedBadge} data-hint={swapTitle} aria-label={swapTitle} role="img">
+          <IcWaveform size={12} aria-hidden="true" />Edited
+        </span>
+      )}
+      {region.hasSwappedVideo && !isEditing && (
+        <span className={styles.editedBadge} data-hint={videoSwapTitle} aria-label={videoSwapTitle} role="img">
+          <IcFilmStrip size={12} aria-hidden="true" />Edited
+        </span>
       )}
 
       {/* Color Grade indicator: this sample has its own grade */}

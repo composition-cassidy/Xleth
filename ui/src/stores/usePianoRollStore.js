@@ -11,6 +11,13 @@ const usePianoRollStore = create((set, get) => ({
   // of an empty dock (windowing/panels/dockTabFallback.ts). Session only: pattern ids
   // belong to a project, so this is never persisted.
   lastPatternId: null,
+  // The pattern block the roll was opened from (double-click on a block), or null when it
+  // was opened from the pattern list. Make Unique Copy in the roll splits off this one.
+  blockId: null,
+  // Make unique copy on that block: { patternId, blockId, fromPatternId, fromBlockId } until the
+  // panel switches to the copy (PianoRollPanel), then uniqueOf remembers where it came from.
+  follow: null,
+  uniqueOf: null,
   activeCenterTab: 'timeline', // 'timeline' | 'piano-roll'
   detached: false,
   // The length a new note gets (PPQ ticks), mirrored from the Piano Roll. The
@@ -42,7 +49,8 @@ const usePianoRollStore = create((set, get) => ({
       const nextPanel = usePanelRegistry.getState().panels.pianoRoll
       const floating = !nextPanel.hidden && nextPanel.mode === 'floating'
 
-      set(pid != null ? { patternId: pid, lastPatternId: pid, detached: floating } : { patternId: pid, detached: floating })
+      const blockId = Number.isInteger(e.detail?.blockId) ? e.detail.blockId : null
+      set(pid != null ? { patternId: pid, lastPatternId: pid, blockId, detached: floating } : { patternId: pid, blockId: null, detached: floating })
       // When the Piano Roll is floating, update its pattern but keep the
       // main window's tab on Timeline — don't yank the user away.
       if (pid != null) set({ activeCenterTab: floating ? 'timeline' : 'piano-roll' })
@@ -70,7 +78,8 @@ const usePianoRollStore = create((set, get) => ({
     )
   },
 
-  setPatternId: (id) => set(id != null ? { patternId: id, lastPatternId: id } : { patternId: id }),
+  // Picked from a list, not from a block: no one placement is meant.
+  setPatternId: (id) => set(id != null ? { patternId: id, lastPatternId: id, blockId: null } : { patternId: id, blockId: null }),
   setActiveCenterTab: (tab) => set({ activeCenterTab: tab }),
   setDetached: (v) => set({ detached: v }),
 }))

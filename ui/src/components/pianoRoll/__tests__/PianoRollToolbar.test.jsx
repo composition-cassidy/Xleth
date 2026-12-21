@@ -172,3 +172,28 @@ describe('Piano Roll toolbar', () => {
     expect(container.querySelector('[aria-label="Reference slot"]')).not.toBeNull()
   })
 })
+
+describe('Piano Roll toolbar: where the pattern plays', () => {
+  const makeUniqueButton = () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Make unique')
+
+  it('names the track, and says nothing about placements for a pattern placed once', () => {
+    renderToolbar({ track: { id: 1, name: 'Bass' }, trackColor: '#D76A8F', placements: 1, onMakeUnique: vi.fn() })
+    expect(container.textContent).toContain('Bass')
+    expect(container.textContent).not.toContain('×')
+    expect(makeUniqueButton()).toBeUndefined()
+  })
+
+  it('a shared pattern shows its count, and Make unique acts on the block the roll was opened from', () => {
+    const onMakeUnique = vi.fn()
+    renderToolbar({ placements: 3, onMakeUnique })
+    expect(container.querySelector('[data-hint^="Placed 3 times: an edit here changes all 3"]').textContent).toBe('×3')
+    act(() => { makeUniqueButton().click() })
+    expect(onMakeUnique).toHaveBeenCalledTimes(1)
+  })
+
+  it('opened from the pattern list (no one block meant), it says how to pick one instead of guessing', () => {
+    renderToolbar({ placements: 3, onMakeUnique: null })
+    expect(makeUniqueButton()).toBeUndefined()
+    expect(container.querySelector('[data-hint*="double-click that block"]')).not.toBeNull()
+  })
+})

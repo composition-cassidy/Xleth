@@ -31,6 +31,25 @@ export function registerEditorCommand(
   };
 }
 
+/** The panel the Edit menu's command would act on now, or null when no panel can take it. */
+export function editorCommandTarget(commandId: EditorCommandId): PanelId | null {
+  const panelId = resolveFocusedEditorPanel();
+  return panelId && editorCommands.get(commandId)?.has(panelId) ? panelId : null;
+}
+
+// What each editor has selected, in words ("4 notes selected"), for the hint bar's "Keys:"
+// line. Read when the pointer crosses into another element, never per frame.
+const selectionSummaries = new Map<PanelId, () => string | null>();
+
+export function registerSelectionSummary(panelId: PanelId, summary: () => string | null): () => void {
+  selectionSummaries.set(panelId, summary);
+  return () => { if (selectionSummaries.get(panelId) === summary) selectionSummaries.delete(panelId); };
+}
+
+export function selectionSummary(panelId: PanelId): string | null {
+  try { return selectionSummaries.get(panelId)?.() ?? null; } catch { return null; }
+}
+
 export async function runEditorCommand(
   commandId: EditorCommandId,
   panelId: PanelId | null = resolveFocusedEditorPanel(),

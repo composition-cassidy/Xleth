@@ -32,4 +32,13 @@
     color: var(--ui-ink-3);
     text-overflow: ellipsis;
   }
+
+  /* Where keys go: at the right end, kept whole while the hint ellipsizes. */
+  .keys {
+    flex: none;
+    margin-left: auto;
+    padding-left: var(--space-3);
+    border-left: 1px solid var(--ui-g4);
+    color: var(--ui-ink-3);
+  }
 }

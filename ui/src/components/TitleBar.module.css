@@ -159,6 +159,13 @@
     outline: none;
   }
 
+  /* Nothing to act on (Delete with no editor focused). */
+  .row:disabled {
+    color: var(--ui-ink-3);
+    background: transparent;
+    cursor: var(--cursor-default);
+  }
+
   .keys {
     flex: none;
     margin: 0;

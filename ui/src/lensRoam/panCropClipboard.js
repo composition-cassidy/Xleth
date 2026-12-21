@@ -68,6 +68,11 @@ export function applyPanCropPresetToClips(clipIds, preset) {
   return onClips(`PanCrop: ${preset.label}`, clipIds, async (id) => changedAny(await setClipLens(id, preset.lens)))
 }
 
+/** One framing field (or a few) on every clip, in one undo step; each clip's other fields stay its own. */
+export function setClipsPanCropFields(clipIds, patch) {
+  return onClips('PanCrop', clipIds, async (id) => changedAny(await setClipLens(id, patch)))
+}
+
 /** Back to neutral framing, keys removed. */
 export function resetClipsPanCrop(clipIds) {
   return onClips('Reset PanCrop', clipIds, async (id) => changedAny(

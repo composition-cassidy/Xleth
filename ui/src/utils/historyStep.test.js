@@ -3,7 +3,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { coalesce, timelineEvents } from '../timelineEvents.js'
-import { HISTORY_EVENTS, announceHistoryStep, historyLabel, installUndoGestures, runHistoryStep } from './historyStep.js'
+import { HISTORY_EVENTS, announceHistoryStep, countPhrase, historyLabel, installUndoGestures, runHistoryStep } from './historyStep.js'
 
 afterEach(() => { delete window.xleth })
 
@@ -73,5 +73,15 @@ describe('a history step', () => {
     window.xleth = { undo: { redo, canRedo: async () => false } }
     expect(await runHistoryStep('redo')).toBe('Nothing to redo')
     expect(redo).not.toHaveBeenCalled()
+  })
+})
+
+describe('countPhrase', () => {
+  it('names what an edit acted on, dropping empty kinds', () => {
+    expect(countPhrase([[0, 'clip'], [0, 'note']])).toBe('')
+    expect(countPhrase([[1, 'clip']])).toBe('1 clip')
+    expect(countPhrase([[3, 'clip'], [0, 'note'], [1, 'pattern block']])).toBe('3 clips and 1 pattern block')
+    expect(countPhrase([[2, 'clip'], [2, 'pattern block'], [1, 'automation clip']]))
+      .toBe('2 clips, 2 pattern blocks and 1 automation clip')
   })
 })

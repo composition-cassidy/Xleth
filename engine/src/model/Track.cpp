@@ -426,6 +426,7 @@ void to_json(nlohmann::json& j, const TrackInfo& t) {
     };
     // videoFlipConfig is a nested object — append after the flat initializer.
     j["videoFlipConfig"] = videoFlipConfigToJson(t.videoFlipConfig);
+    if (t.videoHidden) j["videoHidden"] = true;
     if (t.hasGraphState)
         j["graphState"] = t.graphState;
 
@@ -645,6 +646,7 @@ void from_json(const nlohmann::json& j, TrackInfo& t) {
     j.at("muted").get_to(t.muted);
     j.at("solo").get_to(t.solo);
     t.visualOnly = j.value("visualOnly", false);
+    t.videoHidden = j.value("videoHidden", false);
     j.at("order").get_to(t.order);
     j.at("videoX").get_to(t.videoX);
     j.at("videoY").get_to(t.videoY);

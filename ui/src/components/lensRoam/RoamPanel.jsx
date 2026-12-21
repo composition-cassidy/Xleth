@@ -14,6 +14,7 @@ import { linkScalePlan } from '../../motion/providers/roamProvider.js'
 import { cellFmt, cropFmt, degFmt, pctFmt, pxFmt } from './roamFormats.js'
 import RoamKeys, { RoamAutoKeyToggle } from './RoamKeys.jsx'
 import { Field, Fields, TrackSection, trackStyles as t } from '../inspector/TrackSection.jsx'
+import { termHint } from '../../glossary.js'
 
 // Track Motion (the engine's Roam, docs/XLETH_LENS_ROAM_SPEC.md): places the
 // LAYER on the canvas. What is shown and typed is the result: Position X / Y
@@ -296,7 +297,7 @@ export default function RoamPanel({ trackId, context, variant = 'cell', sourceNa
       <TrackSection
         id="roam" title="Track Motion" testId="xleth-roam-panel"
         summary={summary}
-        hint={context ?? 'Place this layer on the picture'}
+        hint={context ?? termHint('trackMotion')}
         actions={(
           <SegmentedControl
             size="sm" label="Track Motion units" value={shown}

@@ -69,4 +69,37 @@
     align-items: center;
     margin-left: auto;
   }
+
+  /* A foldable section's name: the whole name is the button, the chevron sits in the padding. */
+  .sectionFold {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    height: 100%;
+    margin-left: calc(-1 * var(--space-1));
+    padding: 0 var(--space-1) 0 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: var(--cursor-pointer);
+  }
+
+  .sectionFold svg {
+    flex: 0 0 auto;
+    width: 12px;
+    height: 12px;
+    color: var(--ui-ink-3);
+  }
+
+  .sectionFold:hover,
+  .sectionFold:hover svg {
+    color: var(--ui-ink);
+  }
+
+  .sectionFold:focus-visible {
+    outline: 1px solid var(--ui-select);
+    outline-offset: -1px;
+  }
 }

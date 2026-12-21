@@ -1898,9 +1898,12 @@ function paintPatternBlock(frame, pass, block, r) {
 
   // ── Pattern name ──────────────────────────────────────────────────────
   if (r.w > TINY_BLOCK_MAX_W && layout.useStrip && showName !== 'never') {
+    // A pattern placed more than once says so ("Verse ×3"): editing it changes every
+    // placement. The count is at the end, so a narrow block loses it before the name.
+    const uses = pass.placements?.get(block.patternId) ?? 1
     paintBlockTitle(
       frame, layout,
-      pattern?.name || '?',
+      uses > 1 ? `${pattern?.name || '?'} \u00d7${uses}` : (pattern?.name || '?'),
       stripInk,
       showName, muted,
       handleReserve,
@@ -1920,6 +1923,18 @@ function paintPatternBlock(frame, pass, block, r) {
  * @param {object} [data.regions]         regionId -> region (label colour fallback)
  * @param {Set}    [data.selectedBlockIds]
  */
+// How many blocks place each pattern. Cached per block list: the canvas redraws every
+// frame while the list only changes on an edit.
+const _placementCounts = new WeakMap()
+export function patternPlacementCounts(blocks) {
+  let counts = _placementCounts.get(blocks)
+  if (counts) return counts
+  counts = new Map()
+  for (const b of blocks) counts.set(b.patternId, (counts.get(b.patternId) ?? 0) + 1)
+  _placementCounts.set(blocks, counts)
+  return counts
+}
+
 export function drawPatternBlocks(view, data) {
   const blocks = data?.blocks
   if (!blocks || blocks.length === 0) return
@@ -1932,6 +1947,7 @@ export function drawPatternBlocks(view, data) {
     selectedBlockIds: data.selectedBlockIds,
     previewMode: ds.timelineShowPatternPreview,
     previewMinW: ds.timelineShowPatternPreview === 'always' ? 20 : 32,
+    placements: patternPlacementCounts(blocks),
   }
 
   for (let i = 0; i < blocks.length; i++) {

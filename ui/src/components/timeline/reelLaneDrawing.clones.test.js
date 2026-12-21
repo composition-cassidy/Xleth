@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('./reelStills.js', () => ({ getReelStill: () => null }))
 
-import { REEL_OVERFLOW_HINT, drawReelLanes, hitTestReel, reelHoverHint, reelLaneTrackId } from './reelLaneDrawing.js'
+import { REEL_LANE_HINT, REEL_OVERFLOW_HINT,drawReelLanes, hitTestReel, reelHoverHint, reelLaneTrackId } from './reelLaneDrawing.js'
 import { buildReelModel } from './reelLaneModel.js'
 import { buildTrackLayout } from './timelineRowLayout.js'
 import { MUTE_OPACITY } from './timelineDrawing.js'
@@ -118,7 +118,7 @@ describe('Clone rows on the canvas', () => {
     const t = hitTestReel(e.reel, e.trackLayout, 900, rowOf(e, 3).y + 4, 0, 40)
     expect(reelHoverHint(t, tracks).hint).toContain('1/8 later')
     const plain = hitTestReel(e.reel, e.trackLayout, 900, src.y + 2, 0, 40)
-    expect(reelHoverHint(plain, tracks)).toBeNull()
+    expect(reelHoverHint(plain, tracks)).toEqual({ hint: REEL_LANE_HINT, mods: null })
     expect(reelHoverHint(null, tracks)).toBeNull()
   })
 })

@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { Button, SectionHeader, Select } from '../../ui-kit'
+import { Button, Select } from '../../ui-kit'
+import InspectorSection from './InspectorSection.jsx'
 import { getGlobalStretchMethodLabel } from '../../constants/globalStretchMethods.js'
 import { scratchCurveSummary } from '../timeline/clipScratch.js'
 import { openClipFxEditor } from '../timeline/clipFxEditorOpeners.js'
@@ -88,8 +89,7 @@ export default function ClipInspector({ context, actions }) {
       </header>
 
       <div className={styles.body}>
-        <section className={styles.section} aria-label="Playback">
-          <SectionHeader>Playback</SectionHeader>
+        <InspectorSection id="clip.playback" title="Playback">
           <Row label="Reverse">
             <RowToggle label="Reverse" on={reversed} onChange={() => actions.reverse(clipId)} hint="Play this clip backwards" />
           </Row>
@@ -110,7 +110,7 @@ export default function ClipInspector({ context, actions }) {
               hint="Keep formants when the clip is pitched"
             />
           </Row>
-        </section>
+        </InspectorSection>
 
         {hasVideo && (
           <LensPanel
@@ -133,8 +133,7 @@ export default function ClipInspector({ context, actions }) {
           />
         )}
 
-        <section className={styles.section} aria-label="Modulation">
-          <SectionHeader>Modulation</SectionHeader>
+        <InspectorSection id="clip.modulation" title="Modulation">
           <p className={styles.status} data-kind={status.kind}>{status.label}</p>
           <Row label="Vibrato">
             <RowToggle
@@ -157,10 +156,9 @@ export default function ClipInspector({ context, actions }) {
             </Button>
           </Row>
           {scrEnabled ? <p className={styles.hint}>{scratchCurveSummary(s)}</p> : null}
-        </section>
+        </InspectorSection>
 
-        <section className={styles.section} aria-label="Video companion FX">
-          <SectionHeader>Video companion FX</SectionHeader>
+        <InspectorSection id="clip.videoFx" title="Video companion FX">
           <Row label="Swirl">
             <RowToggle label="Swirl" on={swirlOn} onChange={(next) => setVideo({ vibratoSwirlEnabled: next })} hint="Swirl the picture with the vibrato. Amount: in the vibrato editor." />
           </Row>
@@ -169,7 +167,7 @@ export default function ClipInspector({ context, actions }) {
             <RowToggle label="Wave" on={waveOn} onChange={(next) => setVideo({ scratchWaveEnabled: next })} hint="Ripple the picture with the scratch. Amounts: in the scratch editor." />
           </Row>
           {waveOn && !scrEnabled && <p className={styles.hint}>Activates when scratch is on.</p>}
-        </section>
+        </InspectorSection>
       </div>
     </div>
   )

@@ -47,6 +47,19 @@ export function historyLabel(description) {
 }
 
 /**
+ * "3 clips and 1 pattern block" from [[3, 'clip'], [1, 'pattern block'], [0, 'note']].
+ * Zero counts drop out; '' when nothing is left. Used to say what Delete, Copy,
+ * Paste and Duplicate acted on, since the key goes to the panel under the pointer.
+ */
+export function countPhrase(parts) {
+  const words = parts
+    .filter(([n]) => n > 0)
+    .map(([n, noun]) => `${n} ${noun}${n === 1 ? '' : 's'}`)
+  if (words.length <= 1) return words[0] ?? ''
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`
+}
+
+/**
  * Run one undo or redo and return the line to show for it ("Undo: Move Clip").
  * There is one history for the whole app, so the edit it takes back can be in a panel
  * that is not on screen.

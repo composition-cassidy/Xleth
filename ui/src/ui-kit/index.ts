@@ -50,6 +50,8 @@ export type { TabItem, TabsProps } from './Tabs';
 export { Toolbar, ToolbarSeparator } from './Toolbar';
 export type { ToolbarProps } from './Toolbar';
 export { PanelHeader, SectionHeader } from './Headers';
+export { default as ScopeChip } from './ScopeChip';
+export type { ScopeChipProps } from './ScopeChip';
 export type { PanelHeaderProps, SectionHeaderProps } from './Headers';
 export { default as EmptyState } from './EmptyState';
 export type { EmptyStateProps } from './EmptyState';

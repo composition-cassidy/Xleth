@@ -524,6 +524,21 @@ private:
     bool newVisualOnly_;
 };
 
+// ─── SetTrackVideoHiddenCommand ──────────────────────────────────────────────
+// Hides or shows a track's picture; its audio is untouched (TrackInfo::videoHidden).
+
+class SetTrackVideoHiddenCommand : public Command {
+public:
+    SetTrackVideoHiddenCommand(int trackId, bool newHidden, const Timeline& timeline);
+    void execute(Timeline& timeline) override;
+    void undo(Timeline& timeline) override;
+    std::string describe() const override;
+private:
+    int  trackId_;
+    bool oldHidden_;
+    bool newHidden_;
+};
+
 // ─── SetTrackSoloCommand ──────────────────────────────────────────────────────
 
 class SetTrackSoloCommand : public Command {

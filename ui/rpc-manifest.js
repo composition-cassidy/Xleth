@@ -588,6 +588,14 @@ const METHODS = [
     binary: null,
   },
   {
+    method: 'timeline_setTrackVideoHidden',
+    channels: ['xleth:timeline:setTrackVideoHidden'],
+    api: { 'timeline.setTrackVideoHidden': 'xleth:timeline:setTrackVideoHidden' },
+    handler: 'Timeline_SetTrackVideoHidden',
+    returns: 'void',
+    binary: null,
+  },
+  {
     method: 'timeline_setTrackSolo',
     channels: ['xleth:timeline:setTrackSolo'],
     api: { 'timeline.setTrackSolo': 'xleth:timeline:setTrackSolo' },

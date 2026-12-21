@@ -106,6 +106,28 @@
   .selectVoice { max-width: 160px; }
   input.textInput.selectPattern { width: 160px; }
 
+  /* The track the pattern plays on, with the track's colour stripe: the same thread as the
+     Inspector swatch and the Devices rail, so every panel names the same track. */
+  .trackTag {
+    flex: none;
+    max-width: 140px;
+    padding-left: var(--space-2);
+    border-left: 4px solid var(--track-color);
+    overflow: hidden;
+    color: var(--ui-ink-2);
+    font-size: var(--type-12);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* "×3": this pattern is placed three times, so an edit here changes all three. */
+  .placements {
+    flex: none;
+    color: var(--ui-ink-2);
+    font-size: var(--type-12);
+    font-variant-numeric: tabular-nums;
+  }
+
   /* The Scale toggle and the caret that opens its root and mode are one control. */
   .split {
     display: inline-flex;

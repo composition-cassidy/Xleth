@@ -7,6 +7,7 @@
 #include "project/ProjectManager.h"
 #include "model/Timeline.h"
 #include "model/TimelineTypes.h"
+#include "model/Track.h"
 #include "model/SampleRegion.h"
 #include <cmath>
 #include <filesystem>
@@ -107,6 +108,7 @@ int main() {
     track.pan    = 0.0f;
     track.muted  = false;
     track.solo   = false;
+    track.videoHidden = true;   // the eye off: saved, and only when on (see below)
     const int trkId = tl.addTrack(track);
 
     Clip clip;
@@ -310,6 +312,14 @@ int main() {
         REQUIRE(pt != nullptr, "getTrack(patternTrackId) returned null after load");
         CHECK(pt->name == "Patterns", "pattern track name round-trips");
         CHECK(pt->type == TrackInfo::Type::Pattern, "pattern track type round-trips");
+        CHECK(t->videoHidden,   "hidden picture round-trips");
+        CHECK(!pt->videoHidden, "a track saved without the key shows its picture");
+        {
+            nlohmann::json shown = *pt;
+            nlohmann::json hidden = *t;
+            CHECK(!shown.contains("videoHidden"), "videoHidden is not written while off");
+            CHECK(hidden.value("videoHidden", false), "videoHidden is written while on");
+        }
 
         // Fallback: just verify via getAllClips
         auto clips = tl2.getAllClips();

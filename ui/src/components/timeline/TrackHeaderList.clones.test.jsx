@@ -58,12 +58,12 @@ describe('Clone headers', () => {
     expect(header('Lead').querySelector('[data-testid="track-clone-tag"]')).toBeNull()
   })
 
-  it('have no output pearl and no Visual only, but a Hide video toggle that is the Clone\'s mute', () => {
+  it('have no speaker and no eye, but a Hide video toggle that is the Clone\'s mute', () => {
     const onMute = vi.fn()
     render({ onMute })
     const clone = header('Lead · Clone 1')
-    expect(clone.querySelector('button[aria-label="Lead · Clone 1 output"]')).toBeNull()
-    expect(clone.querySelector('button[aria-label="Visual only Lead · Clone 1"]')).toBeNull()
+    expect(clone.querySelector('button[aria-label="Lead · Clone 1 sound"]')).toBeNull()
+    expect(clone.querySelector('button[aria-label="Lead · Clone 1 picture"]')).toBeNull()
     const hide = clone.querySelector('button[aria-label="Hide video Lead · Clone 1"]')
     expect(hide.getAttribute('aria-pressed')).toBe('false')
     expect(hide.getAttribute('data-hint-mods')).toMatch(/only hides the picture/)
@@ -74,7 +74,7 @@ describe('Clone headers', () => {
     expect(trail.querySelector('button[aria-label="Hide video Lead · Trail 1"]').getAttribute('aria-pressed')).toBe('true')
     expect(trail.getAttribute('data-muted')).toBe('true')
     // The source keeps its pearl.
-    expect(header('Lead').querySelector('button[aria-label="Lead output"]')).not.toBeNull()
+    expect(header('Lead').querySelector('button[aria-label="Lead sound"]')).not.toBeNull()
   })
 
   it('a Voice clone takes the source colour, a Trail clone its tint; the chip is not a colour picker', () => {
@@ -103,7 +103,7 @@ describe('Clone headers', () => {
 
   it('soloing logic ignores Clones: the source is lit when it is heard, whatever its Clones are', () => {
     render()
-    expect(header('Lead').querySelector('button[aria-label="Lead output"]').getAttribute('data-lit')).toBe('true')
+    expect(header('Lead').querySelector('button[aria-label="Lead sound"]').getAttribute('data-lit')).toBe('true')
   })
 
   it('the source\'s Reel header says it shows voice 0 and that its Clones collapse with it', () => {

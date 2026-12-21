@@ -1018,7 +1018,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         // A muted track has no active event by construction (findActiveEvent),
         // which is indistinguishable from a gap here — without this a muted
         // track would keep showing its last frame and mute would look broken.
-        if (trk->muted) return false;
+        if (trk->pictureHidden()) return false;
 
         // Smart hold / Keep playing need to know the gap itself: which event
         // ended it began with and when the next one starts. Stateless (a pure
@@ -1180,7 +1180,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         for (std::size_t i = first; i < first + count; ++i) {
             const LensRoamSnapshot::TrailEntry& te = lr->trails[i];
             const TrackInfo* trailTrk = timeline.getTrack(te.trackId);
-            if (!trailTrk || trailTrk->muted) continue;          // its own visibility
+            if (!trailTrk || trailTrk->pictureHidden()) continue;          // its own visibility
             const double trailOpacity = lr->trailOpacityAt(te, frameTick);
             if (trailOpacity <= kOpacityCullEpsilon) continue;
             const double dTick = frameTick - te.delayTicks;
@@ -1623,9 +1623,9 @@ const VideoEvent* FrameCollector::findActiveEvent(
 {
     if (trackId < 0) return nullptr;
 
-    // Check muted
+    // Muted, or its picture hidden: no picture.
     const TrackInfo* track = timeline.getTrack(trackId);
-    if (track && track->muted) return nullptr;
+    if (track && track->pictureHidden()) return nullptr;
 
     const VideoEvent* best = nullptr;
     for (const auto& ev : events) {
@@ -1719,7 +1719,7 @@ const VideoEvent* FrameCollector::activeEventFor(const Timeline& timeline, int t
 {
     if (trackId < 0) return nullptr;
     const TrackInfo* track = timeline.getTrack(trackId);
-    if (track && track->muted) return nullptr;
+    if (track && track->pictureHidden()) return nullptr;
     auto it = activeByTrack_.find(trackId);
     return it == activeByTrack_.end() ? nullptr : it->second;
 }

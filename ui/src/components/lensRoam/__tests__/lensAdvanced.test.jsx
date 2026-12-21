@@ -284,6 +284,24 @@ describe('Advanced, no note selected: the hit curve', () => {
 describe('Advanced, notes selected', () => {
   beforeEach(() => { useLensPanelMode.setState({ mode: 'advanced' }) })
 
+  it('the source-wide PanCrop and the picked notes\' PanCrop carry different headings and scope chips', async () => {
+    await mountSource()
+    const headings = () => [...container.querySelectorAll('[role="heading"]')].map((h) => h.textContent)
+    expect(headings()).toContain('PanCrop for every noteAll notes')
+    expect(headings()).toContain('Hit curve for every noteAll notes')
+    await select({ 1: new Set([1]) })
+    expect(headings()).toContain('PanCrop for every noteAll notes')
+    expect(headings()).toContain('PanCrop for the selected note1 note')
+    const block = container.querySelector('[data-advanced-kind="note"]')
+    expect(block.getAttribute('data-scope')).toBe('picked')
+    expect(block.querySelector('[data-tone="picked"]').textContent).toBe('1 note')
+  })
+
+  it('a clip\'s PanCrop says it changes this clip only', async () => {
+    await mountClip()
+    expect([...container.querySelectorAll('[role="heading"]')].map((h) => h.textContent)).toContain('PanCrop for this clipThis clip')
+  })
+
   it('a Follow note: the hit curve is inherited (hollow), nothing is its own (filled), the stack names every layer', async () => {
     await mountSource()
     await select({ 1: new Set([1]) })

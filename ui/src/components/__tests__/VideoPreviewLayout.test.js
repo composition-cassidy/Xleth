@@ -30,7 +30,8 @@ describe('Preview picture and placeholder', () => {
     const app = read('src/styles/app.css')
     expect(app).not.toMatch(/content:\s*"PREVIEW"/)
     expect(app).not.toMatch(/\.video-canvas-wrapper/)
-    expect(jsx).toMatch(/\{!hasFrame && \(/)
+    // The status overlay (usePreviewStatus) takes the slot first; the plain line is the fallback.
+    expect(jsx).toMatch(/: !hasFrame && <div className=\{styles\.placeholder\}/)
     expect(jsx).toMatch(/setHasFrame\(true\)/)
   })
 

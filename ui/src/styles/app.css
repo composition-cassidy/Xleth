@@ -427,10 +427,16 @@ html, body, #root {
   pointer-events: none;
 }
 
-.sample-thumbnail-swap-icon {
+.sample-thumbnail-swap-badges {
   position: absolute;
   top: 4px;
   right: 4px;
+  display: flex;
+  gap: 2px;
+}
+
+/* Hoverable so its hint reaches the hint bar; clicks still fall through to the tile. */
+.sample-thumbnail-swap-icon {
   width: 16px;
   height: 16px;
   display: flex;
@@ -439,7 +445,6 @@ html, body, #root {
   background: rgba(0, 0, 0, 0.65);
   color: #fff;
   border-radius: 3px;
-  pointer-events: none;
 }
 
 .sample-thumbnail-caption {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, NumberBox, SegmentedControl, logScale } from '../../ui-kit'
+import { Button, NumberBox, ScopeChip, SectionHeader, SegmentedControl, logScale } from '../../ui-kit'
 import { playheadClock } from '../../services/PlayheadClock.js'
 import {
   DEFAULT_ZONES, applyKeyOp, keysOfChannel, normalizeZones, resolveClipLens, resolveNoteLens,
@@ -14,6 +14,7 @@ import { requestMotionReveal } from '../timeline/motionReveal.js'
 import styles from '../inspector/Inspector.module.css'
 import lens from './lensRoam.module.css'
 import LensHitControls from './LensHitControls.jsx'
+import { termHint } from '../../glossary.js'
 import LensKeyInspector from './LensKeyInspector.jsx'
 import LensKeyLanes from './LensKeyLanes.jsx'
 import LensLayerStack from './LensLayerStack.jsx'
@@ -181,9 +182,19 @@ function SourceAdvanced({ target, base, source }) {
     const count = notes.count
     const inherited = mode === 'Own' ? [] : hitKeys
     return (
-      <div className={lens.advanced} data-testid="lens-advanced" data-advanced-kind="note">
+      <div className={lens.advanced} data-testid="lens-advanced" data-advanced-kind="note" data-scope="picked">
+        <SectionHeader
+          hint={termHint('followNudgeOwn')}
+          actions={(
+            <ScopeChip tone="picked" hint="Edits here change only the notes picked in the Piano Roll or the Reel lane">
+              {count === 1 ? '1 note' : `${count} notes`}
+            </ScopeChip>
+          )}
+        >
+          {count === 1 ? 'PanCrop for the selected note' : 'PanCrop for the selected notes'}
+        </SectionHeader>
         <div className={lens.subhead}>
-          <span>{count === 1 ? 'Selected note' : `${count} selected notes`}</span>
+          <span className={lens.scopeLine}>Only {count === 1 ? 'this note changes' : 'these notes change'} here</span>
           <Button size="sm" onClick={clearNoteSelection} hint="Deselect the notes and edit the hit curve every note plays.">
             Edit hit curve
           </Button>
@@ -238,7 +249,9 @@ function SourceAdvanced({ target, base, source }) {
   const zones = normalizeZones(zonesRaw)
   return (
     <div className={lens.advanced} data-testid="lens-advanced" data-advanced-kind="hit">
-      <div className={lens.subhead}><span>Hit curve</span></div>
+      <SectionHeader hint={termHint('hitCurve')} actions={<ScopeChip hint="Every note that follows the hit curve plays it">All notes</ScopeChip>}>
+        Hit curve for every note
+      </SectionHeader>
       <SweepLaneButton sweep={sweep} />
       <Row label="Preview note">
         <NumberBox

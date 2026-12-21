@@ -120,7 +120,7 @@ export function PanelFrame({
         <section
           ref={panelRef}
           tabIndex={-1}
-          className={`xleth-panel-frame is-docked${collapsed ? ' is-collapsed' : ''}`}
+          className={`xleth-panel-frame is-docked${collapsed ? ' is-collapsed' : ''}${focused ? ' is-focused' : ''}`}
           data-panel-id={id}
           data-panel-mode="docked"
           data-collapsed={collapsed ? 'true' : 'false'}

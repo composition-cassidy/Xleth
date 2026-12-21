@@ -391,6 +391,9 @@
   /* The sample plays a replacement file: said in a word, not only by a glyph. */
   .editedBadge {
     flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
     padding: 0 var(--space-1);
     border: 1px solid var(--ui-g4);
     border-radius: var(--ui-radius-1);

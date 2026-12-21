@@ -3,7 +3,7 @@ import { labelColor, labelHexColor, buildAudioUrl, buildMediaServerUrl, formatDu
 import { peekStill, requestStill, stillKeyFor } from './sampleStills.js'
 import { iconComponent } from '../ui-kit/icons'
 
-const IcArrowsLeftRightFill = iconComponent('arrows-left-right', 'fill')
+const IcFilmStrip = iconComponent('film-strip')
 const IcPlayFill = iconComponent('play', 'fill')
 const IcWaveform = iconComponent('waveform')
 
@@ -375,13 +375,29 @@ function SampleThumbnail({
           </span>
         )}
 
-        {/* Top-right swap badge */}
-        {region.hasSwappedAudio && (
-          <span
-            className="sample-thumbnail-swap-icon"
-            title={`Replaced audio: ${region.swappedAudioPath?.split(/[\\/]/).pop()?.replace(/^r\d+_/, '') ?? ''}. This picture preview plays the original sound; the list view plays the replacement.`}
-          >
-            <IcArrowsLeftRightFill size={14} />
+        {/* Top-right swap badges: audio and picture are replaced independently */}
+        {(region.hasSwappedAudio || region.hasSwappedVideo) && (
+          <span className="sample-thumbnail-swap-badges">
+            {region.hasSwappedAudio && (
+              <span
+                className="sample-thumbnail-swap-icon"
+                data-hint={`Replaced audio: ${region.swappedAudioPath?.split(/[\\/]/).pop()?.replace(/^r\d+_/, '') ?? ''}. This picture preview plays the original sound; the list view plays the replacement. The picture is unchanged.`}
+                aria-label="Replaced audio"
+                role="img"
+              >
+                <IcWaveform size={12} />
+              </span>
+            )}
+            {region.hasSwappedVideo && (
+              <span
+                className="sample-thumbnail-swap-icon"
+                data-hint={`Replaced picture: ${region.swappedVideoPath?.split(/[\\/]/).pop()?.replace(/^r\d+_/, '') ?? ''}. The audio is unchanged. Revert Video is in the right-click menu.`}
+                aria-label="Replaced picture"
+                role="img"
+              >
+                <IcFilmStrip size={12} />
+              </span>
+            )}
           </span>
         )}
 

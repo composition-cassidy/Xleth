@@ -117,6 +117,14 @@
     white-space: nowrap;
   }
 
+  /* "×3": the pattern is placed three times, so an edit changes all three. */
+  .uses {
+    flex: none;
+    color: var(--ui-ink-3);
+    font-size: var(--type-11);
+    font-variant-numeric: tabular-nums;
+  }
+
   .nameInput {
     flex: 1 1 auto;
     min-width: 0;

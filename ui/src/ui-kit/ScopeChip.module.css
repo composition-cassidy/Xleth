@@ -1,0 +1,21 @@
+/* Scope chip: a quiet label in a section header. 'picked' takes the selection colour, so
+ * "edits only the picked notes" never looks like "edits every note". */
+@layer kit {
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    height: 16px;
+    padding: 0 var(--space-1);
+    border: 1px solid var(--ui-g4);
+    border-radius: var(--ui-radius-1);
+    color: var(--ui-ink-2);
+    font-size: var(--type-11);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+  }
+
+  .chip[data-tone="picked"] {
+    border-color: var(--ui-select);
+    color: var(--ui-select);
+  }
+}

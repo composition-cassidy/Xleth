@@ -10,7 +10,8 @@ const IcExport = iconComponent('export')
 const IcFolder = iconComponent('folder-simple')
 const IcPalette = iconComponent('palette')
 const IcPencilSimpleLine = iconComponent('pencil-simple-line')
-const IcSwap = iconComponent('swap')
+const IcSwapAudio = iconComponent('waveform')
+const IcSwapVideo = iconComponent('film-strip')
 const IcTrash = iconComponent('trash')
 
 /**
@@ -41,13 +42,13 @@ export function buildSampleMenu({ region, hasVideo, labels, actions }) {
       })),
     },
     { type: 'separator' },
-    { label: 'Swap Audio…', icon: IcSwap, onClick: actions.swapAudio },
+    { label: 'Swap Audio…', icon: IcSwapAudio, onClick: actions.swapAudio },
     ...(region.hasSwappedAudio ? [{ label: 'Revert Audio', icon: IcArrowCounterClockwise, onClick: actions.revertAudio }] : []),
     { label: 'Export Audio', icon: IcExport, onClick: actions.exportAudio },
     ...(hasVideo ? [
       { type: 'separator' },
       { label: 'Color Grade…', icon: IcPalette, onClick: actions.colorGrade },
-      { label: 'Swap Video…', icon: IcSwap, onClick: actions.swapVideo },
+      { label: 'Swap Video…', icon: IcSwapVideo, onClick: actions.swapVideo },
       ...(region.hasSwappedVideo ? [{ label: 'Revert Video', icon: IcArrowCounterClockwise, onClick: actions.revertVideo }] : []),
       { label: 'Export Video', icon: IcExport, onClick: actions.exportVideo },
     ] : []),

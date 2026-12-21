@@ -274,7 +274,8 @@ export function hitTestReel(reel, trackLayout, localX, localY, scrollOffset, ppb
 }
 
 export const REEL_OVERFLOW_HINT = 'Overflow: more notes sound than this track has voices. Add a voice clone'
-const REEL_LANE_MODS = 'Click: select the note in the piano roll · Ctrl+click: add or remove'
+export const REEL_LANE_HINT = "Reel: the video events this track's notes play. Read only: change the notes to change it"
+const REEL_LANE_MODS ='Click: select the note in the piano roll · Ctrl+click: add or remove'
 
 /**
  * The hint-bar text for what a hitTestReel() result is over, or null for none.
@@ -293,5 +294,5 @@ export function reelHoverHint(hit, tracks = null) {
     }
     return { hint: 'Voice clone: the notes this clone plays. Read only: timing comes from notes', mods: REEL_LANE_MODS }
   }
-  return null
+  return { hint: REEL_LANE_HINT, mods: hit.noteId != null ? REEL_LANE_MODS : null }
 }

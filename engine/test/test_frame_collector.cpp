@@ -854,6 +854,11 @@ int main()
             requireFadeTest(gridReq(c, 13) == nullptr,
                             "grid mute: a muted track does not hold its last frame");
             gt->muted = false;
+            // A hidden picture (the eye off, audio on) blanks the cell the same way.
+            gt->videoHidden = true;
+            requireFadeTest(gridReq(c, 13) == nullptr,
+                            "grid hidden picture: does not hold its last frame");
+            gt->videoHidden = false;
         }
 
         // (e) Hold on a grid track must not leak into other cells.
@@ -1158,6 +1163,14 @@ int main()
 
         // Unmute
         t0->muted = false;
+
+        // Its picture hidden (audio still on): excluded from the video the same way.
+        t0->videoHidden = true;
+        auto hiddenReqs = collector.collectRequests(0, timeline, 48000, fps, events);
+        assert(hiddenReqs.size() == 4);
+        for (const auto& r : hiddenReqs)
+            assert(r.trackId != trackIds[0] && "Track with its picture hidden should be excluded");
+        t0->videoHidden = false;
 
         std::fprintf(stderr, "[TEST:FrameCollector] Test 3: PASSED\n");
     }

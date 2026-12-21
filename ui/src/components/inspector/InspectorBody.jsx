@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import useInspectorStore from '../../stores/useInspectorStore.js'
-import { IconButton } from '../../ui-kit'
+import { Button, IconButton } from '../../ui-kit'
 import { iconComponent } from '../../ui-kit/icons'
 import useNoteSelectionStore from '../../stores/useNoteSelectionStore.js'
 import useLensPanelMode from '../../lensRoam/lensPanelMode.js'
@@ -50,6 +50,12 @@ export default function InspectorBody() {
 
   const selection = pinned ?? (fromNotes ? { kind: 'blocks', count: 1, ...noteSource } : live)
 
+  // Simple mode with notes just picked in the Piano Roll: the Inspector stays on the
+  // arrangement item, so say so and offer the switch (the follow rule itself is unchanged).
+  const setMode = useLensPanelMode((s) => s.setMode)
+  const pickedNotes = Object.values(noteSelection).reduce((n, ids) => n + (ids?.size ?? 0), 0)
+  const notesCue = !advanced && !pinned && lastTouched === 'notes' && pickedNotes > 0
+
   return (
     <div className={styles.frame}>
       {selection ? (
@@ -70,6 +76,19 @@ export default function InspectorBody() {
           >
             {pinned ? <IcLock aria-hidden="true" /> : <IcLockOpen aria-hidden="true" />}
           </IconButton>
+        </div>
+      ) : null}
+      {notesCue ? (
+        <div className={styles.notesCue} data-testid="xleth-inspector-notes-cue">
+          <span className={styles.followText}>
+            {pickedNotes} {pickedNotes === 1 ? 'note' : 'notes'} picked in the Piano Roll
+          </span>
+          <Button
+            size="sm" variant="ghost" onClick={() => setMode('advanced')}
+            hint="Switch PanCrop to Advanced: the picked notes then take over the Inspector. Nothing in Simple moves"
+          >
+            Edit them here
+          </Button>
         </div>
       ) : null}
       <div className={styles.frameBody}>

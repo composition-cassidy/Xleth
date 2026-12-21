@@ -9,6 +9,14 @@ import usePianoRollStore from '../../stores/usePianoRollStore.js'
 import ContextMenu from '../ContextMenu.jsx'
 import styles from './PatternListPanel.module.css'
 import { iconComponent } from '../../ui-kit/icons'
+import { patternPlacementCounts } from './timelineDrawing.js'
+
+// What placing a pattern several times means for editing it.
+export function placementHint(n) {
+  if (n === 0) return ', not placed'
+  if (n === 1) return ', placed once'
+  return `, placed ${n} times: editing it changes all ${n}`
+}
 
 const IcCaretLeft = iconComponent('caret-left')
 const IcCaretRight = iconComponent('caret-right')
@@ -128,6 +136,7 @@ export default function PatternListPanel({
   const [menu, setMenu] = useState(null)   // { patternId, x, y }
   const trackColors = useTrackIdentityColors(tracks)
   const ownerColors = useMemo(() => patternOwnerColors(blocks, trackColors), [blocks, trackColors])
+  const placements = useMemo(() => patternPlacementCounts(blocks ?? []), [blocks])
   // The pattern open in the Piano Roll is the selected one.
   const selectedPatternId = usePianoRollStore((s) => s.patternId)
   const [editingId, setEditingId] = useState(null)
@@ -256,7 +265,7 @@ export default function PatternListPanel({
                   }}
                   onMouseEnter={() => setHoverId(p.id)}
                   onMouseLeave={() => setHoverId(null)}
-                  data-hint={`${label}: ${patternStepsLabel(p.lengthTicks)}, ${noteCount} ${noteCount === 1 ? 'note' : 'notes'}${color ? '' : ', not placed'}`}
+                  data-hint={`${label}: ${patternStepsLabel(p.lengthTicks)}, ${noteCount} ${noteCount === 1 ? 'note' : 'notes'}${placementHint(placements.get(p.id) ?? 0)}`}
                   data-hint-mods="Click: open in the Piano Roll · Drag onto a pattern track · Double-click or F2: rename · Right-click: duplicate, delete"
                 >
                   {/* The owning track's colour (the thread from lane to strip to here); the value
@@ -281,6 +290,9 @@ export default function PatternListPanel({
                     >
                       {label}
                     </span>
+                  )}
+                  {(placements.get(p.id) ?? 0) > 1 && (
+                    <span className={styles.uses} aria-label={`Placed ${placements.get(p.id)} times`}>×{placements.get(p.id)}</span>
                   )}
                   {/* What is in it, not how long it is: the length moved to the hint. */}
                   <PatternRowPreview pattern={p} color={color} />

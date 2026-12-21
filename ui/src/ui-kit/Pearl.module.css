@@ -33,6 +33,23 @@
     background: var(--ui-pearl);
   }
 
+  /* The glyph form (speaker, eye): the pearl colour when on, quiet ink when off. The glyph
+     itself changes too (speaker-x, eye-slash), so the state is never colour alone. */
+  .glyph {
+    display: inline-grid;
+    place-items: center;
+    color: var(--ui-ink-3);
+    font-size: 14px;
+  }
+
+  .pearl:hover .glyph {
+    color: var(--ui-ink-2);
+  }
+
+  .pearl[data-lit="true"] .glyph {
+    color: var(--ui-pearl);
+  }
+
   .pearl:focus-visible {
     outline: 1px solid var(--ui-select);
     outline-offset: 1px;

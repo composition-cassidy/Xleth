@@ -886,7 +886,7 @@ static const VideoEvent* findActiveEventOnTrack(
 {
     if (trackId < 0 || !g_timeline) return nullptr;
     const TrackInfo* track = g_timeline->getTrack(trackId);
-    if (track && track->muted) return nullptr;
+    if (track && track->pictureHidden()) return nullptr;
 
     const VideoEvent* best = nullptr;
     for (const auto& ev : events) {
@@ -3248,6 +3248,7 @@ static JsonApi::Object trackToJs(JsonApi::Env env, const TrackInfo& t) {
     o.Set("muted",             JsonApi::Boolean::New(env, t.muted));
     o.Set("solo",              JsonApi::Boolean::New(env, t.solo));
     o.Set("visualOnly",        JsonApi::Boolean::New(env, t.visualOnly));
+    o.Set("videoHidden",       JsonApi::Boolean::New(env, t.videoHidden));
     o.Set("order",             JsonApi::Number::New(env, t.order));
     o.Set("type",              JsonApi::String::New(env, trackTypeToString(t.type)));
     o.Set("fxMode",            JsonApi::String::New(env, trackFxModeToString(t.fxMode)));
@@ -10475,6 +10476,30 @@ void Timeline_SetTrackVisualOnly(const JsonApi::CallbackInfo& info)
         *g_timeline);
     audioEngine->refreshLivePresentationLatency();
     log.done(std::to_string(trackId) + "=" + (visualOnly ? "1" : "0"));
+}
+
+// timeline_setTrackVideoHidden(trackId, hidden) — undo-tracked: hide or show the track's
+// picture, its audio untouched.
+void Timeline_SetTrackVideoHidden(const JsonApi::CallbackInfo& info)
+{
+    JsonApi::Env env = info.Env();
+    if (!isInitialised() || !g_timeline || !g_undoManager) {
+        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
+        return;
+    }
+    if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsBoolean()) {
+        JsonApi::TypeError::New(env, "timeline_setTrackVideoHidden(trackId: number, hidden: boolean)")
+            .ThrowAsJavaScriptException();
+        return;
+    }
+    int  trackId = info[0].As<JsonApi::Number>().Int32Value();
+    bool hidden  = info[1].As<JsonApi::Boolean>().Value();
+    BridgeCallLog log("timeline.setTrackVideoHidden");
+
+    g_undoManager->execute(
+        std::make_unique<SetTrackVideoHiddenCommand>(trackId, hidden, *g_timeline),
+        *g_timeline);
+    log.done(std::to_string(trackId) + "=" + (hidden ? "1" : "0"));
 }
 
 // timeline_setTrackSolo(trackId, solo) — undo-tracked solo toggle (audio only)

@@ -25,11 +25,28 @@ export default function PianoRollPanel() {
   // it does nothing while the panel is hidden, so closing the Piano Roll still closes it.
   const projectHasPatterns = Object.keys(allPatterns ?? {}).length > 0;
   const openIsValid = patternId != null && !!allPatterns?.[patternId];
+  // Make unique copy asks the roll to follow its block to the copy (store.follow); that waits
+  // here until the copy is in the pattern list. Undoing it deletes the copy: the roll then goes
+  // back to the pattern and block it came from (store.uniqueOf) rather than to the first one.
+  const follow = usePianoRollStore((s) => s.follow);
   useEffect(() => {
-    if (hidden || openIsValid) return;
+    const set = usePianoRollStore.setState;
+    if (follow && allPatterns?.[follow.patternId]) {
+      set({
+        follow: null, patternId: follow.patternId, lastPatternId: follow.patternId, blockId: follow.blockId,
+        uniqueOf: { patternId: follow.fromPatternId, blockId: follow.fromBlockId },
+      });
+      return;
+    }
+    if (hidden || openIsValid || follow) return;
+    const back = usePianoRollStore.getState().uniqueOf;
+    if (back && allPatterns?.[back.patternId]) {
+      set({ patternId: back.patternId, lastPatternId: back.patternId, blockId: back.blockId, uniqueOf: null });
+      return;
+    }
     const next = fallbackPatternId(allPatterns, lastPatternId);
     if (next != null && next !== patternId) usePianoRollStore.getState().setPatternId(next);
-  }, [hidden, openIsValid, allPatterns, lastPatternId, patternId]);
+  }, [hidden, openIsValid, allPatterns, lastPatternId, patternId, follow]);
 
   // During the parallel-path period, drive both the windowing registry
   // and the legacy piano-roll store. Phase 6c removes the legacy half.

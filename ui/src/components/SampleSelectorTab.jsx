@@ -363,9 +363,9 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
         } catch { /* the picker opens at its default folder */ }
         const filePath = getPickerPath(await openFilePicker({
           mode: 'openFile',
-          title: 'Select Processed Audio',
-          subtitle: 'Choose the replacement WAV for this sample.',
-          actionLabel: 'Select Sample',
+          title: `Replace the audio of ${region.name || 'this sample'}`,
+          subtitle: 'Choose a WAV file. The picture, notes and clips stay as they are.',
+          actionLabel: 'Use this audio',
           initialDirectory: exportsDir || undefined,
           filters: [{ name: 'WAV Audio', extensions: ['wav'] }],
           legacyPicker: () => window.xleth?.audio?.openSwapAudioDialog(),
@@ -396,9 +396,9 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
       swapVideo: async () => {
         const filePath = getPickerPath(await openFilePicker({
           mode: 'openFile',
-          title: 'Select Replacement Video',
-          subtitle: 'Choose the replacement video for this sample. Audio is unaffected.',
-          actionLabel: 'Select Video',
+          title: `Replace the picture of ${region.name || 'this sample'}`,
+          subtitle: 'Choose a video file. The audio, notes and clips stay as they are.',
+          actionLabel: 'Use this video',
           filters: [{ name: 'Video Files', extensions: ['mp4', 'avi', 'mov', 'mkv'] }],
           legacyPicker: () => window.xleth?.video?.openSwapVideoDialog(),
         }))

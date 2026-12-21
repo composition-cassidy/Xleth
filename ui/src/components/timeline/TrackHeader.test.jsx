@@ -17,6 +17,7 @@ const tracks = [
   { id: 1, name: 'KICK', type: 'Clip', muted: false, solo: false, visualOnly: false },
   { id: 2, name: 'pitch', type: 'Pattern', muted: true, solo: true, visualOnly: false, videoHoldLastFrame: true },
   { id: 3, name: 'bass', type: 'Clip', muted: false, solo: false, visualOnly: true },
+  { id: 4, name: 'vox', type: 'Clip', muted: false, solo: false, visualOnly: false, videoHidden: true },
 ]
 
 function render(props = {}) {
@@ -41,28 +42,43 @@ describe('track header', () => {
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
   afterEach(() => { act(() => root.unmount()); container.remove() })
 
-  it('has the output pearl and V as pressed-state controls at rest, per track', () => {
+  it('has a speaker and an eye per track, each pressed while its channel is on', () => {
     render()
-    const pitch = header('pitch')
-    const pearl = pitch.querySelector('button[aria-label="pitch output"]')
-    const visual = pitch.querySelector('button[aria-label="Visual only pitch"]')
-    // pitch is muted (and carries a legacy solo flag): its pearl is dark, so lit always means heard.
-    expect(pearl.getAttribute('aria-pressed')).toBe('false')
-    expect(pearl.getAttribute('data-lit')).toBe('false')
+    const sound = (n) => header(n).querySelector(`button[aria-label="${n} sound"]`)
+    const picture = (n) => header(n).querySelector(`button[aria-label="${n} picture"]`)
+    // pitch is muted (and carries a legacy solo flag): both off, so lit always means heard.
+    expect(sound('pitch').getAttribute('aria-pressed')).toBe('false')
+    expect(sound('pitch').getAttribute('data-lit')).toBe('false')
+    expect(picture('pitch').getAttribute('aria-pressed')).toBe('false')
     // While a legacy solo flag is set, only soloed, unmuted tracks are heard.
-    expect(header('KICK').querySelector('button[aria-label="KICK output"]').getAttribute('aria-pressed')).toBe('false')
-    expect(visual.getAttribute('aria-pressed')).toBe('false')
-    expect(visual.querySelector('svg[data-icon="eye"]')).toBeTruthy()
-    const bassVisual = header('bass').querySelector('button[aria-label="Visual only bass"]')
-    expect(bassVisual.getAttribute('aria-pressed')).toBe('true')
-    // On = Fill weight, not colour alone.
-    expect(bassVisual.querySelector('svg[data-icon="eye"]').getAttribute('data-weight')).toBe('fill')
+    expect(sound('KICK').getAttribute('aria-pressed')).toBe('false')
+    // bass is Visual only: sound off, picture on. The glyph changes too, not the colour alone.
+    expect(sound('bass').getAttribute('aria-pressed')).toBe('false')
+    expect(sound('bass').querySelector('svg[data-icon="speaker-simple-x"]')).toBeTruthy()
+    expect(picture('bass').getAttribute('aria-pressed')).toBe('true')
+    expect(picture('bass').querySelector('svg[data-icon="eye"]')).toBeTruthy()
+    // vox has its picture hidden: the eye is off and slashed.
+    expect(picture('vox').getAttribute('aria-pressed')).toBe('false')
+    expect(picture('vox').querySelector('svg[data-icon="eye-slash"]')).toBeTruthy()
   })
 
-  it('click on a pearl toggles that track; right-click solos it without opening the row menu', () => {
+  it('the speaker and the eye each switch their own channel; the eye has no solo', () => {
+    const onChannel = vi.fn(); const onPearl = vi.fn()
+    render({ onChannel, onPearl })
+    const picture = header('vox').querySelector('button[aria-label="vox picture"]')
+    act(() => {
+      header('vox').querySelector('button[aria-label="vox sound"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      picture.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      picture.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))
+    })
+    expect(onChannel.mock.calls).toEqual([[4, 'audio'], [4, 'video'], [4, 'video']])
+    expect(onPearl).not.toHaveBeenCalled()
+  })
+
+  it('click on a speaker toggles that track; right-click solos it without opening the row menu', () => {
     const onPearl = vi.fn(); const onRequestContextMenu = vi.fn()
     render({ onPearl, onRequestContextMenu })
-    const pearl = header('KICK').querySelector('button[aria-label="KICK output"]')
+    const pearl = header('KICK').querySelector('button[aria-label="KICK sound"]')
     act(() => {
       pearl.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       pearl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))

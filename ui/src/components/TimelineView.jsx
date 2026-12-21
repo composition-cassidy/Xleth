@@ -8,6 +8,7 @@ import { buildTrackLayout } from './timeline/timelineRowLayout.js'
 import { buildReelModel } from './timeline/reelLaneModel.js'
 import useReelLaneStore from '../stores/useReelLaneStore.js'
 import { isClone } from '../clones/cloneModel.js'
+import { toggleChannel } from './timeline/trackChannels.js'
 import { addClone, moveClone } from '../clones/cloneApi.js'
 import { cloneMenuItems, reelLanesKeyFor, trackRemovalSubject } from './timeline/cloneTimeline.js'
 import MotionView, { motionKeyHostClassName } from './motionView/MotionView.jsx'
@@ -112,13 +113,13 @@ import useMixerStore from '../stores/mixerStore.js'
 import { openTrackFromHeader } from './timeline/openTrackFromHeader.js'
 import { useToast } from './Toast.jsx'
 import { showConfirm } from './ConfirmDialog.jsx'
-import { announceHistoryStep, runHistoryStep } from '../utils/historyStep.js'
+import { announceHistoryStep, countPhrase, runHistoryStep } from '../utils/historyStep.js'
 import { usePanelVisibility } from '../windowing/contexts/PanelVisibilityContext'
 import { usePanelRegistry } from '../windowing/registry/PanelRegistry.ts'
 import useInspectorStore, { revealInspector, deriveInspectorSelection } from '../stores/useInspectorStore.js'
 import { copyClipPanCrop, pasteClipPanCrop, usePanCropClipboard } from '../lensRoam/panCropClipboard.js'
 import { register as registerKeyboardBinding } from '../windowing/managers/KeyboardManager'
-import { registerEditorCommand } from '../windowing/managers/EditorCommandRegistry'
+import { registerEditorCommand, registerSelectionSummary } from '../windowing/managers/EditorCommandRegistry'
 import {
   TIMELINE_GLOBAL_KEY_COMBOS,
   TIMELINE_KEY_COMBOS,
@@ -131,6 +132,9 @@ const CLIP_CONTROL_TUNER_ENABLED = import.meta.env.VITE_XLETH_CLIP_CONTROL_TUNER
 const ClipControlTuner = CLIP_CONTROL_TUNER_ENABLED
   ? lazy(() => import('./timeline/clipControlTuner/ClipControlTuner.jsx'))
   : null
+
+const timelineCountPhrase = (clips, blocks, automation) =>
+  countPhrase([[clips, 'clip'], [blocks, 'pattern block'], [automation, 'automation clip']])
 
 function isInteractiveFocusElement(element) {
   if (!element) return false
@@ -2004,6 +2008,29 @@ export default function TimelineView({
     )
   }, [tracks, fetchTracks])
 
+  // The speaker and the eye in a track header (timeline/trackChannels.js): one channel on or off,
+  // the other left as it is, written as the stored flags in one undo step.
+  const handleChannel = useCallback(async (id, which) => {
+    const current = tracks.find((t) => t.id === id)
+    if (!current) return
+    // A legacy solo flag is folded into the mute flags by the pearl rules first, as before.
+    if (which === 'audio' && tracks.some((t) => t.solo && !isClone(t))) return handlePearl(id, 'toggle')
+    const next = toggleChannel(current, which)
+    const tl = window.xleth?.timeline
+    if (tl?.setTrackVideoHidden) {
+      try {
+        await withUndoGroup(which === 'audio' ? 'Track sound' : 'Track picture', async () => {
+          if (!!current.muted !== next.muted) await tl.setTrackMuted(id, next.muted)
+          if (!!current.visualOnly !== next.visualOnly) await tl.setTrackVisualOnly(id, next.visualOnly)
+          if (!!current.videoHidden !== next.videoHidden) await tl.setTrackVideoHidden(id, next.videoHidden)
+        })
+        await fetchTracks()
+        return
+      } catch { /* fall through */ }
+    }
+    setTracks((prev) => prev.map((t) => (t.id === id ? { ...t, ...next } : t)))
+  }, [tracks, fetchTracks, handlePearl, withUndoGroup])
+
   // Pass 6D + 6F — centralized track color assignment. Sanitizes input
   // UI-side, then delegates to the engine command (undo/redo-safe). With no
   // engine available, mutates local state so dev fixtures and standalone
@@ -2939,12 +2966,30 @@ export default function TimelineView({
       if (newBlockId != null && newBlockId >= 0) {
         setSelectedBlockIds(new Set([newBlockId]))
         setCurrentPatternIdByTrack(prev => ({ ...prev, [block.trackId]: newPatternId }))
+        // A roll opened from THIS block follows it to the copy, so the next edit lands
+        // on the one placement and not on the others. Opened elsewhere, it stays put.
+        const roll = usePianoRollStore.getState()
+        if (roll.patternId === orig.id && roll.blockId === blockId) {
+          usePianoRollStore.setState({
+            follow: { patternId: newPatternId, blockId: newBlockId, fromPatternId: orig.id, fromBlockId: blockId },
+          })
+        }
       }
+      showToast('Arrangement: the block has its own copy now', 'info')
       console.log(`[SelectTool] Made unique copy: block ${blockId} → new pattern ${newPatternId}, new block ${newBlockId}`)
     } catch (err) {
       console.error('[SelectTool] makeUniquePatternBlock failed:', err)
     }
-  }, [patternBlocks, patterns, copyPattern, fetchPatterns, fetchPatternBlocks, setCurrentPatternIdByTrack, withUndoGroup])
+  }, [patternBlocks, patterns, copyPattern, fetchPatterns, fetchPatternBlocks, setCurrentPatternIdByTrack, withUndoGroup, showToast])
+
+  // The Piano Roll asks for the same thing for the block it was opened from.
+  const makeUniqueRef = useRef(handleMakeUniquePatternBlock)
+  makeUniqueRef.current = handleMakeUniquePatternBlock
+  useEffect(() => {
+    const onRequest = (e) => { if (Number.isInteger(e.detail?.blockId)) makeUniqueRef.current(e.detail.blockId) }
+    timelineEvents.addEventListener('make-unique-pattern-block', onRequest)
+    return () => timelineEvents.removeEventListener('make-unique-pattern-block', onRequest)
+  }, [])
 
   // ── Automation clips (Phase B) — move/resize mirror the pattern-block
   // handlers above; make-unique is a single engine command (NOT the
@@ -3184,6 +3229,7 @@ export default function TimelineView({
     const automationClipIdList = [...selectedAutomationClipIds]
     const xl = window.xleth
     console.log(`[Keyboard] Deleting ${clipIdList.length} clip(s), ${blockIdList.length} block(s), ${automationClipIdList.length} automation clip(s)`)
+    showToast(`Arrangement: deleted ${timelineCountPhrase(clipIdList.length, blockIdList.length, automationClipIdList.length)}`, 'info')
     setSelectedClipIds(new Set())
     setSelectedBlockIds(new Set())
     setSelectedAutomationClipIds(new Set())
@@ -3238,7 +3284,7 @@ export default function TimelineView({
     return true
   }, [applyClipDelta, fetchPatternBlocks, fetchAutomationClips, selectedBlockIds, selectedClipIds,
       selectedAutomationClipIds, selectedAutomationPoint, handleRemoveAutomationPoint, withUndoGroup,
-      selectedTrackIds, handleRemoveTracks])
+      selectedTrackIds, handleRemoveTracks, showToast])
 
   // Edit > Delete. In Motion view the Edit selection (clips, blocks, automation)
   // is hidden, so the command goes to Motion view's key delete (R20) and never
@@ -3251,6 +3297,13 @@ export default function TimelineView({
       return deleteSelectedTimelineItems()
     })
   ), [deleteSelectedTimelineItems])
+
+  // The hint bar's "Keys: Timeline · 2 clips selected" (Motion view has its own selection).
+  useEffect(() => registerSelectionSummary('timeline', () => {
+    if (timelineViewNameRef.current === 'motion') return null
+    const what = timelineCountPhrase(selectedClipIds.size, selectedBlockIds.size, selectedAutomationClipIds.size)
+    return what ? `${what} selected` : 'nothing selected'
+  }), [selectedClipIds, selectedBlockIds, selectedAutomationClipIds])
 
   const handleSplitPatternBlock = useCallback(async (blockId, splitPositionTicks) => {
     const block = patternBlocks.find(b => b.id === blockId)
@@ -3696,8 +3749,10 @@ export default function TimelineView({
         if (command.id === 'cut') {
           await deleteSelectedTimelineItems()
           console.log(`[Keyboard] Cut ${nClips} clip(s), ${nBlocks} pattern block(s), ${nAuto} automation clip(s)`)
+          showToast(`Arrangement: cut ${timelineCountPhrase(nClips, nBlocks, nAuto)}`, 'info')
         } else {
           console.log(`[Keyboard] Copied ${nClips} clip(s), ${nBlocks} pattern block(s), ${nAuto} automation clip(s)`)
+          showToast(`Arrangement: copied ${timelineCountPhrase(nClips, nBlocks, nAuto)}`, 'info')
         }
         return
       }
@@ -3825,6 +3880,8 @@ export default function TimelineView({
           const n = skipped.typeMismatchBlock
           messages.push(`${n} pattern block${n === 1 ? '' : 's'} skipped — no Pattern track at that offset`)
         }
+        const pasted = timelineCountPhrase(clipPlacements.length, blockPlacements.length, automationPlacements.length)
+        if (pasted) messages.unshift(`Arrangement: pasted ${pasted}`)
         if (messages.length > 0) showToast(messages.join(' · '), 'info')
         return
       }
@@ -3920,6 +3977,7 @@ export default function TimelineView({
             console.log(`[Keyboard] Duplicated ${srcClips.length} clip(s) + `
               + `${srcBlocks.length} block(s) + ${srcAutomation.length} automation clip(s) by ${shift}t `
               + `(overwrote ${doomedClipIds.length + doomedBlockIds.length})`)
+            showToast(`Arrangement: duplicated ${timelineCountPhrase(srcClips.length, srcBlocks.length, srcAutomation.length)}`, 'info')
           } catch (err) {
             console.error('[Keyboard] Duplicate failed:', err)
           }
@@ -4542,6 +4600,7 @@ export default function TimelineView({
               onSolo={handleSolo}
               onPearl={handlePearl}
               onVisualOnly={handleVisualOnly}
+              onChannel={handleChannel}
               onRename={handleRename}
               onRemove={handleRemove}
               onRequestContextMenu={handleRequestTrackContextMenu}

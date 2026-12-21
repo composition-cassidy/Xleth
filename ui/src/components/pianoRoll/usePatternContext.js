@@ -50,7 +50,7 @@ function overlappingPatternIds(blocks, patternId) {
   return Array.from(ids).sort((a, b) => a - b)
 }
 
-export default function usePatternContext(patternId, pattern, { ghostsEnabled = true } = {}) {
+export default function usePatternContext(patternId, pattern, { ghostsEnabled = true, blockId = null } = {}) {
   const [tracks, setTracks] = useState([])
   const [blocks, setBlocks] = useState([])
   const [others, setOthers] = useState({})
@@ -143,10 +143,19 @@ export default function usePatternContext(patternId, pattern, { ghostsEnabled = 
     return v ? { ...v, tracks } : null
   }, [valid, tracks, blocks, patternId, anchorTrackId])
 
+  // The placement the roll was opened from, while it still plays this pattern; else the first.
+  const opened = valid && blockId != null ? blocks.find((b) => b.id === blockId && b.patternId === patternId) : null
+  const shownTrackId = opened ? opened.trackId : anchorTrackId
+  const placements = valid ? blocks.reduce((n, b) => n + (b.patternId === patternId ? 1 : 0), 0) : 0
+
   return {
     noteColor: anchorTrackId != null ? identity[anchorTrackId] || null : null,
     ghosts,
     placed: anchorTrackId != null,
     voices,
+    placements,
+    openedBlockId: opened ? opened.id : null,
+    track: shownTrackId != null ? tracks.find((t) => t.id === shownTrackId) ?? null : null,
+    trackColor: shownTrackId != null ? identity[shownTrackId] || null : null,
   }
 }

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { timelineEvents } from '../../timelineEvents.js'
 import { ROOT_NOTES, DEFAULT_SCALE } from './scales.js'
 import {
-  IconButton, SegmentedControl, Select, Toggle, Toolbar,
+  Button, IconButton, SegmentedControl, Select, Toggle, Toolbar,
   SelectToolIcon, DrawToolIcon, PaintToolIcon, SliceToolIcon, DeleteToolIcon,
 } from '../../ui-kit'
 import { slotDisplayName } from '../sampler/SlotTabs.jsx'
@@ -96,6 +96,10 @@ const RENAME_PATTERN = '__rename__'
 
 export default function PianoRollToolbar({
   patternName,
+  // Where the pattern plays: the track of the block it was opened from (else its first
+  // block), how many blocks place it, and Make Unique Copy for that one block (null when
+  // the roll was opened from the pattern list, so no one block is meant).
+  track = null, trackColor = null, placements = 0, onMakeUnique = null,
   activeTool, onToolChange,
   slideMode = false, onSlideModeChange,
   snap = '1/16', onSnapChange,
@@ -182,6 +186,11 @@ export default function PianoRollToolbar({
         >
           <IcList size={16} />
         </IconButton>
+        {track && (
+          <span className={styles.trackTag} data-hint={`Plays on ${track.name}`} style={{ '--track-color': trackColor || 'var(--ui-value)' }}>
+            {track.name}
+          </span>
+        )}
         {renaming ? (
           <input
             autoFocus
@@ -218,9 +227,21 @@ export default function PianoRollToolbar({
           onChange={(v) => onRegionChange?.(Number(v))}
           onHighlight={(v) => useSampleHoverStore.getState().setRegionId(v != null && v >= 0 ? Number(v) : null)}
           disabled={!hasPattern}
-          hint="Sample region this pattern plays through its sampler"
+          hint="The sample this pattern plays. Its own setting: Painting with in the arrangement does not change it"
           hintMods="Swapped samples come first · With the Samples tab open, the sample under the pointer is scrolled to and marked there"
         />
+        {hasPattern && placements > 1 && (
+          <span className={styles.placements}
+            data-hint={`Placed ${placements} times: an edit here changes all ${placements}${onMakeUnique ? '' : '. To change one only, double-click that block and use Make unique'}`}>
+            ×{placements}
+          </span>
+        )}
+        {hasPattern && placements > 1 && onMakeUnique && (
+          <Button size="sm" variant="ghost" onClick={onMakeUnique}
+            hint="Give the block you opened its own copy of this pattern, so edits stop changing the others. Ctrl+Z puts it back">
+            Make unique
+          </Button>
+        )}
         {regionSlots.length > 1 ? (
           <Select
             size="sm"

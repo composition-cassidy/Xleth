@@ -10,13 +10,26 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 let root
 let mount
-const bar = () => mount.querySelector('[data-testid="hint-bar"]')
+// The hint and its modifiers; the "Keys:" line at the right end is checked on its own below.
+const bar = () => {
+  const el = mount.querySelector('[data-testid="hint-bar"]')
+  return { textContent: [...el.children].filter((c) => c.dataset.testid !== 'hint-bar-keys').map((c) => c.textContent).join('') }
+}
+const keys = () => mount.querySelector('[data-testid="hint-bar-keys"]')?.textContent ?? ''
 
 beforeEach(async () => {
   mount = document.createElement('div')
   document.body.appendChild(mount)
   root = createRoot(mount)
   await act(async () => root.render(<HintBar />))
+})
+
+it('ends with where keys go: the focused panel while the pointer is over none', async () => {
+  const el = document.createElement('button')
+  el.setAttribute('data-hint', 'Play')
+  document.body.appendChild(el)
+  await act(async () => { el.dispatchEvent(new Event('pointerover', { bubbles: true })) })
+  expect(keys()).toBe('Keys: Timeline')
 })
 
 afterEach(async () => {

@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { HINT_REFRESH_EVENT, requestHintRefresh, resolveHint } from '../ui-kit/hint'
+import { resolveKeyTargetPanel } from '../windowing/managers/KeyboardManager'
+import { selectionSummary } from '../windowing/managers/EditorCommandRegistry'
+import { PANEL_CATALOG } from '../windowing/registry/panelCatalog'
 import styles from './HintBar.module.css'
+
+// Where a key pressed now goes (KeyboardManager's pointer-first rule, made visible) and
+// what it would act on: "Keys: Piano Roll · 4 notes selected".
+export function keyTargetText() {
+  const panel = resolveKeyTargetPanel()
+  if (!panel) return ''
+  const summary = selectionSummary(panel)
+  return `Keys: ${PANEL_CATALOG[panel]?.title ?? panel}${summary ? ` · ${summary}` : ''}`
+}
 
 const EMPTY = { text: '', mods: '' }
 
@@ -21,14 +33,21 @@ export { resolveHint, requestHintRefresh, HINT_REFRESH_EVENT }
  */
 export default function HintBar() {
   const [hint, setHint] = useState(EMPTY)
+  const [keys, setKeys] = useState('')
   const hoveredRef = useRef(null)
 
   useEffect(() => {
     const show = (next) => setHint((prev) => (prev.text === next.text && prev.mods === next.mods ? prev : next))
+    // Read after the pointer moves into another element or a key has acted (the selection
+    // may have changed): cheap reads of refs, never per pointermove.
+    const readKeys = () => setKeys(keyTargetText())
     const onOver = (event) => {
       hoveredRef.current = event.target
       show(resolveHint(event.target))
+      readKeys()
     }
+    const onKeyUp = () => requestAnimationFrame(readKeys)
+    const onPointerUp = () => requestAnimationFrame(readKeys)
     // Leaving the window clears the hint rather than leaving a stale one up.
     const onLeave = (event) => {
       if (event.relatedTarget === null) {
@@ -47,10 +66,14 @@ export default function HintBar() {
     document.addEventListener('pointerover', onOver)
     document.addEventListener('pointerout', onLeave)
     window.addEventListener(HINT_REFRESH_EVENT, onRefresh)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('pointerup', onPointerUp)
     return () => {
       document.removeEventListener('pointerover', onOver)
       document.removeEventListener('pointerout', onLeave)
       window.removeEventListener(HINT_REFRESH_EVENT, onRefresh)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('pointerup', onPointerUp)
     }
   }, [])
 
@@ -58,6 +81,7 @@ export default function HintBar() {
     <footer className={styles.bar} data-testid="hint-bar">
       <span className={styles.hint}>{hint.text}</span>
       {hint.mods ? <span className={styles.mods}>{hint.mods}</span> : null}
+      {keys ? <span className={styles.keys} data-testid="hint-bar-keys">{keys}</span> : null}
     </footer>
   )
 }

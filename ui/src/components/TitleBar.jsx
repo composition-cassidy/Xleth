@@ -3,6 +3,8 @@ import { ToastStatusText } from './Toast.jsx'
 import { formatCombo } from '../windowing/managers/shortcutCatalog.ts'
 import { resolveCombos } from '../windowing/managers/shortcutOverrides.ts'
 import { usePanelRegistry } from '../windowing/registry/PanelRegistry'
+import { PANEL_CATALOG } from '../windowing/registry/panelCatalog'
+import { editorCommandTarget } from '../windowing/managers/EditorCommandRegistry'
 import { LAYOUT_PRESETS } from '../windowing/managers/PresetManager'
 import { Button, IconButton, motionMs, useMotionEnter } from '../ui-kit'
 import { CLEANUP_PROJECT_LABEL } from './projectCleanup.js'
@@ -124,9 +126,9 @@ export function menuShortcut({ command, shortcut }) {
   return combo ? formatCombo(combo).replace(/ \+ /g, '+') : undefined
 }
 
-function MenuRow({ label, shortcut, onSelect }) {
+function MenuRow({ label, shortcut, onSelect, disabled = false }) {
   return (
-    <button type="button" role="menuitem" className={styles.row} onClick={onSelect}>
+    <button type="button" role="menuitem" className={styles.row} onClick={onSelect} disabled={disabled}>
       <span>{label}</span>
       {shortcut ? <kbd className={styles.keys}>{shortcut}</kbd> : null}
     </button>
@@ -142,7 +144,7 @@ function GroupedRows({ items, onSelect }) {
   return items.map((item, i) => (
     <Fragment key={item.label}>
       {i > 0 && item.group !== items[i - 1].group ? <MenuRule /> : null}
-      <MenuRow label={item.label} shortcut={menuShortcut(item)} onSelect={() => onSelect(item)} />
+      <MenuRow label={item.label} shortcut={menuShortcut(item)} onSelect={() => onSelect(item)} disabled={item.disabled} />
     </Fragment>
   ))
 }
@@ -155,10 +157,20 @@ function FileDropdown({ onAction }) {
   )
 }
 
+// Delete names the panel it acts on: the focused one, the one with the top edge. The Delete
+// key goes to the panel under the pointer first; after any key the two are the same panel.
+export function editDropdownItems(target = editorCommandTarget('deleteSelected')) {
+  return EDIT_DROPDOWN_ACTIONS.map((item) => (item.action !== 'Delete' ? item : {
+    ...item,
+    label: target ? `Delete in ${PANEL_CATALOG[target]?.title ?? target}` : 'Delete',
+    disabled: !target,
+  }))
+}
+
 function EditDropdown({ onAction }) {
   return (
     <MenuPanel label="Edit">
-      <GroupedRows items={EDIT_DROPDOWN_ACTIONS} onSelect={(item) => onAction(item.action)} />
+      <GroupedRows items={editDropdownItems()} onSelect={(item) => onAction(item.action)} />
     </MenuPanel>
   )
 }

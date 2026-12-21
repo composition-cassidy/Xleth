@@ -23,6 +23,11 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Added
 
+- **Speaker and eye on each track**: turn a track's sound and its picture off separately, one undo step each. The mixer mute and solo work as before; older projects open unchanged.
+- **Make unique from the Piano Roll**: a pattern used in several places shows ×N on its blocks, in the pattern list and in the roll's toolbar. Make unique gives the block you opened its own copy in one undo step, and the roll follows it.
+- **The Preview says why it is empty**: no clips yet, nothing at the playhead (with a jump to the next picture), hidden layers, missing media, or a real preview failure.
+- **Where keys go**: the active panel has a coloured top edge, the hint bar says "Keys: Piano Roll · 4 notes selected", and Edit > Delete names the panel it acts on.
+- **PanCrop for several clips**: Fit, Zoom and Center for every selected clip. Values that differ show "—", and a change sets only that field.
 - **Edit in External Editor**: right-click a sample to open its audio in your editor (Settings, Launchers). Save it or export a WAV beside it, then compare, listen, and Apply or Discard. The picture and root note stay.
 - **Pin the Inspector**: a line at its top says what it follows; the lock holds it on one item.
 - **Duplicate and delete patterns**: right-click a pattern in the list. One Ctrl+Z brings a deleted pattern and its blocks back.
@@ -39,6 +44,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **PanCrop headings say what they change**: "for this clip", "for every note" or "for the selected notes", with a scope label; the selected-notes block has a cyan edge. Clip, Color and PanCrop sections fold and stay folded. In Simple mode the Inspector says when notes are picked in the Piano Roll.
+- **Arrangement edits say what they did**: copy, cut, paste, duplicate and delete show a short message. Sample tiles badge swapped audio and video, and sample lengths read as time.
 - **Devices rack**: each lane keeps its track, domain and a chip per device on screen while you scroll. Fold all, and new devices scroll into view.
 - **Sample menu**: categories are one Move to submenu, and actions are grouped by audio and picture.
 - **Replaced samples** say Edited, and their row length, waveform and preview are the audio that really plays.
