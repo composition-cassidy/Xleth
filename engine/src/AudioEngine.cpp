@@ -1,6 +1,7 @@
 #include "AudioEngine.h"
 #include "render/RenderClock.h"
 #include "util/StartLatencyTrace.h"  // TEMP/DIAGNOSTIC — start-latency probe
+#include "util/PerfProbe.h"
 
 #include <algorithm>
 #include <chrono>
@@ -974,6 +975,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
     const bool rtDiagEnabled = mixEngine_.isRealtimeDiagnosticsEnabled();
     const auto rtDiagStart = rtDiagEnabled ? std::chrono::steady_clock::now()
                                            : std::chrono::steady_clock::time_point {};
+    const auto perfStart = xleth::perf::now();
 
     juce::AudioBuffer<float> outBuf(outputChannelData, numOutputChannels, numSamples);
 
@@ -1097,6 +1099,16 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
             numSamples,
             sampleRate_,
             static_cast<uint64_t>(std::max<int64_t>(0, elapsed)));
+    }
+
+    if (xleth::perf::kEnabled)
+    {
+        static xleth::perf::Clock::time_point previousStart;   // this thread only
+        const int64_t deadlineUs = realtimeDeadlineNs_.load(std::memory_order_relaxed) / 1000;
+        xleth::perf::g.audioCallback.addSpan(perfStart, xleth::perf::now(), deadlineUs);
+        if (previousStart != xleth::perf::Clock::time_point{})
+            xleth::perf::g.audioGap.addSpan(previousStart, perfStart, 2 * deadlineUs);
+        previousStart = perfStart;
     }
 }
 

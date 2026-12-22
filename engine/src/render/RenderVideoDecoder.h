@@ -107,6 +107,7 @@ struct DecoderContext {
                                                 // now auto-detects via lastDecodedFrame
     bool             isIntraOnly      = false;  // DNxHR, MJPEG, ProRes, etc.
     bool             isHwAccel        = false;  // using D3D11VA path
+    bool             skippedToEnd     = false;  // decodeFrame ran out of file after skipping frames
     int              framesDecodedThisCall = 0; // diagnostics: frames decoded by the last decode()
 
     std::string      sourcePath;
@@ -425,7 +426,7 @@ private:
     bool seekToFrame(DecoderContext& ctx, int64_t frameIndex);
 
     /** Read packets until we get the target frame. */
-    bool decodeFrame(DecoderContext& ctx, int64_t frameIndex);
+    bool decodeFrame(DecoderContext& ctx, int64_t frameIndex, bool allowSkip = true);
 
     /** Path A: extract D3D11 texture from hw-decoded AVFrame. Tries the
      *  GPU-resident route (extractHwFrameOnGpu) first and falls back to the

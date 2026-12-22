@@ -23,6 +23,7 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Added
 
+- **Performance report (developers)**: starting XLETH with `XLETH_PERF=1` and a project plays, seeks, scrolls and exports it by itself, writes one timing report to the Desktop and quits. Off by default; without the flag nothing is measured.
 - **Clip mark in the transport bar**: after the master goes over 0 dBFS it says "Clip +10.6 dB", with the Mixer closed too, and its hint gives how many samples were cut flat. Click to reset; the loudness reset clears it as well. Nothing is limited.
 - **Max sample peak** in the loudness dock, under Max true peak: dBFS and dBTP are now read apart.
 - **Export says when it clipped**: the audio export result shows how many samples were cut flat at 0 dBFS.
@@ -47,6 +48,7 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **Faster video export, mostly on laptops**: on integrated graphics the export keeps more decoded frames in memory (a third of the free RAM, 512 MB to 2 GB) instead of decoding the same syllables again. Seeking skips H.264 frames that are never shown, in the preview too, and the export no longer waits for the GPU after every frame. The picture is unchanged.
 - **The Master meter shows how far over**: it reads the level before the output's safety clip, so its max peak can say +10.6 dB instead of stopping at 0. The sound is unchanged.
 - **PanCrop headings say what they change**: "for this clip", "for every note" or "for the selected notes", with a scope label; the selected-notes block has a cyan edge. Clip, Color and PanCrop sections fold and stay folded. In Simple mode the Inspector says when notes are picked in the Piano Roll.
 - **Arrangement edits say what they did**: copy, cut, paste, duplicate and delete show a short message. Sample tiles badge swapped audio and video, and sample lengths read as time.

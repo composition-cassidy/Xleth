@@ -497,6 +497,43 @@ int main()
                         std::fprintf(stderr, "[TEST:RenderDecoder] Test 11b: PASSED\n");
                     }
 
+                    // ── Test 11c: skipping unreferenced frames changes no picture ──
+                    // A seek walks from the keyframe and skips B-frames nothing
+                    // refers to; stepping frame by frame skips nothing.
+                    {
+                        std::fprintf(stderr, "\n[TEST:RenderDecoder] --- Test 11c: seek == step, pixel for pixel ---\n");
+                        for (const bool hwRoute : { false, true }) {
+                            RenderVideoDecoder stepper, seeker;
+                            if (hwRoute) {
+                                CHECK(stepper.initHwDevice(device, deviceCtx), "stepper hw init");
+                                CHECK(seeker.initHwDevice(device, deviceCtx), "seeker hw init");
+                            }
+                            std::vector<std::vector<uint8_t>> stepped(60);
+                            int w = 0, h = 0;
+                            for (int f = 0; f < 60; ++f) {
+                                FrameCacheEntry e = stepper.decode(h264Path, f, device, deviceCtx);
+                                CHECK(e.texture && readbackBGRA(device, deviceCtx, e.texture.Get(),
+                                                                stepped[f], w, h), "stepped frame");
+                            }
+                            // Backwards, so no request can continue forward.
+                            bool same = true;
+                            for (int f = 59; f >= 0; --f) {
+                                FrameCacheEntry e = seeker.decode(h264Path, f, device, deviceCtx);
+                                std::vector<uint8_t> px;
+                                CHECK(e.texture && readbackBGRA(device, deviceCtx, e.texture.Get(),
+                                                                px, w, h), "sought frame");
+                                same = same && px == stepped[f];
+                            }
+                            CHECK(same, "every sought frame matches the stepped one");
+                            const auto& st = seeker.decodeStats();
+                            std::fprintf(stderr, "[TEST:RenderDecoder] %s: %llu codec frames for 60 seeks\n",
+                                         hwRoute ? "hw" : "sw", (unsigned long long)st.framesDecoded);
+                            // Decoding everything costs 1+2+...+60 = 1830 on this one-GOP file.
+                            CHECK(st.framesDecoded < 1500, "unreferenced frames were skipped");
+                        }
+                        std::fprintf(stderr, "[TEST:RenderDecoder] Test 11c: PASSED\n");
+                    }
+
                     // ── Test 12: setMaxOutputSize cap applies on the GPU route ─
                     {
                         std::fprintf(stderr, "\n[TEST:RenderDecoder] --- Test 12: output cap on the GPU route ---\n");

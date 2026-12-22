@@ -1,5 +1,6 @@
 #include "export/FFmpegMuxer.h"
 #include "XlethDebug.h"   // XLETH_RENDER_LOG
+#include "util/PerfProbe.h"
 
 extern "C" {
 #include <libavformat/avformat.h>
@@ -840,13 +841,17 @@ bool FFmpegMuxer::encodeVideoFrame(const uint8_t* bgraPixels, int stride,
     // BGRA → encoder pixel format
     const uint8_t* srcSlice[1] = { bgraPixels };
     int srcStride[1] = { stride };
-    sws_scale(swsCtx_, srcSlice, srcStride, 0, settings_.height,
-              videoFrame_->data, videoFrame_->linesize);
+    {
+        xleth::perf::Scope timed(xleth::perf::g.exportConvert);
+        sws_scale(swsCtx_, srcSlice, srcStride, 0, settings_.height,
+                  videoFrame_->data, videoFrame_->linesize);
+    }
 
     // Set PTS
     videoFrame_->pts = frameIndex;
 
     // Encode
+    xleth::perf::Scope timed(xleth::perf::g.exportEncode);
     ret = avcodec_send_frame(videoCodecCtx_, videoFrame_);
     if (ret < 0 && ret != AVERROR(EAGAIN)) {
         logAvError("avcodec_send_frame (video)", ret);
@@ -1138,6 +1143,7 @@ bool FFmpegMuxer::writeAudio(const float* const* channels, int numSamples,
 {
     if (!initialized_) return false;
     if (numSamples <= 0) return true;
+    xleth::perf::Scope timed(xleth::perf::g.exportAudioEncode);
 
     // Mono: duplicate the left channel.
     const uint8_t* inData[2] = {

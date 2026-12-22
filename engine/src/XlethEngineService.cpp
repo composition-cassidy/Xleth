@@ -43,6 +43,7 @@
 #include "model/ClipSplit.h"
 #include "audio/TrackRouting.h"
 #include "util/StartLatencyTrace.h"  // TEMP/DIAGNOSTIC — start-latency probe
+#include "util/PerfProbe.h"
 #include "commands/ImportMidiCommand.h"
 #include "commands/UndoManager.h"
 #include "commands/TimelineCommands.h"
@@ -113,6 +114,7 @@
 #    define WIN32_LEAN_AND_MEAN
 #  endif
 #  include <windows.h>
+#  include <psapi.h>
 #endif
 
 #include <algorithm>
@@ -4500,11 +4502,13 @@ static void videoThreadBody()
     // Rolling 60-sample window per stage (mirrors the readback-health window).
     // record() publishes last/avg/max µs into the supplied g_previewDiag atomics.
     struct StageTimer {
+        xleth::perf::Hist* perf = nullptr;     // also recorded there under XLETH_PERF
         int32_t sum = 0, count = 0, peak = 0;
         void record(int32_t us,
                     std::atomic<int32_t>& lastA,
                     std::atomic<int32_t>& avgA,
                     std::atomic<int32_t>& maxA) {
+            if (perf) perf->add(us);
             lastA.store(us, std::memory_order_relaxed);
             if (us > peak) { peak = us; maxA.store(us, std::memory_order_relaxed); }
             sum += us;
@@ -4514,9 +4518,12 @@ static void videoThreadBody()
             }
         }
     };
-    static StageTimer s_collectTimer, s_resolveTimer, s_decodeTimer,
-                      s_compositeTimer, s_swizzleTimer, s_tickTimer,
-                      s_videoTickTimer, s_selfHealTimer, s_frameAgeTimer;
+    auto& perf = xleth::perf::g;
+    static StageTimer s_collectTimer{&perf.collect}, s_resolveTimer{&perf.resolve},
+                      s_decodeTimer{&perf.decode}, s_compositeTimer{&perf.composite},
+                      s_tickTimer{&perf.tick}, s_selfHealTimer{&perf.selfHeal},
+                      s_frameAgeTimer{&perf.avOffset}, s_swizzleTimer, s_videoTickTimer;
+    TickClock::time_point perfLastPublish{};
     // Previous published playback frame index, for the cadence counters.
     // -1 = none yet / reset by a stop or stopped-preview render.
     int64_t lastPublishedPlaybackFrame = -1;
@@ -5077,6 +5084,8 @@ static void videoThreadBody()
                                                             std::memory_order_relaxed);
                     g_previewDiag.lastDedupKeyCount.store(static_cast<int>(deduplicated.size()),
                                                           std::memory_order_relaxed);
+                    perf.cacheKeys.add(static_cast<int64_t>(deduplicated.size()));
+                    perf.cacheMisses.add(static_cast<int64_t>(misses.size()));
                     // Keys already resolved from the render cache this tick.
                     g_previewDiag.lastCacheHitCount.store(
                         static_cast<int>(deduplicated.size()) - static_cast<int>(misses.size()),
@@ -5371,6 +5380,7 @@ static void videoThreadBody()
                         const int32_t rbUs = static_cast<int32_t>(
                             std::chrono::duration<float, std::micro>(rbEnd - rbStart).count());
                         g_previewDiag.lastReadbackUs.store(rbUs, std::memory_order_relaxed);
+                        perf.readback.add(rbUs);
                         {
                             int32_t prevMax = g_previewDiag.maxReadbackUs.load(std::memory_order_relaxed);
                             if (rbUs > prevMax)
@@ -5552,6 +5562,12 @@ static void videoThreadBody()
                                         else if (gap > 1 && gap <= kCadenceSeekGap)
                                             g_previewDiag.cadenceSkipped.fetch_add(
                                                 gap - 1, std::memory_order_relaxed);
+                                    }
+                                    if (xleth::perf::kEnabled) {
+                                        const auto published = TickClock::now();
+                                        if (lastPublishedPlaybackFrame >= 0)
+                                            perf.frameInterval.addSpan(perfLastPublish, published);
+                                        perfLastPublish = published;
                                     }
                                     lastPublishedPlaybackFrame = outputFrame;
                                     if (sampleRate > 0) {
@@ -27668,9 +27684,88 @@ JsonApi::Value Diag_GetBankStats(const JsonApi::CallbackInfo& info)
 // The shape is intentionally flat-ish so JSON.stringify in the renderer can
 // turn the whole object into a plain-text section in the .txt log.
 // ─────────────────────────────────────────────────────────────────────────────
+// XLETH_PERF only: the PerfProbe histograms, plus what Electron cannot see from
+// outside this process. `drain` ends a measuring phase: it zeroes the histograms.
+static JsonApi::Object perfToJs(JsonApi::Env env, bool drain)
+{
+    JsonApi::Object o = JsonApi::Object::New(env);
+    const auto num = [&](JsonApi::Object& to, const char* key, double v) {
+        to.Set(key, JsonApi::Number::New(env, v));
+    };
+
+    if (drain) {
+        JsonApi::Object hists = JsonApi::Object::New(env);
+        for (const auto& [name, hist] : xleth::perf::kAllHists) {
+            const auto s = hist.take();
+            JsonApi::Object h = JsonApi::Object::New(env);
+            num(h, "count", static_cast<double>(s.count));
+            num(h, "over",  static_cast<double>(s.over));
+            num(h, "sum",   static_cast<double>(s.sum));
+            num(h, "p50",   static_cast<double>(s.p50));
+            num(h, "p95",   static_cast<double>(s.p95));
+            num(h, "p99",   static_cast<double>(s.p99));
+            num(h, "max",   static_cast<double>(s.max));
+            hists.Set(name, h);
+        }
+        o.Set("hists", hists);
+
+        std::lock_guard<std::mutex> compLock(g_previewCompositorMutex);
+        if (g_previewRenderCache) {
+            const auto s = g_previewRenderCache->getStats();
+            num(o, "previewCacheEvictions", static_cast<double>(s.evictionCount));
+            num(o, "previewCacheBytes",     static_cast<double>(s.currentBytes));
+            num(o, "previewCacheLimit",     static_cast<double>(s.limitBytes));
+        }
+    }
+
+    if (audioEngine) {
+        JsonApi::Object a = JsonApi::Object::New(env);
+        a.Set("driver", JsonApi::String::New(env, audioEngine->getCurrentDriverName()));
+        num(a, "deadlineMs",      audioEngine->getRealtimeDeadlineMs());
+        num(a, "bufferSize",      audioEngine->getBufferSize());
+        num(a, "sampleRate",      audioEngine->getSampleRate());
+        num(a, "deviceXRuns",     audioEngine->getDeviceXRunCount());
+        num(a, "clipCacheMisses", static_cast<double>(
+                                      audioEngine->getMixEngine().getClipCacheMissCount()));
+        o.Set("audio", a);
+    }
+
+    num(o, "published",       static_cast<double>(g_previewDiag.cadencePublished.load()));
+    num(o, "repeated",        static_cast<double>(g_previewDiag.cadenceRepeated.load()));
+    num(o, "skipped",         static_cast<double>(g_previewDiag.cadenceSkipped.load()));
+    num(o, "deferredDecodes", static_cast<double>(g_previewDiag.deferredDecodes.load()));
+    num(o, "heldCellFrames",  static_cast<double>(g_previewDiag.heldCellFrames.load()));
+    num(o, "previewScale",    g_previewResolutionScale);
+    num(o, "seekPublishedSeq", static_cast<double>(g_publishedStoppedPreviewSeq.load()));
+
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS_EX mem{};
+    if (GetProcessMemoryInfo(GetCurrentProcess(),
+                             reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&mem), sizeof(mem))) {
+        num(o, "workingSetBytes", static_cast<double>(mem.WorkingSetSize));
+        num(o, "privateBytes",    static_cast<double>(mem.PrivateUsage));
+    }
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
+        const auto ms = [](const FILETIME& t) {
+            return static_cast<double>((static_cast<uint64_t>(t.dwHighDateTime) << 32)
+                                       | t.dwLowDateTime) / 1.0e4;
+        };
+        num(o, "cpuMs", ms(kernel) + ms(user));
+    }
+#endif
+    return o;
+}
+
 JsonApi::Value Diag_GetVisualPreviewDiagnostic(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
+    // ("perf", drain) from the XLETH_PERF runner; ignored like any argument otherwise.
+    if (xleth::perf::kEnabled && info.Length() > 0 && info[0].IsString()
+        && info[0].As<JsonApi::String>().Utf8Value() == "perf")
+        return perfToJs(env, info.Length() > 1 && info[1].IsBoolean()
+                             && info[1].As<JsonApi::Boolean>().Value());
+
     JsonApi::Object o = JsonApi::Object::New(env);
 
     // ── Adapter list (mirrors gpu_getAvailableGpus output, included so the

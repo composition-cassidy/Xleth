@@ -232,6 +232,12 @@ if (fs.existsSync(localAddons)) require(localAddons).init({ getWin: () => win, l
 const rpcRegistry = require('./electron-main/rpc-registry');
 rpcRegistry.init({ safeHandler, graphHandler });
 
+// XLETH_PERF=1: measure a performance baseline of the opened project, write one
+// report and quit. See docs/PERF_BASELINE.md.
+if (process.env.XLETH_PERF && process.env.XLETH_PERF !== '0') {
+  require('./electron-main/perf').init({ getWin: () => win, log, workerBridge });
+}
+
 // (uncommitted WIP compat) — store internals referenced by the in-progress
 // *FromPath handlers below; goes away when that WIP lands.
 const { pluginIdSafe, validateLayoutStructure, parseImportedPluginUiLayout } = pluginUiLayouts;

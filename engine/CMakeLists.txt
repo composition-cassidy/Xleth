@@ -988,6 +988,16 @@ target_link_libraries(test_presentation_clock_smoother PRIVATE
     XlethEngineModel
 )
 
+# ── test_perf_probe ───────────────────────────────────────────────────────────
+# The XLETH_PERF baseline's histogram (util/PerfProbe.h): header-only.
+add_executable(test_perf_probe
+    test/test_perf_probe.cpp
+)
+
+target_link_libraries(test_perf_probe PRIVATE
+    XlethEngineModel
+)
+
 # ── test_video_flip_applier ───────────────────────────────────────────────────
 # Phase 3 single-call-site wrapper: chord detection + per-track resolver.
 # Includes SyncManager.h (which needs JUCE/FFmpeg transitively) so this test
@@ -4525,6 +4535,7 @@ set(XLETH_ENGINE_TESTS
     test_lfo_modulation_engine
     test_canvas_fit
     test_presentation_clock_smoother
+    test_perf_probe
     test_correction_curve
     test_autotune_render
     test_video_flip_applier

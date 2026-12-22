@@ -2640,7 +2640,10 @@ const ReadbackBuffer& GridCompositor::readback(ReadbackMode mode,
         // PATH B: AsyncQueued — PreviewRing + AsyncQueued policy.
         //   state-tracked ring; asyncReadHead_ only advances on success or fatal,
         //   never on WAS_STILL_DRAWING so the same slot is retried next tick.
-        const bool useAsync = (mode == ReadbackMode::PreviewRing &&
+        const bool exportQueue   = (mode == ReadbackMode::ExportQueue);
+        const bool exportCollect = (mode == ReadbackMode::ExportCollect);
+        const bool useAsync = exportQueue || exportCollect ||
+                              (mode == ReadbackMode::PreviewRing &&
                                activePolicy_ == ReadbackPolicy::AsyncQueued);
 
         if (!useAsync) {
@@ -2741,10 +2744,12 @@ const ReadbackBuffer& GridCompositor::readback(ReadbackMode mode,
             // ── PATH B: AsyncQueued ───────────────────────────────────────────
             // asyncReadHead_ only advances on map success or fatal — never on
             // WAS_STILL_DRAWING — so the same oldest slot is retried next tick.
-            lastReadbackDiag_.mapFlags = D3D11_MAP_FLAG_DO_NOT_WAIT;  // 0x00100000
+            // Export must deliver every frame, so its collect waits instead.
+            lastReadbackDiag_.mapFlags = exportCollect ? 0 : D3D11_MAP_FLAG_DO_NOT_WAIT;
 
             const uint64_t K = kReadbackStagingTextureCount;
 
+            if (!exportCollect) {
             // (a) Ring-full guard: drop the oldest pending slot if all K are CopyIssued
             if ((asyncWriteHead_ - asyncReadHead_) >= K) {
                 slotState_[asyncReadHead_ % K] = StagingSlotState::Free;
@@ -2755,7 +2760,7 @@ const ReadbackBuffer& GridCompositor::readback(ReadbackMode mode,
             // (b) Write current render target into the next slot
             const uint64_t writeSlot = asyncWriteHead_ % K;
             if (!ensureWritableStaging(writeSlot)) {
-                buf.result = ReadbackResult::NotReady;
+                if (!exportQueue) buf.result = ReadbackResult::NotReady;
                 return buf;
             }
 
@@ -2783,11 +2788,16 @@ const ReadbackBuffer& GridCompositor::readback(ReadbackMode mode,
             slotState_[writeSlot] = StagingSlotState::CopyIssued;
             ++asyncWriteHead_;
 
+            // Start the GPU on this frame now; without a flush the driver may sit
+            // on the commands until the collect, which is the wait being avoided.
+            if (exportQueue) deviceCtx_->Flush();
+
             // (c) Priming: need at least 2 outstanding slots before attempting Map
-            if ((asyncWriteHead_ - asyncReadHead_) < 2) {
+            if (exportQueue || (asyncWriteHead_ - asyncReadHead_) < 2) {
                 buf.result = ReadbackResult::NotReady;
                 return buf;
             }
+            }   // !exportCollect
 
             // (d) Try to map the oldest pending slot
             const uint64_t readSlot = asyncReadHead_ % K;
@@ -2807,7 +2817,7 @@ const ReadbackBuffer& GridCompositor::readback(ReadbackMode mode,
 
             D3D11_MAPPED_SUBRESOURCE mapped;
             HRESULT hr = deviceCtx_->Map(stagingTextures_[readSlot].Get(), 0,
-                                          D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
+                                          D3D11_MAP_READ, lastReadbackDiag_.mapFlags, &mapped);
             if (FAILED(hr)) {
                 if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
                     // GPU not done — do NOT advance asyncReadHead_; retry same slot next tick
@@ -2869,10 +2879,10 @@ const ReadbackBuffer& GridCompositor::readback(ReadbackMode mode,
             auto end = std::chrono::high_resolution_clock::now();
             double ms = std::chrono::duration<double, std::milli>(end - start).count();
             XLETH_RENDER_LOG(std::fprintf(stderr,
-                "[Compositor] GPU readback: %dx%d mode=PreviewRing policy=AsyncQueued staging[%llu] "
+                "[Compositor] GPU readback: %dx%d mode=%s policy=AsyncQueued staging[%llu] "
                 "rowPitch=%u expectedBytes=%llu copyBytes=%llu in %.2fms "
                 "ring(write=%llu read=%llu dropped=%llu)\n",
-                width_, height_,
+                width_, height_, exportCollect ? "Export" : "PreviewRing",
                 static_cast<unsigned long long>(readSlot),
                 lastReadbackDiag_.mappedRowPitch,
                 static_cast<unsigned long long>(lastReadbackDiag_.expectedBytes),

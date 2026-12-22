@@ -326,6 +326,10 @@ async function startWorker() {
   });
 }
 
+// XLETH_PERF only (perf.js): told about every engine call.
+let onCall = null;
+function observeCalls(fn) { onCall = fn; }
+
 // Dispatches to the engine worker. Returns a Promise.
 function callWorker(method, args = []) {
   if (!workerReady) {
@@ -335,7 +339,7 @@ function callWorker(method, args = []) {
     log(`[IPC] → ${method}(${args.map(a => typeof a === 'object' ? summarizeResult(a) : a).join(', ')})`);
   }
   const id = nextMsgId++;
-  return new Promise((resolve, reject) => {
+  const reply = new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error(`Engine command timed out: ${method}`));
@@ -362,6 +366,8 @@ function callWorker(method, args = []) {
     });
     worker.send({ id, method, args });
   });
+  if (onCall) onCall(method, reply, worker);
+  return reply;
 }
 
 // ── State accessors for main.js ───────────────────────────────────────────────
@@ -382,6 +388,7 @@ module.exports = {
   init,
   startWorker,
   callWorker,
+  observeCalls,
   isWorkerReady,
   getAddonError,
   setAddonError,

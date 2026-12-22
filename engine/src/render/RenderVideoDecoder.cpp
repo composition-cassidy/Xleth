@@ -4,6 +4,7 @@
 #include "PixelAlpha.h"
 #include "XlethDebug.h"
 #include "../video/SwsDestBuffer.h"
+#include "../util/PerfProbe.h"
 
 #include <algorithm>
 #include <cmath>
@@ -714,7 +715,7 @@ bool RenderVideoDecoder::seekToFrame(DecoderContext& ctx, int64_t frameIndex)
     return true;
 }
 
-bool RenderVideoDecoder::decodeFrame(DecoderContext& ctx, int64_t frameIndex)
+bool RenderVideoDecoder::decodeFrame(DecoderContext& ctx, int64_t frameIndex, bool allowSkip)
 {
     AVStream* stream = ctx.formatCtx->streams[ctx.videoStreamIdx];
 
@@ -741,6 +742,15 @@ bool RenderVideoDecoder::decodeFrame(DecoderContext& ctx, int64_t frameIndex)
     // full seek-and-walk-to-EOF per tick, each ending in an error line.
     if (ctx.closestFrame) av_frame_unref(ctx.closestFrame);
 
+    // Frames before the target are decoded only because later ones refer to
+    // them. H.264 marks the ones nothing refers to (most B-frames), so those
+    // are skipped on the way: about half the walk on a typical x264 file, and
+    // the delivered picture is the same. H.264 only: HEVC's equivalent flag
+    // still allows references from higher temporal layers.
+    const bool canSkip = allowSkip && ctx.codecCtx->codec_id == AV_CODEC_ID_H264;
+    bool skippedAny = false;
+    ctx.skippedToEnd = false;
+
     // Read packets and decode until we get a frame at or past targetPTS
     bool gotFrame = false;
     int maxAttempts = 1000;  // safety limit
@@ -748,6 +758,7 @@ bool RenderVideoDecoder::decodeFrame(DecoderContext& ctx, int64_t frameIndex)
     while (!gotFrame && maxAttempts-- > 0) {
         int ret = av_read_frame(ctx.formatCtx, ctx.packet);
         if (ret < 0) {
+            ctx.skippedToEnd = skippedAny;   // cleared below if the drain has the target
             // EOF or error — drain. With frame threading the decoder holds up
             // to (threads - 1) finished frames here, so keep receiving until
             // one reaches the target; the last frame delivered before the
@@ -769,7 +780,10 @@ bool RenderVideoDecoder::decodeFrame(DecoderContext& ctx, int64_t frameIndex)
                 const int64_t pts = (ctx.frame->pts != AV_NOPTS_VALUE)
                                         ? ctx.frame->pts
                                         : ctx.frame->best_effort_timestamp;
-                if (ctx.isIntraOnly || pts >= acceptPTS) break;
+                if (ctx.isIntraOnly || pts >= acceptPTS) {
+                    ctx.skippedToEnd = false;
+                    break;
+                }
             }
             av_frame_free(&drained);
 
@@ -793,6 +807,11 @@ bool RenderVideoDecoder::decodeFrame(DecoderContext& ctx, int64_t frameIndex)
             av_packet_unref(ctx.packet);
             continue;
         }
+
+        const bool skippable = canSkip && ctx.packet->pts != AV_NOPTS_VALUE
+                            && ctx.packet->pts < acceptPTS;
+        ctx.codecCtx->skip_frame = skippable ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
+        skippedAny |= skippable;
 
         ret = avcodec_send_packet(ctx.codecCtx, ctx.packet);
         av_packet_unref(ctx.packet);
@@ -931,6 +950,13 @@ FrameCacheEntry RenderVideoDecoder::decode(const std::string& sourcePath,
         ctx->framesDecodedThisCall = 0;
         decoded = seekToFrame(*ctx, frameIndex) && decodeFrame(*ctx, frameIndex);
     }
+    if (ctx->skippedToEnd) {
+        // The target is past the end, so the file's last frame is wanted, and
+        // that may be one of the skipped ones. Walk again without skipping.
+        ctx->lastDecodedFrame = -1;
+        decoded = seekToFrame(*ctx, frameIndex)
+               && decodeFrame(*ctx, frameIndex, /*allowSkip=*/false);
+    }
     if (!decoded) {
         std::fprintf(stderr, "[RenderDecoder] Failed to decode frame %lld from '%s'\n",
                      (long long)frameIndex, sourcePath.c_str());
@@ -964,6 +990,13 @@ FrameCacheEntry RenderVideoDecoder::decode(const std::string& sourcePath,
             std::max(0, ctx->framesDecodedThisCall));
         decodeStats_.decodeUs  += us(tOpened, tDecoded);
         decodeStats_.extractUs += us(tDecoded, tDone);
+    }
+    if (xleth::perf::kEnabled) {
+        auto& perf = xleth::perf::g;
+        if (!wasOpen) perf.decodeOpen.addSpan(t0, tOpened);
+        (continuedForward ? perf.decodeForward : perf.decodeSeek).addSpan(tOpened, tDecoded);
+        if (!continuedForward) perf.framesPerSeek.add(ctx->framesDecodedThisCall);
+        perf.decodeExtract.addSpan(tDecoded, tDone);
     }
     const double totalMs = ms(t0, tDone);
     if (totalMs > 15.0) {

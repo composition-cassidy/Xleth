@@ -497,7 +497,13 @@ struct ReadbackBuffer {
 
 enum class ReadbackMode {
     Immediate,
-    PreviewRing
+    PreviewRing,
+    // Export's two halves of a pipelined readback, sharing the preview's ring:
+    // Queue copies the picture and returns NotReady without waiting (Fatal if it
+    // was not queued); Collect waits for the oldest queued picture and never
+    // drops one. The caller keeps at most kReadbackStagingTextureCount queued.
+    ExportQueue,
+    ExportCollect
 };
 
 enum class ReadbackPolicy {
@@ -754,6 +760,7 @@ public:
      *         `intoDestination` is set the pixels are in the caller's buffer
      *         instead and `pixels` holds nothing meaningful.
      */
+    static constexpr int kReadbackStagingTextureCount = 5;
     const ReadbackBuffer& readback(ReadbackMode mode = ReadbackMode::Immediate,
                                    uint8_t* destination = nullptr,
                                    size_t destinationBytes = 0);
@@ -880,7 +887,6 @@ private:
     // ── Staging texture ring (for GPU→CPU readback) ────────────────────────
     // FastImmediate: always uses staging[0] with blocking Map (no DO_NOT_WAIT).
     // AsyncQueued: state-tracked ring of K slots with DO_NOT_WAIT.
-    static constexpr int kReadbackStagingTextureCount = 5;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> stagingTextures_[kReadbackStagingTextureCount];
     uint64_t readbackFrameCount_ = 0;   // unused after policy refactor, kept for shutdown reset
     HRESULT  lastReadbackHR_     = S_OK;

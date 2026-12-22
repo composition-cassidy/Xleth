@@ -17,6 +17,7 @@
 #include "render/LandingRenderer.h"             // landing carry, shared with the preview seam
 #include "render/VisualFrameDiagnostics.h"  // opt-in pixel-content instrumentation
 #include "XlethDebug.h"
+#include "util/PerfProbe.h"
 #include "render/CanvasFit.h"
 #include "render/AnimationManager.h"
 #include "export/FFmpegMuxer.h"
@@ -38,6 +39,7 @@ extern "C" {
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <limits>
 #include <unordered_map>
@@ -209,7 +211,9 @@ inline void applyCanvasFitToCompositor(GridCompositor& compositor,
 // The preview's 512 MB default holds ~61 frames of 1080p BGRA. An export has
 // the GPU to itself (the preview is paused for its duration), so on a discrete
 // card it takes a quarter of the dedicated memory, between 512 MB and 2 GB.
-// Integrated adapters share system RAM and keep the conservative default.
+// Integrated adapters share system RAM, so they take a third of what is free
+// right now, in the same range: at a fixed 512 MB a laptop evicted and
+// re-decoded the same syllables all export long (185 seeks where 1 GB needs 28).
 // XLETH_EXPORT_FRAME_CACHE_MB overrides (A/B lever).
 inline size_t exportFrameCacheBytes(const GpuDeviceManager& gpu)
 {
@@ -220,14 +224,27 @@ inline size_t exportFrameCacheBytes(const GpuDeviceManager& gpu)
         if (end != env && v >= 64 && v <= 16384)
             return static_cast<size_t>(v) * kMB;
     }
-    size_t budgetMB = 512;
-    const auto& adapters = gpu.getAdapters();
-    const int   active   = gpu.getActiveAdapterIndex();
-    for (const auto& a : adapters) {
-        if (a.adapterIndex != active || !a.isDiscrete) continue;
-        budgetMB = std::clamp<size_t>(a.dedicatedVideoMemoryMB / 4, 512, 2048);
-        break;
+    // Ask the driver: laptop chips can reserve over 256 MB of "dedicated" memory,
+    // which GpuAdapterInfo::isDiscrete takes for a discrete card.
+    D3D11_FEATURE_DATA_D3D11_OPTIONS2 opts{};
+    const bool sharesSystemRam = gpu.getDevice()
+        && SUCCEEDED(gpu.getDevice()->CheckFeatureSupport(
+               D3D11_FEATURE_D3D11_OPTIONS2, &opts, sizeof(opts)))
+        && opts.UnifiedMemoryArchitecture;
+    size_t shareMB = 0;
+    if (sharesSystemRam) {
+        MEMORYSTATUSEX ms{};
+        ms.dwLength = sizeof(ms);
+        if (GlobalMemoryStatusEx(&ms))
+            shareMB = static_cast<size_t>(ms.ullAvailPhys / kMB / 3);
+    } else {
+        for (const auto& a : gpu.getAdapters())
+            if (a.adapterIndex == gpu.getActiveAdapterIndex())
+                shareMB = a.dedicatedVideoMemoryMB / 4;
     }
+    const size_t budgetMB = std::clamp<size_t>(shareMB, 512, 2048);
+    std::fprintf(stderr, "[Export] frame cache %zu MB (%s memory)\n",
+                 budgetMB, sharesSystemRam ? "shared" : "dedicated");
     return budgetMB * kMB;
 }
 
@@ -333,7 +350,8 @@ public:
 
     /** Produce output frame `f` and hand it to the encoder. Returns false only
      *  on a fatal error (`error` set); an unusable GPU readback is counted and
-     *  skipped unless every frame so far has failed. */
+     *  skipped unless every frame so far has failed. The encoder receives it up
+     *  to kReadbacksInFlight frames later: call flushFrames() after the last. */
     bool renderFrame(int64_t f, std::string& error)
     {
         const auto t0 = SteadyClock::now();
@@ -480,6 +498,41 @@ public:
             compositor_);
         const auto tComposited = SteadyClock::now();
 
+        ++framesAttempted_;
+        ++timers_.frames;
+        timers_.collectUs   += usBetween(t0, tCollected);
+        timers_.decodeUs    += usBetween(tCollected, tDecoded);
+        timers_.compositeUs += usBetween(tDecoded, tComposited);
+        xleth::perf::g.exportCollect.addSpan(t0, tCollected);
+        xleth::perf::g.exportDecode.addSpan(tCollected, tDecoded);
+        xleth::perf::g.exportComposite.addSpan(tDecoded, tComposited);
+
+        // Queue this picture's copy and move on; the GPU draws it while this
+        // thread mixes audio and decodes the next frames. Reading it back at
+        // once made the CPU wait out every frame's whole GPU time.
+        if (inFlight_.size() >= kReadbacksInFlight && !collectFrame(error)) return false;
+        if (compositor_.readback(ReadbackMode::ExportQueue).result != ReadbackResult::NotReady)
+            return onInvalidReadback(f, error);
+        inFlight_.push_back(f);
+        return true;
+    }
+
+    /** Hand every frame still on the GPU to the encoder. */
+    bool flushFrames(std::string& error)
+    {
+        while (!inFlight_.empty())
+            if (!collectFrame(error)) return false;
+        return true;
+    }
+
+private:
+    /** Read back the oldest queued frame and submit it to the encoder. */
+    bool collectFrame(std::string& error)
+    {
+        const int64_t f = inFlight_.front();
+        inFlight_.pop_front();
+        const auto tStart = SteadyClock::now();
+
         // ── Readback straight into the encoder's own buffer ─────────────────
         // The muxer hands out the pooled frame it will encode from, and the
         // compositor's staging map is copied into it directly. There used to be
@@ -495,16 +548,13 @@ public:
         const auto tAcquired = SteadyClock::now();
 
         const auto& readback = compositor_.readback(
-            ReadbackMode::Immediate, dst, muxer_.videoBufferBytes());
+            ReadbackMode::ExportCollect, dst, muxer_.videoBufferBytes());
         const auto tRead = SteadyClock::now();
 
-        ++framesAttempted_;
-        ++timers_.frames;
-        timers_.collectUs   += usBetween(t0, tCollected);
-        timers_.decodeUs    += usBetween(tCollected, tDecoded);
-        timers_.compositeUs += usBetween(tDecoded, tComposited);
         timers_.readbackUs  += usBetween(tAcquired, tRead);
-        timers_.submitUs    += usBetween(tComposited, tAcquired);
+        timers_.submitUs    += usBetween(tStart, tAcquired);
+        xleth::perf::g.exportSubmit.addSpan(tStart, tAcquired);
+        xleth::perf::g.exportReadback.addSpan(tAcquired, tRead);
 
         if (!readback.valid) {
             muxer_.releaseVideoBuffer();
@@ -536,6 +586,7 @@ public:
         return true;
     }
 
+public:
     /** True once at least one frame has been composited and read back. */
     bool hasPicture() const { return havePicture_; }
 
@@ -686,7 +737,7 @@ private:
                          (long long)f, (long long)invalidReadbacks_);
         }
         constexpr int64_t kEarlyAbortThreshold = 10;
-        if (framesAttempted_ >= kEarlyAbortThreshold && invalidReadbacks_ == framesAttempted_) {
+        if (invalidReadbacks_ >= kEarlyAbortThreshold && !havePicture_) {
             error = "Compositor readback failed for the first "
                   + std::to_string(kEarlyAbortThreshold)
                   + " video frames (D3D11 staging Map failed). "
@@ -721,6 +772,12 @@ private:
     const xleth::echo::MixEngineDelayResolver echoResolver_;
     RenderVideoDecoder     decoder_;
     GridCompositor         compositor_;
+
+    // Frames whose picture is queued on the GPU, oldest first. 3 absorbs a slow
+    // frame without holding more than three staging copies (8 MB each at 1080p).
+    static constexpr size_t kReadbacksInFlight = 3;
+    static_assert(kReadbacksInFlight <= GridCompositor::kReadbackStagingTextureCount);
+    std::deque<int64_t> inFlight_;
 
     std::unordered_set<uint32_t> distinctPathIds_;   // reused per frame
     double   prevBeat_ = -1.0;                       // slide-event beat-crossing dispatch
@@ -1048,6 +1105,7 @@ void publishProgress(RenderProgress& progress, int64_t samplesWritten, int64_t t
 bool OfflineRenderer::finishOutput(FFmpegMuxer& muxer, const std::string& fragPath,
                                    const std::string& outputPath)
 {
+    xleth::perf::Scope timed(xleth::perf::g.exportFinalize);
     std::error_code ec;
     if (!muxer.finalize()) {
         progress_.setError("Muxer finalization failed");
@@ -1314,7 +1372,10 @@ void OfflineRenderer::renderImpl(int64_t startSample, int64_t endSample,
             audioBuffer.setSize(2, thisBufferSize, false, false, true);
         audioBuffer.clear();
 
-        mixer_.processBlock(audioBuffer, thisBufferSize, transport);
+        {
+            xleth::perf::Scope timed(xleth::perf::g.exportMix);
+            mixer_.processBlock(audioBuffer, thisBufferSize, transport);
+        }
 
         // ── Write audio to muxer ─────────────────────────────────────────
         const int discardThisBlock = static_cast<int>(
@@ -1370,6 +1431,8 @@ void OfflineRenderer::renderImpl(int64_t startSample, int64_t endSample,
         }
     }
 
+    if (!video.flushFrames(stageError)) { fail(stageError); return; }
+
     // ── PHASE 2b: EFFECT TAIL (tailClamp) ─────────────────────────────────
     // Continue past captureEnd with the trigger ceiling still engaged: no new
     // notes/clips start, but the wet effect tail rings out. Video freezes the
@@ -1392,7 +1455,10 @@ void OfflineRenderer::renderImpl(int64_t startSample, int64_t endSample,
                 audioBuffer.setSize(2, thisBufferSize, false, false, true);
             audioBuffer.clear();
 
-            mixer_.processBlock(audioBuffer, thisBufferSize, transport);
+            {
+                xleth::perf::Scope timed(xleth::perf::g.exportMix);
+                mixer_.processBlock(audioBuffer, thisBufferSize, transport);
+            }
 
             const double blockPeak = std::max(mixer_.getMasterPeakL(),
                                               mixer_.getMasterPeakR());
@@ -1559,7 +1625,10 @@ void OfflineRenderer::renderImplWrap(int64_t startSample, int64_t endSample,
         auto renderBlock = [&](float* L, float* R, int n) {
             if (block.getNumSamples() != n) block.setSize(2, n, false, false, true);
             block.clear();
-            mixer_.processBlock(block, n, transport);
+            {
+                xleth::perf::Scope timed(xleth::perf::g.exportMix);
+                mixer_.processBlock(block, n, transport);
+            }
             std::memcpy(L, block.getReadPointer(0), sizeof(float) * static_cast<size_t>(n));
             std::memcpy(R, block.getReadPointer(1), sizeof(float) * static_cast<size_t>(n));
             transport.advance(n);
@@ -1684,6 +1753,8 @@ void OfflineRenderer::renderImplWrap(int64_t startSample, int64_t endSample,
         audioSamplesWritten += thisBufferSize;
         publishProgress(progress_, audioSamplesWritten, totalSamples, sampleRate, renderStartTime);
     }
+
+    if (!video.flushFrames(stageError)) { fail(stageError); return; }
 
     // ── PHASE 3: FINALIZE ────────────────────────────────────────────────────
     progress_.phase.store(3);
