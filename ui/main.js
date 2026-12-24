@@ -244,7 +244,7 @@ rpcRegistry.init({ safeHandler, graphHandler });
 
 // (uncommitted WIP compat) — store internals referenced by the in-progress
 // *FromPath handlers below; goes away when that WIP lands.
-const { pluginIdSafe, validateLayoutStructure, parseImportedPluginUiLayout } = pluginUiLayouts;
+const { parseImportedPluginUiLayout } = pluginUiLayouts;
 const { DECAL_ASSET_MAX_BYTES, _decalMagicCheck, _ensureDecalAssetDir, _readDecalAssetIndex, _writeDecalAssetIndex, _decalAssetFilePath } = decals;
 const _crypto = require('crypto');
 
@@ -1380,22 +1380,6 @@ ipcMain.handle('xleth:pluginUi:importFromPath', (_, selectedPath) => {
 
 // ── User-saved knob appearance presets ────────────────────────────────────────
 // Extracted to electron-main/knob-presets.js (S5 Stage 2).
-
-ipcMain.handle('xleth:pluginUi:exportToPath', (_, pluginId, layout, filePath) => {
-  if (!pluginIdSafe(pluginId)) throw new Error('invalid pluginId')
-  const structErr = validateLayoutStructure(layout, pluginId)
-  if (structErr) throw new Error(`Invalid layout: ${structErr}`)
-  if (!filePath || typeof filePath !== 'string') return null
-
-  try {
-    const target = security.resolveExportPath(filePath, { ext: '.json', privateDir: app.getPath('userData') })
-    fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.writeFileSync(target, JSON.stringify(layout, null, 2), 'utf8')
-    return { path: target }
-  } catch (err) {
-    throw new Error(`Export failed: ${err?.message || err}`)
-  }
-})
 
 // ── User-imported decal assets ─────────────────────────────────────────────────
 // Extracted to electron-main/decals.js (S5 Stage 2).

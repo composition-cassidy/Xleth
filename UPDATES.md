@@ -34,7 +34,7 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 - **Media files cannot make the engine open network addresses.** FFmpeg is limited to local files.
 - **Clips of a second or less get a thumbnail.** The frame was taken at 3 s, past their end; Explorer's thumbnail hid that on Windows.
 - **The separation helper's access token** no longer shows in the process list or the log.
-- **Exports cannot overwrite XLETH's own settings.** A layout or diagnostic export could be aimed at the settings file, which also lists the programs approved for Quick Launchers.
+- **Exports cannot overwrite XLETH's own settings.** A page could aim a layout or diagnostic export at the settings file, which also lists the programs approved for Quick Launchers. The unused layout export that took any path is gone; the one with a save dialog stays.
 - **A crafted plugin file cannot stall the scan on Linux.** Reading its symbol names is limited in time and memory.
 - **Two vulnerable npm packages updated** (`cross-spawn`, `brace-expansion`).
 

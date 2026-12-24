@@ -544,7 +544,6 @@ window.xleth = ({
     saveUserOverride:  (pluginId, layout) => invoke('xleth:pluginUi:saveUserOverride', pluginId, layout),
     clearUserOverride: (pluginId)         => invoke('xleth:pluginUi:clearUserOverride', pluginId),
     importFromPath:    (filePath)         => invoke('xleth:pluginUi:importFromPath', filePath),
-    exportToPath:      (pluginId, layout, filePath) => invoke('xleth:pluginUi:exportToPath', pluginId, layout, filePath),
     importDialog:      ()                 => invoke('xleth:dialog:importPluginUi'),
     exportDialog:      (pluginId, layout) => invoke('xleth:dialog:exportPluginUi', pluginId, layout),
     listKnobPresets:   ()                 => invoke('xleth:pluginUi:listKnobPresets'),

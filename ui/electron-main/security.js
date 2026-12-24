@@ -69,6 +69,8 @@ function resolveExportPath(filePath, { ext, privateDir }) {
   for (;;) {
     try { real = fs.realpathSync.native(real); break; } catch (err) {
       if (err.code !== 'ENOENT') throw err;
+      // A link to a file that does not exist yet: writing would create it there.
+      if (fs.lstatSync(real, { throwIfNoEntry: false })) throw new Error('export path is a broken link');
       const parent = path.dirname(real);
       if (parent === real) throw err;
       real = parent;

@@ -76,6 +76,14 @@ describe('export paths', () => {
     }
     for (const p of spellings) expect(() => resolveExportPath(p, opts), p).toThrow('data folder');
   });
+  it('refuses links to files that do not exist', () => {
+    if (process.platform === 'win32') return;
+    fs.symlinkSync(path.join(opts.privateDir, 'later.json'), path.join(dir, 'dangling.json'));
+    fs.symlinkSync(path.join(opts.privateDir, 'later'), path.join(dir, 'dangling-dir'));
+    for (const p of ['dangling.json', path.join('dangling-dir', 'a.json')]) {
+      expect(() => resolveExportPath(path.join(dir, p), opts), p).toThrow('broken link');
+    }
+  });
   it('refuses paths that are not absolute', () => {
     for (const p of ['a.json', '', null]) expect(() => resolveExportPath(p, opts)).toThrow('invalid');
   });
