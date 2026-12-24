@@ -13,6 +13,9 @@
 #include "audio/PluginBinaryInspector.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -117,6 +120,35 @@ int main()
         const auto arm = tmpDir / "arm.so";
         CHECK(copyAsArch(sys64, arm, 2, static_cast<char>(183)), "could not make the ARM copy");
         CHECK(PluginBinaryInspector::inspect(u8(arm), "VST3").status == Status::WrongArchArm64, "aarch64");
+    }
+    {
+        // Hostile: 200000 symbols that all name one unterminated 8 MB string. Reading
+        // it to the end for each of them would take minutes and gigabytes.
+        const std::uint64_t kCount = 200000, kStrings = 8u << 20;
+        const std::uint64_t symbolsAt = 64 + 2 * 64, stringsAt = symbolsAt + kCount * 24;
+        std::string elf(static_cast<std::size_t>(stringsAt), '\0');
+        auto put = [&](std::uint64_t at, std::uint64_t value, std::size_t bytes) { std::memcpy(&elf[at], &value, bytes); };
+        std::memcpy(&elf[0], "\x7f" "ELF\x02\x01\x01", 7);
+        put(16, 3, 2); put(18, 62, 2);                    // shared object, x86-64
+        put(40, 64, 8); put(58, 64, 2); put(60, 2, 2);    // two section headers at 64
+        put(64 + 4, 11, 4); put(64 + 24, symbolsAt, 8); put(64 + 32, kCount * 24, 8);
+        put(64 + 40, 1, 4); put(64 + 56, 24, 8);          // .dynsym, names in section 1
+        put(128 + 4, 3, 4); put(128 + 24, stringsAt, 8); put(128 + 32, kStrings, 8);
+        for (std::uint64_t s = 0; s < kCount; ++s)
+        {
+            put(symbolsAt + s * 24, 1, 4);                // name offset
+            elf[symbolsAt + s * 24 + 4] = 0x12;           // global function
+            put(symbolsAt + s * 24 + 6, 1, 2);            // defined
+        }
+        elf.append(static_cast<std::size_t>(kStrings), 'a');
+        const auto file = tmpDir / "longnames.so";
+        { std::ofstream o(file, std::ios::binary); o << elf; }
+        const auto start = std::chrono::steady_clock::now();
+        const auto info = PluginBinaryInspector::inspect(u8(file), "VST3");
+        const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
+        CHECK(info.status == Status::NotPE, "status %s", PluginBinaryInspector::statusName(info.status));
+        CHECK(info.exports.size() <= 65536, "%zu exports kept", info.exports.size());
+        CHECK(took.count() < 5.0, "took %.1f s", took.count());
     }
     {
         // Hostile: flip every byte of the section-header fields and the header

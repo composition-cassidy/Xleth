@@ -13,6 +13,7 @@ const fs = require('fs');
 const { callWorker } = require('./worker');
 const { loadSettings } = require('./settings');
 const { userDataPath } = require('../runtimePaths');
+const { resolveExportPath } = require('./security');
 
 let getWin = () => null;
 
@@ -717,9 +718,10 @@ function init(deps) {
     try {
       const explicitPath = typeof extras?.destPath === 'string' ? extras.destPath : '';
       if (explicitPath) {
-        fs.mkdirSync(path.dirname(explicitPath), { recursive: true });
-        fs.writeFileSync(explicitPath, body, 'utf8');
-        savedPath = explicitPath;
+        const target = resolveExportPath(explicitPath, { ext: '.txt', privateDir: app.getPath('userData') });
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, body, 'utf8');
+        savedPath = target;
       } else {
         const defaultPath = path.join(app.getPath('desktop') || app.getPath('home') || '.', fileName);
         const result = await dialog.showSaveDialog(senderWin, {
@@ -735,7 +737,7 @@ function init(deps) {
         }
       }
     } catch (e) {
-      log(`[diag] showSaveDialog failed: ${e.message}`);
+      log(`[diag] save to the chosen path failed: ${e.message}`);
     }
 
     if (cancelled) return { cancelled: true };

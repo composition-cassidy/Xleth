@@ -54,6 +54,34 @@ function isOpenablePath(filePath) {
   }
 }
 
+// Where a page may have XLETH write an export. The page names the path, so XLETH's
+// own data folder is off limits: it holds the settings, and with them the programs
+// the user approved. Folders are compared by identity, not by name, so links and
+// other spellings of the same folder do not get around it. Returns the path to
+// write to, with `ext` added if it is missing; throws if it is not allowed.
+function resolveExportPath(filePath, { ext, privateDir }) {
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) throw new Error('invalid export path');
+  let target = path.resolve(filePath);
+  if (path.extname(target).toLowerCase() !== ext) target += ext;
+
+  // Links resolved, starting from the deepest part that already exists.
+  let real = target;
+  for (;;) {
+    try { real = fs.realpathSync.native(real); break; } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+      const parent = path.dirname(real);
+      if (parent === real) throw err;
+      real = parent;
+    }
+  }
+  const own = fs.statSync(privateDir, { bigint: true });
+  for (let at = real; ; at = path.dirname(at)) {
+    const stat = fs.statSync(at, { bigint: true });
+    if (stat.dev === own.dev && stat.ino === own.ino) throw new Error("exports cannot go into XLETH's data folder");
+    if (path.dirname(at) === at) return target;
+  }
+}
+
 const ALLOWED_PERMISSIONS = new Set(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'pointerLock']);
 
 function init({ app, session, shell, log, appDir, devServer = null }) {
@@ -84,4 +112,4 @@ function init({ app, session, shell, log, appDir, devServer = null }) {
   });
 }
 
-module.exports = { init, isSafeExternalUrl, isOwnPage, isOpenablePath };
+module.exports = { init, isSafeExternalUrl, isOwnPage, isOpenablePath, resolveExportPath };

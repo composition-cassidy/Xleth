@@ -7,7 +7,7 @@ import security from './security.js';
 import media from './media-protocol.js';
 import shm from './frame-shm-name.js';
 
-const { isSafeExternalUrl, isOwnPage, isOpenablePath } = security;
+const { isSafeExternalUrl, isOwnPage, isOpenablePath, resolveExportPath } = security;
 
 let dir;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xleth-security-')); });
@@ -49,6 +49,35 @@ describe('open path', () => {
     for (const n of ['a.exe', 'a.bat', 'a.desktop', 'a.sh', 'noext']) expect(isOpenablePath(make(n))).toBe(false);
     expect(isOpenablePath(path.join(dir, 'missing.mp4'))).toBe(false);
     expect(isOpenablePath('relative.mp4')).toBe(false);
+  });
+});
+
+describe('export paths', () => {
+  let opts;
+  beforeEach(() => {
+    const privateDir = path.join(dir, 'data');
+    fs.mkdirSync(path.join(privateDir, 'themes'), { recursive: true });
+    fs.writeFileSync(path.join(privateDir, 'xleth-settings.json'), '{}');
+    opts = { ext: '.json', privateDir };
+  });
+  it('allows other folders, also new ones, and adds the extension', () => {
+    expect(resolveExportPath(path.join(dir, 'a.xlethui.json'), opts)).toBe(path.join(dir, 'a.xlethui.json'));
+    expect(resolveExportPath(path.join(dir, 'new', 'sub', 'a'), opts)).toBe(path.join(dir, 'new', 'sub', 'a.json'));
+    expect(resolveExportPath(path.join(dir, 'data-2', 'a.json'), opts)).toBe(path.join(dir, 'data-2', 'a.json'));
+  });
+  it("refuses XLETH's own data folder, however it is spelled", () => {
+    const d = opts.privateDir;
+    const spellings = [path.join(d, 'xleth-settings.json'), path.join(d, 'xleth-settings'), path.join(d, 'new', 'a.json'),
+      path.join(d, 'themes', 'a.json'), `${dir}/x/../data/xleth-settings.json`];
+    if (process.platform !== 'win32') {
+      fs.symlinkSync(d, path.join(dir, 'link'));
+      fs.symlinkSync(path.join(d, 'xleth-settings.json'), path.join(dir, 'file.json'));
+      spellings.push(path.join(dir, 'link', 'xleth-settings.json'), path.join(dir, 'link', 'new', 'a.json'), path.join(dir, 'file.json'));
+    }
+    for (const p of spellings) expect(() => resolveExportPath(p, opts), p).toThrow('data folder');
+  });
+  it('refuses paths that are not absolute', () => {
+    for (const p of ['a.json', '', null]) expect(() => resolveExportPath(p, opts)).toThrow('invalid');
   });
 });
 

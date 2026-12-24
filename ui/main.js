@@ -1388,9 +1388,10 @@ ipcMain.handle('xleth:pluginUi:exportToPath', (_, pluginId, layout, filePath) =>
   if (!filePath || typeof filePath !== 'string') return null
 
   try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true })
-    fs.writeFileSync(filePath, JSON.stringify(layout, null, 2), 'utf8')
-    return { path: filePath }
+    const target = security.resolveExportPath(filePath, { ext: '.json', privateDir: app.getPath('userData') })
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, JSON.stringify(layout, null, 2), 'utf8')
+    return { path: target }
   } catch (err) {
     throw new Error(`Export failed: ${err?.message || err}`)
   }

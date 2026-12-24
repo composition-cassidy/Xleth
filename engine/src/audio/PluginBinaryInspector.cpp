@@ -246,6 +246,8 @@ PluginBinaryInfo parseElf(FileReader& r, PluginBinaryInfo info, const std::strin
             || !r.read(strings.offset, names.data(), names.size()))
             return finish(notElf);
 
+        // Many symbols can share one long string, so the names are capped in total too.
+        std::uint64_t nameBytes = 0;
         for (std::uint64_t s = 0; s < count; ++s)
         {
             const std::uint8_t* sym = table.data() + s * kSymbolSize;
@@ -256,9 +258,11 @@ PluginBinaryInfo parseElf(FileReader& r, PluginBinaryInfo info, const std::strin
             const int binding = sym[4] >> 4;   // 1 = global, 2 = weak
             if (definedIn == 0 || nameAt == 0 || (binding != 1 && binding != 2)) continue;
             if (nameAt >= names.size()) return finish(notElf);
-            const auto end = names.find('\0', nameAt);
-            if (end == std::string::npos) return finish(notElf);
-            info.exports.push_back(names.substr(nameAt, std::min<std::size_t>(end - nameAt, kMaxNameLength)));
+            const char* const name = names.data() + nameAt;
+            const std::size_t length = ::strnlen(name, std::min<std::size_t>(names.size() - nameAt, kMaxNameLength));
+            nameBytes += length;
+            if (nameBytes > kMaxStrings) return finish(notElf);
+            info.exports.emplace_back(name, length);
         }
         break;   // an ELF file has at most one .dynsym
     }
