@@ -3,7 +3,13 @@
 // VSTPluginMain nor main. The engine's PE preflight must record it as
 // `no-entry-point`, and the scanner must never be spawned for it.
 
-extern "C" __declspec(dllexport) int XlethNotAPluginHelper()
+#ifdef _WIN32
+ #define XT_EXPORT __declspec(dllexport)
+#else
+ #define XT_EXPORT __attribute__((visibility("default")))
+#endif
+
+extern "C" XT_EXPORT int XlethNotAPluginHelper()
 {
     return 42;
 }

@@ -251,13 +251,14 @@ function startSidecar() {
     const args = [...py.args, '-m', 'xleth_separation',
       '--host', '127.0.0.1', '--port', '0',
       '--models-dir', modelsDir,
-      '--work-dir', workDir,
-      '--token', token];
+      '--work-dir', workDir];
 
     log(`[Separation] starting sidecar: ${py.exe} ${args.join(' ')}`);
     const proc = spawn(py.exe, args, {
       cwd: root,
-      env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONPATH: root },
+      // In the environment, not on the command line: that one is readable by every
+      // user of the machine, and it is written to startup.log above.
+      env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONPATH: root, XLETH_SIDECAR_TOKEN: token },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });

@@ -13,6 +13,8 @@ if(NOT TARGET juce::juce_core)
         "not yet available.")
 endif()
 
+include(${CMAKE_CURRENT_LIST_DIR}/../cmake/XlethPlatform.cmake)
+
 add_executable(xleth-plugin-scanner
     src/ScannerMain.cpp
 )

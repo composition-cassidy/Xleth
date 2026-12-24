@@ -94,7 +94,7 @@ const FILLER_CLIP_TICKS = 2 * PPQ;                 // 1 beat @ 120bpm = 0.5s... 
 
 // ── Vendored FFmpeg (no network, no system dependency) ──────────────────────
 function findVendoredFfmpeg() {
-  const p = path.resolve(__dirname, '..', 'vendor', 'ffmpeg', 'bin', 'ffmpeg.exe');
+  const p = require('./ffmpeg_tools').ffmpeg;
   if (!fs.existsSync(p)) return null;
   const r = spawnSync(p, ['-version'], { stdio: 'ignore' });
   if (r.error || r.status !== 0) return null;

@@ -1,6 +1,7 @@
 # ── JUCE ─────────────────────────────────────────────────────────────────────
 # Try a local install first, fall back to FetchContent
 include(FetchContent)
+include(${CMAKE_CURRENT_LIST_DIR}/../cmake/XlethPlatform.cmake)
 
 # ── Vendored vcpkg packages ───────────────────────────────────────────────────
 # vcpkg installs to <build-root>/vcpkg_installed when the toolchain is active.
@@ -122,6 +123,12 @@ target_compile_definitions(rubberband_static PRIVATE
     NOMINMAX           # prevent Windows min/max macro conflicts
     _USE_MATH_DEFINES  # M_PI etc. under MSVC
 )
+
+if(NOT WIN32)
+    # The rest of what rubberband's own meson.build sets on Linux.
+    target_compile_definitions(rubberband_static PRIVATE
+        USE_PTHREADS HAVE_POSIX_MEMALIGN MALLOC_IS_NOT_ALIGNED)
+endif()
 
 if(MSVC)
     # Suppress warnings from third-party rubberband source
@@ -485,6 +492,10 @@ target_link_libraries(XlethEngineCore PRIVATE
 target_link_libraries(XlethEngineCore PUBLIC
     XlethEngineModel
 )
+if(NOT WIN32)
+    # The D3D11 headers are not in the default include path here (DXVK native).
+    target_link_libraries(XlethEngineCore PUBLIC d3d11 dxgi)
+endif()
 
 # ── XlethPluginInspect ────────────────────────────────────────────────────────
 # PE preflight for plugin binaries (P2, docs/PLUGIN_HOSTING_LOG.md): machine
@@ -502,7 +513,7 @@ target_link_libraries(XlethEngineCore PUBLIC
 
 # -- XlethPluginIdentity ---------------------------------------------------------
 # Cross-format plugin family key (P4, docs/PLUGIN_HOSTING_LOG.md). Must match
-# ui/src/plugins/familyKey.js. Pure std + Win32 (Normaliz), no JUCE, so the unit
+# ui/src/plugins/familyKey.js. Pure std + Win32 (Normaliz) / utf8proc, no JUCE, so the unit
 # test links it without the engine.
 add_library(XlethPluginIdentity STATIC
     src/audio/PluginIdentity.cpp
@@ -510,6 +521,9 @@ add_library(XlethPluginIdentity STATIC
 target_include_directories(XlethPluginIdentity PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
+if(NOT WIN32)
+    target_link_libraries(XlethPluginIdentity PRIVATE PkgConfig::UTF8PROC)
+endif()
 target_link_libraries(XlethEngineCore PUBLIC
     XlethPluginIdentity
 )
@@ -1209,7 +1223,7 @@ target_compile_definitions(test_clip_modulated_reader PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_clip_modulated_reader PRIVATE /STACK:33554432)
+xleth_set_stack_size(test_clip_modulated_reader 33554432)
 
 # ── test_mix ─────────────────────────────────────────────────────────────────
 # Self-verification for Phase 1 multi-track MixEngine.
@@ -1243,7 +1257,7 @@ target_compile_definitions(test_mix PRIVATE
 
 # MixEngine pulls in heavier JUCE + audio headers than the lighter test targets.
 # 8 MB stack prevents STATUS_STACK_OVERFLOW during JUCE static initialisation.
-target_link_options(test_mix PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_mix 8388608)
 
 # ── test_envelope_modulation_engine ──────────────────────────────────────────
 # MixEngine-level tests for the FX Graph Envelope Controller → parameter
@@ -1276,7 +1290,7 @@ target_compile_definitions(test_envelope_modulation_engine PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_envelope_modulation_engine PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_envelope_modulation_engine 8388608)
 
 # ── test_lfo_modulation_engine ────────────────────────────────────────────────
 # MixEngine-level tests for the FX Graph LFO Modulator → parameter modulation
@@ -1310,7 +1324,7 @@ target_compile_definitions(test_lfo_modulation_engine PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_lfo_modulation_engine PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_lfo_modulation_engine 8388608)
 
 # ── test_mixer_bus_routing ───────────────────────────────────────────────────
 # Prompt 2B: audible output-route bus summing in MixEngine::processBlock.
@@ -1342,7 +1356,7 @@ target_compile_definitions(test_mixer_bus_routing PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_mixer_bus_routing PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_mixer_bus_routing 8388608)
 
 # ── test_mixer_routing_pdc ───────────────────────────────────────────────────
 # Prompt 2C: route-aware junction PDC + export pre-roll max path latency.
@@ -1377,7 +1391,7 @@ target_compile_definitions(test_mixer_routing_pdc PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_mixer_routing_pdc PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_mixer_routing_pdc 8388608)
 
 # ── test_sidechain_runtime ───────────────────────────────────────────────────
 # Prompt 4C+4D: runtime silent sidechain key transport + SidechainSourceProcessor
@@ -1412,7 +1426,7 @@ target_compile_definitions(test_sidechain_runtime PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_sidechain_runtime PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_sidechain_runtime 8388608)
 
 # ── test_stock_compressor_sidechain ──────────────────────────────────────────
 # Prompt 5A: stock XlethCompressorEffect external sidechain consumption. Drives
@@ -1446,7 +1460,7 @@ target_compile_definitions(test_stock_compressor_sidechain PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_stock_compressor_sidechain PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_stock_compressor_sidechain 8388608)
 
 # ── test_vst_sidechain ───────────────────────────────────────────────────────
 # VST-SC.2: GuardedPluginWrapper bus mirroring + session-only sidechain
@@ -1481,7 +1495,7 @@ target_compile_definitions(test_vst_sidechain PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_vst_sidechain PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_vst_sidechain 8388608)
 
 # ── test_fxgraph_sidechain_input ─────────────────────────────────────────────
 # Prompt 6C: FX Graph Sidechain Input binds to the EXISTING sidechain route/key
@@ -1517,7 +1531,7 @@ target_compile_definitions(test_fxgraph_sidechain_input PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_fxgraph_sidechain_input PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_fxgraph_sidechain_input 8388608)
 
 # ── test_clip_sr ─────────────────────────────────────────────────────────────
 # Regression for the export clip-pitch (sample-rate) bug: clips baked at one
@@ -1549,7 +1563,7 @@ target_compile_definitions(test_clip_sr PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_clip_sr PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_clip_sr 8388608)
 
 # Audio performance telemetry unit tests. No JUCE dependency.
 add_executable(test_audio_telemetry
@@ -1621,7 +1635,7 @@ target_compile_definitions(xleth_audio_perf_report PRIVATE
     NOMINMAX
 )
 
-target_link_options(xleth_audio_perf_report PRIVATE /STACK:33554432)
+xleth_set_stack_size(xleth_audio_perf_report 33554432)
 
 # Focused offline diagnostic for audible PDC/export accounting. Not registered
 # as a unit test because it loads a machine-local project scratch copy and
@@ -1643,7 +1657,7 @@ target_link_libraries(xleth_pdc_audible_diagnostic PRIVATE
     juce::juce_gui_basics
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
-    advapi32
+    $<$<PLATFORM_ID:Windows>:advapi32>
 )
 
 target_include_directories(xleth_pdc_audible_diagnostic PRIVATE
@@ -1661,7 +1675,7 @@ target_compile_definitions(xleth_pdc_audible_diagnostic PRIVATE
     NOMINMAX
 )
 
-target_link_options(xleth_pdc_audible_diagnostic PRIVATE /STACK:33554432)
+xleth_set_stack_size(xleth_pdc_audible_diagnostic 33554432)
 
 # Real-signal PDC tap diagnostic. Like Stage 8A, this is tool-only and writes
 # JSON/Markdown reports rather than running as a normal unit test.
@@ -1682,7 +1696,7 @@ target_link_libraries(xleth_pdc_real_signal_tap PRIVATE
     juce::juce_gui_basics
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
-    advapi32
+    $<$<PLATFORM_ID:Windows>:advapi32>
 )
 
 target_include_directories(xleth_pdc_real_signal_tap PRIVATE
@@ -1700,7 +1714,7 @@ target_compile_definitions(xleth_pdc_real_signal_tap PRIVATE
     NOMINMAX
 )
 
-target_link_options(xleth_pdc_real_signal_tap PRIVATE /STACK:33554432)
+xleth_set_stack_size(xleth_pdc_real_signal_tap 33554432)
 
 # ── xleth_rs_quality_bench ───────────────────────────────────────────────────
 # Offline quality bench for the resonance suppressors (RS LL / HQ x3, EQ
@@ -1741,7 +1755,7 @@ target_compile_definitions(xleth_rs_quality_bench PRIVATE
     NOMINMAX
 )
 
-target_link_options(xleth_rs_quality_bench PRIVATE /STACK:33554432)
+xleth_set_stack_size(xleth_rs_quality_bench 33554432)
 
 # ── test_sampler ─────────────────────────────────────────────────────────────
 # Self-verification for the Sampler DSP (pitch shift, ADSR, loop, polyphony).
@@ -1751,7 +1765,7 @@ add_executable(test_sampler
     test/test_sampler.cpp
 )
 # A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
-target_link_options(test_sampler PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_sampler 8388608)
 
 target_link_libraries(test_sampler PRIVATE
     XlethEngineCore
@@ -1793,7 +1807,7 @@ add_executable(test_sampler_legacy_migration
     test/test_sampler_legacy_migration.cpp
 )
 # A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
-target_link_options(test_sampler_legacy_migration PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_sampler_legacy_migration 8388608)
 
 target_link_libraries(test_sampler_legacy_migration PRIVATE
     XlethEngineCore
@@ -1864,7 +1878,7 @@ add_executable(test_sampler_modulation
     test/test_sampler_modulation.cpp
 )
 # A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
-target_link_options(test_sampler_modulation PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_sampler_modulation 8388608)
 
 target_link_libraries(test_sampler_modulation PRIVATE
     XlethEngineCore
@@ -1896,7 +1910,7 @@ add_executable(test_mangle
     test/test_mangle.cpp
 )
 # A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
-target_link_options(test_mangle PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_mangle 8388608)
 
 target_link_libraries(test_mangle PRIVATE
     XlethEngineCore
@@ -1928,7 +1942,7 @@ add_executable(test_slot_prep
     test/test_slot_prep.cpp
 )
 # A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
-target_link_options(test_slot_prep PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_slot_prep 8388608)
 
 target_link_libraries(test_slot_prep PRIVATE
     XlethEngineCore
@@ -2047,7 +2061,7 @@ target_compile_definitions(test_voice_shift PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_voice_shift PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_voice_shift 8388608)
 
 # ── test_pitch_shift_dsp ─────────────────────────────────────────────────────
 # Realtime pitch-shift DSP foundation (Pitch Shifter P1): dsp/GranularShifter
@@ -2300,7 +2314,7 @@ target_compile_definitions(test_clip_fx_transform PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_clip_fx_transform PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_clip_fx_transform 8388608)
 
 # ── test_pattern_fx_transpose ────────────────────────────────────────────────
 # Pitch Shifter Clip mode (mode 4) on PATTERN tracks: Sampler voice-spawn
@@ -2336,7 +2350,7 @@ target_compile_definitions(test_pattern_fx_transpose PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_pattern_fx_transpose PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_pattern_fx_transpose 8388608)
 
 # ── test_clip_fx_perf_gate ───────────────────────────────────────────────────
 # Pitch Shifter Clip mode (mode 4): permanent perf regression gate. 64-clip
@@ -2376,7 +2390,7 @@ target_compile_definitions(test_clip_fx_perf_gate PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_clip_fx_perf_gate PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_clip_fx_perf_gate 8388608)
 
 # ── test_source_transform_table ──────────────────────────────────────────────
 # Pitch Shifter Clip mode plumbing: SourceTransform capability, the pure
@@ -2762,7 +2776,7 @@ target_compile_definitions(test_chain_effect_identity PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_chain_effect_identity PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_chain_effect_identity 8388608)
 
 # ── test_distortion ──────────────────────────────────────────────────────────
 # Focused Distortion diagnostics. Kept separate from test_effects so it can run
@@ -2889,7 +2903,7 @@ target_compile_definitions(test_sampler_set_handoff PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_sampler_set_handoff PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_sampler_set_handoff 8388608)
 
 # ── test_automation_runtime_lifetime ─────────────────────────────────────────
 # An automation plan resolved against one effect chain must never write into a
@@ -2923,7 +2937,7 @@ target_compile_definitions(test_automation_runtime_lifetime PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_automation_runtime_lifetime PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_automation_runtime_lifetime 8388608)
 
 # ── test_source_transform_stamp_aba ──────────────────────────────────────────
 # A rebuilt chain whose Pitch Shifter reuses the freed one's address and node id
@@ -2956,7 +2970,7 @@ target_compile_definitions(test_source_transform_stamp_aba PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_source_transform_stamp_aba PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_source_transform_stamp_aba 8388608)
 
 # ── test_automation_plan_rebind ──────────────────────────────────────────────
 # After any chain or timeline mutation and its undo, one envelope applier pass
@@ -2990,7 +3004,7 @@ target_compile_definitions(test_automation_plan_rebind PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_automation_plan_rebind PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_automation_plan_rebind 8388608)
 
 # ── test_automation_plan_snapshot ────────────────────────────────────────────
 # The envelope applier builds the automation plan from the published timeline
@@ -3024,7 +3038,7 @@ target_compile_definitions(test_automation_plan_snapshot PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_automation_plan_snapshot PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_automation_plan_snapshot 8388608)
 
 # Timeline reads on the audio thread: a second thread adds, removes and moves
 # blocks, clips and notes and undoes/redoes them while blocks render.
@@ -3056,7 +3070,7 @@ target_compile_definitions(test_timeline_read_lifetime PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_timeline_read_lifetime PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_timeline_read_lifetime 8388608)
 
 # SampleBank buffers on the audio thread: a second thread loads, remaps and
 # unloads samples (and replaces the whole bank, as project load does) while
@@ -3089,7 +3103,7 @@ target_compile_definitions(test_sample_bank_lifetime PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_sample_bank_lifetime PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_sample_bank_lifetime 8388608)
 
 # A clip whose region is mapped after its timeline was published (project load
 # while playing, a clip added before its region decodes) must still play.
@@ -3121,7 +3135,7 @@ target_compile_definitions(test_load_while_playing PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_load_while_playing PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_load_while_playing 8388608)
 
 add_executable(test_distortion
     test/test_distortion.cpp
@@ -3787,7 +3801,7 @@ target_compile_definitions(test_graph_effect_parameters PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-target_link_options(test_graph_effect_parameters PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_graph_effect_parameters 8388608)
 
 # ── test_frame_cache ─────────────────────────────────────────────────────────
 # Verifies the render-pipeline LRU FrameCache with real D3D11 textures.
@@ -4158,7 +4172,7 @@ target_link_libraries(test_compositor PRIVATE
 
 # main() holds dozens of CellFrameRequests (each carries a mask frame, motion samples
 # and a parent chain): the default 1 MB stack is exhausted by one more test block.
-target_link_options(test_compositor PRIVATE /STACK:8388608)
+xleth_set_stack_size(test_compositor 8388608)
 
 target_compile_definitions(test_compositor PRIVATE
     JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
@@ -4669,4 +4683,7 @@ target_compile_definitions(xleth_pitch_pdc_timing_repro PRIVATE
     JUCE_STANDALONE_APPLICATION=1
     NOMINMAX
 )
-target_link_options(xleth_pitch_pdc_timing_repro PRIVATE /STACK:33554432)
+xleth_set_stack_size(xleth_pitch_pdc_timing_repro 33554432)
+
+# Keep last: looks at every target above (Linux only).
+xleth_share_juce_objects()

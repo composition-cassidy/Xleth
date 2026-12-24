@@ -60,7 +60,7 @@ function ok(cond, label) {
 function skip(msg) { console.log(`\n[SKIP] ${msg}`); process.exit(0); }
 
 function findVendoredFfmpeg() {
-  const p = path.resolve(__dirname, '..', 'vendor', 'ffmpeg', 'bin', 'ffmpeg.exe');
+  const p = require('./ffmpeg_tools').ffmpeg;
   if (!fs.existsSync(p)) return null;
   const r = spawnSync(p, ['-version'], { stdio: 'ignore' });
   return (r.error || r.status !== 0) ? null : p;

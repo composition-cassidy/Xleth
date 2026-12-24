@@ -205,7 +205,12 @@ juce::StringArray ClapPluginFormat::searchPathsForPlugins(const juce::FileSearch
         if (!dir.isDirectory())
             continue;
         for (const auto& f : dir.findChildFiles(juce::File::findFiles, recursive, "*.clap"))
-            results.addIfNotAlreadyThere(f.getFullPathName(), /*ignoreCase=*/true);
+            results.addIfNotAlreadyThere(f.getFullPathName(),
+#ifdef _WIN32
+                                         /*ignoreCase=*/true);
+#else
+                                         /*ignoreCase=*/false);
+#endif
     }
     return results;
 }
@@ -226,6 +231,7 @@ juce::FileSearchPath ClapPluginFormat::getDefaultLocationsToSearch()
             paths.addIfNotAlreadyThere(juce::File(trimmed));
     };
 
+#ifdef _WIN32
     const auto common = juce::SystemStats::getEnvironmentVariable("COMMONPROGRAMFILES", {});
     if (common.isNotEmpty())
         addDir(juce::File(common).getChildFile("CLAP").getFullPathName());
@@ -234,8 +240,16 @@ juce::FileSearchPath ClapPluginFormat::getDefaultLocationsToSearch()
     if (local.isNotEmpty())
         addDir(juce::File(local).getChildFile("Programs").getChildFile("Common").getChildFile("CLAP").getFullPathName());
 
+    const char* const separator = ";";
+#else
+    // clap/entry.h, Linux: ~/.clap, /usr/lib/clap; CLAP_PATH is ':'-separated.
+    addDir(juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile(".clap").getFullPathName());
+    addDir("/usr/lib/clap");
+    const char* const separator = ":";
+#endif
+
     juce::StringArray fromEnv;
-    fromEnv.addTokens(juce::SystemStats::getEnvironmentVariable("CLAP_PATH", {}), ";", "\"");
+    fromEnv.addTokens(juce::SystemStats::getEnvironmentVariable("CLAP_PATH", {}), separator, "\"");
     for (const auto& d : fromEnv)
         addDir(d);
 

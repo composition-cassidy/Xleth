@@ -13,10 +13,23 @@
 // __fastfail (uncatchable by SEH: the process dies at once). That exercises the
 // engine-death branch of the P2 load breadcrumb on demand.
 
+#ifdef _WIN32
+ #define XT_EXPORT __declspec(dllexport)
+#else
+ #define XT_EXPORT __attribute__((visibility("default")))
+#endif
+
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#ifdef _WIN32
 #include <intrin.h>
+#else
+#include <csignal>
+#define __stdcall
+// The Windows fast-fail skips every handler; so does SIGKILL.
+#define __fastfail(code) ::raise(SIGKILL)
+#endif
 
 namespace {
 
@@ -25,15 +38,25 @@ using tresult = int32;
 using TUID    = char[16];
 
 constexpr tresult kResultOk    = 0;
+#ifdef _WIN32
 constexpr tresult kNoInterface = static_cast<tresult>(0x80004002L);   // E_NOINTERFACE
 constexpr tresult kInvalidArg  = static_cast<tresult>(0x80070057L);   // E_INVALIDARG
+#else
+constexpr tresult kNoInterface = -1;
+constexpr tresult kInvalidArg  = 2;
+#endif
 
 // Steinberg INLINE_UID with COM_COMPATIBLE (Windows) byte order.
+#ifndef _WIN32   // plain big-endian UIDs and the SDK's own result codes (ipluginbase / funknown.h)
+#define XT_UID(l1, l2, l3, l4) { XT_BE(l1), XT_BE(l2), XT_BE(l3), XT_BE(l4) }
+#define XT_BE(l) (char)(((l) >> 24) & 0xFF), (char)(((l) >> 16) & 0xFF), (char)(((l) >> 8) & 0xFF), (char)((l) & 0xFF)
+#else
 #define XT_UID(l1, l2, l3, l4) {                                                        \
     (char)((l1) & 0xFF), (char)(((l1) >> 8) & 0xFF), (char)(((l1) >> 16) & 0xFF), (char)(((l1) >> 24) & 0xFF), \
     (char)(((l2) >> 16) & 0xFF), (char)(((l2) >> 24) & 0xFF), (char)((l2) & 0xFF), (char)(((l2) >> 8) & 0xFF), \
     (char)(((l3) >> 24) & 0xFF), (char)(((l3) >> 16) & 0xFF), (char)(((l3) >> 8) & 0xFF), (char)((l3) & 0xFF), \
     (char)(((l4) >> 24) & 0xFF), (char)(((l4) >> 16) & 0xFF), (char)(((l4) >> 8) & 0xFF), (char)((l4) & 0xFF) }
+#endif
 
 const TUID kFUnknownIID       = XT_UID(0x00000000, 0x00000000, 0xC0000000, 0x00000046);
 const TUID kIPluginFactoryIID = XT_UID(0x7A4D811C, 0x52114A1F, 0xAED9D2EE, 0x0B43BF9F);
@@ -110,7 +133,12 @@ Factory g_factory;
 
 } // namespace
 
-extern "C" __declspec(dllexport) void* GetPluginFactory()
+#ifndef _WIN32   // required of every VST3 on Linux
+extern "C" XT_EXPORT bool ModuleEntry(void*) { return true; }
+extern "C" XT_EXPORT bool ModuleExit() { return true; }
+#endif
+
+extern "C" XT_EXPORT void* GetPluginFactory()
 {
     return &g_factory;
 }

@@ -32,6 +32,8 @@
 #    define NOMINMAX
 #  endif
 #  include <windows.h>
+#else
+#  include <unistd.h>
 #endif
 
 namespace xleth::hw {
@@ -76,6 +78,10 @@ inline uint64_t totalRamBytes()
         MEMORYSTATUSEX ms{};
         ms.dwLength = sizeof(ms);
         if (GlobalMemoryStatusEx(&ms)) return static_cast<uint64_t>(ms.ullTotalPhys);
+#else
+        const long pages = ::sysconf(_SC_PHYS_PAGES), pageSize = ::sysconf(_SC_PAGESIZE);
+        if (pages > 0 && pageSize > 0)
+            return static_cast<uint64_t>(pages) * static_cast<uint64_t>(pageSize);
 #endif
         return uint64_t{0};
     }();

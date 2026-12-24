@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "platform/PosixShm.h"
+
 // ─── FrameOutput ─────────────────────────────────────────────────────────────
 // Double-buffered RGBA frame output for zero-copy delivery to JS/Electron.
 //
@@ -33,7 +35,8 @@ public:
     // least width*height*4*2 + sizeof(int32_t).
     void initializeExternal(uint8_t* ptr, size_t bytes, int width, int height);
 
-    // Back the double buffers with a Windows named file mapping. Any process
+    // Back the double buffers with named shared memory (a Windows file mapping,
+    // or a POSIX shared memory object on Linux). Any process
     // that opens the same name (via OpenFileMappingA + MapViewOfFile) sees
     // the same physical pages. Control region is 64 bytes — layout:
     //   [BufferA: W*H*4] [BufferB: W*H*4] [int32 index | 60 bytes reserved].
@@ -108,8 +111,12 @@ private:
     // shmName_ lets a re-init recognise that the section we already hold is
     // the one being asked for, so it can resize the frame in place instead of
     // destroying and re-creating a section whose size is immutable.
+#ifdef _WIN32
     void*       hMapFile_ = nullptr;
     void*       shmView_  = nullptr;
+#else
+    xleth::platform::PosixShm shm_;
+#endif
     std::string shmName_;
 
     // Pointer to the atomic index within data_ (at offset 2*bufferSize).

@@ -4,16 +4,19 @@
 #include <algorithm>
 #include <cmath>
 
-#ifndef NOMINMAX
- #define NOMINMAX
+#ifdef _WIN32
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #include <windows.h>
 #endif
-#ifndef WIN32_LEAN_AND_MEAN
- #define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
 
 namespace xleth::clap {
 
+#ifdef _WIN32
 namespace {
 
 constexpr const wchar_t* kContainerClass = L"XlethClapEditorContainer";
@@ -69,6 +72,7 @@ bool registerContainerClass()
 }
 
 } // namespace
+#endif // _WIN32
 
 // ═════════════════════════════════════════════════════════════════════════════
 // Construction / destruction
@@ -103,9 +107,9 @@ ClapEditor::ClapEditor(ClapPluginInstance& owner)
     if (gui_ == nullptr || owner.getGuiMode() == ClapPluginInstance::GuiMode::none)
         return;
 
-    if (!gui_->create(plugin_, CLAP_WINDOW_API_WIN32, floating_))
+    if (!gui_->create(plugin_, kGuiWindowApi, floating_))
     {
-        hostLog("[ClapGui] %s: gui.create(win32, %s) returned false - no editor", nameUtf8_.c_str(),
+        hostLog("[ClapGui] %s: gui.create(%s, %s) returned false - no editor", nameUtf8_.c_str(), kGuiWindowApi,
                 floating_ ? "floating" : "embedded");
         return;
     }
@@ -119,7 +123,7 @@ ClapEditor::ClapEditor(ClapPluginInstance& owner)
     {
         setSize(380, 84);
         setResizable(false, false);
-        hostLog("[ClapGui] %s: floating window (embedding not supported) - create(win32, floating) ok; "
+        hostLog("[ClapGui] %s: floating window (embedding not supported) - create(floating) ok; "
                 "transient/title/show follow when the editor window opens", nameUtf8_.c_str());
     }
     else
@@ -143,7 +147,9 @@ ClapEditor::ClapEditor(ClapPluginInstance& owner)
             destroyPluginGui("container window could not be created");
             return;
         }
+#ifdef _WIN32
         hwndComp_.setHWND(container_);
+#endif
         addAndMakeVisible(hwndComp_);
         applyPhysicalToComponent(w, h);
 
@@ -158,7 +164,7 @@ ClapEditor::ClapEditor(ClapPluginInstance& owner)
             setResizable(false, false);
         }
 
-        hostLog("[ClapGui] %s: embedded - create(win32) ok, set_scale(%.2f) -> %s, can_resize %s, "
+        hostLog("[ClapGui] %s: embedded - create ok, set_scale(%.2f) -> %s, can_resize %s, "
                 "get_size %ux%u physical -> editor %dx%d logical",
                 nameUtf8_.c_str(), scale_,
                 scaleAccepted_ ? "true" : "false (plugin handles DPI itself; sizes stay physical)",
@@ -175,10 +181,14 @@ ClapEditor::~ClapEditor()
     destroyPluginGui("editor closed");
 
     // 2. then the container (HWNDComponent::setHWND(nullptr) → DestroyWindow)
+#ifdef _WIN32
     if (container_ != nullptr)
         ::SetWindowLongPtrW(static_cast<HWND>(container_), GWLP_USERDATA, 0);
     hwndComp_.setHWND(nullptr);
     container_ = nullptr;
+#else
+    container_ = 0;   // destroyed with hwndComp_
+#endif
 
     const auto poll = owner_.getEditorPollStats();
     hostLog("[ClapGui] %s: editor closed - request_flush seen: %s, flush-poll fallback: %llu poll(s), "
@@ -217,12 +227,13 @@ void ClapEditor::destroyPluginGui(const char* why, bool callHide)
 
 void ClapEditor::containerDestroying()
 {
-    container_ = nullptr;   // already being destroyed; HWNDComponent still holds it
+    container_ = {};   // already being destroyed; HWNDComponent still holds it
     destroyPluginGui("container destroyed with its parent window");
 }
 
 bool ClapEditor::createContainer(std::uint32_t width, std::uint32_t height)
 {
+#ifdef _WIN32
     if (!registerContainerClass())
         return false;
     // Created hidden and unparented; juce::HWNDComponent turns WS_POPUP into
@@ -239,7 +250,26 @@ bool ClapEditor::createContainer(std::uint32_t width, std::uint32_t height)
     }
     ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
     container_ = hwnd;
+#else
+    juce::ignoreUnused(width, height);   // applyPhysicalToComponent sizes it
+    container_ = hwndComp_.getHostWindowID();
+    if (container_ == 0)
+    {
+        hostLog("[ClapGui] %s: no X11 window for the editor (is DISPLAY set?)", nameUtf8_.c_str());
+        return false;
+    }
+#endif
     return true;
+}
+
+void ClapEditor::syncContainerBounds()
+{
+    hwndComp_.setBounds(getLocalBounds());
+#ifdef _WIN32
+    hwndComp_.updateHWNDBounds();
+#else
+    hwndComp_.updateEmbeddedBounds();
+#endif
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -312,13 +342,21 @@ void ClapEditor::tryAttach()
     auto* peer = getPeer();
     if (peer == nullptr || !isShowing())
         return;
+#ifdef _WIN32
     const auto top = static_cast<HWND>(peer->getNativeHandle());
+#else
+    const auto top = static_cast<clap_xwnd>(reinterpret_cast<std::uintptr_t>(peer->getNativeHandle()));
+#endif
 
     if (floating_)
     {
         clap_window_t window{};
-        window.api   = CLAP_WINDOW_API_WIN32;
+        window.api   = kGuiWindowApi;
+#ifdef _WIN32
         window.win32 = top;
+#else
+        window.x11   = top;
+#endif
         const bool transient = gui_->set_transient != nullptr && gui_->set_transient(plugin_, &window);
         if (gui_->suggest_title != nullptr)
             gui_->suggest_title(plugin_, nameUtf8_.c_str());
@@ -332,19 +370,27 @@ void ClapEditor::tryAttach()
 
     // HWNDComponent re-parents the container when it sees the peer; wait for it
     // so the plugin is embedded into a real child window.
-    if (container_ == nullptr || ::GetParent(static_cast<HWND>(container_)) != top)
+#ifdef _WIN32
+    const bool containerReady = container_ != nullptr && ::GetParent(static_cast<HWND>(container_)) == top;
+#else
+    const bool containerReady = container_ != 0;   // re-parented as soon as the peer exists
+#endif
+    if (!containerReady)
     {
         if (++attachWaitTicks_ == 100)
             hostLog("[ClapGui] %s: container still not a child of the editor window after 1 s",
                     nameUtf8_.c_str());
         return;
     }
-    hwndComp_.setBounds(getLocalBounds());
-    hwndComp_.updateHWNDBounds();
+    syncContainerBounds();
 
     clap_window_t window{};
-    window.api   = CLAP_WINDOW_API_WIN32;
+    window.api   = kGuiWindowApi;
+#ifdef _WIN32
     window.win32 = container_;
+#else
+    window.x11   = container_;
+#endif
     if (!gui_->set_parent(plugin_, &window))
     {
         attached_ = true;
@@ -421,8 +467,7 @@ void ClapEditor::applyPhysicalToComponent(std::uint32_t width, std::uint32_t hei
     const juce::ScopedValueSetter<bool> guard(applyingSize_, true);
     // The DocumentWindow follows its content (setContentOwned(…, resizeToFit)).
     setSize(toLogical(width), toLogical(height));
-    hwndComp_.setBounds(getLocalBounds());
-    hwndComp_.updateHWNDBounds();
+    syncContainerBounds();
 }
 
 void ClapEditor::applyPluginSize(std::uint32_t width, std::uint32_t height, const char* why)

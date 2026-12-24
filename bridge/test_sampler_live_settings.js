@@ -58,7 +58,7 @@ function skip(reason) {
 const same = (a, b) => (typeof a === 'number' && typeof b === 'number')
   ? Math.abs(a - b) < 1e-4 : JSON.stringify(a) === JSON.stringify(b);
 
-const ffmpeg = path.resolve(__dirname, '../vendor/ffmpeg/bin/ffmpeg.exe');
+const ffmpeg = require('./ffmpeg_tools').ffmpeg;
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xleth-sampler-live-'));
 const wav = (name) => path.join(tmpDir, name);
 function synth(out, freq) {

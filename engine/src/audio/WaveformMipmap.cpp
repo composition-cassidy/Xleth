@@ -1,4 +1,5 @@
 #include "WaveformMipmap.h"
+#include "MediaInput.h"
 
 #include <algorithm>
 #include <cmath>
@@ -72,7 +73,7 @@ bool decodeAudioWithFFmpeg(const std::string& filePath,
 {
     // ── 1. Open container ───────────────────────────────────────────────────
     AVFormatContext* fmtCtx = nullptr;
-    if (avformat_open_input(&fmtCtx, filePath.c_str(), nullptr, nullptr) < 0) {
+    if (xleth::openMediaFile(&fmtCtx, filePath.c_str()) < 0) {
         WFM_LOG("FFmpeg: cannot open %s", filePath.c_str());
         return false;
     }

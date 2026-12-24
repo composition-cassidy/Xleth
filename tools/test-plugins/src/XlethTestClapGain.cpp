@@ -18,7 +18,14 @@
 //   XLETH_TEST_CLAP_NO_SCALE=1  set_scale() returns false; the GUI reads the DPI itself
 //   XLETH_TEST_CLAP_NO_FLUSH=1  never calls request_flush (exercises the host's poll fallback)
 #include <clap/clap.h>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <X11/Xlib.h>
+#include <unistd.h>
+using DWORD = pid_t;
+static DWORD GetCurrentThreadId() { return ::gettid(); }
+#endif
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -53,7 +60,13 @@ struct Gain
     // ── GUI (main thread only) ──
     const clap_host_gui_t*            hostGui = nullptr;
     const clap_host_params_t*         hostParams = nullptr;
+#ifdef _WIN32
     HWND                              window = nullptr;
+#else
+    Display*                          display = nullptr;   // our own connection, like a real toolkit
+    Window                            window = 0;
+    const clap_host_posix_fd_support_t* fds = nullptr;
+#endif
     bool                              guiCreated = false, guiFloating = false, aspectLock = true, big = false;
     bool                              dragging = false;
     double                            scale = 1.0, baseW = 400.0, baseH = 160.0;   // logical size
@@ -219,6 +232,7 @@ void CLAP_ABI onTimer(const clap_plugin_t* p, clap_id) { self(p)->mainOnly("on_t
 const clap_plugin_timer_support_t kTimer{ onTimer };
 
 // ── gui (P7) ──
+#ifdef _WIN32
 constexpr wchar_t kGuiClass[] = L"XlethTestClapGainGui";
 constexpr UINT_PTR kRepaintTimer = 1;
 bool g_guiClassRegistered = false;
@@ -599,6 +613,161 @@ const clap_plugin_gui_t kGui{ guiIsApiSupported, guiPreferredApi, guiCreate, gui
                               guiCanResize, guiResizeHints, guiAdjustSize, guiSetSize, guiSetParent, guiSetTransient,
                               guiSuggestTitle, guiShow, guiHide };
 
+#else   // Linux: a small X11 editor. Embedded only; events arrive through posix-fd-support.
+
+double clampd(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+void paintGui(Gain& g)
+{
+    if (!g.window) return;
+    const int w = (int) g.phys(g.baseW), h = (int) g.phys(g.baseH);
+    GC gc = XCreateGC(g.display, g.window, 0, nullptr);
+    XSetForeground(g.display, gc, 0x202226);
+    XFillRectangle(g.display, g.window, gc, 0, 0, (unsigned) w, (unsigned) h);
+    XSetForeground(g.display, gc, 0x464A52);
+    XFillRectangle(g.display, g.window, gc, 20, 56, (unsigned) (w - 40), 8);
+    XSetForeground(g.display, gc, 0xD6AA3C);
+    const int x = 20 + (int) std::lround((g.gainDb.load() + 60.0) / 72.0 * (w - 40));
+    XFillRectangle(g.display, g.window, gc, x - 7, 46, 14, 28);
+    XFreeGC(g.display, gc);
+    XFlush(g.display);
+    g.shownGain = g.gainDb.load();
+}
+
+void CLAP_ABI onFd(const clap_plugin_t* p, int, clap_posix_fd_flags_t)
+{
+    auto* g = self(p);
+    g->mainOnly("on_fd");
+    while (g->display && XPending(g->display) > 0)
+    {
+        XEvent e;
+        XNextEvent(g->display, &e);
+        const bool drag = e.type == MotionNotify && g->dragging;
+        if (e.type == Expose) paintGui(*g);
+        if (e.type == ButtonPress && e.xbutton.button == Button1) { g->dragging = true; g->outBegin = true; }
+        if (e.type == ButtonPress || drag)
+        {
+            const int x = drag ? e.xmotion.x : e.xbutton.x;
+            const double t = clampd((x - 20) / (double) (g->phys(g->baseW) - 40), 0.0, 1.0);
+            g->gainDb = std::round((-60.0 + 72.0 * t) * 10.0) / 10.0;
+            g->outGain = g->gainDb.load();
+            g->outValue = true;
+            g->requestFlush();
+            paintGui(*g);
+        }
+        if (e.type == ButtonRelease) { g->dragging = false; g->outEnd = true; g->requestFlush(); }
+    }
+}
+const clap_plugin_posix_fd_support_t kFd{ onFd };
+
+bool CLAP_ABI guiIsApiSupported(const clap_plugin_t* p, const char* api, bool floating)
+{
+    self(p)->mainOnly("gui.is_api_supported");
+    return api && !std::strcmp(api, CLAP_WINDOW_API_X11) && !floating;
+}
+bool CLAP_ABI guiPreferredApi(const clap_plugin_t*, const char** api, bool* floating)
+{
+    *api = CLAP_WINDOW_API_X11, *floating = false;
+    return true;
+}
+bool CLAP_ABI guiCreate(const clap_plugin_t* p, const char* api, bool floating)
+{
+    auto* g = self(p);
+    g->mainOnly("gui.create");
+    if (g->guiCreated || !guiIsApiSupported(p, api, floating)) return false;
+    g->display = XOpenDisplay(nullptr);
+    if (!g->display) return false;
+    g->fds = static_cast<const clap_host_posix_fd_support_t*>(g->host->get_extension(g->host, CLAP_EXT_POSIX_FD_SUPPORT));
+    if (!g->fds || !g->fds->register_fd(g->host, ConnectionNumber(g->display), CLAP_POSIX_FD_READ))
+    {
+        ++g->violations;
+        g->say(CLAP_LOG_HOST_MISBEHAVING, "VIOLATION: no posix-fd-support for an X11 editor");
+    }
+    g->baseW = 400.0, g->baseH = 160.0;
+    g->guiCreated = true;
+    return true;
+}
+void CLAP_ABI guiDestroy(const clap_plugin_t* p)
+{
+    auto* g = self(p);
+    g->mainOnly("gui.destroy");
+    if (g->display)
+    {
+        if (g->fds) g->fds->unregister_fd(g->host, ConnectionNumber(g->display));
+        if (g->window) XDestroyWindow(g->display, g->window);
+        XCloseDisplay(g->display);
+    }
+    g->display = nullptr, g->window = 0;
+    g->guiCreated = false, g->dragging = false;
+    g->say(CLAP_LOG_INFO, "gui: destroyed");
+}
+bool CLAP_ABI guiSetScale(const clap_plugin_t* p, double scale)
+{
+    self(p)->mainOnly("gui.set_scale");
+    if (scale <= 0.0) return false;
+    self(p)->scale = scale;
+    return true;
+}
+bool CLAP_ABI guiGetSize(const clap_plugin_t* p, uint32_t* w, uint32_t* h)
+{
+    self(p)->mainOnly("gui.get_size");
+    *w = self(p)->phys(self(p)->baseW), *h = self(p)->phys(self(p)->baseH);
+    return true;
+}
+bool CLAP_ABI guiCanResize(const clap_plugin_t* p) { self(p)->mainOnly("gui.can_resize"); return true; }
+bool CLAP_ABI guiResizeHints(const clap_plugin_t*, clap_gui_resize_hints_t* hints) { *hints = { true, true, false, 5, 2 }; return true; }
+bool CLAP_ABI guiAdjustSize(const clap_plugin_t* p, uint32_t* w, uint32_t* h)
+{
+    const double s = self(p)->scale;
+    *w = (uint32_t) clampd(*w, 300 * s, 1000 * s), *h = (uint32_t) clampd(*h, 120 * s, 400 * s);
+    return true;
+}
+bool CLAP_ABI guiSetSize(const clap_plugin_t* p, uint32_t w, uint32_t h)
+{
+    auto* g = self(p);
+    g->mainOnly("gui.set_size");
+    g->baseW = w / g->scale, g->baseH = h / g->scale;
+    if (g->window) { XResizeWindow(g->display, g->window, w, h); paintGui(*g); }
+    return true;
+}
+bool CLAP_ABI guiSetParent(const clap_plugin_t* p, const clap_window_t* window)
+{
+    auto* g = self(p);
+    g->mainOnly("gui.set_parent");
+    if (!g->display || !window || std::strcmp(window->api, CLAP_WINDOW_API_X11) != 0 || !window->x11) return false;
+    if (g->window) XReparentWindow(g->display, g->window, window->x11, 0, 0);
+    else
+        g->window = XCreateSimpleWindow(g->display, window->x11, 0, 0, g->phys(g->baseW), g->phys(g->baseH), 0, 0, 0x202226);
+    XSelectInput(g->display, g->window, ExposureMask | ButtonPressMask | ButtonReleaseMask | PointerMotionMask);
+    XSync(g->display, False);
+    return true;
+}
+bool CLAP_ABI guiSetTransient(const clap_plugin_t*, const clap_window_t*) { return false; }
+void CLAP_ABI guiSuggestTitle(const clap_plugin_t*, const char*) {}
+bool CLAP_ABI guiShow(const clap_plugin_t* p)
+{
+    auto* g = self(p);
+    g->mainOnly("gui.show");
+    if (!g->window) return false;
+    XMapWindow(g->display, g->window);
+    XFlush(g->display);
+    return true;
+}
+bool CLAP_ABI guiHide(const clap_plugin_t* p)
+{
+    auto* g = self(p);
+    g->mainOnly("gui.hide");
+    if (!g->window) return false;
+    XUnmapWindow(g->display, g->window);
+    XFlush(g->display);
+    return true;
+}
+
+const clap_plugin_gui_t kGui{ guiIsApiSupported, guiPreferredApi, guiCreate, guiDestroy, guiSetScale, guiGetSize,
+                              guiCanResize, guiResizeHints, guiAdjustSize, guiSetSize, guiSetParent, guiSetTransient,
+                              guiSuggestTitle, guiShow, guiHide };
+#endif
+
 // ── plugin ──
 bool CLAP_ABI init(const clap_plugin_t* p)
 {
@@ -625,7 +794,9 @@ void CLAP_ABI destroy(const clap_plugin_t* p)
     {
         ++g->violations;
         g->say(CLAP_LOG_HOST_MISBEHAVING, "VIOLATION: plugin destroyed while its gui exists (gui.destroy not called)");
+#ifdef _WIN32
         if (g->window) DestroyWindow(g->window);
+#endif
     }
     if (g->timers && g->timerId != CLAP_INVALID_ID) g->timers->unregister_timer(g->host, g->timerId);
     char line[200];
@@ -706,6 +877,9 @@ const void* CLAP_ABI getExtension(const clap_plugin_t*, const char* id)
     if (!std::strcmp(id, CLAP_EXT_LATENCY))       return &kLatencyExt;
     if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS))   return &kPorts;
     if (!std::strcmp(id, CLAP_EXT_TIMER_SUPPORT)) return &kTimer;
+#ifndef _WIN32
+    if (!std::strcmp(id, CLAP_EXT_POSIX_FD_SUPPORT))           return &kFd;
+#endif
     if (!std::strcmp(id, CLAP_EXT_GUI))           return &kGui;
     return nullptr;
 }
@@ -735,8 +909,10 @@ const clap_plugin_factory_t kFactory{ factoryCount, factoryDescriptor, factoryCr
 bool CLAP_ABI entryInit(const char*) { return true; }
 void CLAP_ABI entryDeinit()
 {
+#ifdef _WIN32
     // The class's window procedure lives in this DLL: unregister before unload.
     if (g_guiClassRegistered) { UnregisterClassW(kGuiClass, thisModule()); g_guiClassRegistered = false; }
+#endif
 }
 const void* CLAP_ABI entryFactory(const char* id) { return std::strcmp(id, CLAP_PLUGIN_FACTORY_ID) ? nullptr : &kFactory; }
 

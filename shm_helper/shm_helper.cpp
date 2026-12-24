@@ -1,4 +1,4 @@
-// Windows named-shared-memory reader for the Electron renderer.
+// Named-shared-memory reader for the Electron renderer.
 //
 // Electron 41's V8 forbids external ArrayBuffers/Buffers in renderer contexts,
 // so we cannot expose the file-mapped view directly to JS. Instead, this
@@ -8,9 +8,13 @@
 // The memcpy runs in the renderer process (no IPC) at ~10 GB/s; for 960x540
 // RGBA (2 MB) at 60 fps that's ~120 MB/s, well below that limit.
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#else
+#include "../engine/src/platform/PosixShm.h"
+#endif
 #include <napi.h>
 #include <string>
 #include <cstring>
@@ -20,15 +24,27 @@
 namespace {
 
 struct Mapping {
-    HANDLE hMap = nullptr;
     uint8_t* view = nullptr;
     size_t size = 0;
+#ifdef _WIN32
+    HANDLE hMap = nullptr;
 
     ~Mapping() {
         if (view)  UnmapViewOfFile(view);
         if (hMap)  CloseHandle(hMap);
     }
+#else
+    xleth::platform::PosixShm shm;
+#endif
 };
+
+// [offset, offset + length) lies inside `size` bytes. Takes the raw JS numbers:
+// negative ones and sums that would wrap are out of range.
+bool inRange(int64_t offset, int64_t length, size_t size) {
+    return offset >= 0 && length >= 0
+        && static_cast<uint64_t>(offset) <= size
+        && static_cast<uint64_t>(length) <= size - static_cast<uint64_t>(offset);
+}
 
 // Registry so JS holds a plain number handle instead of an External ref
 // (Externals also sometimes run afoul of renderer restrictions).
@@ -46,8 +62,16 @@ Napi::Value OpenSharedMemory(const Napi::CallbackInfo& info) {
     }
 
     std::string name = info[0].As<Napi::String>().Utf8Value();
-    size_t size = static_cast<size_t>(info[1].As<Napi::Number>().Int64Value());
+    const int64_t requested = info[1].As<Napi::Number>().Int64Value();
+    if (requested <= 0) {
+        Napi::RangeError::New(env, "openSharedMemory: size must be positive")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    size_t size = static_cast<size_t>(requested);
+    auto m = std::make_unique<Mapping>();
 
+#ifdef _WIN32
     HANDLE hMap = OpenFileMappingA(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, name.c_str());
     if (!hMap) {
         DWORD err = GetLastError();
@@ -65,9 +89,17 @@ Napi::Value OpenSharedMemory(const Napi::CallbackInfo& info) {
         return env.Undefined();
     }
 
-    auto m = std::make_unique<Mapping>();
     m->hMap = hMap;
     m->view = static_cast<uint8_t*>(view);
+#else
+    // Checks the object's owner and that it really holds `size` bytes.
+    if (const int err = m->shm.open(name, size); err != 0) {
+        Napi::Error::New(env, "shm_open failed: " + std::to_string(err) + " (" + std::strerror(err) + ")")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    m->view = static_cast<uint8_t*>(m->shm.data());
+#endif
     m->size = size;
     g_mappings.push_back(std::move(m));
     return Napi::Number::New(env, static_cast<double>(g_mappings.size() - 1));
@@ -88,19 +120,19 @@ Napi::Value ReadBytes(const Napi::CallbackInfo& info) {
     }
     size_t handle = static_cast<size_t>(info[0].As<Napi::Number>().Int64Value());
     Napi::Uint8Array dst = info[1].As<Napi::Uint8Array>();
-    size_t srcOffset = static_cast<size_t>(info[2].As<Napi::Number>().Int64Value());
-    size_t length    = static_cast<size_t>(info[3].As<Napi::Number>().Int64Value());
+    const int64_t srcOffset = info[2].As<Napi::Number>().Int64Value();
+    const int64_t length    = info[3].As<Napi::Number>().Int64Value();
 
     if (handle >= g_mappings.size() || !g_mappings[handle]) {
         Napi::Error::New(env, "invalid handle").ThrowAsJavaScriptException();
         return env.Undefined();
     }
     Mapping* m = g_mappings[handle].get();
-    if (srcOffset + length > m->size || length > dst.ByteLength()) {
+    if (!inRange(srcOffset, length, m->size) || !inRange(0, length, dst.ByteLength())) {
         Napi::RangeError::New(env, "readBytes out of range").ThrowAsJavaScriptException();
         return env.Undefined();
     }
-    std::memcpy(dst.Data(), m->view + srcOffset, length);
+    std::memcpy(dst.Data(), m->view + srcOffset, static_cast<size_t>(length));
     return env.Undefined();
 }
 
@@ -116,13 +148,13 @@ Napi::Value ReadInt32(const Napi::CallbackInfo& info) {
         return env.Undefined();
     }
     size_t handle = static_cast<size_t>(info[0].As<Napi::Number>().Int64Value());
-    size_t off    = static_cast<size_t>(info[1].As<Napi::Number>().Int64Value());
+    const int64_t off = info[1].As<Napi::Number>().Int64Value();
     if (handle >= g_mappings.size() || !g_mappings[handle]) {
         Napi::Error::New(env, "invalid handle").ThrowAsJavaScriptException();
         return env.Undefined();
     }
     Mapping* m = g_mappings[handle].get();
-    if (off + 4 > m->size) {
+    if (!inRange(off, 4, m->size)) {
         Napi::RangeError::New(env, "readInt32 out of range").ThrowAsJavaScriptException();
         return env.Undefined();
     }

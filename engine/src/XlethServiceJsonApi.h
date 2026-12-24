@@ -340,7 +340,7 @@ public:
     std::size_t ByteOffset() const { return 0; }
     std::size_t ByteLength() const { return raw().value(detail::kByteLength, std::size_t{0}); }
 
-    ArrayBuffer ArrayBuffer() const
+    JsonApi::ArrayBuffer ArrayBuffer() const   // qualified: the member hides the class name
     {
         if (raw().contains(detail::kAddress)) {
             const auto address = raw().at(detail::kAddress).get<std::uint64_t>();

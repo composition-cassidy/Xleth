@@ -3,6 +3,7 @@
 #endif
 
 #include "ProxyTranscoder.h"
+#include "MediaInput.h"
 #include "project/SourceKey.h"
 
 #include <algorithm>
@@ -36,6 +37,9 @@ extern "C" {
   #include <windows.h>
   #include <objbase.h>   // CoInitializeEx — Media Foundation needs an MTA thread
   #pragma comment(lib, "ole32.lib")
+#else
+  #include <sys/resource.h>
+  #include <unistd.h>
 #endif
 
 #include <condition_variable>
@@ -204,6 +208,9 @@ static void lowerHelperThreadPriority()
 {
 #if defined(_WIN32) || defined(_WIN64)
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#else
+    // Linux applies nice values per thread.
+    ::setpriority(PRIO_PROCESS, static_cast<id_t>(::gettid()), 5);
 #endif
 }
 
@@ -244,7 +251,7 @@ struct SrcCtx {
 
 static bool openVideoSource(const std::string& path, SrcCtx& s)
 {
-    int rc = avformat_open_input(&s.fmt, path.c_str(), nullptr, nullptr);
+    int rc = xleth::openMediaFile(&s.fmt, path.c_str());
     if (rc < 0) { logAvErr("avformat_open_input failed", rc); return false; }
 
     rc = avformat_find_stream_info(s.fmt, nullptr);
@@ -263,7 +270,11 @@ static bool openVideoSource(const std::string& path, SrcCtx& s)
     // Decide whether we MUST use a hardware decoder. The native "av1" decoder in
     // this build needs a hwaccel to emit frames; H.264/HEVC/VP9/etc. all have
     // working software decoders, so we keep those on the CPU (no GPU contention).
+#if defined(_WIN32) || defined(_WIN64)
     const bool needHw = (codec->id == AV_CODEC_ID_AV1);
+#else
+    const bool needHw = false;   // Linux builds of FFmpeg decode AV1 with libdav1d
+#endif
 
     s.dec = avcodec_alloc_context3(codec);
     if (!s.dec) { s.close(); return false; }
@@ -453,7 +464,7 @@ int ProxyTranscoder::probeSourceBitDepth(const std::string& sourcePath)
 
     int bits = 8;
     AVFormatContext* fmt = nullptr;
-    if (avformat_open_input(&fmt, sourcePath.c_str(), nullptr, nullptr) >= 0) {
+    if (xleth::openMediaFile(&fmt, sourcePath.c_str()) >= 0) {
         if (avformat_find_stream_info(fmt, nullptr) >= 0) {
             int vi = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
             if (vi >= 0) {

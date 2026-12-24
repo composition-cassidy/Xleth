@@ -2,15 +2,10 @@ import { useEffect, useState } from 'react'
 import { Button, Dialog, Progress } from '../ui-kit'
 import styles from './ExportZipDialog.module.css'
 import { getPickerPath, openFilePicker } from './filePicker/filePickerService.js'
+import { joinPath } from './filePicker/filePickerHelpers.js'
 
 function basename(filePath) {
   return String(filePath || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ''
-}
-
-function joinPath(dirPath, fileName) {
-  const dir = String(dirPath || '')
-  if (!dir) return fileName
-  return `${dir.replace(/[\\/]+$/, '')}\\${fileName}`
 }
 
 export default function ExportZipDialog({ isOpen, onClose }) {

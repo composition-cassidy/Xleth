@@ -26,6 +26,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+
+#ifndef _WIN32
+static int _putenv_s(const char* name, const char* value)
+{
+    return *value ? ::setenv(name, value, 1) : ::unsetenv(name);
+}
+#endif
 #include <cstring>
 
 static ID3D11Device*        g_device    = nullptr;

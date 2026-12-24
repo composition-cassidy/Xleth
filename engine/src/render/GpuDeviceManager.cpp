@@ -4,6 +4,9 @@
 #include <cstdio>
 #include <cstdlib>   // std::getenv
 #include <cstring>   // std::strcmp
+#ifndef _WIN32
+#include "platform/linux/DxvkEnvironment.h"
+#endif
 
 // Link against D3D11 and DXGI (pragma lib — MSVC only, avoids CMake changes
 // for consumers that only include the header).
@@ -26,6 +29,9 @@ bool GpuDeviceManager::detectAdapters()
     adapters_.clear();
     factory_.Reset();
 
+#ifndef _WIN32
+    xleth::prepareDxvk();
+#endif
     HRESULT hr = CreateDXGIFactory1(__uuidof(IDXGIFactory1),
                                     reinterpret_cast<void**>(factory_.GetAddressOf()));
     GPU_HR_CHECK(hr, "CreateDXGIFactory1");
@@ -87,6 +93,9 @@ uint64_t GpuDeviceManager::queryMaxDedicatedVramBytes()
     // so it can run before any GpuDeviceManager exists. ComPtr releases on scope
     // exit, so no manual cleanup is needed on any return path.
     Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+#ifndef _WIN32
+    xleth::prepareDxvk();
+#endif
     HRESULT hr = CreateDXGIFactory1(__uuidof(IDXGIFactory1),
                                     reinterpret_cast<void**>(factory.GetAddressOf()));
     if (FAILED(hr) || !factory)

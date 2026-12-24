@@ -18,6 +18,7 @@
 
 // Engine headers — XlethEngineCore only (no GLFW/GLEW/OpenGL anywhere in the tree)
 #include "AudioEngine.h"
+#include "MediaInput.h"
 #include "AudioScheduler.h"
 #include "FrameCache.h"
 #include "ProxyTranscoder.h"
@@ -112,6 +113,8 @@
 #    define WIN32_LEAN_AND_MEAN
 #  endif
 #  include <windows.h>
+#else
+#  include <dlfcn.h>
 #endif
 
 #include <algorithm>
@@ -135,6 +138,12 @@
 #include <vector>
 
 #include "XlethEngineService.h"
+
+#ifdef _WIN32
+#  define XLETH_HELPER_EXE(name) name ".exe"
+#else
+#  define XLETH_HELPER_EXE(name) name
+#endif
 #include "XlethServiceJsonApi.h"
 
 #include <nlohmann/json.hpp>
@@ -5909,7 +5918,7 @@ JsonApi::Value Initialize(const JsonApi::CallbackInfo& info)
     // Wire the editor-host exe path so MixEngine::openPluginEditor can use it.
     // xleth-editor-host.exe lives next to xleth_native.node in the bridge/build/Release/ dir.
     audioEngine->getMixEngine().setEditorHostExe(
-        getThisModuleDir().getChildFile("xleth-editor-host.exe")
+        getThisModuleDir().getChildFile(XLETH_HELPER_EXE("xleth-editor-host"))
             .getFullPathName().toStdString());
 
     // 4. Frame cache — VRAM-aware cap. Query dedicated GPU memory once at init
@@ -23313,6 +23322,11 @@ static juce::File getThisModuleDir()
     ::GetModuleFileNameW(hm, path, MAX_PATH);
     return juce::File(juce::String(path)).getParentDirectory();
 #else
+    // Not currentApplicationFile: that is node, this code lives in the addon.
+    Dl_info module {};
+    if (::dladdr(reinterpret_cast<void*>(&getThisModuleDir), &module) != 0 && module.dli_fname != nullptr)
+        return juce::File::getCurrentWorkingDirectory()
+                   .getChildFile(juce::String::fromUTF8(module.dli_fname)).getParentDirectory();
     return juce::File::getSpecialLocation(
                juce::File::currentApplicationFile).getParentDirectory();
 #endif
@@ -23324,7 +23338,7 @@ static juce::File getThisModuleDir()
 
 static juce::File pluginScannerExe()
 {
-    return getThisModuleDir().getChildFile("xleth-plugin-scanner.exe");
+    return getThisModuleDir().getChildFile(XLETH_HELPER_EXE("xleth-plugin-scanner"));
 }
 
 static JsonApi::Object pluginOk(JsonApi::Env env, const juce::String& error)
@@ -24670,7 +24684,7 @@ ProbedAudioInfo probeAudioInfo(const std::string& filePath)
 {
     ProbedAudioInfo out{ 44100, 0.0 };
     AVFormatContext* fmt = nullptr;
-    if (avformat_open_input(&fmt, filePath.c_str(), nullptr, nullptr) < 0)
+    if (xleth::openMediaFile(&fmt, filePath.c_str()) < 0)
         return out;
     if (avformat_find_stream_info(fmt, nullptr) >= 0) {
         if (fmt->duration != AV_NOPTS_VALUE)
@@ -25441,7 +25455,7 @@ static bool muxVideoSectionWithAudio(const std::string& videoOnlyPath,
         if (inFmt) avformat_close_input(&inFmt);
     };
 
-    if (avformat_open_input(&inFmt, videoOnlyPath.c_str(), nullptr, nullptr) < 0) {
+    if (xleth::openMediaFile(&inFmt, videoOnlyPath.c_str()) < 0) {
         std::cerr << "[Video Export] Failed to reopen encoded video for muxing: "
                   << videoOnlyPath << "\n";
         cleanup(); return false;
@@ -28353,4 +28367,11 @@ nlohmann::json XlethEngineService::dispatch(const std::string& method,
     if (method == "midi_executeImport") { Midi_ExecuteImport(info); return JsonApi::Env{}.Undefined().raw(); }
     if (method == "midi_getReimportTargets") return Midi_GetReimportTargets(info).raw();
     throw std::runtime_error("Unknown engine command: " + method);
+}
+
+bool XlethEngineService::threadsRunning()
+{
+    return videoThread.joinable() || g_audioHealthThread.joinable()
+        || g_audioPerformanceCaptureDrainThread.joinable()
+        || (g_exportThread && g_exportThread->joinable());
 }

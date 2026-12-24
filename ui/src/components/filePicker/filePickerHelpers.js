@@ -2,10 +2,6 @@ export const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a']
 export const VIDEO_EXTENSIONS = ['mp4', 'avi', 'mov', 'mkv', 'webm', 'wmv']
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'bmp', 'webp', 'gif']
 
-export function normalizeSlashes(value) {
-  return String(value || '').replace(/\//g, '\\')
-}
-
 export function basename(filePath) {
   const text = String(filePath || '').replace(/[\\/]+$/, '')
   const parts = text.split(/[\\/]/)
@@ -31,7 +27,7 @@ export function joinPath(parent, child) {
   if (!base) return name
   if (!name) return base
   if (/[\\/]$/.test(base)) return `${base}${name}`
-  return `${base}\\${name}`
+  return `${base}${base.startsWith('/') ? '/' : '\\'}${name}`   // POSIX or Windows folder
 }
 
 export function extensionOf(filePath) {

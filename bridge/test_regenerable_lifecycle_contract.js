@@ -52,8 +52,8 @@ const dllDirs = [
 ].filter((dir) => fs.existsSync(dir));
 process.env.PATH = `${dllDirs.join(';')};${process.env.PATH}`;
 
-const FFMPEG = path.resolve(__dirname, '..', 'vendor', 'ffmpeg', 'bin', 'ffmpeg.exe');
-const FFPROBE = path.resolve(__dirname, '..', 'vendor', 'ffmpeg', 'bin', 'ffprobe.exe');
+const FFMPEG = require('./ffmpeg_tools').ffmpeg;
+const FFPROBE = require('./ffmpeg_tools').ffprobe;
 
 const PPQ = 960;
 const BPM = 120;

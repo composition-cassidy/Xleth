@@ -277,6 +277,7 @@ private:
     // Set by the OS power-notification callback on an arbitrary thread; it only
     // ever raises this flag, all device work stays on the polling thread.
     std::atomic<bool>     resumeFromSleepPending_{ false };
+    int64_t               lastSuspendedMs_ = 0;   // Linux only, see checkDeviceHealth
 
     // Watchdog-thread-only scratch — no synchronisation needed.
     uint64_t watchdogLastCounter_      = 0;

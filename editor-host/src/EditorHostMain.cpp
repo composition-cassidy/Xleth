@@ -37,8 +37,10 @@
 #include <juce_events/juce_events.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#ifdef _WIN32
 #include <Windows.h>
 #include <shellapi.h>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -69,6 +71,10 @@ static const std::chrono::high_resolution_clock::time_point g_t0 =
         } \
     } while (0)
 
+#ifndef _WIN32
+#include "X11Parent.h"
+#include <cerrno>
+#endif
 #include "AudioPumpThread.h"
 #include "audio/NamedAudioRing.h"
 #include "audio/clap/ClapMainThread.h"
@@ -105,6 +111,7 @@ static FILE* g_log = nullptr;
 
 static void logOpen()
 {
+#ifdef _WIN32
     // exe = bridge/build/Release/xleth-editor-host.exe
     // exe_dir/../.. = bridge/
     const juce::File logFile =
@@ -113,6 +120,13 @@ static void logOpen()
             .getParentDirectory()   // bridge/build/
             .getParentDirectory()   // bridge/
             .getChildFile("editor-host.log");
+#else
+    // Next to the exe is read-only for an installed (nix store) build.
+    const juce::File dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                               .getChildFile("Xleth").getChildFile("logs");
+    dir.createDirectory();
+    const juce::File logFile = dir.getChildFile("editor-host.log");
+#endif
 
     g_log = std::fopen(logFile.getFullPathName().toRawUTF8(), "w");
 }
@@ -607,11 +621,15 @@ public:
         ELOG("IPC init failed (not in IPC mode) — trying argv fallback");
         worker_.reset(); // Not needed in fallback mode.
 
+#ifdef _WIN32
         int argc = 0;
         LPWSTR* wargv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
         const juce::String pluginPath =
             argc >= 2 ? juce::String(juce::CharPointer_UTF16(wargv[1])) : juce::String();
         ::LocalFree(wargv);
+#else
+        const juce::String pluginPath = juce::JUCEApplicationBase::getCommandLineParameterArray()[0].unquoted();
+#endif
 
         if (pluginPath.isEmpty())
         {
@@ -900,6 +918,8 @@ public:
         {
             ELOG("no parent HWND provided — window runs unparented");
         }
+#else
+        parentToMainWindow(parentHwndHex);
 #endif  // _WIN32
 
         ELOG("entering message loop");
@@ -911,6 +931,24 @@ public:
             worker_->sendReady(edW, edH);
         }
     }
+
+#ifndef _WIN32
+    // X11's version of an owned popup: WM_TRANSIENT_FOR keeps the editor above
+    // the main window and minimises it along with it. The id is empty when XLETH
+    // itself runs as a native Wayland client: there is no cross-process handle.
+    void parentToMainWindow(const juce::String& windowHex)
+    {
+        const auto parent = (unsigned long)windowHex.getHexValue64();
+        auto* peer = window_->getPeer();
+        if (parent == 0 || peer == nullptr
+            || !setX11TransientFor((unsigned long)(uintptr_t)peer->getNativeHandle(), parent))
+        {
+            ELOG("no X11 parent window — editor runs unparented");
+            return;
+        }
+        ELOG("transient for 0x%lX", parent);
+    }
+#endif
 
     // ── Audio stream control (message thread) ───────────────────────────────
     // Called from the STRM IPC handler. Opens the named ring, prepares the
@@ -939,9 +977,12 @@ public:
         auto ring = NamedAudioRing::openExisting(shmName.toStdString());
         if (!ring)
         {
-            ELOG("[AudioStream] failed to open ring name=%s (OpenFileMapping "
-                 "err=%lu)",
-                 shmName.toRawUTF8(), (unsigned long)::GetLastError());
+#ifdef _WIN32
+            const unsigned long err = (unsigned long)::GetLastError();
+#else
+            const unsigned long err = (unsigned long)errno;
+#endif
+            ELOG("[AudioStream] failed to open ring name=%s (err=%lu)", shmName.toRawUTF8(), err);
             return;
         }
         ELOG("[AudioStream] opened ring name=%s sr=%d bs=%d",

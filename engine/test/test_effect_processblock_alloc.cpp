@@ -98,10 +98,15 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <psapi.h>
+#else
+#include <fstream>
+#include <unistd.h>
+#endif
 
 // --- Counting allocator -----------------------------------------------------
 // Armed only around the call under test. malloc/free so it never recurses.
@@ -704,10 +709,18 @@ static void runStressRsStructure()
 // (g) Memory per instance (both HQ engines are prepared up front).
 static std::size_t privateBytes()
 {
+#ifndef _WIN32
+    // statm: size resident shared text lib data dt (pages); data = private memory
+    std::ifstream statm("/proc/self/statm");
+    std::size_t size = 0, resident = 0, shared = 0, text = 0, lib = 0, data = 0;
+    statm >> size >> resident >> shared >> text >> lib >> data;
+    return data * static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+#else
     PROCESS_MEMORY_COUNTERS_EX pmc {};
     if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc)))
         return pmc.PrivateUsage;
     return 0;
+#endif
 }
 
 static void runMemoryReport()

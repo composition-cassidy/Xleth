@@ -15,7 +15,12 @@ const REOPEN_FLAG = '--xleth-reopen=';
 // a load that had not been running long is the user's doing, not the plugin's.
 // Everything else is blamed: a fault code, an exit() from inside the plugin, or a
 // load that had already hung for HANG_MS when it was stopped.
-function isLoadCrash({ code, stopping, ageMs }) {
+//   signal    the signal's name when there was one: a crash on Linux is a signal
+//             (Windows reports the fault as the exit code)
+const FAULT_SIGNALS = new Set(['SIGSEGV', 'SIGBUS', 'SIGFPE', 'SIGILL', 'SIGABRT', 'SIGTRAP', 'SIGSYS']);
+
+function isLoadCrash({ code, signal = null, stopping, ageMs }) {
+  if (FAULT_SIGNALS.has(signal)) return true;
   const stoppedFromOutside = !!stopping || code === 1 || code === null;
   if (!stoppedFromOutside) return true;
   return !(Number.isFinite(ageMs) && ageMs >= 0 && ageMs < HANG_MS);

@@ -208,6 +208,9 @@ public:
     {
 #ifdef _MSC_VER
         RaiseException(0xE0000042, EXCEPTION_NONCONTINUABLE, 0, nullptr);
+#else
+        volatile int* volatile nowhere = nullptr;   // a real fault: the guard ignores signals sent with raise()
+        *nowhere = 1;
 #endif
     }
 };

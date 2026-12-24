@@ -20,6 +20,10 @@
 #include <string>
 #include <vector>
 
+#ifndef _WIN32
+ #include <dlfcn.h>
+#endif
+
 namespace fs = std::filesystem;
 using Status = PluginBinaryInfo::Status;
 
@@ -43,7 +47,29 @@ static std::string u8(const fs::path& p)
     return std::string(s.begin(), s.end());
 }
 
-static fs::path windowsDir()
+#ifndef _WIN32
+// The C library this process runs on: a real x86-64 shared object with > 500 exports.
+static fs::path systemLibrary()
+{
+    Dl_info info {};
+    return ::dladdr(reinterpret_cast<void*>(&std::fopen), &info) != 0 && info.dli_fname != nullptr
+        ? fs::canonical(info.dli_fname) : fs::path();
+}
+
+// A copy of `src` whose ELF header claims another class / machine.
+static bool copyAsArch(const fs::path& src, const fs::path& dst, char elfClass, char machine)
+{
+    std::error_code ec;
+    fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+    fs::permissions(dst, fs::perms::owner_write, fs::perm_options::add, ec);
+    std::fstream f(dst, std::ios::in | std::ios::out | std::ios::binary);
+    f.seekp(4);  f.put(elfClass);
+    f.seekp(18); f.put(machine);
+    return static_cast<bool>(f);
+}
+#endif
+
+[[maybe_unused]] static fs::path windowsDir()
 {
     const char* w = std::getenv("SystemRoot");
     return fs::path(w ? w : "C:\\Windows");
@@ -65,14 +91,46 @@ int main()
 {
     std::printf("=== test_plugin_binary_inspector ===\n");
 
-    const fs::path sys64  = windowsDir() / "System32" / "kernel32.dll";
-    const fs::path sys32  = windowsDir() / "SysWOW64" / "kernel32.dll";
     const fs::path tmpDir = fs::temp_directory_path() / ("xleth_pbi_test_" + std::to_string(std::rand()) + "_"
                                                          + std::to_string(static_cast<long long>(
                                                                fs::file_time_type::clock::now().time_since_epoch().count())));
     std::error_code ec;
     fs::create_directories(tmpDir, ec);
     CHECK(!ec, "could not create %s", u8(tmpDir).c_str());
+
+#ifdef _WIN32
+    const fs::path sys64  = windowsDir() / "System32" / "kernel32.dll";
+    const fs::path sys32  = windowsDir() / "SysWOW64" / "kernel32.dll";
+    const char* const knownExport = "CreateFileW";
+    const char* const dirX64 = "x86_64-win";
+    const char* const dirX86 = "x86-win";
+    const char* const innerExt = ".vst3";
+#else
+    const fs::path sys64  = systemLibrary();
+    const fs::path sys32  = tmpDir / "lib32.so";
+    const char* const knownExport = "fopen";
+    const char* const dirX64 = "x86_64-linux";
+    const char* const dirX86 = "i386-linux";
+    const char* const innerExt = ".so";
+    CHECK(copyAsArch(sys64, sys32, 1, 3), "could not make the 32-bit copy");
+    {
+        const auto arm = tmpDir / "arm.so";
+        CHECK(copyAsArch(sys64, arm, 2, static_cast<char>(183)), "could not make the ARM copy");
+        CHECK(PluginBinaryInspector::inspect(u8(arm), "VST3").status == Status::WrongArchArm64, "aarch64");
+    }
+    {
+        // Hostile: flip every byte of the section-header fields and the header
+        // region in turn; any status is fine, a crash or huge allocation is not.
+        const auto bad = tmpDir / "bad.so";
+        for (int at = 16; at < 64; ++at)
+        {
+            fs::copy_file(sys64, bad, fs::copy_options::overwrite_existing, ec);
+            fs::permissions(bad, fs::perms::owner_write, fs::perm_options::add, ec);
+            { std::fstream f(bad, std::ios::in | std::ios::out | std::ios::binary); f.seekp(at); f.put('\x7f'); }
+            CHECK(PluginBinaryInspector::inspect(u8(bad), "VST3").status != Status::Ok, "byte %d", at);
+        }
+    }
+#endif
 
     // ── 1. Real x64 DLL ──────────────────────────────────────────────────────
     {
@@ -84,8 +142,8 @@ int main()
         CHECK(any.machine == "AMD64", "machine %s", any.machine.c_str());
         CHECK(any.exports.size() > 500, "only %zu exports", any.exports.size());
         const bool hasCreateFileW =
-            std::find(any.exports.begin(), any.exports.end(), "CreateFileW") != any.exports.end();
-        CHECK(hasCreateFileW, "CreateFileW not among %zu exports", any.exports.size());
+            std::find(any.exports.begin(), any.exports.end(), knownExport) != any.exports.end();
+        CHECK(hasCreateFileW, "%s not among %zu exports", knownExport, any.exports.size());
 
         const auto vst3 = PluginBinaryInspector::inspect(u8(sys64), "VST3");
         CHECK(vst3.status == Status::NoEntryPoint, "VST3 status %s",
@@ -171,17 +229,17 @@ int main()
     {
         std::printf("Test 5: VST3 bundles\n");
         const auto good = tmpDir / "Good.vst3";
-        fs::create_directories(good / "Contents" / "x86_64-win", ec);
-        fs::copy_file(sys64, good / "Contents" / "x86_64-win" / "Good.vst3",
+        fs::create_directories(good / "Contents" / dirX64, ec);
+        fs::copy_file(sys64, good / "Contents" / dirX64 / (std::string("Good") + innerExt),
                       fs::copy_options::overwrite_existing, ec);
         const auto g = PluginBinaryInspector::inspect(u8(good), "VST3");
         CHECK(g.status == Status::NoEntryPoint, "x64 bundle status %s",
               PluginBinaryInspector::statusName(g.status));
-        CHECK(g.binaryPath.find("x86_64-win") != std::string::npos, "binaryPath %s", g.binaryPath.c_str());
+        CHECK(g.binaryPath.find(dirX64) != std::string::npos, "binaryPath %s", g.binaryPath.c_str());
 
         const auto old = tmpDir / "Old32.vst3";
-        fs::create_directories(old / "Contents" / "x86-win", ec);
-        fs::copy_file(sys32, old / "Contents" / "x86-win" / "Old32.vst3",
+        fs::create_directories(old / "Contents" / dirX86, ec);
+        fs::copy_file(sys32, old / "Contents" / dirX86 / (std::string("Old32") + innerExt),
                       fs::copy_options::overwrite_existing, ec);
         const auto o = PluginBinaryInspector::inspect(u8(old), "VST3");
         CHECK(o.status == Status::WrongArch32, "x86-only bundle status %s",

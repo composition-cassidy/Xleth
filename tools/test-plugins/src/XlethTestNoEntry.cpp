@@ -3,7 +3,13 @@
 // export. The engine's PE preflight (P2) must record it as `no-entry-point`
 // without ever spawning the scanner for it.
 
-extern "C" __declspec(dllexport) int XlethTestNotTheFactory()
+#ifdef _WIN32
+ #define XT_EXPORT __declspec(dllexport)
+#else
+ #define XT_EXPORT __attribute__((visibility("default")))
+#endif
+
+extern "C" XT_EXPORT int XlethTestNotTheFactory()
 {
     return 0x5C4A;
 }

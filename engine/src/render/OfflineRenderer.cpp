@@ -1,4 +1,5 @@
 #include "render/OfflineRenderer.h"
+#include "MediaInput.h"
 
 #include "model/Timeline.h"
 #include "model/TimelineTypes.h"
@@ -302,8 +303,13 @@ public:
                 std::fprintf(stderr,
                     "[VideoMode] requested=hardware decode=unavailable encode=%s "
                     "reason=hardware_decode_init_failed\n", muxer_.videoEncoderName());
+#ifndef _WIN32
+                error = "Hardware video decoding is not available on Linux yet. Switch Video "
+                        "mode to Auto or Software in Settings.";
+#else
                 error = "Hardware video mode selected, but D3D11VA hardware decode could not be "
                         "initialized. Switch Video mode to Auto or Software in Settings.";
+#endif
                 return false;
             }
         } else if (device_ && devCtx_) {   // Auto
@@ -1708,7 +1714,7 @@ bool OfflineRenderer::remuxToFaststart(const std::string& fragPath,
     };
 
     // Open input
-    int ret = avformat_open_input(&inCtx, fragPath.c_str(), nullptr, nullptr);
+    int ret = xleth::openMediaFile(&inCtx, fragPath.c_str());
     if (ret < 0) { cleanup(); return false; }
 
     ret = avformat_find_stream_info(inCtx, nullptr);

@@ -15,6 +15,11 @@
 #  include <windows.h>
 #  include <avrt.h>
 #  pragma comment(lib, "avrt.lib")
+#else
+#  include <cerrno>
+#  include <pthread.h>
+#  include <sched.h>
+#  include <semaphore.h>
 #endif
 
 namespace xleth::audio {
@@ -27,6 +32,14 @@ RealtimeWorkerPool::RealtimeWorkerPool(int numWorkers)
     wakeSemaphore_ = CreateSemaphoreW(nullptr, 0, 0x7FFFFFFF, nullptr);
     if (wakeSemaphore_ == nullptr)
         return;
+#else
+    auto* sem = new sem_t;
+    if (sem_init(sem, 0, 0) != 0)
+    {
+        delete sem;
+        return;
+    }
+    wakeSemaphore_ = sem;
 #endif
     threads_.reserve(static_cast<size_t>(numWorkers));
     for (int i = 0; i < numWorkers; ++i)
@@ -41,12 +54,21 @@ RealtimeWorkerPool::~RealtimeWorkerPool()
     if (wakeSemaphore_ != nullptr)
         ReleaseSemaphore(static_cast<HANDLE>(wakeSemaphore_),
                          static_cast<LONG>(threads_.size()), nullptr);
+#else
+    for (size_t i = 0; i < threads_.size(); ++i)
+        sem_post(static_cast<sem_t*>(wakeSemaphore_));
 #endif
     for (std::thread& t : threads_)
         if (t.joinable()) t.join();
 #ifdef _WIN32
     if (wakeSemaphore_ != nullptr)
         CloseHandle(static_cast<HANDLE>(wakeSemaphore_));
+#else
+    if (auto* sem = static_cast<sem_t*>(wakeSemaphore_))
+    {
+        sem_destroy(sem);
+        delete sem;
+    }
 #endif
 }
 
@@ -59,6 +81,9 @@ void RealtimeWorkerPool::open(JobFn fn, void* ctx) noexcept
 #ifdef _WIN32
     ReleaseSemaphore(static_cast<HANDLE>(wakeSemaphore_),
                      static_cast<LONG>(threads_.size()), nullptr);
+#else
+    for (size_t i = 0; i < threads_.size(); ++i)
+        sem_post(static_cast<sem_t*>(wakeSemaphore_));   // async-signal-safe, no lock
 #endif
 }
 
@@ -90,12 +115,26 @@ void RealtimeWorkerPool::workerMain(int index)
     wchar_t name[48];
     swprintf_s(name, L"Xleth audio worker %d", index);
     SetThreadDescription(GetCurrentThread(), name);
+#else
+    char name[16];   // the kernel's limit, terminator included
+    std::snprintf(name, sizeof(name), "xleth-audio-%d", index);
+    pthread_setname_np(pthread_self(), name);
+    // Needs an rtprio limit (NixOS: security.pam.loginLimits or musnix). Without
+    // it the workers run at normal priority and the audio thread, which joins in
+    // on the same job, still finishes the block itself.
+    sched_param param {};
+    param.sched_priority = 60;
+    const int rtError = pthread_setschedparam(pthread_self(), SCHED_RR, &param);
+    if (rtError != 0 && index == 0)
+        std::fprintf(stderr, "[RealtimeWorkerPool] no realtime priority (error %d)\n", rtError);
 #endif
 
     while (!quit_.load(std::memory_order_seq_cst))
     {
 #ifdef _WIN32
         WaitForSingleObject(static_cast<HANDLE>(wakeSemaphore_), INFINITE);
+#else
+        while (sem_wait(static_cast<sem_t*>(wakeSemaphore_)) != 0 && errno == EINTR) {}
 #endif
         if (quit_.load(std::memory_order_seq_cst))
             break;

@@ -33,7 +33,7 @@ const ok = (cond, label) => { console.log(`  ${cond ? 'PASS' : 'FAIL'}  ${label}
 const skip = (msg) => { console.log(`[SKIP] ${msg}`); process.exit(0); };
 
 function findFfmpeg() {
-  for (const c of ['ffmpeg', path.resolve(__dirname, '../vendor/ffmpeg/bin/ffmpeg.exe')]) {
+  for (const c of ['ffmpeg', require('./ffmpeg_tools').ffmpeg]) {
     const r = spawnSync(c, ['-version'], { stdio: 'ignore' });
     if (!r.error && r.status === 0) return c;
   }

@@ -10,7 +10,7 @@
 #include <map>
 #include <system_error>
 
-// PE layout constants (winnt.h values, spelled out so this TU needs no Windows
+// ELF layout constants are in parseElf (Linux). PE layout constants (winnt.h values, spelled out so this TU needs no Windows
 // headers and can never pull in anything that loads a module).
 namespace {
 
@@ -100,6 +100,7 @@ struct Section
     std::uint32_t rawPointer     = 0;
 };
 
+#ifdef _WIN32
 // RVA → file offset over the section table. False if the RVA maps to no file
 // bytes (e.g. lies in a section's zero-filled tail, or outside every section).
 bool rvaToOffset(std::uint32_t rva, const std::vector<Section>& sections,
@@ -140,6 +141,8 @@ std::string machineName(std::uint16_t m)
     }
 }
 
+#endif // _WIN32
+
 // C++20: path::u8string() is std::u8string; the API speaks UTF-8 std::string.
 std::string toUtf8(const std::filesystem::path& p)
 {
@@ -158,7 +161,114 @@ std::string lower(std::string s)
     return s;
 }
 
-// Parses one PE file. formatName empty = no entry-point requirement.
+bool hasEntryPoint(const PluginBinaryInfo& info, const std::string& formatName)
+{
+    const auto& required = PluginBinaryInspector::requiredExports(formatName);
+    return required.empty() || std::any_of(required.begin(), required.end(), [&](const std::string& e) {
+        return std::find(info.exports.begin(), info.exports.end(), e) != info.exports.end();
+    });
+}
+
+#ifndef _WIN32
+// Little-endian ELF64 shared objects. Same rules as the PE parser: every offset is
+// checked against the file, every count is capped.
+PluginBinaryInfo parseElf(FileReader& r, PluginBinaryInfo info, const std::string& formatName)
+{
+    auto finish = [&](PluginBinaryInfo::Status s) { info.status = s; return info; };
+    const auto notElf = PluginBinaryInfo::Status::NotPE;
+
+    std::uint8_t header[64];
+    if (!r.read(0, header, 20) || std::memcmp(header, "\x7f" "ELF", 4) != 0) return finish(notElf);
+    const std::uint8_t elfClass = header[4], byteOrder = header[5];
+    if (byteOrder != 1) return finish(notElf);
+    std::uint16_t type = 0, machine = 0;
+    std::memcpy(&type, header + 16, 2);
+    std::memcpy(&machine, header + 18, 2);
+
+    constexpr std::uint16_t kEm386 = 3, kEmX86_64 = 62, kEmAArch64 = 183, kEtDyn = 3;
+    if (machine == kEmAArch64)
+    {
+        info.machine = "ARM64";
+        return finish(PluginBinaryInfo::Status::WrongArchArm64);
+    }
+    if (machine == kEm386 || elfClass == 1)
+    {
+        info.machine = "I386";
+        return finish(PluginBinaryInfo::Status::WrongArch32);
+    }
+    if (machine != kEmX86_64 || elfClass != 2) return finish(notElf);
+    info.machine = "AMD64";
+    if (type != kEtDyn || !r.read(0, header, sizeof(header))) return finish(notElf);
+
+    std::uint64_t sectionsAt = 0;
+    std::uint16_t sectionSize = 0, numSections = 0;
+    std::memcpy(&sectionsAt, header + 40, 8);
+    std::memcpy(&sectionSize, header + 58, 2);
+    std::memcpy(&numSections, header + 60, 2);
+    // The loader does not need section headers and a few packers drop them. Such a
+    // file may be fine: let the scanner process find out.
+    if (sectionsAt == 0 || numSections == 0) return finish(PluginBinaryInfo::Status::Ok);
+    if (sectionSize != 64 || sectionsAt >= r.size()) return finish(notElf);
+
+    struct ElfSection { std::uint32_t type; std::uint32_t link; std::uint64_t offset, size, entrySize; };
+    auto readSection = [&](std::uint32_t index, ElfSection& out)
+    {
+        std::uint8_t raw[64];
+        if (index >= numSections || !r.read(sectionsAt + 64ull * index, raw, sizeof(raw))) return false;
+        std::memcpy(&out.type,      raw + 4,  4);
+        std::memcpy(&out.offset,    raw + 24, 8);
+        std::memcpy(&out.size,      raw + 32, 8);
+        std::memcpy(&out.link,      raw + 40, 4);
+        std::memcpy(&out.entrySize, raw + 56, 8);
+        return true;
+    };
+
+    constexpr std::uint32_t kShtDynsym = 11;
+    constexpr std::uint64_t kSymbolSize = 24, kMaxSymbols = 1u << 20, kMaxStrings = 64u << 20;
+    for (std::uint32_t i = 0; i < numSections; ++i)
+    {
+        ElfSection symbols {}, strings {};
+        if (!readSection(i, symbols)) return finish(notElf);
+        if (symbols.type != kShtDynsym) continue;
+
+        const std::uint64_t count = symbols.size / kSymbolSize;
+        if (symbols.entrySize != kSymbolSize || count > kMaxSymbols
+            || !readSection(symbols.link, strings)
+            || strings.size == 0 || strings.size > kMaxStrings
+            // before allocating: both tables really are inside the file
+            || symbols.offset > r.size() || symbols.size > r.size() - symbols.offset
+            || strings.offset > r.size() || strings.size > r.size() - strings.offset)
+            return finish(notElf);
+
+        std::vector<std::uint8_t> table(static_cast<std::size_t>(count * kSymbolSize));
+        std::string names(static_cast<std::size_t>(strings.size), '\0');
+        if (!r.read(symbols.offset, table.data(), table.size())
+            || !r.read(strings.offset, names.data(), names.size()))
+            return finish(notElf);
+
+        for (std::uint64_t s = 0; s < count; ++s)
+        {
+            const std::uint8_t* sym = table.data() + s * kSymbolSize;
+            std::uint32_t nameAt = 0;
+            std::uint16_t definedIn = 0;
+            std::memcpy(&nameAt, sym, 4);
+            std::memcpy(&definedIn, sym + 6, 2);
+            const int binding = sym[4] >> 4;   // 1 = global, 2 = weak
+            if (definedIn == 0 || nameAt == 0 || (binding != 1 && binding != 2)) continue;
+            if (nameAt >= names.size()) return finish(notElf);
+            const auto end = names.find('\0', nameAt);
+            if (end == std::string::npos) return finish(notElf);
+            info.exports.push_back(names.substr(nameAt, std::min<std::size_t>(end - nameAt, kMaxNameLength)));
+        }
+        break;   // an ELF file has at most one .dynsym
+    }
+
+    return finish(hasEntryPoint(info, formatName) ? PluginBinaryInfo::Status::Ok
+                                                  : PluginBinaryInfo::Status::NoEntryPoint);
+}
+#endif // !_WIN32
+
+// Parses one plugin binary. formatName empty = no entry-point requirement.
 PluginBinaryInfo inspectFile(const std::filesystem::path& file, const std::string& formatName)
 {
     PluginBinaryInfo info;
@@ -178,6 +288,9 @@ PluginBinaryInfo inspectFile(const std::filesystem::path& file, const std::strin
         return info;
     }
 
+#ifndef _WIN32
+    return parseElf(r, std::move(info), formatName);
+#else
     auto notPE = [&]() { info.status = PluginBinaryInfo::Status::NotPE; return info; };
 
     // ── DOS header ───────────────────────────────────────────────────────────
@@ -287,22 +400,24 @@ PluginBinaryInfo inspectFile(const std::filesystem::path& file, const std::strin
     }
 
     // ── Entry point for the format ──────────────────────────────────────────
-    const auto& required = PluginBinaryInspector::requiredExports(formatName);
-    if (!required.empty())
-    {
-        const bool found = std::any_of(required.begin(), required.end(), [&](const std::string& e) {
-            return std::find(info.exports.begin(), info.exports.end(), e) != info.exports.end();
-        });
-        if (!found)
-        {
-            info.status = PluginBinaryInfo::Status::NoEntryPoint;
-            return info;
-        }
-    }
-
-    info.status = PluginBinaryInfo::Status::Ok;
+    info.status = hasEntryPoint(info, formatName) ? PluginBinaryInfo::Status::Ok
+                                                  : PluginBinaryInfo::Status::NoEntryPoint;
     return info;
+#endif
 }
+
+// The VST3 SDK's per-platform folder names inside Contents, and the inner extension.
+#ifdef _WIN32
+constexpr const char* kDirX64 = "x86_64-win";
+constexpr const char* kDirX86 = "x86-win";
+constexpr const char* kDirsArm64[] = { "arm64-win", "arm64ec-win", "arm64x-win" };
+constexpr const char* kInnerExt = ".vst3";
+#else
+constexpr const char* kDirX64 = "x86_64-linux";
+constexpr const char* kDirX86 = "i386-linux";
+constexpr const char* kDirsArm64[] = { "aarch64-linux" };
+constexpr const char* kInnerExt = ".so";
+#endif
 
 // VST3 bundle directory → the inner binary to parse, or a final status.
 bool resolveVst3Bundle(const std::filesystem::path& bundle, std::filesystem::path& out,
@@ -312,18 +427,18 @@ bool resolveVst3Bundle(const std::filesystem::path& bundle, std::filesystem::pat
     const auto contents = bundle / "Contents";
     const auto stem     = bundle.stem();   // "Foo" of "Foo.vst3"
 
-    const auto x64 = contents / "x86_64-win";
+    const auto x64 = contents / kDirX64;
     if (std::filesystem::is_directory(x64, ec))
     {
         auto exact = x64 / stem;
-        exact += ".vst3";
+        exact += kInnerExt;
         if (std::filesystem::is_regular_file(exact, ec)) { out = exact; return true; }
 
         // Bundle renamed after build: the spec requires the inner name to match,
         // but hosts in the wild accept the single .vst3 inside. Take the first.
         for (const auto& e : std::filesystem::directory_iterator(x64, ec))
         {
-            if (e.is_regular_file(ec) && lower(toUtf8(e.path().extension())) == ".vst3")
+            if (e.is_regular_file(ec) && lower(toUtf8(e.path().extension())) == kInnerExt)
             {
                 out = e.path();
                 return true;
@@ -332,21 +447,20 @@ bool resolveVst3Bundle(const std::filesystem::path& bundle, std::filesystem::pat
     }
 
     early.binaryPath = toUtf8(bundle);
-    if (std::filesystem::is_directory(contents / "x86-win", ec))
+    if (std::filesystem::is_directory(contents / kDirX86, ec))
     {
         early.status  = PluginBinaryInfo::Status::WrongArch32;
         early.machine = "I386";
         return false;
     }
-    if (std::filesystem::is_directory(contents / "arm64-win", ec)
-        || std::filesystem::is_directory(contents / "arm64ec-win", ec)
-        || std::filesystem::is_directory(contents / "arm64x-win", ec))
+    if (std::any_of(std::begin(kDirsArm64), std::end(kDirsArm64), [&](const char* dir) {
+            return std::filesystem::is_directory(contents / dir, ec); }))
     {
         early.status  = PluginBinaryInfo::Status::WrongArchArm64;
         early.machine = "ARM64";
         return false;
     }
-    early.status = PluginBinaryInfo::Status::NotPE;   // bundle with no Windows binary
+    early.status = PluginBinaryInfo::Status::NotPE;   // bundle with no binary for this system
     return false;
 }
 

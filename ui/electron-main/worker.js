@@ -3,7 +3,7 @@
 // ── Engine backend — fork addon-worker.js under system Node ──────────────────
 // The addon links JUCE + FFmpeg + GLEW/GLFW and must run under system Node to
 // avoid 0xFFFD0003 / 0xC0000005 crashes inside Electron's runtime. Zero-copy
-// video via Windows named file mapping (shm_helper).
+// video via named shared memory (shm_helper).
 //
 // Extracted verbatim from ui/main.js (S5 Stage 1 decomposition). This module
 // owns the engine-worker lifecycle: forking addon-worker.js, the workerReady /
@@ -17,7 +17,11 @@ const fs = require('fs');
 const os = require('os');
 const { fork } = require('child_process');
 const { runtimeResource } = require('../runtimePaths');
+const { REQUEST_FD, writeRequest } = require('../worker-request-pipe.js');
 const { isLoadCrash, loadAgeMs } = require('./engineRecovery');
+
+// See worker-request-pipe.js.
+const USE_REQUEST_PIPE = process.platform !== 'win32';
 
 // Injected by main.js (init) — the shared startup.log logger.
 let log = (msg) => { process.stdout.write(String(msg) + '\n'); };
@@ -34,7 +38,7 @@ function init(deps) {
 
 function workerPathEnv(entries) {
   const pathEntries = entries.filter(Boolean);
-  if (app.isPackaged) {
+  if (app.isPackaged && process.platform === 'win32') {
     const systemRoot = process.env.SystemRoot || 'C:\\Windows';
     pathEntries.push(path.join(systemRoot, 'System32'), systemRoot);
   } else if (process.env.PATH) {
@@ -96,7 +100,9 @@ function resolveSystemNodeExe() {
   if (app.isPackaged) {
     // The branded copy is the only Node that ships; return its path even when
     // missing so the fork error names the real file.
-    return runtimeResource('node', 'xleth-host', 'node.exe');
+    return process.platform === 'win32'
+      ? runtimeResource('node', 'xleth-host', 'node.exe')
+      : runtimeResource('node', 'bin', 'node');
   }
   try {
     const { execFileSync } = require('child_process');
@@ -220,18 +226,24 @@ async function startWorker() {
 
   return new Promise((resolve, reject) => {
     worker = fork(workerPath, [], {
-      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc', ...(USE_REQUEST_PIPE ? ['pipe'] : [])],
       execPath: nodeExe,
       cwd: bridgeDir,
       env: {
         ...process.env,
         ELECTRON_RUN_AS_NODE: undefined,
+        XLETH_REQUEST_PIPE: USE_REQUEST_PIPE ? '1' : undefined,
+        // Read by DXVK (Linux) when it is loaded: no banner, no log files.
+        DXVK_LOG_LEVEL: process.env.DXVK_LOG_LEVEL || 'warn',
+        DXVK_LOG_PATH: process.env.DXVK_LOG_PATH || 'none',
         XLETH_BRIDGE_DIR: bridgeDir,
         XLETH_FFMPEG_DIR: ffmpegDir,
         PATH: workerPathEnv([bridgeDir, ffmpegDir]),
       },
       serialization: 'advanced',
     });
+    // A dying worker breaks the pipe; its 'exit' event is what reports that.
+    if (USE_REQUEST_PIPE) worker.stdio[REQUEST_FD].on('error', () => {});
     // Forward C++ stdout/stderr into startup.log so proxy/engine logs are visible
     worker.stdout.on('data', (chunk) => {
       const lines = chunk.toString().split(/\r?\n/);
@@ -282,14 +294,14 @@ async function startWorker() {
         p.resolve(msg.result === undefined ? null : msg.result);
       }
     });
-    worker.on('exit', (code) => {
-      log(`[Worker] exited code=${code}`);
+    worker.on('exit', (code, signal) => {
+      log(`[Worker] exited code=${code}${signal ? ` signal=${signal}` : ''}`);
       const wasReady = workerReady;
       workerReady = false;
       const crumb = readPluginLoadInflight(worker?.pid);
       // The engine quarantines whatever plugin a leftover breadcrumb names at its
       // next start. Remove it when this exit was not that plugin's doing.
-      const blamed = !!crumb && isLoadCrash({ code, stopping, ageMs: loadAgeMs(crumb) });
+      const blamed = !!crumb && isLoadCrash({ code, signal, stopping, ageMs: loadAgeMs(crumb) });
       if (crumb && !blamed) {
         log(`[PluginHost] engine was stopped ${Math.round(loadAgeMs(crumb))} ms into loading ${crumb.name} - not blamed, no quarantine`);
         try { fs.unlinkSync(pluginLoadInflightFile()); } catch (e) { log(`[PluginHost] could not clear the load breadcrumb: ${e.message}`); }
@@ -298,11 +310,11 @@ async function startWorker() {
         lastExitPlugin = { plugin: crumb.name, vendor: crumb.vendor || '', phase: crumb.phase || '' };
         const by = lastExitPlugin.vendor ? ` by ${lastExitPlugin.vendor}` : '';
         addonError = `XLETH's engine stopped while loading ${crumb.name}${by} ` +
-          `(${lastExitPlugin.phase || 'load'}, exit code ${code})`;
+          `(${lastExitPlugin.phase || 'load'}, ${signal || `exit code ${code}`})`;
         log(`[PluginHost] ${addonError}`);
       } else {
         lastExitPlugin = null;
-        addonError = `worker exited (code ${code})`;
+        addonError = `worker exited (${signal || `code ${code}`})`;
       }
       const makeExitError = () => {
         const err = new Error(addonError);
@@ -360,7 +372,8 @@ function callWorker(method, args = []) {
         reject(err);
       },
     });
-    worker.send({ id, method, args });
+    if (USE_REQUEST_PIPE) writeRequest(worker.stdio[REQUEST_FD], { id, method, args });
+    else worker.send({ id, method, args });
   });
 }
 

@@ -3,6 +3,7 @@
 const { ipcRenderer, webUtils, shell } = require('electron');
 const { runtimeResource } = require('./runtimePaths');
 const { attachRpcWrappers } = require('./rpc-manifest');
+const { isSafeExternalUrl } = require('./electron-main/security');
 
 // Thin helper — keeps call sites concise
 const invoke = (ch, ...args) => ipcRenderer.invoke(ch, ...args);
@@ -580,7 +581,9 @@ window.xleth = ({
   shell: {
     showItemInFolder: (path) => invoke('xleth:shell:showItemInFolder', path),
     openPath:         (path) => invoke('xleth:shell:openPath', path),
-    openExternal:     (url)  => shell.openExternal(url),
+    openExternal:     (url)  => (isSafeExternalUrl(url)
+      ? shell.openExternal(url)
+      : Promise.reject(new Error('Only web and mail links can be opened'))),
   },
 
   // ── Quick Launchers ────────────────────────────────────────────────────────

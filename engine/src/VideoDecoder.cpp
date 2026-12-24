@@ -1,4 +1,5 @@
 #include "VideoDecoder.h"
+#include "MediaInput.h"
 
 #include "render/FrameRateMath.h"
 
@@ -22,7 +23,7 @@ bool VideoDecoder::open(const std::string& filePath)
 
 
     // 1. Open the file
-    if (avformat_open_input(&formatCtx_, filePath.c_str(), nullptr, nullptr) < 0)
+    if (xleth::openMediaFile(&formatCtx_, filePath.c_str()) < 0)
     {
         std::cerr << "[VideoDecoder] Could not open file: " << filePath << "\n";
         return false;

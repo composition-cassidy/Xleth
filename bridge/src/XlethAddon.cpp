@@ -6,6 +6,12 @@
 
 #include <nlohmann/json.hpp>
 #include <uv.h>
+#ifdef __linux__
+#include "platform/PosixShm.h"
+#include <cstdio>
+#include <cstdlib>    // on_exit
+#include <unistd.h>   // _exit
+#endif
 
 #include <cmath>
 #include <cstdint>
@@ -833,6 +839,18 @@ Napi::Object Init(Napi::Env env, Napi::Object exports)
     // (Auto-Tune Pro: "TLS initialization failed") and the engine sat blocked
     // behind it. 0x0001 = SEM_FAILCRITICALERRORS: such boxes return at once.
     SetErrorMode(SetErrorMode(0) | 0x0001u);
+#endif
+#ifdef __linux__
+    // process.exit() without shutdown(): Windows ends all other threads before it
+    // destroys the globals, here they keep running, and destroying a std::thread that
+    // still runs aborts the process. So leave without destroying anything. Registered
+    // after the globals were constructed, hence called before their destructors.
+    ::on_exit([](int status, void*) {
+        if (!XlethEngineService::threadsRunning()) return;
+        xleth::platform::PosixShm::unlinkOwned();
+        std::fflush(nullptr);
+        ::_exit(status);
+    }, nullptr);
 #endif
     startClapMainThreadTick(env);   // P6, see startClapMainThreadTick
 

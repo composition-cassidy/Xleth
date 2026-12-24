@@ -1,4 +1,5 @@
 #include "audio/SourcePlayer.h"
+#include "MediaInput.h"
 
 #include <chrono>
 #include <cmath>
@@ -40,7 +41,7 @@ bool SourcePlayer::loadSource(const std::string& filePath, double engineSampleRa
 
     // ── 1. Open container ────────────────────────────────────────────────────
     AVFormatContext* fmtCtx = nullptr;
-    if (avformat_open_input(&fmtCtx, filePath.c_str(), nullptr, nullptr) < 0)
+    if (xleth::openMediaFile(&fmtCtx, filePath.c_str()) < 0)
     {
         std::cerr << "[SourcePlayer] Could not open: " << filePath << "\n";
         return false;
@@ -287,7 +288,7 @@ bool SourcePlayer::probeAudio(const std::string& filePath, double& outDurationSe
     outDurationSec = 0.0;
 
     AVFormatContext* fmtCtx = nullptr;
-    if (avformat_open_input(&fmtCtx, filePath.c_str(), nullptr, nullptr) < 0)
+    if (xleth::openMediaFile(&fmtCtx, filePath.c_str()) < 0)
         return false;
 
     if (avformat_find_stream_info(fmtCtx, nullptr) < 0)

@@ -1597,10 +1597,11 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
     async function chooseLauncherExe() {
       const picked = await openFilePicker({
         mode: 'openFile',
-        title: 'Choose Launcher EXE',
+        title: 'Choose Launcher Program',
         subtitle: 'Select the executable to launch from XLETH.',
-        actionLabel: 'Choose EXE',
-        filters: [{ name: 'Windows Executable', extensions: ['exe'] }],
+        actionLabel: 'Choose Program',
+        // Programs have no extension on Linux: no filter there.
+        filters: navigator.userAgent.includes('Windows') ? [{ name: 'Windows Executable', extensions: ['exe'] }] : [],
         legacyPicker: () => getXleth()?.launcher?.chooseExe?.(),
       })
       return getPickerPath(picked)
@@ -1667,8 +1668,8 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
                 placeholder="Label"
                 onChange={label => setEditDraft(d => ({ ...d, label }))}
               />
-              <Button onClick={browseExeForEdit} hint={editDraft.exePath || 'Choose EXE'}>
-                {editDraft.exePath ? basename(editDraft.exePath) : 'Choose EXE…'}
+              <Button onClick={browseExeForEdit} hint={editDraft.exePath || 'Choose program'}>
+                {editDraft.exePath ? basename(editDraft.exePath) : 'Choose program…'}
               </Button>
               <Button onClick={browsePngForEdit} hint={editDraft.iconPngPath || 'Choose PNG'}>
                 {editDraft.iconPngPath ? basename(editDraft.iconPngPath) : 'Choose PNG…'}
@@ -1706,8 +1707,8 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
               placeholder="Label (e.g. FL Studio)"
               onChange={label => setPendingLauncher(p => ({ ...p, label }))}
             />
-            <Button onClick={browseExeForPending} hint={pendingLauncher.exePath || 'Choose EXE'}>
-              {pendingLauncher.exePath ? basename(pendingLauncher.exePath) : 'Choose EXE…'}
+            <Button onClick={browseExeForPending} hint={pendingLauncher.exePath || 'Choose program'}>
+              {pendingLauncher.exePath ? basename(pendingLauncher.exePath) : 'Choose program…'}
             </Button>
             <Button onClick={browsePngForPending} hint={pendingLauncher.iconPngPath || 'Choose PNG (optional)'}>
               {pendingLauncher.iconPngPath ? basename(pendingLauncher.iconPngPath) : 'Choose PNG (optional)…'}

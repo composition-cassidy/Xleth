@@ -794,8 +794,12 @@ struct LensRoamSnapshot {
     // Which note a pattern event plays: the {patternId, noteId} key of its
     // override (spec Ruling 6). -1 = not a note (a clip, an arp step): Follow.
     struct NoteRef {
-        int patternId = -1;
-        int noteId    = -1;
+        int patternId;
+        int noteId;
+        // Constructors, not member initialisers: GCC and Clang reject NoteRef{} as
+        // a default argument inside the enclosing class otherwise (CWG 1397).
+        constexpr NoteRef() noexcept : patternId(-1), noteId(-1) {}
+        constexpr NoteRef(int pattern, int note) noexcept : patternId(pattern), noteId(note) {}
     };
 
     // Clip event: the clip lens, keyed channels at (frameTick - eventStartTick).

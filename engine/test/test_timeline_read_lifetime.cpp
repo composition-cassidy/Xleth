@@ -59,6 +59,11 @@
 
 // ── Poisoning allocator (see the header comment) ─────────────────────────────
 
+#ifndef _WIN32
+#include <malloc.h>
+static std::size_t _msize(void* p) { return ::malloc_usable_size(p); }
+#endif
+
 namespace poison {
 constexpr std::size_t kQuarantine = 1u << 14;
 std::mutex  mutex;

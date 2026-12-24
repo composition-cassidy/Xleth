@@ -41,6 +41,10 @@
   #define NOMINMAX
  #endif
  #include <windows.h>
+#else
+ #include <csignal>
+ #include <sys/resource.h>
+ #include <unistd.h>
 #endif
 
 // ─── Coordinator command-line ID — must match PluginRegistry ─────────────────
@@ -52,11 +56,19 @@ static FILE* g_log = nullptr;
 
 static void logOpen()
 {
+#ifdef _WIN32
     const juce::File logFile =
         juce::File::getSpecialLocation(juce::File::currentExecutableFile)
             .getSiblingFile("scanner-log.txt");
     if (_wfopen_s(&g_log, logFile.getFullPathName().toWideCharPointer(), L"a") != 0)
         g_log = nullptr;
+#else
+    // Next to the exe is read-only for an installed (nix store) build.
+    const juce::File dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                               .getChildFile("Xleth").getChildFile("logs");
+    dir.createDirectory();
+    g_log = std::fopen(dir.getChildFile("scanner-log.txt").getFullPathName().toRawUTF8(), "ae");
+#endif
 }
 
 static unsigned long currentPid()
@@ -64,7 +76,7 @@ static unsigned long currentPid()
 #ifdef _WIN32
     return (unsigned long)::GetCurrentProcessId();
 #else
-    return 0;
+    return (unsigned long)::getpid();
 #endif
 }
 
@@ -106,6 +118,14 @@ static LONG WINAPI onUnhandledException(EXCEPTION_POINTERS* info)
     SLOG("FATAL: unhandled exception 0x%08lX while scanning \"%s\" — exiting\n",
          (unsigned long)code, g_currentFile.toRawUTF8());
     hardExit(3);
+}
+#else
+// Same purpose: die at once with a log line, and leave no multi-hundred-MB core
+// file for every bad plugin. Best effort: the process is already lost here.
+static void onFatalSignal(int sig)
+{
+    SLOG("FATAL: signal %d while scanning \"%s\" — exiting\n", sig, g_currentFile.toRawUTF8());
+    std::_Exit(3);
 }
 #endif
 
@@ -322,6 +342,11 @@ int main(int argc, char* argv[])
     // immediately so the coordinator can record it as `crash`.
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     ::SetUnhandledExceptionFilter(onUnhandledException);
+#else
+    const rlimit noCore { 0, 0 };
+    ::setrlimit(RLIMIT_CORE, &noCore);
+    for (const int sig : { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT })
+        std::signal(sig, onFatalSignal);
 #endif
 
     // ScopedJuceInitialiser_GUI initialises COM (needed by some VST3s) and

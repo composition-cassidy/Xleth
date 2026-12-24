@@ -8,10 +8,22 @@ const { spawn, execFile } = require('child_process');
 const { runtimeResource, userDataPath } = require('./runtimePaths');
 const { checkForUpdates } = require('./update-checker');
 
-// Fixed name for the Windows file mapping that backs the FrameOutput double
+const { frameShmName, sweepStaleFrameShm } = require('./electron-main/frame-shm-name');
+const { resolveMediaUrl } = require('./electron-main/media-protocol');
+const security = require('./electron-main/security');
+
+// Windows takes the window icon as .ico, Linux as .png.
+const WINDOW_ICON = path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+// The built UI (dist/) instead of the Vite dev server.
+const USE_DIST = app.isPackaged
+  || process.env.XLETH_PLAYWRIGHT === '1'
+  || process.argv.includes('--xleth-use-dist');
+const DEV_SERVER = 'http://localhost:5173';
+
+// Name of the shared memory that backs the FrameOutput double
 // buffer. The engine worker creates it via FrameOutput::initSharedMemory;
 // the Electron main process / preload opens the same name via shm_helper.node.
-const FRAME_SHM_NAME = 'XlethFrameBuffer';
+const FRAME_SHM_NAME = frameShmName();
 // The section is created once at 100% preview scale and never resized, because
 // a Windows named section's size is fixed at creation: once preload has opened
 // it, our own close/re-create hands back the SAME (old-sized) object and a
@@ -446,7 +458,7 @@ function showSplashWindow() {
   const w = new BrowserWindow({
     width: 640,
     height: 400,
-    icon: path.join(__dirname, 'assets', 'icon.ico'),
+    icon: WINDOW_ICON,
     frame: false,
     transparent: false,
     alwaysOnTop: true,
@@ -688,7 +700,7 @@ function createWindow(bootState) {
     height: 800,
     minWidth: 900,
     minHeight: 600,
-    icon: path.join(__dirname, 'assets', 'icon.ico'),
+    icon: WINDOW_ICON,
     // Opaque (Phase 7): the workspace backdrop modes needed a transparent window; with them
     // gone the window is a plain one on the neutral ground (--theme-ui-g0 of the default theme).
     backgroundColor: '#0F0F0F',
@@ -712,12 +724,10 @@ function createWindow(bootState) {
   if (addonError) {
     const msg = encodeURIComponent(addonError);
     win.loadURL(`data:text/html,<pre style="color:red;background:%230A0A0F;padding:20px">Addon error:\n${msg}</pre>`);
-  } else if (process.env.XLETH_PLAYWRIGHT === '1'
-             || process.argv.includes('--xleth-use-dist')
-             || app.isPackaged) {
+  } else if (USE_DIST) {
     win.loadFile(runtimeResource('app', 'dist', 'index.html'));
   } else {
-    win.loadURL('http://localhost:5173');
+    win.loadURL(DEV_SERVER);
   }
 
   // The workspace window never exists before its project is loaded (Welcome's
@@ -1097,8 +1107,12 @@ ipcMain.handle('xleth:importVideo', safeHandler(async () => {
 // Extracted to electron-main/timeline.js (S5 Stage 3).
 
 // ── Global clip-processing defaults ─────────────────────────────────────────
+// Not writable by the renderer: prototype names, and the list of programs the user
+// has approved for Quick Launchers (electron-main/quick-launchers.js).
+const PROTECTED_SETTINGS = new Set(['__proto__', 'constructor', 'prototype', 'approvedLaunchers'])
 ipcMain.handle('xleth:settings:get',    (_, key) => loadSettings()[key])
 ipcMain.handle('xleth:settings:set',    (_, key, value) => {
+  if (typeof key !== 'string' || PROTECTED_SETTINGS.has(key)) throw new Error('invalid settings key')
   const s = loadSettings()
   s[key] = value; saveSettings(s)
 })
@@ -1740,7 +1754,9 @@ ipcMain.handle('xleth:midi:executeImport', (_, noteData, optionsJson) =>
 // main (pure JS, electron-main/flp-import.js); the dialog then runs the normal
 // midi.* pipeline on that path.
 ipcMain.handle('xleth:flp:convert', (_, filePath, options) => {
-  const result = require('./electron-main/flp-import.js').convertFlpFile(filePath, options || {});
+  const result = require('./electron-main/flp-import.js').convertFlpFile(filePath, options || {},
+    // Not the shared temp folder: its name would be known to every user of the machine.
+    { tempDir: userDataPath('flp-import') });
   log(`[FlpImport] ${filePath} → ${result.ok ? result.midiPath : 'FAILED: ' + result.reason}` +
       (result.info ? ` (arrangement ${result.info.arrangementIndex}, ${result.info.tracks.length} tracks)` : ''));
   return result;
@@ -1765,12 +1781,16 @@ function legacyGetFrameAtTime(filePath, timeSeconds) {
   const { execFile } = require('child_process');
   const os = require('os');
   const t  = Math.max(0, timeSeconds || 0);
-  const outFile = path.join(os.tmpdir(), `xleth_frame_${Date.now()}.jpg`);
+  // A fresh private folder: names in the shared temp folder can be guessed and
+  // pre-created (as a link to another file) by other users of the machine.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xleth-frame-'));
+  const outFile = path.join(tmpDir, 'frame.jpg');
   log(`[FrameServer] Legacy FFmpeg frame @ ${t.toFixed(3)}s: ${path.basename(filePath)}`);
   return new Promise(resolve => {
     execFile(ffmpegExecutable(), [
       '-y',
       '-ss', String(t),
+      '-protocol_whitelist', 'file',
       '-i',  filePath,
       '-frames:v', '1',
       '-update',   '1',
@@ -1786,7 +1806,7 @@ function legacyGetFrameAtTime(filePath, timeSeconds) {
           : null);
       } catch { resolve(null); }
     });
-  });
+  }).finally(() => { fs.rm(tmpDir, { recursive: true, force: true }, () => {}); });
 }
 
 ipcMain.handle('xleth:video:getFrameAtTime', async (_, sourceIdOrPath, timeSeconds, maxWidth, maxHeight) => {
@@ -2323,15 +2343,22 @@ ipcMain.handle('xleth:loopTelemetry:export', async (event) => {
 });
 
 ipcMain.handle('xleth:project:getSourceThumbnail', async (_, filePath, duration) => {
-  const { execFile } = require('child_process');
-  const os = require('os');
-  const base = path.join(os.tmpdir(), `xleth_${Date.now()}`);
+  // Private folder, see legacyGetFrameAtTime.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xleth-thumb-'));
+  try {
+    return await makeSourceThumbnail(filePath, duration, path.join(tmpDir, 'xleth'));
+  } finally {
+    fs.rm(tmpDir, { recursive: true, force: true }, () => {});
+  }
+});
+
+async function makeSourceThumbnail(filePath, duration, base) {
   const name = path.basename(filePath);
 
   // Run ffmpeg with given args, return Buffer if output > 1KB, else null
   function tryFfmpeg(args, outFile, minBytes = 1024) {
     return new Promise(resolve => {
-      execFile(ffmpegExecutable(), args, { timeout: 20000 }, err => {
+      execFile(ffmpegExecutable(), ['-protocol_whitelist', 'file', ...args], { timeout: 20000 }, err => {
         if (err) return resolve(null);
         try {
           const data = fs.readFileSync(outFile);
@@ -2343,12 +2370,12 @@ ipcMain.handle('xleth:project:getSourceThumbnail', async (_, filePath, duration)
   }
 
   // Run a PowerShell .ps1 file, return Buffer from outFile if > 1KB, else null
-  function tryPowershell(script, outFile) {
+  function tryPowershell(script, scriptArgs, outFile) {
     const psFile = base + '.ps1';
     try { fs.writeFileSync(psFile, script, 'utf8'); } catch { return Promise.resolve(null); }
     return new Promise(resolve => {
       execFile('powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', psFile],
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', psFile, ...scriptArgs],
         { timeout: 15000 },
         err => {
           try { fs.unlinkSync(psFile); } catch {}
@@ -2389,10 +2416,10 @@ ipcMain.handle('xleth:project:getSourceThumbnail', async (_, filePath, duration)
 
   // ── Strategy 2: Windows Shell thumbnail — same as File Explorer ───────────
   // Uses IShellItemImageFactory COM interface (exact Windows thumbnail cache)
+  // The paths are arguments, never part of the script text: PowerShell also ends a
+  // string at typographic quotes, so a file name could otherwise carry commands.
   const shellOut = base + '_shell.jpg';
-  const fp = filePath.replace(/'/g, "''");   // escape single quotes for PS
-  const so = shellOut.replace(/'/g, "''");
-  const psScript = `
+  const psScript = `param([string]$Source, [string]$Target)
 $null = [Reflection.Assembly]::LoadWithPartialName('System.Drawing')
 Add-Type @"
 using System; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices;
@@ -2417,10 +2444,12 @@ public static class WinThumb {
     }
 }
 "@ -ReferencedAssemblies System.Drawing
-$b = [WinThumb]::Get('${fp}')
-if ($b -and $b.Length -gt 0) { [System.IO.File]::WriteAllBytes('${so}', $b) }
+$b = [WinThumb]::Get($Source)
+if ($b -and $b.Length -gt 0) { [System.IO.File]::WriteAllBytes($Target, $b) }
 `;
-  const shellData = await tryPowershell(psScript, shellOut);
+  const shellData = process.platform === 'win32'
+    ? await tryPowershell(psScript, [filePath, shellOut], shellOut)
+    : null;
   if (shellData) {
     log(`[ProjectMedia] Windows Shell thumbnail: ${name} (${shellData.length} bytes)`);
     return 'data:image/jpeg;base64,' + shellData.toString('base64');
@@ -2428,7 +2457,7 @@ if ($b -and $b.Length -gt 0) { [System.IO.File]::WriteAllBytes('${so}', $b) }
 
   // ── Strategy 3: Single seeked frame at 10% of duration (fast keyframe seek) ─
   const thumbOut = base + '_thumb.jpg';
-  const seekSecs = (typeof duration === 'number' && duration > 1) ? duration * 0.1 : 3;
+  const seekSecs = (typeof duration === 'number' && duration > 0) ? duration * 0.1 : 3;
   const thumbData = await tryFfmpeg([
     '-y', '-ss', seekSecs.toFixed(3),
     '-i', filePath,
@@ -2443,7 +2472,7 @@ if ($b -and $b.Length -gt 0) { [System.IO.File]::WriteAllBytes('${so}', $b) }
 
   log(`[ProjectMedia] All thumbnail strategies failed for ${name}`);
   return null;
-});
+}
 
 ipcMain.handle('xleth:shell:showItemInFolder', (_, filePath) => {
   log(`[ProjectMedia] Reveal in folder: ${filePath}`);
@@ -2451,6 +2480,10 @@ ipcMain.handle('xleth:shell:showItemInFolder', (_, filePath) => {
 });
 
 ipcMain.handle('xleth:shell:openPath', async (_, filePath) => {
+  if (!security.isOpenablePath(filePath)) {
+    log(`[Shell] Refused to open: ${filePath}`);
+    return 'XLETH only opens folders and media files.';
+  }
   log(`[Shell] Open path: ${filePath}`);
   return shell.openPath(filePath);
 });
@@ -2507,7 +2540,7 @@ ipcMain.on('xleth:window:openNodeEditor', (event, key, pos) => {
     height: 500,
     minWidth: 500,
     minHeight: 350,
-    icon: path.join(__dirname, 'assets', 'icon.ico'),
+    icon: WINDOW_ICON,
     backgroundColor: '#0A0A0F',
     frame: false,
     parent: win,
@@ -2521,8 +2554,8 @@ ipcMain.on('xleth:window:openNodeEditor', (event, key, pos) => {
 
   const posParam = pos != null ? `&pos=${pos}` : '';
   const query = `?view=node-editor&key=${encodeURIComponent(key)}${posParam}`;
-  if (!app.isPackaged) {
-    child.loadURL(`http://localhost:5173${query}`);
+  if (!USE_DIST) {
+    child.loadURL(`${DEV_SERVER}${query}`);
   } else {
     child.loadFile(runtimeResource('app', 'dist', 'index.html'), { search: query });
   }
@@ -2549,9 +2582,17 @@ ipcMain.on('xleth:window:closeNodeEditor', (event) => {
 
 // ── App lifecycle ──────────────────────────────────────────────────────────────
 
+security.init({
+  app, session, shell, log,
+  appDir: runtimeResource('app'),
+  devServer: USE_DIST ? null : DEV_SERVER,
+});
+
 app.whenReady().then(async () => {
   const bootStart = Date.now();
   log('app ready — loading addon...');
+  const sweptFrames = sweepStaleFrameShm();
+  if (sweptFrames) log(`[FrameShm] removed ${sweptFrames} buffer(s) of an XLETH that was killed`);
 
   // COOP/COEP — required so the renderer's `crossOriginIsolated` flag is
   // true, which is a prerequisite for `SharedArrayBuffer` in Chromium.
@@ -2698,46 +2739,33 @@ function registerMediaProtocol() {
   // audio/video without file:// CORS/CSP issues when running from localhost:5173.
   // Explicit Range support is required for <video> seeking — net.fetch with
   // file:// URLs doesn't reliably handle Range headers in all Electron versions.
-  const MIME_TYPES = {
-    '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.avi': 'video/x-msvideo',
-    '.mkv': 'video/x-matroska', '.webm': 'video/webm',
-    '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.flac': 'audio/flac',
-    '.ogg': 'audio/ogg', '.aac': 'audio/aac',
-    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
-  };
-
   protocol.handle('xleth-media', async (request) => {
     log(`[Protocol] Request: ${request.url} Range: ${request.headers.get('Range')}`);
-    // buildAudioUrl places the Windows drive letter as the URL host, e.g.:
-    //   xleth-media://e/Shows/file.mp4  →  E:\Shows\file.mp4
-    // Triple-slash URLs (xleth-media:///C%3A/...) have empty hostname.
-    const { hostname, pathname } = new URL(request.url);
-    let filePath;
-    if (/^[a-zA-Z]$/.test(hostname)) {
-      filePath = hostname.toUpperCase() + ':' +
-                 decodeURIComponent(pathname).replace(/\//g, path.sep);
-    } else {
-      filePath = decodeURIComponent(pathname.slice(1)).replace(/\//g, path.sep);
-    }
-
-    if (!filePath || !fs.existsSync(filePath)) {
+    const media = resolveMediaUrl(request.url);
+    let stat = null;
+    try { stat = media && fs.statSync(media.filePath); } catch {}
+    if (!stat || !stat.isFile()) {
       return new Response('Not found', {
         status: 404,
         headers: { 'Cross-Origin-Resource-Policy': 'cross-origin', 'Access-Control-Allow-Origin': '*' },
       });
     }
 
-    const stat = fs.statSync(filePath);
+    const { filePath, contentType } = media;
     const fileSize = stat.size;
-    const ext = path.extname(filePath).toLowerCase();
-    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
     const rangeHeader = request.headers.get('Range');
 
     if (rangeHeader) {
       const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
       if (match) {
         const start = parseInt(match[1], 10);
-        const end = match[2] ? parseInt(match[2], 10) : Math.min(start + 1024 * 1024, fileSize - 1);
+        const end = Math.min(match[2] ? parseInt(match[2], 10) : start + 1024 * 1024, fileSize - 1);
+        if (start > end) {
+          return new Response('Range not satisfiable', {
+            status: 416,
+            headers: { 'Content-Range': `bytes */${fileSize}`, 'Cross-Origin-Resource-Policy': 'cross-origin', 'Access-Control-Allow-Origin': '*' },
+          });
+        }
         const chunkSize = end - start + 1;
         return new Response(
           fs.createReadStream(filePath, { start, end }),

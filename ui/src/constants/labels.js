@@ -81,8 +81,10 @@ export function buildAudioUrl(filePath) {
     return 'xleth-media://' + drive.toLowerCase() + '/' +
            rest.split('/').map(encodeURIComponent).join('/')
   }
-  // Non-Windows (Unix) paths
-  return 'xleth-media:///' + normalised.split('/').map(encodeURIComponent).join('/')
+  // Unix paths. The host is needed: Chromium folds "xleth-media:////home/x" into
+  // "xleth-media://home/x" and the first folder would be gone. On Unix '\' is an
+  // ordinary file name character, so the original path is used.
+  return 'xleth-media://local' + filePath.split('/').map(encodeURIComponent).join('/')
 }
 
 // URL on the local media server (electron-main/media-server.js), which rejects

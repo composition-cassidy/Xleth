@@ -27,7 +27,7 @@ function createWelcomeWindow({ onReadyToShow, onClosed } = {}) {
     width: 1080,
     height: 700,
     resizable: false,
-    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    icon: path.join(__dirname, '..', 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     // Matches welcome.html's own --bg token — avoids a white flash before
     // the page's stylesheet paints (same reasoning as splash.html).
     backgroundColor: '#0b0b0b',

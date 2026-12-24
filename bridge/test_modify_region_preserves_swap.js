@@ -52,7 +52,7 @@ function skip(reason) {
   process.exit(0);
 }
 
-const ffmpeg = path.resolve(__dirname, '../vendor/ffmpeg/bin/ffmpeg.exe');
+const ffmpeg = require('./ffmpeg_tools').ffmpeg;
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xleth-modify-region-'));
 const wavPath = path.join(tmpDir, 'tone.wav');
 const swapSrc = path.join(tmpDir, 'processed.wav');

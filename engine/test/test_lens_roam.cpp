@@ -26,6 +26,13 @@
 #include "model/ParentMath.h"
 
 #include <algorithm>
+#ifndef _WIN32
+#include <cstdlib>
+static int _putenv_s(const char* name, const char* value)
+{
+    return *value ? ::setenv(name, value, 1) : ::unsetenv(name);
+}
+#endif
 #include <atomic>
 #include <cmath>
 #include <new>

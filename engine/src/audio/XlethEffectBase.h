@@ -35,6 +35,18 @@
 //             called so internal state (including smoothers) stays consistent.
 //   Serialization: getStateInformation / setStateInformation backed by APVTS XML.
 
+// Outside the class: GCC and Clang need its default member initialisers complete
+// before the class body can use it as a thread_local's initialiser.
+struct XlethRealtimeTimingContext
+{
+    bool enabled = false;
+    int trackId = 0;
+    void* userData = nullptr;
+    void (*recordPlugin)(void*, const char*, int, int, std::uint64_t) = nullptr;
+    void (*recordSection)(void*, const char*, const char*, int, int, std::uint64_t) = nullptr;
+    void (*recordEvent)(void*, const char*, const char*, int, int) = nullptr;
+};
+
 class XlethEffectBase : public juce::AudioProcessor
 {
 public:
@@ -198,15 +210,7 @@ public:
         return true;
     }
 
-    struct RealtimeTimingContext
-    {
-        bool enabled = false;
-        int trackId = 0;
-        void* userData = nullptr;
-        void (*recordPlugin)(void*, const char*, int, int, std::uint64_t) = nullptr;
-        void (*recordSection)(void*, const char*, const char*, int, int, std::uint64_t) = nullptr;
-        void (*recordEvent)(void*, const char*, const char*, int, int) = nullptr;
-    };
+    using RealtimeTimingContext = XlethRealtimeTimingContext;
 
     void setHostNodeId(int nodeId) noexcept
     {

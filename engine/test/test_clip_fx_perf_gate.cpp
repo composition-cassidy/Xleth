@@ -58,6 +58,8 @@
   #define WIN32_LEAN_AND_MEAN
   #include <windows.h>
   #include <psapi.h>
+#else
+  #include <sys/resource.h>
 #endif
 
 // ─── Counting allocator (this thread only, only while armed) ────────────────
@@ -130,7 +132,9 @@ static std::size_t peakWorkingSetBytes()
         return static_cast<std::size_t>(pmc.PeakWorkingSetSize);
     return 0;
 #else
-    return 0;
+    rusage usage {};
+    return ::getrusage(RUSAGE_SELF, &usage) == 0
+        ? static_cast<std::size_t>(usage.ru_maxrss) * 1024 : 0;
 #endif
 }
 

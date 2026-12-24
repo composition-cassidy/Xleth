@@ -7,13 +7,17 @@
 #include <mutex>
 #include <vector>
 
-#ifndef WIN32_LEAN_AND_MEAN
- #define WIN32_LEAN_AND_MEAN
+#ifdef _WIN32
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <windows.h>
+#else
+ #include <dlfcn.h>
 #endif
-#ifndef NOMINMAX
- #define NOMINMAX
-#endif
-#include <windows.h>
 
 namespace xleth::clap {
 
@@ -32,7 +36,12 @@ std::vector<ClapModule*> g_deferred;
 
 juce::String keyFor(const juce::String& path)
 {
-    return juce::File::createFileWithoutCheckingPath(path).getFullPathName().toLowerCase();
+    const auto full = juce::File::createFileWithoutCheckingPath(path).getFullPathName();
+#ifdef _WIN32
+    return full.toLowerCase();   // case-insensitive file system
+#else
+    return full;
+#endif
 }
 
 } // namespace
@@ -51,6 +60,7 @@ std::shared_ptr<ClapModule> ClapModule::acquire(const juce::String& path, juce::
     m->path_ = juce::File::createFileWithoutCheckingPath(path).getFullPathName();
     m->key_  = key;
 
+#ifdef _WIN32
     // LOAD_WITH_ALTERED_SEARCH_PATH: the DLL's own dependencies are looked up
     // next to it first (plugins commonly ship sibling DLLs).
     HMODULE h = ::LoadLibraryExW(m->path_.toWideCharPointer(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
@@ -63,6 +73,21 @@ std::shared_ptr<ClapModule> ClapModule::acquire(const juce::String& path, juce::
     m->handle_ = h;
 
     auto* entry = reinterpret_cast<const clap_plugin_entry_t*>(::GetProcAddress(h, "clap_entry"));
+#else
+    // RTLD_LOCAL: two plugins carrying different builds of one library must not
+    // resolve into each other.
+    void* h = ::dlopen(m->path_.toRawUTF8(), RTLD_NOW | RTLD_LOCAL);
+    if (h == nullptr)
+    {
+        const char* why = ::dlerror();
+        error = "dlopen failed (" + juce::String::fromUTF8(why != nullptr ? why : "unknown error") + ")";
+        hostLog("[ClapHost] %s: %s", m->path_.toRawUTF8(), error.toRawUTF8());
+        return nullptr;
+    }
+    m->handle_ = h;
+
+    auto* entry = static_cast<const clap_plugin_entry_t*>(::dlsym(h, "clap_entry"));
+#endif
     if (entry == nullptr)
     {
         error = "no clap_entry export";
@@ -147,7 +172,11 @@ ClapModule::~ClapModule()
         entry_->deinit();
     if (handle_ != nullptr)
     {
+#ifdef _WIN32
         ::FreeLibrary(static_cast<HMODULE>(handle_));
+#else
+        ::dlclose(handle_);
+#endif
         if (initialised_)
             hostLog("[ClapHost] unloaded %s", path_.toRawUTF8());
     }

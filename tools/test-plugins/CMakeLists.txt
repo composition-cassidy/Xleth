@@ -43,9 +43,15 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(XlethTestPlugins LANGUAGES CXX)
 endif()
 
-if(NOT WIN32)
-    message(STATUS "XlethTestPlugins: Windows-only fixtures, skipped")
-    return()
+# On Linux: Contents/x86_64-linux/<name>.so bundles, .so for VST2, .clap for CLAP.
+if(WIN32)
+    set(_xt_arch_dir "x86_64-win")
+    set(_xt_vst3_ext ".vst3")
+    set(_xt_vst2_ext ".dll")
+else()
+    set(_xt_arch_dir "x86_64-linux")
+    set(_xt_vst3_ext ".so")
+    set(_xt_vst2_ext ".so")
 endif()
 
 set(XLETH_TEST_PLUGINS_OUT "${CMAKE_BINARY_DIR}/test-plugins"
@@ -55,10 +61,10 @@ function(xleth_add_test_vst3 name source)
     add_library(${name} MODULE ${source})
     # Bundle layout: <name>.vst3/Contents/x86_64-win/<name>.vst3
     # `$<0:>` stops multi-config generators appending /Release.
-    set(binDir "${XLETH_TEST_PLUGINS_OUT}/${name}.vst3/Contents/x86_64-win$<0:>")
+    set(binDir "${XLETH_TEST_PLUGINS_OUT}/${name}.vst3/Contents/${_xt_arch_dir}$<0:>")
     set_target_properties(${name} PROPERTIES
         PREFIX ""
-        SUFFIX ".vst3"
+        SUFFIX "${_xt_vst3_ext}"
         LIBRARY_OUTPUT_DIRECTORY "${binDir}"
         RUNTIME_OUTPUT_DIRECTORY "${binDir}"
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
@@ -82,7 +88,7 @@ function(xleth_add_test_vst2_dll name source)
     set(binDir "${XLETH_TEST_PLUGINS_OUT}/vst2$<0:>")
     set_target_properties(${name} PROPERTIES
         PREFIX ""
-        SUFFIX ".dll"
+        SUFFIX "${_xt_vst2_ext}"
         LIBRARY_OUTPUT_DIRECTORY "${binDir}"
         RUNTIME_OUTPUT_DIRECTORY "${binDir}"
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
@@ -109,7 +115,12 @@ endfunction()
 xleth_add_test_clap(XlethTestClapCrash src/XlethTestClapCrash.cpp)
 xleth_add_test_clap(XlethTestClapGain  src/XlethTestClapGain.cpp)
 # P7: the GUI (ext/gui.h) draws with GDI.
-target_link_libraries(XlethTestClapGain PRIVATE user32 gdi32)
+if(WIN32)
+    target_link_libraries(XlethTestClapGain PRIVATE user32 gdi32)
+else()
+    find_package(X11 REQUIRED)
+    target_link_libraries(XlethTestClapGain PRIVATE X11::X11)   # X11 instead of GDI
+endif()
 
 # The engine's CLAP host test runs against the gain fixture (root build only).
 if(TARGET test_clap_host)

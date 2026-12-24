@@ -9,6 +9,10 @@
 #include <mutex>
 #include <set>
 
+#ifndef _WIN32
+ #include <poll.h>
+#endif
+
 namespace xleth::clap {
 
 // ── Thread identity ─────────────────────────────────────────────────────────
@@ -130,6 +134,11 @@ void ClapHost::markPluginInitialised()
     if (plugin_ != nullptr && plugin_->get_extension != nullptr)
         timerExt_ = static_cast<const clap_plugin_timer_support_t*>(
             plugin_->get_extension(plugin_, CLAP_EXT_TIMER_SUPPORT));
+#ifndef _WIN32
+    if (plugin_ != nullptr && plugin_->get_extension != nullptr)
+        fdExt_ = static_cast<const clap_plugin_posix_fd_support_t*>(
+            plugin_->get_extension(plugin_, CLAP_EXT_POSIX_FD_SUPPORT));
+#endif
 }
 
 void ClapHost::detachPlugin() noexcept
@@ -138,6 +147,10 @@ void ClapHost::detachPlugin() noexcept
     plugin_      = nullptr;
     timerExt_    = nullptr;
     timers_.clear();
+#ifndef _WIN32
+    fdExt_ = nullptr;
+    fds_.clear();
+#endif
 }
 
 void ClapHost::setDelegate(ClapHostDelegate* delegate) noexcept
@@ -162,6 +175,9 @@ void ClapHost::onMainThreadTick()
             && plugin_->on_main_thread != nullptr)
             plugin_->on_main_thread(plugin_);
         fireDueTimers();
+#ifndef _WIN32
+        firePendingFds();
+#endif
     }
 
     if (delegate_ == nullptr)
@@ -209,6 +225,44 @@ void ClapHost::fireDueTimers()
     }
 }
 
+#ifndef _WIN32
+// Polled from the ~10 ms main tick, which both processes run (the engine worker
+// has no JUCE event loop to register with).
+void ClapHost::firePendingFds()
+{
+    if (plugin_ == nullptr || fdExt_ == nullptr || fdExt_->on_fd == nullptr || fds_.empty())
+        return;
+
+    std::vector<pollfd> polled;
+    polled.reserve(fds_.size());
+    for (const auto& e : fds_)
+    {
+        short events = 0;
+        if (e.flags & CLAP_POSIX_FD_READ)  events |= POLLIN;
+        if (e.flags & CLAP_POSIX_FD_WRITE) events |= POLLOUT;
+        polled.push_back({ e.fd, events, 0 });
+    }
+    if (::poll(polled.data(), static_cast<nfds_t>(polled.size()), 0) <= 0)
+        return;
+
+    for (const auto& p : polled)
+    {
+        clap_posix_fd_flags_t flags = 0;
+        if (p.revents & POLLIN)                          flags |= CLAP_POSIX_FD_READ;
+        if (p.revents & POLLOUT)                         flags |= CLAP_POSIX_FD_WRITE;
+        if (p.revents & (POLLERR | POLLHUP | POLLNVAL))  flags |= CLAP_POSIX_FD_ERROR;
+        if (flags == 0)
+            continue;
+        // An earlier on_fd in this tick may have unregistered it.
+        if (std::none_of(fds_.begin(), fds_.end(), [&p](const FdEntry& e) { return e.fd == p.fd; }))
+            continue;
+        fdExt_->on_fd(plugin_, p.fd, flags);
+        if (plugin_ == nullptr || fdExt_ == nullptr)
+            return;
+    }
+}
+#endif
+
 void ClapHost::writeLog(clap_log_severity severity, const char* msg)
 {
     hostLog("[ClapPlugin:%s] %s: %s", pluginNameUtf8_.c_str(), severityName(severity),
@@ -231,6 +285,10 @@ const void* CLAP_ABI ClapHost::cbGetExtension(const clap_host_t* h, const char* 
         &ClapHost::cbAudioPortsIsRescanFlagSupported, &ClapHost::cbAudioPortsRescan };
     static const clap_host_timer_support_t kTimers {
         &ClapHost::cbRegisterTimer, &ClapHost::cbUnregisterTimer };
+#ifndef _WIN32
+    static const clap_host_posix_fd_support_t kFds {
+        &ClapHost::cbRegisterFd, &ClapHost::cbModifyFd, &ClapHost::cbUnregisterFd };
+#endif
     static const clap_host_gui_t kGui {
         &ClapHost::cbGuiResizeHintsChanged, &ClapHost::cbGuiRequestResize, &ClapHost::cbGuiRequestShow,
         &ClapHost::cbGuiRequestHide, &ClapHost::cbGuiClosed };
@@ -245,11 +303,14 @@ const void* CLAP_ABI ClapHost::cbGetExtension(const clap_host_t* h, const char* 
     if (std::strcmp(id, CLAP_EXT_TAIL) == 0)          return &kTail;
     if (std::strcmp(id, CLAP_EXT_AUDIO_PORTS) == 0)   return &kAudioPorts;
     if (std::strcmp(id, CLAP_EXT_TIMER_SUPPORT) == 0) return &kTimers;
+#ifndef _WIN32
+    if (std::strcmp(id, CLAP_EXT_POSIX_FD_SUPPORT) == 0) return &kFds;
+#endif
     // gui (P7): always offered - plugins query host extensions in init(), long
     // before an editor exists. Without an open editor the calls answer false.
     if (std::strcmp(id, CLAP_EXT_GUI) == 0)           return &kGui;
-    // Deliberately absent: thread-pool (optional), posix-fd-support (not on
-    // Windows), note-ports / voice-info / remote-controls /
+    // Deliberately absent: thread-pool (optional), posix-fd-support on
+    // Windows, note-ports / voice-info / remote-controls /
     // preset-load / param-indication (effects only, out of scope).
     return nullptr;
 }
@@ -419,6 +480,42 @@ bool CLAP_ABI ClapHost::cbUnregisterTimer(const clap_host_t* h, clap_id timerId)
     self->timers_.erase(it);
     return true;
 }
+
+#ifndef _WIN32
+bool CLAP_ABI ClapHost::cbRegisterFd(const clap_host_t* h, int fd, clap_posix_fd_flags_t flags)
+{
+    auto* self = from(h);
+    if (self == nullptr || fd < 0 || !isMainThread())
+        return false;
+    for (const auto& e : self->fds_)
+        if (e.fd == fd)
+            return false;   // already registered: modify_fd is the call for that
+    self->fds_.push_back({ fd, flags });
+    return true;
+}
+
+bool CLAP_ABI ClapHost::cbModifyFd(const clap_host_t* h, int fd, clap_posix_fd_flags_t flags)
+{
+    auto* self = from(h);
+    if (self == nullptr || !isMainThread())
+        return false;
+    for (auto& e : self->fds_)
+        if (e.fd == fd)
+        {
+            e.flags = flags;
+            return true;
+        }
+    return false;
+}
+
+bool CLAP_ABI ClapHost::cbUnregisterFd(const clap_host_t* h, int fd)
+{
+    auto* self = from(h);
+    if (self == nullptr || !isMainThread())
+        return false;
+    return std::erase_if(self->fds_, [fd](const FdEntry& e) { return e.fd == fd; }) > 0;
+}
+#endif
 
 // ── gui (P7) ────────────────────────────────────────────────────────────────
 

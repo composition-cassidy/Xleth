@@ -39,6 +39,9 @@ process.on('unhandledRejection', (reason) => {
 });
 process.on('disconnect', () => {
     console.error('[Worker] disconnect event fired — parent closed IPC pipe');
+    // The app is gone (killed or crashed): without this the engine keeps running, and
+    // playing, with nobody to stop it. The delay lets a normal shutdown finish first.
+    setTimeout(() => process.exit(0), 3000).unref();
 });
 
 // This script runs as a standalone Node.js child process (child_process.fork)
@@ -222,7 +225,7 @@ function dispatchOne(id, method, args) {
 }
 
 // Listen for messages from the main process via IPC (child_process.fork)
-process.on('message', ({ id, method, args }) => {
+function onRequest({ id, method, args }) {
   if (shouldDeferMethod(method)) {
     // See the WAVEFORM_METHODS comment above: deferred so a burst of these
     // (Phase 5 coalesces a settle-pass down to ~6) can't hold a transport/
@@ -232,7 +235,12 @@ process.on('message', ({ id, method, args }) => {
     return;
   }
   dispatchOne(id, method, args);
-});
+}
+process.on('message', onRequest);
+if (process.env.XLETH_REQUEST_PIPE === '1') {
+  const { REQUEST_FD, readRequests } = require('./worker-request-pipe.js');
+  readRequests(new (require('net').Socket)({ fd: REQUEST_FD, readable: true, writable: false }), onRequest);
+}
 
 // Signal ready
 readySignalled = true;

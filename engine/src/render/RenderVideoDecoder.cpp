@@ -1,4 +1,5 @@
 #include "RenderVideoDecoder.h"
+#include "MediaInput.h"
 
 #include "FrameRateMath.h"
 #include "PixelAlpha.h"
@@ -458,7 +459,7 @@ bool RenderVideoDecoder::openSource(DecoderContext& ctx, const std::string& sour
     ctx.sourcePath = sourcePath;
 
     // 1. Open container
-    if (avformat_open_input(&ctx.formatCtx, sourcePath.c_str(), nullptr, nullptr) < 0) {
+    if (xleth::openMediaFile(&ctx.formatCtx, sourcePath.c_str()) < 0) {
         std::fprintf(stderr, "[RenderDecoder] Could not open: '%s'\n", sourcePath.c_str());
         return false;
     }

@@ -123,8 +123,17 @@ private:
     const bool               floating_;
     std::string              nameUtf8_;
 
+    // The native child window the plugin is embedded into. Windows: an HWND of our
+    // own class in a juce::HWNDComponent. Linux: the X11 host window that
+    // juce::XEmbedComponent creates and re-parents into the editor's peer.
+#ifdef _WIN32
     void*                 container_ = nullptr;   // HWND
     juce::HWNDComponent   hwndComp_;
+#else
+    unsigned long         container_ = 0;         // X11 Window
+    juce::XEmbedComponent hwndComp_ { true, false };
+#endif
+    void syncContainerBounds();
     HintConstrainer       constrainer_ { *this };
 
     bool          guiCreated_ = false, attached_ = false, registered_ = false, handlerSet_ = false;

@@ -13,6 +13,8 @@
     #define NOMINMAX
   #endif
   #include <windows.h>
+#else
+  #include <ctime>
 #endif
 
 // (No MMCSS / thread-priority code lives here on purpose. The audio thread is
@@ -98,6 +100,25 @@ static constexpr int    kMaxBuf     = 512;
 static constexpr double kTargetRate = 44100.0;
 static constexpr double kFallback   = 48000.0;
 
+// Drivers in probe order.
+#if JUCE_WINDOWS
+static constexpr const char* driverOrder[] = { "ASIO", "Windows Audio", "Windows Audio (Exclusive Mode)" };
+#else
+// ALSA's "default" is PipeWire / PulseAudio on a desktop system. JACK comes second:
+// it is there for whoever picks one of its devices in Settings.
+static constexpr const char* driverOrder[] = { "ALSA", "JACK" };
+
+// How long the machine has been asleep since boot: CLOCK_BOOTTIME keeps counting
+// while suspended, CLOCK_MONOTONIC does not.
+static int64_t suspendedMs()
+{
+    timespec boot {}, mono {};
+    ::clock_gettime(CLOCK_BOOTTIME, &boot);
+    ::clock_gettime(CLOCK_MONOTONIC, &mono);
+    return (boot.tv_sec - mono.tv_sec) * 1000 + (boot.tv_nsec - mono.tv_nsec) / 1000000;
+}
+#endif
+
 // ─────────────────────────────────────────────────────────────────────────────
 AudioEngine::AudioEngine()
     : audioScheduler_(transport_, *this)
@@ -118,7 +139,6 @@ bool AudioEngine::initialize()
     // Probe order when nothing is pinned. A saved output device (set through
     // setOutputDevice / setPreferredOutputDevice) restricts the probe to the
     // driver(s) that actually host that device.
-    const char* driverOrder[] = { "ASIO", "Windows Audio", "Windows Audio (Exclusive Mode)" };
 
     bool opened = false;
 
@@ -238,6 +258,9 @@ bool AudioEngine::initialize()
     watchdogLastCounter_    = callbackCounter_.load(std::memory_order_relaxed);
     watchdogLastProgressMs_ = steadyNowMs();
     registerPowerNotification();
+#if ! JUCE_WINDOWS
+    lastSuspendedMs_ = suspendedMs();
+#endif
 
     return true;
 }
@@ -355,6 +378,13 @@ bool AudioEngine::checkDeviceHealth()
     if (!initialized_) return false;
 
     const int64_t now = steadyNowMs();
+
+#if ! JUCE_WINDOWS
+    // No power notification to register for: notice the sleep on the next poll.
+    const int64_t suspended = suspendedMs();
+    if (suspended - lastSuspendedMs_ > 1000) notifySystemResume();
+    lastSuspendedMs_ = suspended;
+#endif
 
     if (resumeFromSleepPending_.exchange(false, std::memory_order_acq_rel))
         watchdogResumeArmed_ = true;
@@ -545,7 +575,6 @@ std::string AudioEngine::setOutputDevice(const std::string& deviceName)
 
     if (host == nullptr)
     {
-        const char* driverOrder[] = { "ASIO", "Windows Audio", "Windows Audio (Exclusive Mode)" };
         for (const auto* driverName : driverOrder)
         {
             for (auto* type : dm.getAvailableDeviceTypes())

@@ -68,8 +68,8 @@ const dllDirs = [
 ].filter((dir) => fs.existsSync(dir));
 process.env.PATH = `${dllDirs.join(';')};${process.env.PATH}`;
 
-const FFMPEG  = path.resolve(__dirname, '..', 'vendor', 'ffmpeg', 'bin', 'ffmpeg.exe');
-const FFPROBE = path.resolve(__dirname, '..', 'vendor', 'ffmpeg', 'bin', 'ffprobe.exe');
+const FFMPEG  = require('./ffmpeg_tools').ffmpeg;
+const FFPROBE = require('./ffmpeg_tools').ffprobe;
 
 const PPQ = 960;
 const BPM = 120;                       // 2 beats per second
@@ -330,7 +330,9 @@ async function main() {
   console.log(`  migration took ${migSec.toFixed(1)} s (incl. one cancelled attempt)`);
   console.log(`  SIZE source A proxy: intra ${mb(sizeIntraA)} → H.264 ${mb(sizeH264A)} (${(sizeIntraA / sizeH264A).toFixed(1)}x smaller)`);
   console.log(`  SIZE region A proxy: intra ${mb(sizeIntraRegA)} → H.264 ${mb(size(regH264A))}`);
-  ok(sizeH264A * 5 < sizeIntraA, 'H.264 proxy is at least 5x smaller than the intra one');
+  // libx264 at CRF 23 (Linux) spends more bits than Media Foundation's encoder.
+  const minRatio = process.platform === 'win32' ? 5 : 3;
+  ok(sizeH264A * minRatio < sizeIntraA, `H.264 proxy is at least ${minRatio}x smaller than the intra one`);
 
   const seekH264 = gpuOk ? await seekSuite('h264', P.h264A) : null;
 

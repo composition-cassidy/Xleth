@@ -79,7 +79,6 @@ void FrameOutput::initializeExternal(uint8_t* ptr, size_t bytes, int width, int 
 bool FrameOutput::initSharedMemory(const char* name, int width, int height,
                                    int capacityWidth, int capacityHeight)
 {
-#ifdef _WIN32
     if (!name || width <= 0 || height <= 0) return false;
 
     const int capW = (capacityWidth  > 0) ? capacityWidth  : width;
@@ -98,7 +97,7 @@ bool FrameOutput::initSharedMemory(const char* name, int width, int height,
     // Resize in place when we already hold this section. A named section's
     // size is immutable, so tearing ours down and re-creating it is not a
     // resize at all — see the header note.
-    if (shmView_ && hMapFile_ && shmName_ == name && capacity <= dataSize_) {
+    if (!shmName_.empty() && shmName_ == name && capacity <= dataSize_) {
         width_    = width;
         height_   = height;
         std::memset(dataPtr_, 0, liveBytes);
@@ -112,6 +111,7 @@ bool FrameOutput::initSharedMemory(const char* name, int width, int height,
 
     shutdown();
 
+#ifdef _WIN32
     SetLastError(0);
     HANDLE hMap = CreateFileMappingA(
         INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
@@ -140,10 +140,18 @@ bool FrameOutput::initSharedMemory(const char* name, int width, int height,
 
     hMapFile_ = hMap;
     shmView_  = view;
+    dataPtr_  = static_cast<uint8_t*>(view);
+#else
+    if (const int err = shm_.create(name, capacity); err != 0) {
+        std::cerr << "[FrameOutput] shared memory '" << name << "' failed: "
+                  << std::strerror(err) << "\n";
+        return false;
+    }
+    dataPtr_  = static_cast<uint8_t*>(shm_.data());
+#endif
     shmName_  = name;
     width_    = width;
     height_   = height;
-    dataPtr_  = static_cast<uint8_t*>(view);
     dataSize_ = capacity;
 
     std::memset(dataPtr_, 0, capacity);
@@ -153,11 +161,6 @@ bool FrameOutput::initSharedMemory(const char* name, int width, int height,
               << width << "x" << height << " in a " << capW << "x" << capH
               << " section (" << (capacity / 1024) << " KB)\n" << std::flush;
     return true;
-#else
-    (void)name; (void)width; (void)height; (void)capacityWidth; (void)capacityHeight;
-    std::cerr << "[FrameOutput] initSharedMemory only supported on Windows\n";
-    return false;
-#endif
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -171,8 +174,10 @@ void FrameOutput::shutdown()
 #ifdef _WIN32
     if (shmView_)  { UnmapViewOfFile(shmView_);         shmView_  = nullptr; }
     if (hMapFile_) { CloseHandle(static_cast<HANDLE>(hMapFile_)); hMapFile_ = nullptr; }
-    shmName_.clear();
+#else
+    shm_.close();
 #endif
+    shmName_.clear();
 
     dataPtr_ = nullptr;
     dataSize_ = 0;

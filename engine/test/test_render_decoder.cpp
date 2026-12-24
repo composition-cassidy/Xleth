@@ -17,7 +17,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#ifdef _WIN32
 #include <process.h>   // _getpid
+#else
+#include <unistd.h>
+static int _getpid() { return ::getpid(); }
+#endif
 #include <string>
 #include <vector>
 
@@ -36,6 +41,13 @@
 
 // ffmpeg CLI for synthesizing H.264 fixtures at test time (no checked-in
 // binaries: .gitignore blocks *.mp4). The vendored build first, then PATH.
+#ifndef _WIN32
+static int _putenv_s(const char* name, const char* value)
+{
+    return *value ? ::setenv(name, value, 1) : ::unsetenv(name);
+}
+#endif
+
 static std::string findFfmpeg()
 {
     const char* candidates[] = {
@@ -47,7 +59,11 @@ static std::string findFfmpeg()
     for (const char* c : candidates)
         if (std::filesystem::exists(c)) return std::filesystem::absolute(c).string();
     // PATH lookup: `where` succeeds only when something is found.
+#ifdef _WIN32
     if (std::system("where ffmpeg >nul 2>nul") == 0) return "ffmpeg";
+#else
+    if (std::system("command -v ffmpeg >/dev/null 2>&1") == 0) return "ffmpeg";
+#endif
     return "";
 }
 

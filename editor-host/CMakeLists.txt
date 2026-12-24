@@ -14,6 +14,8 @@ if(NOT TARGET juce::juce_core)
         "not yet available.")
 endif()
 
+include(${CMAKE_CURRENT_LIST_DIR}/../cmake/XlethPlatform.cmake)
+
 juce_add_gui_app(xleth-editor-host
     PRODUCT_NAME "Xleth Editor Host"
     VERSION      "1.0.0"
@@ -30,6 +32,11 @@ target_sources(xleth-editor-host PRIVATE
 )
 
 # Allow #include "audio/NamedAudioRing.h" (same path shape as engine uses).
+if(NOT WIN32)
+    target_sources(xleth-editor-host PRIVATE src/X11Parent.cpp)
+    target_link_libraries(xleth-editor-host PRIVATE PkgConfig::XLETH_X11)
+endif()
+
 target_include_directories(xleth-editor-host PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/../engine/src

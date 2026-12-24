@@ -69,6 +69,14 @@ void hostLog(const char* fmt, ...);
 // ── Delegate (the JUCE instance) ────────────────────────────────────────────
 // Every method is called on the main thread from the host's tick or from a
 // [main-thread] host callback, and only after the instance attached itself.
+// The windowing API plugin editors are embedded with on this system. JUCE's Linux
+// windows are X11 (XWayland under Wayland), so X11 is what a plugin is offered.
+#ifdef _WIN32
+inline constexpr const char* kGuiWindowApi = CLAP_WINDOW_API_WIN32;
+#else
+inline constexpr const char* kGuiWindowApi = CLAP_WINDOW_API_X11;
+#endif
+
 class ClapHostDelegate
 {
 public:
@@ -177,6 +185,12 @@ private:
     // timer-support
     static bool CLAP_ABI cbRegisterTimer(const clap_host_t*, uint32_t, clap_id*);
     static bool CLAP_ABI cbUnregisterTimer(const clap_host_t*, clap_id);
+#ifndef _WIN32
+    static bool CLAP_ABI cbRegisterFd(const clap_host_t*, int, clap_posix_fd_flags_t);
+    static bool CLAP_ABI cbModifyFd(const clap_host_t*, int, clap_posix_fd_flags_t);
+    static bool CLAP_ABI cbUnregisterFd(const clap_host_t*, int);
+    void firePendingFds();
+#endif
     // gui (P7)
     static void CLAP_ABI cbGuiResizeHintsChanged(const clap_host_t*);
     static bool CLAP_ABI cbGuiRequestResize(const clap_host_t*, uint32_t, uint32_t);
@@ -224,6 +238,12 @@ private:
     // ── Timers (main thread) ──
     struct TimerEntry { clap_id id; std::uint32_t periodMs; double nextDueMs; };
     std::vector<TimerEntry> timers_;
+#ifndef _WIN32
+    // posix-fd-support: how Linux plugin GUIs receive their X11 events. Main thread.
+    const clap_plugin_posix_fd_support_t* fdExt_ = nullptr;
+    struct FdEntry { int fd; clap_posix_fd_flags_t flags; };
+    std::vector<FdEntry> fds_;
+#endif
     clap_id nextTimerId_ = 1;
 };
 

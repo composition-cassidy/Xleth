@@ -5,8 +5,12 @@
 #include <cstring>
 #include <thread>
 
+#include <new>
+
+#ifdef _WIN32
 #define NOMINMAX
 #include <Windows.h>
+#endif
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -41,6 +45,8 @@ std::unique_ptr<NamedAudioRing> NamedAudioRing::createAndOwn(const std::string& 
                          * sizeof(float);
     const size_t totalSize = sizeof(Header) + payload;
 
+    std::unique_ptr<NamedAudioRing> ring(new NamedAudioRing());
+#ifdef _WIN32
     HANDLE h = ::CreateFileMappingA(INVALID_HANDLE_VALUE,
                                     nullptr,
                                     PAGE_READWRITE,
@@ -55,6 +61,11 @@ std::unique_ptr<NamedAudioRing> NamedAudioRing::createAndOwn(const std::string& 
         ::CloseHandle(h);
         return nullptr;
     }
+    ring->mappingHandle_ = h;
+#else
+    if (ring->shm_.create(name, totalSize) != 0) return nullptr;
+    void* view = ring->shm_.data();
+#endif
 
     // Zero-init the payload region and initialise the header.
     std::memset(view, 0, totalSize);
@@ -67,8 +78,6 @@ std::unique_ptr<NamedAudioRing> NamedAudioRing::createAndOwn(const std::string& 
     hdr->numChannels     = numChannels;
     hdr->ringSizeSamples = ringSizeSamples;
 
-    std::unique_ptr<NamedAudioRing> ring(new NamedAudioRing());
-    ring->mappingHandle_   = h;
     ring->viewBase_        = view;
     ring->header_          = hdr;
     ring->mappingSize_     = totalSize;
@@ -84,6 +93,8 @@ std::unique_ptr<NamedAudioRing> NamedAudioRing::createAndOwn(const std::string& 
 
 std::unique_ptr<NamedAudioRing> NamedAudioRing::openExisting(const std::string& name)
 {
+    std::unique_ptr<NamedAudioRing> ring(new NamedAudioRing());
+#ifdef _WIN32
     HANDLE h = ::OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, name.c_str());
     if (h == nullptr) return nullptr;
 
@@ -116,9 +127,20 @@ std::unique_ptr<NamedAudioRing> NamedAudioRing::openExisting(const std::string& 
         ::CloseHandle(h);
         return nullptr;
     }
+    ring->mappingHandle_ = h;
+#else
+    if (ring->shm_.open(name, 0) != 0 || ring->shm_.size() < sizeof(Header)) return nullptr;
+    void* view = ring->shm_.data();
+    const auto* hdrPeek = static_cast<const Header*>(view);
+    const int ringSize = hdrPeek->ringSizeSamples;
+    const int numCh    = hdrPeek->numChannels;
+    if (ringSize <= 0 || (ringSize & (ringSize - 1)) != 0 || numCh != 2) return nullptr;
+    const size_t totalSize = sizeof(Header)
+                           + static_cast<size_t>(ringSize)
+                           * static_cast<size_t>(numCh) * sizeof(float);
+    if (ring->shm_.size() < totalSize) return nullptr;
+#endif
 
-    std::unique_ptr<NamedAudioRing> ring(new NamedAudioRing());
-    ring->mappingHandle_   = h;
     ring->viewBase_        = view;
     ring->header_          = reinterpret_cast<Header*>(view);
     ring->mappingSize_     = totalSize;
@@ -134,9 +156,12 @@ std::unique_ptr<NamedAudioRing> NamedAudioRing::openExisting(const std::string& 
 
 NamedAudioRing::~NamedAudioRing()
 {
+#ifdef _WIN32
     if (viewBase_)      ::UnmapViewOfFile(viewBase_);
     if (mappingHandle_) ::CloseHandle(mappingHandle_);
     // OS refcounts the mapping — last handle close frees the backing pages.
+#endif
+    // POSIX: ~PosixShm unmaps, and unlinks the name on the owner side.
 }
 
 // ─── tryWrite (audio thread, producer) ───────────────────────────────────────

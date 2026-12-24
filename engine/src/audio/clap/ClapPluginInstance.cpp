@@ -2,6 +2,7 @@
 #include "audio/clap/ClapEditor.h"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <climits>
 #include <cmath>
@@ -9,7 +10,7 @@
 #include <limits>
 #include <thread>
 
-#include <intrin.h>
+#include <immintrin.h>
 
 namespace xleth::clap {
 
@@ -329,12 +330,12 @@ ClapPluginInstance::ClapPluginInstance(std::shared_ptr<ClapModule> module, std::
     if (guiExt_ != nullptr && guiExt_->is_api_supported != nullptr && guiExt_->create != nullptr
         && guiExt_->destroy != nullptr && guiExt_->get_size != nullptr && guiExt_->show != nullptr)
     {
-        if (guiExt_->is_api_supported(plugin_, CLAP_WINDOW_API_WIN32, false) && guiExt_->set_parent != nullptr)
+        if (guiExt_->is_api_supported(plugin_, kGuiWindowApi, false) && guiExt_->set_parent != nullptr)
             guiMode_ = GuiMode::embedded;
-        else if (guiExt_->is_api_supported(plugin_, CLAP_WINDOW_API_WIN32, true))
+        else if (guiExt_->is_api_supported(plugin_, kGuiWindowApi, true))
             guiMode_ = GuiMode::floating;
     }
-    hostLog("[ClapGui] %s: gui extension %s, win32 %s", name_.toRawUTF8(), guiExt_ ? "yes" : "no",
+    hostLog("[ClapGui] %s: gui extension %s, %s %s", name_.toRawUTF8(), guiExt_ ? "yes" : "no", kGuiWindowApi,
             guiMode_ == GuiMode::embedded ? "embedded" : guiMode_ == GuiMode::floating ? "floating only"
                                                                                      : "unsupported - no editor");
 
@@ -524,9 +525,8 @@ void ClapPluginInstance::collectHostParamEvents() noexcept
             std::uint64_t bits = words[w].exchange(0, std::memory_order_acq_rel);
             while (bits != 0)
             {
-                unsigned long bit = 0;
-                _BitScanForward64(&bit, bits);
-                const int index = w * 64 + static_cast<int>(bit);
+                const int bit = std::countr_zero(bits);
+                const int index = w * 64 + bit;
                 const auto* p = params_[static_cast<size_t>(index)];
                 const bool ok = kind == kNoteValue
                     ? inEvents_.pushParamValue(p->getClapId(), p->getPendingPlain(), 0)

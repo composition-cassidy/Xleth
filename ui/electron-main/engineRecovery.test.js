@@ -19,6 +19,11 @@ describe('isLoadCrash', () => {
     expect(isLoadCrash({ code: 1, stopping: false, ageMs: 45_000 })).toBe(true);
     expect(isLoadCrash({ code: null, stopping: true, ageMs: 45_000 })).toBe(true);
   });
+  it('blames a fault signal (Linux), not a kill from outside', () => {
+    expect(isLoadCrash({ code: null, signal: 'SIGSEGV', stopping: false, ageMs: 200 })).toBe(true);
+    expect(isLoadCrash({ code: null, signal: 'SIGTERM', stopping: false, ageMs: 4000 })).toBe(false);
+    expect(isLoadCrash({ code: null, signal: 'SIGKILL', stopping: false, ageMs: 4000 })).toBe(false);
+  });
   it('blames when the load time is unknown', () => {
     expect(isLoadCrash({ code: 1, stopping: false, ageMs: NaN })).toBe(true);
   });

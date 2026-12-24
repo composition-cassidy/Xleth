@@ -2,6 +2,7 @@
 
 // PluginBinaryInspector — preflight a plugin binary WITHOUT loading it.
 //
+// (On Linux: the ELF file and its dynamic symbol table, by the same rules.)
 // Parses the PE file by reading bytes (no LoadLibrary, no
 // LoadLibraryEx(DONT_RESOLVE_DLL_REFERENCES)): machine type and the export
 // name table. Every offset is bounds-checked against the file size, so a
@@ -32,6 +33,8 @@ namespace PluginBinaryInspector
     // empty = skip the entry-point check). A VST3 bundle directory is resolved
     // to Contents\x86_64-win\<name>.vst3; a bundle that only has
     // Contents\x86-win\ is WrongArch32 (Contents\arm64*-win\ only: WrongArchArm64).
+    // On Linux: Contents/x86_64-linux/<name>.so, i386-linux and aarch64-linux; NotPE
+    // then means "not an ELF binary" (a Windows plugin, for example).
     PluginBinaryInfo inspect(const std::string& path, const std::string& formatName);
 
     // Same, with the path given as UTF-16 (Windows paths outside the ANSI code page).

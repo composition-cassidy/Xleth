@@ -25,6 +25,8 @@ public:
     // lands in one file.
     static void audioTrace(const std::string& line);
     static bool audioTraceEnabled();
+    // True while an engine thread runs, i.e. shutdown() has not been called.
+    static bool threadsRunning();
 
 private:
     XlethEngineService() = default;

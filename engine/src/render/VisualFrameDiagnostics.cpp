@@ -15,6 +15,8 @@
     #define WIN32_LEAN_AND_MEAN
   #endif
   #include <windows.h>
+#else
+  #include <filesystem>
 #endif
 
 namespace xleth::visualdiag {
@@ -243,7 +245,21 @@ const std::string& resolveSessionDirLocked()
     dir += "\\"; dir += stamp;                CreateDirectoryA(dir.c_str(), nullptr);
     g_sessionDir = dir;
 #else
-    g_sessionDir.clear();
+    std::filesystem::path base;
+    if (const char* cache = std::getenv("XDG_CACHE_HOME"); cache && cache[0] == '/') base = cache;
+    else if (const char* home = std::getenv("HOME"); home && home[0] == '/') base = std::filesystem::path(home) / ".cache";
+    if (base.empty()) { g_sessionDir.clear(); return g_sessionDir; }
+
+    std::time_t now = std::time(nullptr);
+    std::tm tmv{};
+    localtime_r(&now, &tmv);
+    char stamp[32];
+    std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tmv);
+    const auto dir = base / "Xleth" / "Diagnostics" / "VisualPreview" / stamp;
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (ec) g_sessionDir.clear();
+    else    g_sessionDir = dir.string();
 #endif
     return g_sessionDir;
 }
@@ -275,7 +291,7 @@ void maybeDumpFrame(const char* stage, const uint8_t* data, int width, int heigh
 
     const int   rowBytes = width * 4;
     const char* ext = (fmt == PixelFormat::RGBA) ? "rgba" : "bgra";
-    const std::string base = dir + "\\" + sanitizeStage(stage) + "-" +
+    const std::string base = dir + "/" + sanitizeStage(stage) + "-" +
         std::to_string(seq) + "-" + std::to_string(width) + "x" + std::to_string(height);
 
     // Raw pixel file — tightly packed (rowPitch padding stripped).

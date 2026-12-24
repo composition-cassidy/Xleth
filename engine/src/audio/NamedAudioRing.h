@@ -32,6 +32,8 @@
 #include <memory>
 #include <string>
 
+#include "platform/PosixShm.h"
+
 class NamedAudioRing
 {
 public:
@@ -94,8 +96,12 @@ private:
     }
 
     // Win32 handles stored as void* to avoid pulling <Windows.h> into the header.
+#ifdef _WIN32
     void*     mappingHandle_ = nullptr;   // HANDLE from CreateFileMapping / OpenFileMapping
-    void*     viewBase_      = nullptr;   // MapViewOfFile base pointer
+#else
+    xleth::platform::PosixShm shm_;
+#endif
+    void*     viewBase_      = nullptr;   // base of the mapping
     Header*   header_        = nullptr;   // viewBase_ cast to Header*
     size_t    mappingSize_   = 0;
     bool      isOwner_       = false;     // true for producer (destructor unmaps + closes)

@@ -21,6 +21,21 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+### Added
+- **Linux port (NixOS).** `./build.sh` builds and `./build.sh run` starts XLETH natively: DXVK for the video compositor, ALSA/JACK audio, Linux VST3, VST2 and CLAP plugins. See `docs/BUILDING_LINUX.md`.
+
+### Changed
+- **Quick launchers ask before starting a program for the first time**, so a changed settings file cannot start one unnoticed.
+- **The engine stops when the app is gone.** After a crash or kill it kept running, and playing, in the background.
+
+### Fixed
+- **File names could run commands on Windows.** The Explorer thumbnail helper pasted media paths into a PowerShell script; they are arguments now.
+- **Windows and links are locked down.** App windows cannot navigate away or open others, only http, https and mailto links leave the app, and the internal media address serves media files only.
+- **Media files cannot make the engine open network addresses.** FFmpeg is limited to local files.
+- **Clips of a second or less get a thumbnail.** The frame was taken at 3 s, past their end; Explorer's thumbnail hid that on Windows.
+- **The separation helper's access token** no longer shows in the process list or the log.
+- **Two vulnerable npm packages updated** (`cross-spawn`, `brace-expansion`).
+
 ---
 
 ## 1.3.1-beta

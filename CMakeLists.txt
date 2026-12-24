@@ -16,7 +16,7 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
     endif()
 endif()
 
-project(Xleth VERSION 0.0.1 LANGUAGES CXX)
+project(Xleth VERSION 0.0.1 LANGUAGES C CXX)   # C: JUCE's bundled C sources on Linux
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

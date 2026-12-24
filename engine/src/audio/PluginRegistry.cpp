@@ -42,16 +42,32 @@ constexpr int kSettingsSchema       = 1;
 constexpr int kFailuresSchema       = 1;
 const char* const kScannerUID       = "XlethPluginScan";   // must match ScannerMain.cpp
 
+// The OS's own path encoding. On Linux std::filesystem::path(const wchar_t*) goes
+// through the C locale and throws on any non-ASCII name, so hand it UTF-8.
+std::filesystem::path nativePath(const juce::String& p)
+{
+#ifdef _WIN32
+    return std::filesystem::path(p.toWideCharPointer());
+#else
+    return std::filesystem::path(p.toRawUTF8());
+#endif
+}
+
 juce::File defaultDataDir()
 {
     return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
                .getChildFile("Xleth");
 }
 
-// Lower-cased full path, used for case-insensitive (Windows) path identity.
+// Path identity: full path, lower-cased where the file system ignores case (Windows).
 juce::String pathKey(const juce::String& p)
 {
-    return juce::File::createFileWithoutCheckingPath(p).getFullPathName().toLowerCase();
+    const auto full = juce::File::createFileWithoutCheckingPath(p).getFullPathName();
+#ifdef _WIN32
+    return full.toLowerCase();
+#else
+    return full;
+#endif
 }
 
 // True when `entryPath` IS `itemPath` or lives inside it (bundle dir → inner binary).
@@ -84,6 +100,20 @@ juce::StringArray defaultLocationsFor(juce::AudioPluginFormat& format)
     for (int i = 0; i < sp.getNumPaths(); ++i)
         add(sp[i]);
 
+#ifndef _WIN32
+    // NixOS (and other non-FHS systems) publish plugin folders through the usual
+    // VST3_PATH / VST_PATH / LXVST_PATH variables; JUCE only knows the FHS ones.
+    // CLAP_PATH is read by ClapPluginFormat itself.
+    const auto addFromEnv = [&add](const char* variable) {
+        juce::StringArray dirs;
+        dirs.addTokens(juce::SystemStats::getEnvironmentVariable(variable, {}), ":", "");
+        for (const auto& d : dirs)
+            if (juce::File::isAbsolutePath(d) && juce::File(d).isDirectory())
+                add(juce::File(d));
+    };
+    if (format.getName() == "VST3") addFromEnv("VST3_PATH");
+    if (format.getName() == "VST")  { addFromEnv("VST_PATH"); addFromEnv("LXVST_PATH"); }
+#else
     if (format.getName() == "VST")
     {
         static const char* const kVst2Folders[] = {
@@ -99,6 +129,7 @@ juce::StringArray defaultLocationsFor(juce::AudioPluginFormat& format)
                 add(dir);
         }
     }
+#endif
     return out;
 }
 } // namespace
@@ -294,8 +325,8 @@ bool PluginRegistry::atomicWrite(const juce::File& target, const juce::String& c
     // MSVC's std::filesystem::rename = MoveFileExW(MOVEFILE_REPLACE_EXISTING):
     // readers see either the old file or the new one, never a torn write.
     std::error_code ec;
-    std::filesystem::rename(std::filesystem::path(tmp.getFullPathName().toWideCharPointer()),
-                            std::filesystem::path(target.getFullPathName().toWideCharPointer()),
+    std::filesystem::rename(nativePath(tmp.getFullPathName()),
+                            nativePath(target.getFullPathName()),
                             ec);
     if (ec)
     {
@@ -1215,7 +1246,12 @@ void PluginRegistry::runScan(juce::File exeFile, ScanOptions options,
             break;
 
         const auto pre = PluginBinaryInspector::inspect(
-            std::wstring(item->path.toWideCharPointer()), item->formatName.toStdString());
+#ifdef _WIN32
+            std::wstring(item->path.toWideCharPointer()),
+#else
+            item->path.toStdString(),
+#endif
+            item->formatName.toStdString());
         if (pre.status != PluginBinaryInfo::Status::Ok)
         {
             const juce::String reason(PluginBinaryInspector::failureReason(pre.status));

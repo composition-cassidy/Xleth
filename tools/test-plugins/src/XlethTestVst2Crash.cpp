@@ -4,7 +4,13 @@
 // alone and the engine must record the file as `crash` in plugin-scan-failures.json.
 // No VST2 header is used: the entry point's signature does not matter to a fault.
 
-extern "C" __declspec(dllexport) void* VSTPluginMain(void* /*hostCallback*/)
+#ifdef _WIN32
+ #define XT_EXPORT __declspec(dllexport)
+#else
+ #define XT_EXPORT __attribute__((visibility("default")))
+#endif
+
+extern "C" XT_EXPORT void* VSTPluginMain(void* /*hostCallback*/)
 {
     volatile int* p = nullptr;
     *p = 0x5C4A; // access violation

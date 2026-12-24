@@ -17,6 +17,7 @@
 #ifdef _WIN32
  #include <process.h>
 #else
+ #include <cerrno>
  #include <signal.h>
  #include <unistd.h>
 #endif
@@ -24,6 +25,17 @@
 #define PHOST_LOG(...) do { std::fprintf(stderr, "[PluginHost] " __VA_ARGS__); std::fflush(stderr); } while (0)
 
 namespace {
+
+// The OS's own path encoding. On Linux std::filesystem::path(const wchar_t*) goes
+// through the C locale and throws on any non-ASCII name, so hand it UTF-8.
+std::filesystem::path nativePath(const juce::String& p)
+{
+#ifdef _WIN32
+    return std::filesystem::path(p.toWideCharPointer());
+#else
+    return std::filesystem::path(p.toRawUTF8());
+#endif
+}
 
 // temp + rename (MSVC std::filesystem::rename = MoveFileExW(REPLACE_EXISTING)):
 // a reader (Electron main on worker exit) sees the old file or the new one,
@@ -46,8 +58,8 @@ bool writeAtomically(const juce::File& target, const juce::String& content)
             return false;
     }
     std::error_code ec;
-    std::filesystem::rename(std::filesystem::path(tmp.getFullPathName().toWideCharPointer()),
-                            std::filesystem::path(target.getFullPathName().toWideCharPointer()), ec);
+    std::filesystem::rename(nativePath(tmp.getFullPathName()),
+                            nativePath(target.getFullPathName()), ec);
     if (ec)
     {
         tmp.deleteFile();
@@ -90,7 +102,7 @@ bool PluginLoadBreadcrumb::isProcessAlive(int pid)
     ::CloseHandle(h);
     return alive;
 #else
-    return ::kill(pid, 0) == 0;
+    return ::kill(pid, 0) == 0 || errno == EPERM;   // EPERM: exists, not ours
 #endif
 }
 
