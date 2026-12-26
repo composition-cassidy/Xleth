@@ -126,7 +126,6 @@ export const SURFACES = [
   { id: 'panel-quicknotation', name: 'Quick Notation', kind: 'floating-window', open: 'Piano roll notation entry', files: ['windowing/panels/QuickNotationPanel.tsx'] },
   { id: 'panel-splitsyllables', name: 'Split Syllables', kind: 'floating-window', open: 'Sample row context menu > Split syllables', files: ['windowing/panels/SplitSyllablesPanel.tsx', 'components/SyllableSplitter/'] },
   { id: 'panel-sandbox', name: 'Sample Sandbox', kind: 'floating-window', open: 'F10 / top-bar toggle', files: ['windowing/panels/SampleSandboxPanel.tsx', 'components/sandbox/'] },
-  { id: 'loop-lab', name: 'Loop Lab (overlay deleted in Phase 8)', kind: 'floating-window', open: 'NOT reachable: UI deleted; only loopLabMeta/Rater logic remains', files: ['components/loopLab/'] },
   { id: 'filepicker', name: 'Xleth file picker modal', kind: 'dialog', open: 'File > Open Project / Import Source / Save As', files: ['components/filePicker/'] },
   // Menus
   { id: 'menu-file', name: 'File menu', kind: 'menu', open: 'Top bar > File', files: ['components/TitleBar.jsx', 'ui-kit/Menu.tsx'] },

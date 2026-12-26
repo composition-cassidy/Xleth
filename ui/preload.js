@@ -578,23 +578,6 @@ window.xleth = ({
     openLutDialog: () => invoke('xleth:dialog:openLut'),
   },
 
-  // ── Loop Lab (DEV dataset-authoring tool) ─────────────────────────────────
-  // Filesystem-only helpers for the Loop Lab panel; all loop authoring goes
-  // through existing engine RPCs (see docs/loop-lab-codepath-report.md).
-  loopLab: {
-    pickWavs:      ()          => invoke('xleth:loopLab:pickWavs'),
-    probeWav:      (filePath)  => invoke('xleth:loopLab:probeWav', filePath),
-    exportDataset: (payload)   => invoke('xleth:loopLab:exportDataset', payload),
-    loadState:     ()          => invoke('xleth:loopLab:loadState'),
-    saveState:     (state)     => invoke('xleth:loopLab:saveState', state),
-    // Blind A/B rater: read the optimizer's candidate set, append verdicts to
-    // ratings.jsonl beside it.
-    pickCandidates:  ()                 => invoke('xleth:loopLab:pickCandidates'),
-    readCandidates:  (filePath)         => invoke('xleth:loopLab:readCandidates', filePath),
-    loadRatings:     (candidatesPath)   => invoke('xleth:loopLab:loadRatings', candidatesPath),
-    appendRating:    (candidatesPath, line) => invoke('xleth:loopLab:appendRating', candidatesPath, line),
-  },
-
   // ── AUTO-loop telemetry (local JSONL, no network) ─────────────────────────
   // append() records one event (apply or nudge) beside the current project (or
   // in userData when unsaved); export() saves the whole log via a dialog. See

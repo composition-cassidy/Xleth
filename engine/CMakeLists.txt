@@ -2198,11 +2198,7 @@ target_compile_definitions(test_loop_optimizer PRIVATE
 )
 
 # ── test_auto_loop_policy ─────────────────────────────────────────────────────
-# Unit-tests the selection-first AUTO loop policy (dsp/AutoLoopPolicy.h), the C++
-# port of loop_optimizer's policy v2. Doubles as the parity/diagnostic CLI: given
-# a raw float32 mono buffer + selection it prints the chosen loop as JSON (see the
-# file header). The buffer-in-JSON-out shape is what the Python parity harness
-# drives to compare C++ output against the reference optimizer sample-for-sample.
+# Unit-tests the selection-first AUTO loop policy (dsp/AutoLoopPolicy.h).
 add_executable(test_auto_loop_policy
     test/test_auto_loop_policy.cpp
 )

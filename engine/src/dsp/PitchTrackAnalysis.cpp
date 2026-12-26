@@ -61,7 +61,7 @@ constexpr double kNoteSplitCents = 100.0;
 // nearer the polyphonic side deliberately: a false refusal leaves the user with
 // a feature that does not work and no way around it, while a false accept
 // produces an obviously bad render that is one undo away. LoopOptimizer's own
-// constants are left untouched — the Loop Lab's screening question is a
+// constants are left untouched — its screening question is a
 // different one and its thresholds are corpus-referenced for it.
 constexpr float kMinVoicedFracAutotune    = 0.20f;
 constexpr float kMinMedianClarityAutotune = 0.62f;

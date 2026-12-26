@@ -879,8 +879,8 @@ shadow and nothing else (no blur, no glow). How they enter and leave is the moti
 37 files (32 source, 5 tests), 10 stale Electron snapshots and 2,557 lines of `app.css` (335 dead rules, 50 unused or duplicate custom properties): `components/sampler.bak/`, `ResizablePanel`,
 the grid `TrackCard`, `FadeBezierEditor`, the sampler `MiniKeyboard`, `TopBarToggles`,
 `GraphNodeParameterInspector`, `XlethKnob`, `XlethPanelHeader`, `ModulationRack`, the retired EQ popup / panel /
-inspector cluster, `DebugCapturePanel`, the Loop Lab overlay (`LoopLab*`, `loopLab.css`; the pure logic
-`loopLabMeta.js`, `loopLabRater.js` and `electron-main/loopLabExport.js` stay, so it can be mounted again),
+inspector cluster, `DebugCapturePanel`, the Loop Lab overlay (`LoopLab*`, `loopLab.css`; its remaining
+logic and training data were deleted on 2026-12-27),
 three unreferenced orphans, 335 dead CSS rules and 50 unused or duplicate custom properties. 56 per-interaction
 debug logs went too; error and warning logs stay, as do the once-per-event `[Shell]` and `[Theme]` logs.
 `mixer/NodeEditor.jsx`, its quarantined `nodeEditor` panel, `nodeGraphStore.js`, `vendor-xyflow.css` and `@xyflow/react`

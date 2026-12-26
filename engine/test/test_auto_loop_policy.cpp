@@ -1,28 +1,11 @@
-// test_auto_loop_policy — unit tests + parity diagnostic for the selection-first
-// AUTO loop policy (dsp/AutoLoopPolicy.h), the C++ port of loop_optimizer's
-// policy v2.
-//
-// Two modes, following test_loop_optimizer's convention:
-//
-//   • No args: run synthetic unit tests (known-answer invariants). CI gate.
-//   • Args `<buffer.f32> <sampleRate> <selStart> <selEnd> [formant <winStart> <winEnd>]`:
-//     load a raw little-endian float32 mono buffer and print a one-line JSON
-//     result (+ timing). The parity harness (tools/loop_optimizer parity script)
-//     dumps the SAME ingested buffer the Python reference analyses, so the two
-//     operate on identical samples and the only differences measured are the
-//     algorithm port itself (NSDF-vs-YIN period, LPC formants).
-//
-//     The optional `formant` tail dumps the per-frame F1-F3 (Hz) track over
-//     [winStart, winEnd) for diffing against loop_optimizer.formants.
+// test_auto_loop_policy — unit tests for the selection-first AUTO loop policy
+// (dsp/AutoLoopPolicy.h): synthetic buffers with known-answer invariants.
 
 #include "dsp/AutoLoopPolicy.h"
 
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <string>
 #include <vector>
 
 static constexpr double kPi = 3.14159265358979323846;
@@ -131,74 +114,9 @@ int runUnitTests()
     return g_failures ? 1 : 0;
 }
 
-std::vector<float> readF32(const char* path)
-{
-    std::vector<float> v;
-    FILE* f = std::fopen(path, "rb");
-    if (!f) { std::fprintf(stderr, "cannot open %s\n", path); return v; }
-    std::fseek(f, 0, SEEK_END);
-    long bytes = std::ftell(f);
-    std::fseek(f, 0, SEEK_SET);
-    v.resize((size_t)(bytes / (long)sizeof(float)));
-    if (!v.empty()) { size_t rd = std::fread(v.data(), sizeof(float), v.size(), f); (void)rd; }
-    std::fclose(f);
-    return v;
-}
-
-int runDiagnostic(int argc, char** argv)
-{
-    const std::vector<float> x = readF32(argv[1]);
-    const double sr = std::atof(argv[2]);
-    const int64_t selStart = std::atoll(argv[3]);
-    const int64_t selEnd = std::atoll(argv[4]);
-    const int N = (int)x.size();
-
-    // Optional formant-track dump.
-    if (argc >= 8 && std::string(argv[5]) == "formant") {
-        const int64_t ws = std::atoll(argv[6]), we = std::atoll(argv[7]);
-        const int frameLen = std::max(8, (int)std::llround(kFormantFrameMs * 0.001 * sr));
-        const int hop = std::max(1, (int)std::llround(kFormantHopMs * 0.001 * sr));
-        std::printf("[");
-        bool first = true;
-        for (int64_t s = ws; s + frameLen <= we && s + frameLen <= N; s += hop) {
-            const std::array<double, kNumFormants> f = frameFormantsHz(x.data() + s, frameLen, sr);
-            std::printf("%s[%.2f,%.2f,%.2f]", first ? "" : ",", f[0], f[1], f[2]);
-            first = false;
-        }
-        std::printf("]\n");
-        return 0;
-    }
-
-    // Per-hop median period (for NSDF-vs-YIN validation).
-    const double periodWin = periodInWindow(x.data(), N, sr, selStart, selEnd);
-
-    const auto t0 = std::chrono::steady_clock::now();
-    const AutoLoopResult r = autoLoopForSelection(x.data(), N, sr, selStart, selEnd);
-    const auto t1 = std::chrono::steady_clock::now();
-    const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
-
-    std::string gates = "[";
-    for (size_t i = 0; i < r.gatesBound.size(); ++i)
-        gates += (i ? ",\"" : "\"") + r.gatesBound[i] + "\"";
-    gates += "]";
-
-    std::printf(
-        "{\"valid\":%s,\"loopStart\":%lld,\"loopEnd\":%lld,\"crossfadeSamples\":%lld,"
-        "\"period\":%.6f,\"periodInWindow\":%.6f,\"periodMultiple\":%d,\"maxXfade\":%d,"
-        "\"spanDriftCents\":%.4f,\"driftCutCents\":%.4f,\"selectionMedianDriftCents\":%.4f,"
-        "\"spansConsidered\":%d,\"spansKept\":%d,\"longestSpan\":%lld,\"gatesBound\":%s,"
-        "\"reason\":\"%s\",\"elapsedMs\":%.3f}\n",
-        r.valid ? "true" : "false", (long long)r.loopStart, (long long)r.loopEnd,
-        (long long)r.crossfadeSamples, r.period, periodWin, r.periodMultiple, r.maxXfade,
-        r.spanDriftCents, r.driftCutCents, r.selectionMedianDriftCents, r.spansConsidered,
-        r.spansKept, (long long)r.longestSpan, gates.c_str(), r.reason.c_str(), ms);
-    return 0;
-}
-
 } // namespace
 
-int main(int argc, char** argv)
+int main()
 {
-    if (argc >= 5) return runDiagnostic(argc, argv);
     return runUnitTests();
 }
