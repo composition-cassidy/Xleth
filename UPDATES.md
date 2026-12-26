@@ -66,6 +66,7 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **Export as ZIP no longer zips itself**: saving into the project's `exports` folder (the default) grew the file until the disk filled. Older ZIPs are left out, the bar reaches 100% only when the file is finished, and a failed export keeps your previous ZIP.
 - **No save question after mixer or effect changes**: closing a project could silently drop them. They now count as unsaved work.
 - **Panels kept old track names and colours** after a rename, colour change or undo in the arrangement.
 - **Devices edited the wrong track** when the mixer had not been opened: they now follow the selected track.
