@@ -12,8 +12,9 @@ The Plugin UI Designer (round 2 step 21, `DESIGNER_DECISION = PRESERVE`). Nothin
 - `runtime-tests/` holds the describe blocks that were cut out of four runtime tests because they exercised Designer helpers
   (`getVizSourceOptions`, `inspectorHelpers`, `AppearanceFields`). They keep their original relative imports, so they resolve again
   when restored next to `src/plugin-ui/runtime/__tests__/`.
-- The plugin-ui **runtime** (`src/plugin-ui/runtime`, `schema`, `manifests`, `layouts`, `appearance`) stays in `src/`: the devices import 17 of its files.
-  `validationStatus.js` (the hard / soft error classification the schema tests use) now lives in `src/plugin-ui/schema/`; the parked copy is unchanged.
+- Only the parts of `src/plugin-ui` the devices import are still in `src/`: `manifests/`, the visualizers, their hooks and two components.
+  The layout renderer, `schema/`, `layouts/`, `appearance/`, the sampler's old canvas `Knob.jsx`, and the main-process stores
+  (`plugin-ui-layouts.js`, `knob-presets.js`, `decals.js`) were deleted later. The Designer needs all of them.
 
 ### Restore
 
@@ -22,5 +23,11 @@ Last commit that contained the designer in `src/plugin-ui/designer/`: `21c966e19
 ```bash
 git checkout 21c966e -- ui/src/plugin-ui/designer          # the folder
 git show 21c966e:ui/package.json                           # the three designer npm scripts
+
+# the plugin-ui runtime the Designer runs on, from the commit before it was deleted
+C=$(git log -1 --format=%H --diff-filter=D -- ui/src/plugin-ui/runtime/registry.js)
+git checkout $C~1 -- ui/src/plugin-ui ui/src/components/sampler/Knob.jsx \
+  ui/electron-main/plugin-ui-layouts.js ui/electron-main/knob-presets.js ui/electron-main/decals.js
+git show $C -- ui/main.js ui/preload.js ui/electron-builder.json   # the wiring to put back by hand
 ```
 Then put `runtime-tests/*.designer.test.jsx` back beside the runtime tests they were cut from, and re-add the three scripts.

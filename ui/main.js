@@ -102,21 +102,16 @@ const { startMediaServer, getMediaPort, getMediaToken } = mediaServer;
 
 // ── Extracted main-process persistence stores + autosave (S5 Stage 2) ────────
 // File-backed stores moved verbatim to ui/electron-main/: user settings +
-// layout.json (settings.js), user themes (themes.js), stock plugin UI layouts
-// (plugin-ui-layouts.js), knob appearance presets (knob-presets.js), decal
-// assets (decals.js), the autosave timer (autosave.js) and the Grid Layout
-// engine pass-throughs (grid-layout.js). Channel names, file paths and
+// layout.json (settings.js), user themes (themes.js), the autosave timer
+// (autosave.js) and the Grid Layout engine pass-throughs (grid-layout.js). Channel names, file paths and
 // defaults are unchanged. Handlers register at require time, except
 // grid-layout's, which are wrapped in safeHandler at registration and so
 // register inside init.
 const settingsStore = require('./electron-main/settings');
 const autosave = require('./electron-main/autosave');
 const themesStore = require('./electron-main/themes');
-const pluginUiLayouts = require('./electron-main/plugin-ui-layouts');
-const knobPresets = require('./electron-main/knob-presets');
 const fxPresets = require('./electron-main/fx-presets');
 const fxChains = require('./electron-main/fx-chains');
-const decals = require('./electron-main/decals');
 const gridLayout = require('./electron-main/grid-layout');
 const recentProjects = require('./electron-main/recent-projects');
 // P4 plugin library user metadata (%APPDATA%\Xleth\plugin-library.json):
@@ -126,11 +121,8 @@ const engineRecovery = require('./electron-main/engineRecovery');
 settingsStore.init();
 autosave.init({ log, isExportBusy: () => exportHandlers.isExportBusy() });
 themesStore.init();
-pluginUiLayouts.init({ getWin: () => win });
-knobPresets.init();
 fxPresets.init();
 fxChains.init();
-decals.init({ getWin: () => win });
 gridLayout.init({ safeHandler });
 recentProjects.init();
 pluginLibrary.init({ log });
@@ -239,10 +231,6 @@ if (process.env.XLETH_PERF && process.env.XLETH_PERF !== '0') {
   require('./electron-main/perf').init({ getWin: () => win, log, workerBridge });
 }
 
-// (uncommitted WIP compat) — store internals referenced by the in-progress
-// *FromPath handlers below; goes away when that WIP lands.
-const { parseImportedPluginUiLayout } = pluginUiLayouts;
-const { DECAL_ASSET_MAX_BYTES, _decalMagicCheck, _ensureDecalAssetDir, _readDecalAssetIndex, _writeDecalAssetIndex, _decalAssetFilePath } = decals;
 const _crypto = require('crypto');
 
 const { parseFfmpegDuration } = require('./electron-main/ffmpegDuration');
@@ -1385,68 +1373,6 @@ ipcMain.handle('xleth:filePicker:probeDurations', async (_, filePaths) => {
 // ── Themes (persisted to userData/themes/<slug>.json) ─────────────────────────
 // Extracted to electron-main/themes.js (S5 Stage 2); the xleth:layout:read/
 // write handlers that lived here moved into electron-main/settings.js.
-// ── Stock plugin UI layouts (userData/plugin-ui/<pluginId>.json) ──────────────
-// Extracted to electron-main/plugin-ui-layouts.js (S5 Stage 2), including the
-// xleth:dialog:importPluginUi / xleth:dialog:exportPluginUi handlers.
-
-ipcMain.handle('xleth:pluginUi:importFromPath', (_, selectedPath) => {
-  if (!selectedPath || typeof selectedPath !== 'string') return null
-  try {
-    const raw = fs.readFileSync(selectedPath, 'utf8')
-    const { pluginId, layout } = parseImportedPluginUiLayout(raw)
-    return { pluginId, layout, path: selectedPath }
-  } catch (err) {
-    throw new Error(`Import failed: ${err?.message || err}`)
-  }
-})
-
-// ── User-saved knob appearance presets ────────────────────────────────────────
-// Extracted to electron-main/knob-presets.js (S5 Stage 2).
-
-// ── User-imported decal assets ─────────────────────────────────────────────────
-// Extracted to electron-main/decals.js (S5 Stage 2).
-
-ipcMain.handle('xleth:pluginUiAssets:importFromPath', (_, srcPath) => {
-  if (!srcPath || typeof srcPath !== 'string') return null
-  const srcExt = path.extname(srcPath).toLowerCase().slice(1)
-  if (srcExt !== 'png' && srcExt !== 'webp') {
-    throw new Error('Only PNG and WebP files are supported.')
-  }
-
-  let buf
-  try { buf = fs.readFileSync(srcPath) }
-  catch (err) { throw new Error(`Could not read file: ${err.message}`) }
-
-  if (buf.length > DECAL_ASSET_MAX_BYTES) {
-    throw new Error(`File too large (${Math.round(buf.length / 1024)} KB). Maximum is ${DECAL_ASSET_MAX_BYTES / 1024} KB.`)
-  }
-
-  const magic = _decalMagicCheck(buf)
-  if (!magic.ok) throw new Error(magic.error)
-
-  const uuid = _crypto.randomUUID()
-  const assetId = `user.imported.${uuid}`
-  const label = path.basename(srcPath, path.extname(srcPath)).slice(0, 64) || 'Untitled'
-
-  _ensureDecalAssetDir()
-  const destPath = _decalAssetFilePath(assetId, magic.ext)
-  fs.writeFileSync(destPath, buf)
-
-  const meta = {
-    assetId,
-    label,
-    mime: magic.mime,
-    ext: magic.ext,
-    sizeBytes: buf.length,
-    importedAt: new Date().toISOString(),
-  }
-
-  const index = _readDecalAssetIndex()
-  index.push(meta)
-  _writeDecalAssetIndex(index)
-  return meta
-})
-
 // Engine-level global clip-processing defaults (stretch method / formant
 // preserve) extracted to electron-main/clip-processing-defaults.js (S5 Stage 3).
 

@@ -3,14 +3,12 @@
  */
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import useEffectChainStore from '../../../stores/effectChainStore.js'
 import useDistortionStore from '../../../stores/distortionStore.js'
 import useMixerStore from '../../../stores/mixerStore.js'
-import { SHIPPED_LAYOUTS } from '../../../plugin-ui/layouts/index.js'
-import { COMPONENT_REGISTRY } from '../../../plugin-ui/runtime/registry.js'
 import DistortionPanel from '../../mixer/DistortionPanel.jsx'
 import DeviceChain from '../DeviceChain.jsx'
 import { deviceBodyFor } from '../deviceRegistry.js'
@@ -162,11 +160,8 @@ describe('Distortion device in the chain', () => {
   })
 })
 
-describe('Distortion: the plugin-ui layout is retired', () => {
-  it('no shipped layout, no distortionCurve node, no legacy panel or CSS', () => {
-    expect(SHIPPED_LAYOUTS.distortion).toBeUndefined()
-    expect(COMPONENT_REGISTRY.distortionCurve).toBeUndefined()
-    expect(existsSync(path.resolve(__dirname, '../../../plugin-ui/layouts/distortion.json'))).toBe(false)
+describe('Distortion: the legacy panel is retired', () => {
+  it('no legacy panel or CSS', () => {
     const src = readFileSync(path.resolve(__dirname, '../../mixer/DistortionPanel.jsx'), 'utf8')
     expect(src).not.toMatch(/LegacyDistortionBody|PluginUIDesigner|StockPluginRuntimeRenderer|distortion-panel-header/)
     const css = readFileSync(path.resolve(__dirname, '../../../styles/app.css'), 'utf8')

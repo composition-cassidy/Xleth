@@ -9,12 +9,12 @@ const T = 'components/timeline/';
 // ── Audio effects: enumerated from components/mixer/effectCatalog.js (EFFECT_CATEGORIES) ──
 // id -> [label, category, files]. `device` is decided at inventory time from devices/deviceRegistry.js.
 export const AUDIO_EFFECTS = [
-  ['compressor', 'Compressor', 'Dynamics', [M + 'CompressorPanel.jsx', D + 'CompressorDevice.jsx', 'plugin-ui/layouts/compressor.json']],
+  ['compressor', 'Compressor', 'Dynamics', [M + 'CompressorPanel.jsx', D + 'CompressorDevice.jsx']],
   ['glue', 'Glue Comp', 'Dynamics', [M + 'GlueCompPanel.jsx', D + 'CompressorFamilyDevice.jsx', D + 'compressorFamilyModels.js']],
   ['opto', 'Opto Comp', 'Dynamics', [M + 'OptoCompPanel.jsx', D + 'CompressorFamilyDevice.jsx', D + 'compressorFamilyModels.js']],
   ['fet', 'FET Comp', 'Dynamics', [M + 'FetCompPanel.jsx', D + 'CompressorFamilyDevice.jsx', D + 'compressorFamilyModels.js']],
   ['varimu', 'Vari-Mu Comp', 'Dynamics', [M + 'VariMuCompPanel.jsx', D + 'CompressorFamilyDevice.jsx', D + 'compressorFamilyModels.js']],
-  ['limiter', 'Limiter', 'Dynamics', [M + 'LimiterPanel.jsx', D + 'LimiterDevice.jsx', 'plugin-ui/layouts/limiter.json']],
+  ['limiter', 'Limiter', 'Dynamics', [M + 'LimiterPanel.jsx', D + 'LimiterDevice.jsx']],
   ['apex', 'APEX', 'Dynamics', [M + 'ApexPanel.jsx', D + 'ApexDevice.jsx', M + 'ApexAnalysis.jsx', M + 'ApexCurveEditor.jsx', M + 'apexGeometry.js']],
   ['gloss', 'GLOSS', 'Dynamics', [M + 'GlossPanel.jsx', D + 'GlossDevice.jsx']],
   ['overdone', 'Overdone', 'Dynamics', [M + 'OTTPanel.jsx', D + 'OverdoneDevice.jsx', D + 'OverdoneCrossoverCanvas.jsx']],
@@ -22,7 +22,7 @@ export const AUDIO_EFFECTS = [
   ['resonancesuppressor', 'Resonance Suppressor', 'Dynamics', [M + 'ResonanceSuppressorPanel.jsx', D + 'ResonanceSuppressorDevice.jsx', D + 'ResonanceCurveOverlay.jsx']],
   ['xletheq', 'Xleth EQ', 'EQ & Filter', [M + 'EqPanel.jsx', M + 'EqCanvas.jsx', D + 'EqDevice.jsx']],
   ['xlethfilter', 'Xleth Filter', 'EQ & Filter', [M + 'FilterPanel.jsx']],
-  ['distortion', 'Distortion', 'Distortion', [M + 'DistortionPanel.jsx', 'plugin-ui/layouts/distortion.json']],
+  ['distortion', 'Distortion', 'Distortion', [M + 'DistortionPanel.jsx']],
   ['waveshaper', 'Waveshaper', 'Distortion', [M + 'WaveshaperPanel.jsx']],
   ['amp', 'Amp Stack', 'Distortion', [M + 'AmpPanel.jsx']],
   ['uniflange', 'UniFlange', 'Modulation', [M + 'UniFlangePanel.jsx', D + 'UniFlangeDevice.jsx', D + 'UniFlangeScope.jsx']],
@@ -161,5 +161,5 @@ export const SURFACES = [
   { id: 'update-banner', name: 'Update banner', kind: 'toast', open: 'Stub: renders nothing (UpdateBanner.jsx is 6 lines)', files: ['components/UpdateBanner.jsx'] },
   { id: 'welcome', name: 'Welcome window (separate BrowserWindow)', kind: 'floating-window', open: 'App start (welcome.html)', files: ['../welcome.html'] },
   { id: 'dev-themeswitcher', name: 'Dev theme switcher (dev builds only)', kind: 'popover', open: 'Dev build only', files: ['components/debug/DevThemeSwitcher.jsx'] },
-  { id: 'plugin-ui-runtime', name: 'Plugin-UI runtime (data-driven effect panels)', kind: 'editor', open: 'Used inside Overdone / Transient / Distortion / Resonance Suppressor / Compressor / Limiter windows', files: ['plugin-ui/runtime/'] },
+  { id: 'plugin-ui-runtime', name: 'Plugin-UI runtime (shared device hooks and visualizers)', kind: 'editor', open: 'Used inside Overdone / Transient / Distortion / Resonance Suppressor / Compressor / Limiter windows', files: ['plugin-ui/runtime/'] },
 ];

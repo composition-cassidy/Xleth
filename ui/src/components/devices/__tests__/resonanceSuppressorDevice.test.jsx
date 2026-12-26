@@ -3,7 +3,7 @@
  */
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import useEffectChainStore from '../../../stores/effectChainStore.js'
@@ -11,7 +11,6 @@ import useMixerStore from '../../../stores/mixerStore.js'
 import useResonanceSuppressorStore from '../../../stores/resonanceSuppressorStore.js'
 import ResonanceSuppressorPanel from '../../mixer/ResonanceSuppressorPanel.jsx'
 import DeviceChain from '../DeviceChain.jsx'
-import { SHIPPED_LAYOUTS } from '../../../plugin-ui/layouts/index.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -243,7 +242,7 @@ describe('Resonance Suppressor device in the chain', () => {
     expect(readout().textContent).toMatch(/^Reduction −7[.,]5.*dB$/)
   })
 
-  it('pop-out opens the same device in a window; the legacy panel, its layout and its CSS are gone', async () => {
+  it('pop-out opens the same device in a window; the legacy panel and its CSS are gone', async () => {
     await mount(<ResonanceSuppressorPanel />)
     act(() => button('Open Resonance Suppressor in a window').click())
     await flush()
@@ -251,8 +250,6 @@ describe('Resonance Suppressor device in the chain', () => {
     expect(q('[data-testid="resonancesuppressor-window"] section').getAttribute('data-presentation')).toBe('floating')
     const src = readFileSync(path.resolve(__dirname, '../../mixer/ResonanceSuppressorPanel.jsx'), 'utf8')
     expect(src).not.toMatch(/StockPluginRuntimeRenderer|PluginUIDesigner|resonancesuppressor-panel/)
-    expect(SHIPPED_LAYOUTS.resonancesuppressor).toBeUndefined()
-    expect(existsSync(path.resolve(__dirname, '../../../plugin-ui/layouts/resonancesuppressor.json'))).toBe(false)
     expect(readFileSync(path.resolve(__dirname, '../../../styles/app.css'), 'utf8')).not.toMatch(/resonance/)
   })
 })

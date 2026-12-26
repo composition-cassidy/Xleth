@@ -1,13 +1,12 @@
 'use strict';
 
 // ── Stock-effect presets (named save/load of an effect's full state) ──────────
-// Generic across every stock effect. Two roots, mirroring the theme /
-// plugin-ui-layout stores:
+// Generic across every stock effect. Two roots, mirroring the theme
+// store:
 //   • Factory presets — bundled read-only with the app, resolved via
-//     runtimeResource('app', 'src', 'fx-presets', 'factory', <effectType>/*.json)
-//     exactly like plugin-ui-layouts resolves its shipped layout JSON.
+//     runtimeResource('app', 'src', 'fx-presets', 'factory', <effectType>/*.json).
 //   • User presets   — writable, under userDataPath('fx-presets', <effectType>),
-//     following the same convention as themes / knob-presets.
+//     following the same convention as themes.
 //
 // A preset file is one JSON document:
 //   { xlethFxPreset: 1, effectType, name, author?, created, state }
@@ -16,7 +15,7 @@
 // never interprets `state` — it only validates the envelope and owns filesystem
 // safety (the slug is authoritative here, never trusted from the renderer).
 //
-// Handlers register at require time, same timing as themes.js / knob-presets.js.
+// Handlers register at require time, same timing as themes.js.
 // init() is a no-op so main.js can wire every Stage-2-style store identically.
 
 const { ipcMain } = require('electron');
