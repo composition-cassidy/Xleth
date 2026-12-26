@@ -77,9 +77,9 @@ const PianoRollScrollbarH = forwardRef(function PianoRollScrollbarH({
     if (clickX < thumbLeft) {
       setScrollX(Math.max(0, scrollX - page))
     } else if (clickX > thumbLeft + thumbSize) {
-      setScrollX(Math.min(maxScroll, scrollX + page))
+      setScrollX(scrollX + page)
     }
-  }, [hasOverflow, viewportWidth, thumbLeft, thumbSize, scrollX, maxScroll, setScrollX])
+  }, [hasOverflow, viewportWidth, thumbLeft, thumbSize, scrollX, setScrollX])
 
   // Wheel-over horizontal scrollbar scrolls horizontally
   useEffect(() => {
@@ -87,11 +87,11 @@ const PianoRollScrollbarH = forwardRef(function PianoRollScrollbarH({
     if (!el) return
     const onWheel = (e) => {
       e.preventDefault()
-      setScrollX((x) => Math.max(0, Math.min(maxScroll, x + e.deltaY)))
+      setScrollX((x) => Math.max(0, x + e.deltaY))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [maxScroll, setScrollX])
+  }, [setScrollX])
 
   // Wheel-over zoom gutter zooms
   useEffect(() => {

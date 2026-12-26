@@ -253,11 +253,9 @@ export default function PianoRoll({
   const scrollYRef = useRef(0)
   const pixelsPerBeatRef = useRef(DEFAULT_PX_PER_BEAT)
   const pixelsPerSemitoneRef = useRef(DEFAULT_PX_PER_SEMITONE)
-  const maxScrollXRef = useRef(0)
   // While a wheel zoom eases: the beat / pitch row under the pointer and its px in the grid.
   const zoomAnchorXRef = useRef(null)
   const zoomAnchorYRef = useRef(null)
-  const contentBeatsRef = useRef(0)   // the grid's length in beats, for the zoom's right edge
   const pianoRollCanvasRef = useRef(null)
   const velocityLaneRef = useRef(null)
   // DOM-positioned view followers — driven imperatively from onTick below,
@@ -294,8 +292,7 @@ export default function PianoRoll({
       // under the pointer where it is; the spring is slaved to what is drawn.
       const ax = zoomAnchorXRef.current
       if (ax) {
-        const maxX = Math.max(0, contentBeatsRef.current * values.ppb - (gridCellRef.current?.clientWidth ?? 0))
-        values.scrollX = Math.max(0, Math.min(maxX, ax.beat * values.ppb - ax.px))
+        values.scrollX = Math.max(0, ax.beat * values.ppb - ax.px)
         viewAnimatorRef.current?.setCurrent('scrollX', values.scrollX)
         if (viewAnimatorRef.current?.isAtRest('ppb')) zoomAnchorXRef.current = null
       }
@@ -1090,7 +1087,7 @@ export default function PianoRoll({
       // Shift+wheel arrives as deltaX on Windows; so does a sideways wheel or swipe.
       e.preventDefault()
       zoomAnchorXRef.current = null
-      const next = Math.max(0, Math.min(maxScrollXRef.current, animator.getTarget('scrollX') + (e.deltaX || e.deltaY)))
+      const next = Math.max(0, animator.getTarget('scrollX') + (e.deltaX || e.deltaY))
       animator.setTarget('scrollX', next)
     } else {
       e.preventDefault()
@@ -1127,7 +1124,6 @@ export default function PianoRoll({
   const currentRegion = regions.find((r) => r.id === pattern?.regionId) || null
   const regionSlots = Array.isArray(currentRegion?.slots) && currentRegion.slots.length ? currentRegion.slots : []
   const refSlot = regionSlots[Math.min(refSlotIndex, Math.max(0, regionSlots.length - 1))] || null
-  const patternLengthTicks = pattern?.lengthTicks || 0
   const highlightedPitches = new Set(notes.map((n) => n.pitch))
   const canvasWidth = Math.max(0, size.w)
   const canvasHeight = Math.max(0, size.h)
@@ -1137,9 +1133,11 @@ export default function PianoRoll({
   const lastNoteBeatsEnd = notes.length > 0
     ? Math.max(...notes.map((n) => (n.positionTicks + n.durationTicks) / PPQ))
     : 0
-  const patternLenBeats = patternLengthTicks / PPQ
-  const minContentBeats = Math.max(MIN_CONTENT_BEATS, lastNoteBeatsEnd + 4, patternLenBeats + 4)
-  const contentWidth = Math.max(canvasWidth, minContentBeats * pixelsPerBeat)
+  // Endless to the right: the content always reaches 4 beats past both the last
+  // note and the current view, so scrolling never hits a wall.
+  const notesContentBeats = Math.max(MIN_CONTENT_BEATS, lastNoteBeatsEnd + 4)
+  const contentWidthAt = (x, ppb) => Math.max(notesContentBeats * ppb, x + canvasWidth + 4 * ppb)
+  const contentWidth = contentWidthAt(scrollX, pixelsPerBeat)
 
   // Live content bounds for the scrollbars' per-frame thumb geometry. Same
   // math as contentHeight/contentWidth above, but off the animator's refs
@@ -1151,8 +1149,8 @@ export default function PianoRoll({
     [],
   )
   const getContentWidth = useCallback(
-    () => Math.max(canvasWidth, minContentBeats * pixelsPerBeatRef.current),
-    [canvasWidth, minContentBeats],
+    () => contentWidthAt(scrollXRef.current, pixelsPerBeatRef.current),
+    [canvasWidth, notesContentBeats],
   )
 
   const handleZoomDelta = useCallback((direction) => {
@@ -1183,27 +1181,20 @@ export default function PianoRoll({
 
   // Middle-drag pan (both axes), 1:1 with the pointer like a scrollbar drag.
   const handlePan = useCallback((nextX, nextY) => {
-    const maxX = maxScrollXRef.current
     const maxY = Math.max(0, (PITCH_MAX - PITCH_MIN + 1) * pixelsPerSemitoneRef.current - size.h)
-    setScrollXInstant(Math.max(0, Math.min(maxX, nextX)))
+    setScrollXInstant(Math.max(0, nextX))
     setScrollYInstant(Math.max(0, Math.min(maxY, nextY)))
   }, [setScrollXInstant, setScrollYInstant, size.h])
 
-  // Keep the scroll clamp bound current, and clamp scrollX if content shrank
-  // (instant, not eased — this is a boundary correction, not a gesture).
+  // Opening another pattern while scrolled far out: come back to its notes.
   useEffect(() => {
-    const maxX = Math.max(0, contentWidth - canvasWidth)
-    maxScrollXRef.current = maxX
-    contentBeatsRef.current = minContentBeats
     const animator = viewAnimatorRef.current
-    const clamped = Math.min(animator.getTarget('scrollX'), maxX)
-    if (clamped !== animator.getTarget('scrollX')) {
-      animator.setTarget('scrollX', clamped, { immediate: true })
-    }
-  }, [contentWidth, canvasWidth, minContentBeats])
+    const maxX = Math.max(0, notesContentBeats * pixelsPerBeatRef.current - canvasWidth)
+    if (animator.getTarget('scrollX') > maxX) setScrollXInstant(maxX)
+  }, [pattern?.id])
 
-  // Same boundary correction for scrollY when alt+wheel vertical zoom
-  // shrinks contentHeight below the current scroll position.
+  // Boundary correction for scrollY when alt+wheel vertical zoom shrinks
+  // contentHeight below the current scroll position.
   useEffect(() => {
     const maxY = Math.max(0, contentHeight - canvasHeight)
     const animator = viewAnimatorRef.current
@@ -1287,7 +1278,6 @@ export default function PianoRoll({
             scrollXRef={scrollXRef}
             width={canvasWidth}
             height={23}
-            patternLengthTicks={patternLengthTicks}
             timeSel={timeSel}
             snap={snap}
             onTimeSelect={selectTimeRange}
@@ -1311,7 +1301,6 @@ export default function PianoRoll({
             ref={pianoRollCanvasRef}
             patternId={patternId}
             notes={notes}
-            patternLengthTicks={patternLengthTicks}
             activeTool={activeTool}
             slideMode={slideMode}
             stickyNoteLength={stickyNoteLength}

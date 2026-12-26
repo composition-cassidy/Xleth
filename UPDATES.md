@@ -21,6 +21,12 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+### Changed
+
+- **The Piano Roll has no end.** The pattern-end line and the dimmed area past
+  it are gone, and you can scroll right as far as you like. A pattern is as long
+  as its last note, rounded up to a whole bar.
+
 ### Fixed
 
 - **Project folders with unusual characters open again.** A name with a

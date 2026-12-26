@@ -178,8 +178,8 @@ export function cursorForIntent(intent, activeTool) {
 // Grid: row stripes (black-key rows are the darker ground), an in-scale lift
 // when a scale is set, octave lines, then three line tiers chosen by
 // gridTiers() so lines never sit closer than 6px: bars strongest, beats
-// lighter, 16th steps faintest. Past the pattern end the grid is flat ground
-// with half-strength bar lines and a 1px ink-2 end line.
+// lighter, 16th steps faintest. The grid has no end: patterns grow to fit
+// their notes.
 function strokeVerticals(ctx, xs, h, style) {
   if (!xs.length) return
   ctx.strokeStyle = style
@@ -192,7 +192,7 @@ function strokeVerticals(ctx, xs, h, style) {
   ctx.stroke()
 }
 
-function drawBackground(ctx, w, h, pixelsPerBeat, pixelsPerSemitone, scrollX, scrollY, patternLenBeats, palette, scale) {
+function drawBackground(ctx, w, h, pixelsPerBeat, pixelsPerSemitone, scrollX, scrollY, palette, scale) {
   ctx.clearRect(0, 0, w, h)
   ctx.fillStyle = palette.gridBg
   ctx.fillRect(0, 0, w, h)
@@ -222,50 +222,32 @@ function drawBackground(ctx, w, h, pixelsPerBeat, pixelsPerSemitone, scrollX, sc
     if ((pitch % 12) === 0) ctx.fillRect(0, Math.round(y + pixelsPerSemitone) - 1, w, 1)
   }
 
-  const endX = patternLenBeats > 0 ? patternLenBeats * pixelsPerBeat - scrollX : Infinity
-  if (endX < w) {
-    ctx.fillStyle = palette.gridBg
-    ctx.fillRect(Math.max(0, endX), 0, w - Math.max(0, endX), h)
-  }
-
   const tiers = gridTiers(pixelsPerBeat)
   const startBeat = Math.max(0, Math.floor(scrollX / pixelsPerBeat))
   const endBeat = Math.ceil((scrollX + w) / pixelsPerBeat) + 1
   const steps = []
   const beats = []
   const bars = []
-  const pastBars = []
   for (let b = startBeat; b <= endBeat; b++) {
     const x = Math.round(b * pixelsPerBeat - scrollX) + 0.5
     if (x < 0 || x > w) continue
     const isBar = b % 4 === 0
     if (isBar) {
       if ((b / 4) % tiers.barEvery !== 0) continue
-      if (x < endX) bars.push(x)
-      else if (x > endX + 0.5) pastBars.push(x)
-    } else if (tiers.beats && x < endX) {
+      bars.push(x)
+    } else if (tiers.beats) {
       beats.push(x)
     }
     if (tiers.steps) {
       for (let sub = 1; sub < 4; sub++) {
         const sx = Math.round((b + sub / 4) * pixelsPerBeat - scrollX) + 0.5
-        if (sx >= 0 && sx <= w && sx < endX) steps.push(sx)
+        if (sx >= 0 && sx <= w) steps.push(sx)
       }
     }
   }
   strokeVerticals(ctx, steps, h, palette.lineStep)
   strokeVerticals(ctx, beats, h, palette.lineBeat)
   strokeVerticals(ctx, bars, h, palette.lineBar)
-  if (pastBars.length) {
-    ctx.save()
-    ctx.globalAlpha = 0.5
-    strokeVerticals(ctx, pastBars, h, palette.lineBar)
-    ctx.restore()
-  }
-  if (endX >= 0 && endX < w) {
-    ctx.fillStyle = palette.ink2
-    ctx.fillRect(Math.round(endX), 0, 1, h)
-  }
 }
 
 // pixelsPerBeatRef/pixelsPerSemitoneRef/scrollXRef/scrollYRef are REF OBJECTS
@@ -275,7 +257,7 @@ function drawBackground(ctx, w, h, pixelsPerBeat, pixelsPerSemitone, scrollX, sc
 // the last (debounced) render, which is stale mid-gesture.
 const PianoRollCanvas = forwardRef(function PianoRollCanvas({
   patternId,
-  notes, patternLengthTicks,
+  notes,
   activeTool, slideMode = false, stickyNoteLength, setStickyNoteLength, stickyVelocity = 1.0, setStickyVelocity,
   stickySlideCurve = null, onTouchNote,
   selectedNoteIds, setSelectedNoteIds,
@@ -329,8 +311,6 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
   widthRef.current = width
   const heightRef = useRef(height)
   heightRef.current = height
-  const patternLengthTicksRef = useRef(patternLengthTicks)
-  patternLengthTicksRef.current = patternLengthTicks
   const onMoveNoteRef = useRef(onMoveNote)
   onMoveNoteRef.current = onMoveNote
   const onMoveNotesBatchRef = useRef(onMoveNotesBatch)
@@ -454,13 +434,12 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
     const dpr = window.devicePixelRatio || 1
     bg.setTransform(dpr, 0, 0, dpr, 0, 0)
     ct.setTransform(dpr, 0, 0, dpr, 0, 0)
-    const lenBeats = ticksToBeats(patternLengthTicksRef.current)
     const palette = resolvePalette()
     const ppb = pixelsPerBeatRef.current
     const pps = pixelsPerSemitoneRef.current
     const sX = scrollXRef.current
     const sY = scrollYRef.current
-    drawBackground(bg, w, h, ppb, pps, sX, sY, lenBeats, palette, scaleRef.current)
+    drawBackground(bg, w, h, ppb, pps, sX, sY, palette, scaleRef.current)
     ct.clearRect(0, 0, w, h)
     const ts = timeSelRef.current
     if (ts && ts.end > ts.start) {
@@ -504,7 +483,7 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
     redraw()
     // A hovered note that moved, vanished or changed selection: its mark follows.
     if (!dragStateRef.current && useNoteHoverStore.getState().hover) redrawOverlayLayer()
-  }, [notes, selectedNoteIds, width, height, patternLengthTicks, themeTick, dprEpoch,
+  }, [notes, selectedNoteIds, width, height, themeTick, dprEpoch,
       scale.enabled, scale.root, scale.mode, noteColor, labelMode, refSlot, ghosts, timeSel, voiceCount])
 
   // Redraw all canvases when the active theme changes — tokenValue() reads

@@ -10,18 +10,12 @@ import styles from './PianoRoll.module.css'
 // (pixelsPerBeat, scrollX) the grid uses, read from the animator's per-frame
 // refs, so labels move with the grid during an eased zoom or scroll instead of
 // snapping ~100ms after it. Bars are labelled 1, 2, 3 (thinned when they would
-// collide); beats "1.2" only when there is room. Past the pattern end the ruler
-// is ground-coloured with the same ink-2 end line as the grid.
+// collide); beats "1.2" only when there is room.
 
-export function drawRuler(ctx, { width, height, pixelsPerBeat, scrollX, patternLenBeats, palette, timeSel = null }) {
+export function drawRuler(ctx, { width, height, pixelsPerBeat, scrollX, palette, timeSel = null }) {
   ctx.clearRect(0, 0, width, height)
   ctx.fillStyle = palette.g2
   ctx.fillRect(0, 0, width, height)
-  const endX = patternLenBeats > 0 ? patternLenBeats * pixelsPerBeat - scrollX : Infinity
-  if (endX < width) {
-    ctx.fillStyle = palette.g0
-    ctx.fillRect(Math.max(0, endX), 0, width - Math.max(0, endX), height)
-  }
   if (timeSel && timeSel.end > timeSel.start) {
     const x0 = ticksToBeats(timeSel.start) * pixelsPerBeat - scrollX
     const x1 = ticksToBeats(timeSel.end) * pixelsPerBeat - scrollX
@@ -45,25 +39,21 @@ export function drawRuler(ctx, { width, height, pixelsPerBeat, scrollX, patternL
       ctx.fillText(m.label, x + 3, bar ? 14 : 13)
     }
   }
-  if (endX >= 0 && endX < width) {
-    ctx.fillStyle = palette.ink2
-    ctx.fillRect(Math.round(endX), 0, 1, height)
-  }
 }
 
 const PianoRollRuler = forwardRef(function PianoRollRuler({
-  pixelsPerBeatRef, scrollXRef, width, height, patternLengthTicks = 0,
+  pixelsPerBeatRef, scrollXRef, width, height,
   timeSel = null, snap = '1/16', onTimeSelect,
 }, ref) {
   const epoch = useThemeEpoch()
   const canvasRef = useRef(null)
-  const propsRef = useRef({ width, height, patternLengthTicks, timeSel, snap, onTimeSelect })
-  propsRef.current = { width, height, patternLengthTicks, timeSel, snap, onTimeSelect }
+  const propsRef = useRef({ width, height, timeSel, snap, onTimeSelect })
+  propsRef.current = { width, height, timeSel, snap, onTimeSelect }
 
   const draw = useCallback(() => {
     const ctx = canvasRef.current?.getContext?.('2d')
     if (!ctx) return
-    const { width: w, height: h, patternLengthTicks: len, timeSel: ts } = propsRef.current
+    const { width: w, height: h, timeSel: ts } = propsRef.current
     const dpr = window.devicePixelRatio || 1
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     drawRuler(ctx, {
@@ -71,7 +61,6 @@ const PianoRollRuler = forwardRef(function PianoRollRuler({
       height: h,
       pixelsPerBeat: pixelsPerBeatRef?.current || 0,
       scrollX: scrollXRef?.current || 0,
-      patternLenBeats: ticksToBeats(len || 0),
       palette: readPianoRollPalette(),
       timeSel: ts,
     })
@@ -84,7 +73,7 @@ const PianoRollRuler = forwardRef(function PianoRollRuler({
     c.width = Math.max(1, Math.round(width * dpr))
     c.height = Math.max(1, Math.round(height * dpr))
     draw()
-  }, [width, height, epoch, patternLengthTicks, timeSel, draw])
+  }, [width, height, epoch, timeSel, draw])
 
   useImperativeHandle(ref, () => ({ applyView: draw }), [draw])
 

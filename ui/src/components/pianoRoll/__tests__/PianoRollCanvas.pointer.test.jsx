@@ -117,7 +117,6 @@ function renderCanvas(props = {}) {
     <PianoRollCanvas
       patternId={1}
       notes={props.notes || []}
-      patternLengthTicks={0}
       activeTool={props.activeTool || 'select'}
       stickyNoteLength={240}
       stickyVelocity={1}
