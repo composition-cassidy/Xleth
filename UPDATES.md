@@ -21,6 +21,13 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+### Fixed
+
+- **Project folders with unusual characters open again.** A name with a
+  full-width colon (`：`), Cyrillic or Japanese reported "project.json not
+  found", and New Project wrote into a garbled folder instead. A project made
+  that way sits under the garbled name; open that folder or rename it.
+
 ---
 
 ## 1.3.2-beta

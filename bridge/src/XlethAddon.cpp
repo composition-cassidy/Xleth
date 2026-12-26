@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 #include <uv.h>
 
+#include <clocale>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -834,6 +835,10 @@ Napi::Object Init(Napi::Env env, Napi::Object exports)
     // (Auto-Tune Pro: "TLS initialization failed") and the engine sat blocked
     // behind it. 0x0001 = SEM_FAILCRITICALERRORS: such boxes return at once.
     SetErrorMode(SetErrorMode(0) | 0x0001u);
+    // Every path in the engine is UTF-8. Without this the CRT and std::filesystem
+    // read narrow strings as the ANSI code page, so a project folder holding
+    // e.g. a full-width colon was "not found".
+    std::setlocale(LC_CTYPE, ".UTF-8");
 #endif
     startClapMainThreadTick(env);   // P6, see startClapMainThreadTick
 
