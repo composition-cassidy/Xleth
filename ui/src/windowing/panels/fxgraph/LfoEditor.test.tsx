@@ -17,8 +17,7 @@ import {
 // normalization delegation readLfoNodeData provides to the UI layer.
 
 // Mirrors the private LFO_PRESETS_Y table inside LfoEditor.tsx (not exported —
-// this file duplicates the three required-preset shapes on purpose, the same
-// "mirror, don't generalize" convention the rest of this codebase uses).
+// this file duplicates the three required-preset shapes on purpose).
 const SINE_Y = [0, 0.707, 1, 0.707, 0, -0.707, -1, -0.707];
 const TRIANGLE_Y = [0, 0.5, 1, 0.5, 0, -0.5, -1, -0.5];
 const SQUARE_Y = [1, 1, 1, 1, -1, -1, -1, -1];

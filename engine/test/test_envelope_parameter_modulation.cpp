@@ -7,7 +7,7 @@
 // therefore also a parity assertion against the behavior the renderer shipped:
 // gate-region merge, restart-only retrigger, release-from-actual-level, the
 // EVC-R4 base + signed-depth mapping, and the skip semantics of
-// collectEnvelopeParameterWrites.
+// an outgoing edge.
 //
 // Coverage map:
 //   §1  shape normalization (clamps, closed schema, retired fields dropped)

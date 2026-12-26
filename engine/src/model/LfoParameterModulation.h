@@ -183,12 +183,8 @@ struct ParsedGraphLfoNodes {
 // `type: "lfo"` node with its resolvable outgoing parameter edges. Mirrors
 // parseGraphStateEnvelopes's structure (node scan -> per-node edge scan ->
 // target resolution -> mapping normalization) but targets `type == "lfo"` and
-// reads LfoShape instead of EnvelopeShape. Target resolution is this file's
-// OWN local copy of the same ~60-line resolveTarget block envmod uses
-// internally (that helper is TU-local / anonymous-namespace in
-// EnvelopeParameterModulation.cpp and is not exported, so it cannot be called
-// from here — consistent with this codebase's existing "mirror, don't
-// generalize" convention for Macro/Envelope). No legacy-mapping migration is
+// reads LfoShape instead of EnvelopeShape. Target resolution and the JSON
+// readers are shared through ModulationJson.h. No legacy-mapping migration is
 // needed or performed: LFO is a brand-new feature with nothing to migrate
 // from, so every edge's mapping is read via the modulation-kind reader only.
 // Malformed input yields an empty result rather than throwing.

@@ -2252,13 +2252,24 @@ export function spliceGraphNodeIntoEdge(graphState, connectionDraft, options = {
 }
 
 // ---------------------------------------------------------------------------
-// FXG.4-e/f — Macro -> Parameter links
+// FXG.4-e/f, EVC-R1 — Control (Macro / Envelope / LFO) -> Parameter links
 //
-// A parameter edge connects a Macro `controlOut` port to an exposed parameter
-// input port on an effect node. It is NOT an audio edge: audio topology and cycle
-// detection ignore it (they filter `edge.type === 'audio'`), and the engine audio
-// graph never receives it. The edge persists the FXG.4-c GraphParameterTarget plus
-// a per-link mapping object. The macro normalizedValue stays the clean source.
+// A parameter edge connects a control node's `controlOut` port to an exposed
+// parameter input port on an effect node. It is NOT an audio edge: audio topology
+// and cycle detection ignore it (they filter `edge.type === 'audio'`), and the
+// engine audio graph never receives it. The edge persists the FXG.4-c
+// GraphParameterTarget plus a per-link mapping object.
+//
+// The one difference between sources is the mapping. A Macro is a controller — its
+// knob position IS the parameter's position, so it uses the absolute range mapping
+// and replaces the value. An Envelope or LFO is a modulator (EVC-R4, kind:
+// 'modulation'): the parameter keeps its own authored value (`base`) and the source
+// offsets it by `depth * value`, so a silent or stopped source leaves the authored
+// value untouched instead of erasing it.
+//
+// Envelope and LFO RUNTIME LIVES IN THE ENGINE, evaluated on the audio thread
+// against the authoritative transport position (EnvelopeParameterModulation.h,
+// LfoParameterModulation.h). The renderer only persists their definitions.
 // ---------------------------------------------------------------------------
 
 function readEffectInstanceId(node) {
@@ -2293,7 +2304,13 @@ export function findExistingParameterPortDriver(graphState, targetNodeId, target
   ) ?? null
 }
 
-export function canConnectMacroToParameter(graphState, connectionDraft) {
+const CONTROL_OUTPUT_PORTS = Object.freeze({
+  [GRAPH_MACRO_NODE_TYPE]: GRAPH_MACRO_OUTPUT_PORT,
+  [GRAPH_ENVELOPE_NODE_TYPE]: GRAPH_ENVELOPE_OUTPUT_PORT,
+  [GRAPH_LFO_NODE_TYPE]: GRAPH_LFO_OUTPUT_PORT,
+})
+
+export function canConnectControlToParameter(graphState, connectionDraft, sourceNodeType) {
   const editCheck = validateGraphStateForEditing(graphState)
   if (!editCheck.ok) return editCheck
 
@@ -2313,11 +2330,11 @@ export function canConnectMacroToParameter(graphState, connectionDraft) {
   if (!targetNode) return { ok: false, reason: GRAPH_MUTATION_REJECTION.MISSING_TARGET_NODE }
   if (sourceNodeId === targetNodeId) return { ok: false, reason: GRAPH_MUTATION_REJECTION.SELF_CONNECTION }
 
-  // Source must be a macro control node. Effect nodes cannot source parameter edges.
-  if (sourceNode.type !== GRAPH_MACRO_NODE_TYPE) {
+  // Source must be a control node of the requested type. Effect nodes cannot source parameter edges.
+  if (!Object.hasOwn(CONTROL_OUTPUT_PORTS, sourceNodeType) || sourceNode.type !== sourceNodeType) {
     return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_SOURCE_TYPE }
   }
-  // Target must be an effect node. Protected Track I/O and macro nodes are invalid targets.
+  // Target must be an effect node. Protected Track I/O and control nodes are invalid targets.
   if (isProtectedGraphNodeType(targetNode.type)) {
     return { ok: false, reason: GRAPH_MUTATION_REJECTION.PROTECTED_NODE }
   }
@@ -2358,7 +2375,7 @@ export function canConnectMacroToParameter(graphState, connectionDraft) {
     return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_PARAMETER_TARGET }
   }
 
-  // One driver per parameter port. Re-linking the SAME macro reports the familiar
+  // One driver per parameter port. Re-linking the SAME source reports the familiar
   // duplicate_edge; a DIFFERENT source reports parameter_already_driven so the panel
   // can tell the user to disconnect the existing modulator first.
   const existingDriver = findExistingParameterPortDriver(graphState, targetNodeId, targetPort)
@@ -2375,19 +2392,29 @@ export function canConnectMacroToParameter(graphState, connectionDraft) {
   return { ok: true, target, targetPort, exposedPort }
 }
 
-export function connectMacroToParameter(graphState, connectionDraft, options = {}) {
-  const check = canConnectMacroToParameter(graphState, connectionDraft)
+export function connectControlToParameter(graphState, connectionDraft, sourceNodeType, options = {}) {
+  const check = canConnectControlToParameter(graphState, connectionDraft, sourceNodeType)
   if (!check.ok) return check
+
+  // `kind` is forced for modulators, never taken from the draft, so their edges can
+  // only be created in the modulation shape. The caller supplies `base` = the
+  // parameter's live authored value, so linking leaves the parameter where it was.
+  const mapping = sourceNodeType === GRAPH_MACRO_NODE_TYPE
+    ? connectionDraft.mapping
+    : {
+        ...(isPlainObject(connectionDraft.mapping) ? connectionDraft.mapping : {}),
+        kind: GRAPH_PARAMETER_MAPPING_MODULATION,
+      }
 
   const newEdge = {
     id: generateMutationId(options.idFactory),
     sourceNodeId: connectionDraft.sourceNodeId,
-    sourcePort: GRAPH_MACRO_OUTPUT_PORT,
+    sourcePort: CONTROL_OUTPUT_PORTS[sourceNodeType],
     targetNodeId: connectionDraft.targetNodeId,
     targetPort: check.targetPort,
     type: 'parameter',
     targetParameter: check.target,
-    mapping: normalizeParameterMapping(connectionDraft.mapping),
+    mapping: normalizeParameterMapping(mapping),
   }
 
   return {
@@ -2490,426 +2517,6 @@ export function collectMacroParameterWrites(graphState, macroNodeId, macroValue)
   return { writes, skipped }
 }
 
-// ---------------------------------------------------------------------------
-// EVC-R1 — Envelope -> Parameter links
-//
-// An Envelope node is a control source like Macro: its `controlOut` port links to
-// an exposed parameter input port on an effect node through a `parameter` edge. The
-// edge shape mirrors a Macro -> Parameter edge (GraphParameterTarget + a per-link
-// mapping) with ONE deliberate difference introduced by EVC-R4: an envelope edge's
-// mapping is a MODULATION mapping (kind: 'modulation', base + signed depth) rather than
-// the absolute range mapping a Macro uses. A Macro is a controller — its knob position IS
-// the parameter's position, so replacing the value is correct. An Envelope is a modulator —
-// the parameter keeps its own authored value (`base`) and the envelope offsets it by
-// `depth * env`, so env == 0 (silent, stopped, or between notes) leaves the authored value
-// untouched instead of erasing it. These helpers deliberately
-// mirror canConnectMacroToParameter / connectMacroToParameter / collectMacroParameterWrites
-// rather than generalizing them, so the established Macro path is never disturbed.
-// Disconnect reuses disconnectParameterEdge (source-agnostic).
-//
-// RUNTIME LIVES IN THE ENGINE. The Envelope is evaluated on the audio thread against
-// the authoritative transport position — see engine/src/model/EnvelopeParameterModulation.h
-// and MixEngine::refreshEnvelopeDefinitions. The renderer's only runtime role is to
-// persist the definition in graphState, which the engine already reads. There is
-// deliberately no renderer drive path any more: the one that existed evaluated the
-// ADSR against a wall-clock estimate of the transport and pushed one scalar per edge
-// per frame over four IPC layers.
-// ---------------------------------------------------------------------------
-
-export function canConnectEnvelopeToParameter(graphState, connectionDraft) {
-  const editCheck = validateGraphStateForEditing(graphState)
-  if (!editCheck.ok) return editCheck
-
-  if (!isPlainObject(connectionDraft)) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_CONNECTION_DRAFT }
-  }
-
-  const { sourceNodeId, targetNodeId } = connectionDraft
-  const parameterId = typeof connectionDraft.parameterId === 'string'
-    ? connectionDraft.parameterId.trim()
-    : ''
-
-  const sourceNode = graphState.nodes.find((n) => n.id === sourceNodeId)
-  const targetNode = graphState.nodes.find((n) => n.id === targetNodeId)
-
-  if (!sourceNode) return { ok: false, reason: GRAPH_MUTATION_REJECTION.MISSING_SOURCE_NODE }
-  if (!targetNode) return { ok: false, reason: GRAPH_MUTATION_REJECTION.MISSING_TARGET_NODE }
-  if (sourceNodeId === targetNodeId) return { ok: false, reason: GRAPH_MUTATION_REJECTION.SELF_CONNECTION }
-
-  // Source must be an envelope control node. Effect/macro nodes cannot source an
-  // envelope parameter edge.
-  if (sourceNode.type !== GRAPH_ENVELOPE_NODE_TYPE) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_SOURCE_TYPE }
-  }
-  // Target must be an effect node. Protected Track I/O, macro, and envelope nodes
-  // are invalid targets (only effects expose writable parameters).
-  if (isProtectedGraphNodeType(targetNode.type)) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.PROTECTED_NODE }
-  }
-  if (targetNode.type !== 'effect') {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_TARGET_TYPE }
-  }
-
-  if (!parameterId) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_PARAMETER_TARGET }
-  }
-
-  const effectInstanceId = readEffectInstanceId(targetNode)
-  if (!effectInstanceId) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.MISSING_EFFECT_INSTANCE }
-  }
-
-  const exposedPorts = normalizeExposedParameterPorts(targetNode.data?.exposedParameterPorts)
-  const exposedPort = exposedPorts.find((port) => port.parameterId === parameterId)
-  if (!exposedPort) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.PARAMETER_NOT_EXPOSED }
-  }
-  // Read-only / non-automatable parameters cannot be driven.
-  if (exposedPort.readOnly === true || exposedPort.automatable === false) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.PARAMETER_READ_ONLY }
-  }
-
-  const target = createGraphParameterTargetFromExposedPort({
-    graphNode: targetNode,
-    effectInstanceId,
-    exposedPort,
-  })
-  if (!target) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_PARAMETER_TARGET }
-  }
-
-  const targetPort = buildGraphParameterPortId(targetNodeId, parameterId)
-  if (!targetPort) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_PARAMETER_TARGET }
-  }
-
-  // One driver per parameter port — same rule as the Macro path, including a Macro
-  // already driving this port (see findExistingParameterPortDriver).
-  const existingDriver = findExistingParameterPortDriver(graphState, targetNodeId, targetPort)
-  if (existingDriver) {
-    return {
-      ok: false,
-      reason: existingDriver.sourceNodeId === sourceNodeId
-        ? GRAPH_MUTATION_REJECTION.DUPLICATE_EDGE
-        : GRAPH_MUTATION_REJECTION.PARAMETER_ALREADY_DRIVEN,
-      existingEdgeId: existingDriver.id,
-    }
-  }
-
-  return { ok: true, target, targetPort, exposedPort }
-}
-
-export function connectEnvelopeToParameter(graphState, connectionDraft, options = {}) {
-  const check = canConnectEnvelopeToParameter(graphState, connectionDraft)
-  if (!check.ok) return check
-
-  const newEdge = {
-    id: generateMutationId(options.idFactory),
-    sourceNodeId: connectionDraft.sourceNodeId,
-    sourcePort: GRAPH_ENVELOPE_OUTPUT_PORT,
-    targetNodeId: connectionDraft.targetNodeId,
-    targetPort: check.targetPort,
-    type: 'parameter',
-    targetParameter: check.target,
-    // EVC-R4 — an envelope edge is a MODULATION mapping: value = clamp(base + depth * env).
-    // `kind` is forced here (never taken from the draft) so an envelope edge can only ever
-    // be created in the modulation shape. The caller supplies `base` = the parameter's live
-    // authored value, so linking an envelope leaves the parameter exactly where it was.
-    mapping: normalizeParameterMapping({
-      ...(isPlainObject(connectionDraft.mapping) ? connectionDraft.mapping : {}),
-      kind: GRAPH_PARAMETER_MAPPING_MODULATION,
-    }),
-  }
-
-  return {
-    ok: true,
-    edge: newEdge,
-    graphState: {
-      ...graphState,
-      edges: [...graphState.edges, newEdge],
-    },
-  }
-}
-
-// Pure resolver: given an envelope node id and a normalized envelope output value
-// (0..1), returns the parameter writes its enabled outgoing parameter edges produce,
-// mapped through each edge's mapping. Mirrors collectMacroParameterWrites; reports
-// disabled/invalid/unresolved/read-only edges under `skipped` instead of throwing.
-//
-// This is NOT a runtime drive path and must not become one — the engine evaluates and
-// applies envelope modulation now. It is kept as the renderer-side executable
-// specification of the edge skip semantics (disabled / invalid_target / missing_node /
-// missing_effect_instance / missing_exposed_port / read_only) and the base+depth
-// mapping, which xleth::envmod::parseGraphStateEnvelopes mirrors on the engine side.
-// Its tests are the parity reference for that port.
-//
-// EVC-R4 — because envelope edges carry a modulation mapping, envelopeValue == 0 makes every
-// produced write exactly the edge's `base`. That is the whole stop/idle story: there is no
-// separate "flush" concept and no value the runtime can write that discards the user's
-// authored setting.
-export function collectEnvelopeParameterWrites(graphState, envelopeNodeId, envelopeValue) {
-  const writes = []
-  const skipped = []
-
-  if (
-    !isPlainObject(graphState) ||
-    !Array.isArray(graphState.nodes) ||
-    !Array.isArray(graphState.edges)
-  ) {
-    return { writes, skipped }
-  }
-
-  const envelopeNode = graphState.nodes.find((node) => node.id === envelopeNodeId)
-  if (!envelopeNode || envelopeNode.type !== GRAPH_ENVELOPE_NODE_TYPE) {
-    return { writes, skipped }
-  }
-
-  const value = clampEnvelopeUnit(envelopeValue, 0)
-
-  for (const edge of graphState.edges) {
-    if (edge.type !== 'parameter') continue
-    if (edge.sourceNodeId !== envelopeNodeId) continue
-
-    const evaluation = evaluateParameterMapping(edge.mapping, value)
-    if (!evaluation.enabled) {
-      skipped.push({ edgeId: edge.id, reason: 'disabled' })
-      continue
-    }
-
-    const target = normalizeGraphParameterTarget(edge.targetParameter)
-    if (!target) {
-      skipped.push({ edgeId: edge.id, reason: 'invalid_target' })
-      continue
-    }
-
-    const resolution = resolveGraphParameterTarget(graphState, target)
-    if (resolution.status !== 'ok') {
-      skipped.push({ edgeId: edge.id, reason: resolution.status })
-      continue
-    }
-    if (resolution.exposedPort?.readOnly === true || resolution.exposedPort?.automatable === false) {
-      skipped.push({ edgeId: edge.id, reason: 'read_only' })
-      continue
-    }
-
-    writes.push({
-      edgeId: edge.id,
-      effectInstanceId: target.effectInstanceId,
-      parameterId: target.parameterId,
-      value: evaluation.value,
-    })
-  }
-
-  return { writes, skipped }
-}
-
-// ---------------------------------------------------------------------------
-// LFO -> Parameter links
-//
-// An LFO node is a control source like Macro/Envelope: its `controlOut` port links to
-// an exposed parameter input port on an effect node through a `parameter` edge. Like
-// an Envelope edge, an LFO edge's mapping is the base + signed-depth MODULATION
-// mapping (kind: 'modulation') — the parameter keeps its own authored value (`base`)
-// and the LFO offsets it by `depth * lfo`. These helpers deliberately mirror
-// canConnectEnvelopeToParameter / connectEnvelopeToParameter rather than generalizing
-// them, so the established Macro/Envelope paths are never disturbed. Disconnect
-// reuses disconnectParameterEdge (source-agnostic).
-//
-// RUNTIME LIVES IN THE ENGINE. Like the Envelope, the LFO is evaluated on the audio
-// thread against the authoritative transport position — see
-// engine/src/model/LfoParameterModulation.h and MixEngine::refreshLfoDefinitions. The
-// renderer's only runtime role is to persist the definition in graphState, which the
-// engine already reads. There is deliberately no renderer drive path for the LFO
-// either: it is engine-evaluated only, with no renderer-side wall-clock estimate of
-// the transport, the same reasoning as the Envelope.
-// ---------------------------------------------------------------------------
-
-export function canConnectLfoToParameter(graphState, connectionDraft) {
-  const editCheck = validateGraphStateForEditing(graphState)
-  if (!editCheck.ok) return editCheck
-
-  if (!isPlainObject(connectionDraft)) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_CONNECTION_DRAFT }
-  }
-
-  const { sourceNodeId, targetNodeId } = connectionDraft
-  const parameterId = typeof connectionDraft.parameterId === 'string'
-    ? connectionDraft.parameterId.trim()
-    : ''
-
-  const sourceNode = graphState.nodes.find((n) => n.id === sourceNodeId)
-  const targetNode = graphState.nodes.find((n) => n.id === targetNodeId)
-
-  if (!sourceNode) return { ok: false, reason: GRAPH_MUTATION_REJECTION.MISSING_SOURCE_NODE }
-  if (!targetNode) return { ok: false, reason: GRAPH_MUTATION_REJECTION.MISSING_TARGET_NODE }
-  if (sourceNodeId === targetNodeId) return { ok: false, reason: GRAPH_MUTATION_REJECTION.SELF_CONNECTION }
-
-  // Source must be an LFO control node. Effect/macro/envelope nodes cannot source an
-  // LFO parameter edge.
-  if (sourceNode.type !== GRAPH_LFO_NODE_TYPE) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_SOURCE_TYPE }
-  }
-  // Target must be an effect node. Protected Track I/O, macro, envelope, and LFO
-  // nodes are invalid targets (only effects expose writable parameters).
-  if (isProtectedGraphNodeType(targetNode.type)) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.PROTECTED_NODE }
-  }
-  if (targetNode.type !== 'effect') {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_TARGET_TYPE }
-  }
-
-  if (!parameterId) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_PARAMETER_TARGET }
-  }
-
-  const effectInstanceId = readEffectInstanceId(targetNode)
-  if (!effectInstanceId) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.MISSING_EFFECT_INSTANCE }
-  }
-
-  const exposedPorts = normalizeExposedParameterPorts(targetNode.data?.exposedParameterPorts)
-  const exposedPort = exposedPorts.find((port) => port.parameterId === parameterId)
-  if (!exposedPort) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.PARAMETER_NOT_EXPOSED }
-  }
-  // Read-only / non-automatable parameters cannot be driven.
-  if (exposedPort.readOnly === true || exposedPort.automatable === false) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.PARAMETER_READ_ONLY }
-  }
-
-  const target = createGraphParameterTargetFromExposedPort({
-    graphNode: targetNode,
-    effectInstanceId,
-    exposedPort,
-  })
-  if (!target) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_PARAMETER_TARGET }
-  }
-
-  const targetPort = buildGraphParameterPortId(targetNodeId, parameterId)
-  if (!targetPort) {
-    return { ok: false, reason: GRAPH_MUTATION_REJECTION.INVALID_PARAMETER_TARGET }
-  }
-
-  // One driver per parameter port — same rule as the Macro/Envelope path, including a
-  // Macro or Envelope already driving this port (see findExistingParameterPortDriver).
-  const existingDriver = findExistingParameterPortDriver(graphState, targetNodeId, targetPort)
-  if (existingDriver) {
-    return {
-      ok: false,
-      reason: existingDriver.sourceNodeId === sourceNodeId
-        ? GRAPH_MUTATION_REJECTION.DUPLICATE_EDGE
-        : GRAPH_MUTATION_REJECTION.PARAMETER_ALREADY_DRIVEN,
-      existingEdgeId: existingDriver.id,
-    }
-  }
-
-  return { ok: true, target, targetPort, exposedPort }
-}
-
-export function connectLfoToParameter(graphState, connectionDraft, options = {}) {
-  const check = canConnectLfoToParameter(graphState, connectionDraft)
-  if (!check.ok) return check
-
-  const newEdge = {
-    id: generateMutationId(options.idFactory),
-    sourceNodeId: connectionDraft.sourceNodeId,
-    sourcePort: GRAPH_LFO_OUTPUT_PORT,
-    targetNodeId: connectionDraft.targetNodeId,
-    targetPort: check.targetPort,
-    type: 'parameter',
-    targetParameter: check.target,
-    // An LFO edge is a MODULATION mapping: value = clamp(base + depth * lfo). `kind`
-    // is forced here (never taken from the draft) so an LFO edge can only ever be
-    // created in the modulation shape. The caller supplies `base` = the parameter's
-    // live authored value, so linking an LFO leaves the parameter exactly where it was.
-    mapping: normalizeParameterMapping({
-      ...(isPlainObject(connectionDraft.mapping) ? connectionDraft.mapping : {}),
-      kind: GRAPH_PARAMETER_MAPPING_MODULATION,
-    }),
-  }
-
-  return {
-    ok: true,
-    edge: newEdge,
-    graphState: {
-      ...graphState,
-      edges: [...graphState.edges, newEdge],
-    },
-  }
-}
-
-// Pure resolver: given an LFO node id and a bipolar LFO output value (-1..1), returns
-// the parameter writes its enabled outgoing parameter edges produce, mapped through
-// each edge's mapping. Mirrors collectEnvelopeParameterWrites's role as a pure,
-// non-runtime parity reference — the engine evaluates and applies LFO modulation (see
-// engine/src/model/LfoParameterModulation.h); this must never become a runtime drive
-// path.
-//
-// Unlike the Envelope (whose native 0..1 output already lines up with
-// evaluateModulationMapping's expected unipolar input), the LFO's native output is
-// BIPOLAR [-1,1] and is rescaled to unipolar (v+1)/2 before mapping, matching the
-// engine-side evaluator's convention. Note this function does NOT implement the
-// "go inert when stopped/muted" bypass — that is real, non-mirrorable engine logic
-// (see the plan's design decision on why unipolar 0.5 != base in general); it is
-// purely a mapping-shape parity reference for a caller-supplied LFO value.
-export function collectLfoParameterWrites(graphState, lfoNodeId, lfoValue) {
-  const writes = []
-  const skipped = []
-
-  if (
-    !isPlainObject(graphState) ||
-    !Array.isArray(graphState.nodes) ||
-    !Array.isArray(graphState.edges)
-  ) {
-    return { writes, skipped }
-  }
-
-  const lfoNode = graphState.nodes.find((node) => node.id === lfoNodeId)
-  if (!lfoNode || lfoNode.type !== GRAPH_LFO_NODE_TYPE) {
-    return { writes, skipped }
-  }
-
-  const bipolar = Number.isFinite(lfoValue) ? Math.min(1, Math.max(-1, lfoValue)) : 0
-  const value = (bipolar + 1) / 2
-
-  for (const edge of graphState.edges) {
-    if (edge.type !== 'parameter') continue
-    if (edge.sourceNodeId !== lfoNodeId) continue
-
-    const evaluation = evaluateParameterMapping(edge.mapping, value)
-    if (!evaluation.enabled) {
-      skipped.push({ edgeId: edge.id, reason: 'disabled' })
-      continue
-    }
-
-    const target = normalizeGraphParameterTarget(edge.targetParameter)
-    if (!target) {
-      skipped.push({ edgeId: edge.id, reason: 'invalid_target' })
-      continue
-    }
-
-    const resolution = resolveGraphParameterTarget(graphState, target)
-    if (resolution.status !== 'ok') {
-      skipped.push({ edgeId: edge.id, reason: resolution.status })
-      continue
-    }
-    if (resolution.exposedPort?.readOnly === true || resolution.exposedPort?.automatable === false) {
-      skipped.push({ edgeId: edge.id, reason: 'read_only' })
-      continue
-    }
-
-    writes.push({
-      edgeId: edge.id,
-      effectInstanceId: target.effectInstanceId,
-      parameterId: target.parameterId,
-      value: evaluation.value,
-    })
-  }
-
-  return { writes, skipped }
-}
-
 // FXG.4-g / EVC-R4 — update a parameter edge's mapping in place.
 // Merges mappingPatch into the edge's current mapping and renormalizes. The accepted patch
 // keys depend on the edge's mapping kind:
@@ -2967,9 +2574,7 @@ export function updateParameterEdgeMapping(graphState, edgeId, mappingPatch) {
 // protected Sidechain Input node, set its selected source track, and create/remove a
 // distinct `sidechain` edge from `sidechainInput.sidechainOut` to a sidechain-capable
 // effect's `sidechainIn`. None of this creates audio topology, native routes, or
-// runtime ducking — that binding is 6C. The helpers deliberately mirror the
-// Macro/Envelope parameter-edge helpers rather than generalizing them, so the
-// established audio/parameter paths are never disturbed.
+// runtime ducking — that binding is 6C.
 // ---------------------------------------------------------------------------
 
 export function readRuntimeSidechainCapability(node) {

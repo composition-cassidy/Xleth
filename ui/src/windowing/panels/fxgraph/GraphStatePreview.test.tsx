@@ -2511,7 +2511,7 @@ describe('EVC-R4 ParameterEdgeMappingEditor — modulation vs range', () => {
   // Regression lock: the plan's design decision #4 validation found
   // ParameterEdgeMappingEditor is fully generic over mapping.kind === 'modulation'
   // and never inspects the edge's source node type — so an LFO-sourced edge (which
-  // also carries a modulation mapping, per connectLfoToParameter) must render
+  // also carries a modulation mapping, per connectControlToParameter) must render
   // identically to an Envelope-sourced one, with no code changes needed. This test
   // exercises that path directly with an LFO source to lock the finding in.
   it('renders identically for an LFO-sourced edge — the editor never inspects source node type', () => {

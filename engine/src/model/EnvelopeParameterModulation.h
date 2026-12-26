@@ -229,7 +229,7 @@ double evaluateEnvelopeAtSample(const EnvelopeShapeSamples& shape,
 // ─── graphState parse ────────────────────────────────────────────────────────
 
 // Why an outgoing edge produced no write. Mirrors the `skipped` reasons of
-// collectEnvelopeParameterWrites so engine and renderer agree on what is inert.
+// collectMacroParameterWrites so engine and renderer agree on what is inert.
 enum class EdgeSkipReason {
     Disabled,              // mapping.enabled === false
     InvalidTarget,         // targetParameter fails normalizeGraphParameterTarget

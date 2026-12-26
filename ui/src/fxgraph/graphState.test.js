@@ -13,9 +13,8 @@ import {
   isLfoGraphNode,
   normalizeLfoNodeData,
   updateGraphLfoNodeData,
-  canConnectLfoToParameter,
-  collectLfoParameterWrites,
-  connectLfoToParameter,
+  canConnectControlToParameter,
+  connectControlToParameter,
   GRAPH_MUTATION_REJECTION,
   GRAPH_PARAMETER_CURVE_BEZIER,
   GRAPH_PARAMETER_CURVE_LINEAR,
@@ -36,16 +35,11 @@ import {
   updateGraphEnvelopeNodeData,
   buildExposedParameterPort,
   canConnectGraphNodes,
-  canConnectMacroToParameter,
-  canConnectEnvelopeToParameter,
   canRemoveGraphNode,
   collectMacroParameterWrites,
-  collectEnvelopeParameterWrites,
   connectGraphNodes,
   canSpliceGraphNodeIntoEdge,
   spliceGraphNodeIntoEdge,
-  connectMacroToParameter,
-  connectEnvelopeToParameter,
   createDefaultBezierCurve,
   createEmptyGraphState,
   defaultParameterMapping,
@@ -86,6 +80,19 @@ import {
   normalizeSidechainInputNodeData,
   deriveGraphSidechainIntent,
 } from './graphState.js'
+
+const canConnectMacroToParameter = (gs, draft) =>
+  canConnectControlToParameter(gs, draft, GRAPH_MACRO_NODE_TYPE)
+const canConnectEnvelopeToParameter = (gs, draft) =>
+  canConnectControlToParameter(gs, draft, GRAPH_ENVELOPE_NODE_TYPE)
+const canConnectLfoToParameter = (gs, draft) =>
+  canConnectControlToParameter(gs, draft, GRAPH_LFO_NODE_TYPE)
+const connectMacroToParameter = (gs, draft, options) =>
+  connectControlToParameter(gs, draft, GRAPH_MACRO_NODE_TYPE, options)
+const connectEnvelopeToParameter = (gs, draft, options) =>
+  connectControlToParameter(gs, draft, GRAPH_ENVELOPE_NODE_TYPE, options)
+const connectLfoToParameter = (gs, draft, options) =>
+  connectControlToParameter(gs, draft, GRAPH_LFO_NODE_TYPE, options)
 import {
   analyzeLinearGraphTopology,
   buildLinearGraphTopologyPayload,
@@ -3562,26 +3569,6 @@ describe('EVC-R1 envelope → parameter links', () => {
     })).toMatchObject({ ok: false, reason: GRAPH_MUTATION_REJECTION.DUPLICATE_EDGE })
   })
 
-  it('collectEnvelopeParameterWrites maps the envelope value through the edge mapping', () => {
-    const gs = loadEnvelopeLinkGraph()
-    const linked = connectEnvelopeToParameter(gs, {
-      sourceNodeId: 'env-1',
-      targetNodeId: 'fx-1',
-      parameterId: 'mix',
-    }, { idFactory: () => 'p-env-mix' }).graphState
-
-    const { writes, skipped } = collectEnvelopeParameterWrites(linked, 'env-1', 0.75)
-    expect(skipped).toHaveLength(0)
-    expect(writes).toHaveLength(1)
-    expect(writes[0]).toMatchObject({
-      effectInstanceId: 'effect-1',
-      parameterId: 'mix',
-      value: 0.75, // default modulation mapping: base 0 + depth 1 * env 0.75
-    })
-    // A non-envelope source id yields nothing.
-    expect(collectEnvelopeParameterWrites(linked, 'macro-a', 0.5).writes).toHaveLength(0)
-  })
-
   it('ignores envelope nodes and envelope parameter edges in the audio topology', () => {
     const gs = loadEnvelopeLinkGraph()
     const linked = connectEnvelopeToParameter(gs, {
@@ -4290,43 +4277,6 @@ describe('LFO → parameter links', () => {
     })
   })
 
-  it('collectLfoParameterWrites rescales the bipolar lfo output to unipolar before mapping', () => {
-    const gs = loadLfoLinkGraph()
-    const linked = connectLfoToParameter(gs, {
-      sourceNodeId: 'lfo-1',
-      targetNodeId: 'fx-1',
-      parameterId: 'mix',
-    }, { idFactory: () => 'p-lfo-mix' }).graphState
-
-    // Not yet linked on the unlinked graph — no writes.
-    expect(collectLfoParameterWrites(gs, 'lfo-1', 0).writes).toHaveLength(0)
-
-    // Default mapping (base 0, depth 1): the rescaled unipolar value passes through
-    // unchanged — bipolar -1/0/1 becomes unipolar 0/0.5/1.
-    expect(collectLfoParameterWrites(linked, 'lfo-1', -1).writes[0]).toMatchObject({ value: 0 })
-    expect(collectLfoParameterWrites(linked, 'lfo-1', 0).writes[0]).toMatchObject({ value: 0.5 })
-    expect(collectLfoParameterWrites(linked, 'lfo-1', 1).writes[0]).toMatchObject({ value: 1 })
-
-    // A non-lfo source id yields nothing.
-    expect(collectLfoParameterWrites(linked, 'macro-a', 0.5).writes).toHaveLength(0)
-  })
-
-  it('collectLfoParameterWrites applies a custom base/depth mapping around the rescaled input', () => {
-    const gs = loadLfoLinkGraph()
-    const linked = connectLfoToParameter(gs, {
-      sourceNodeId: 'lfo-1',
-      targetNodeId: 'fx-1',
-      parameterId: 'mix',
-    }, { idFactory: () => 'p-lfo-mix' }).graphState
-    // Tremolo-style mapping: base 0.8, depth -0.6 — the peak of the LFO dips the
-    // parameter below its authored value instead of pushing it above.
-    const tuned = updateParameterEdgeMapping(linked, 'p-lfo-mix', { base: 0.8, depth: -0.6 }).graphState
-
-    expect(collectLfoParameterWrites(tuned, 'lfo-1', -1).writes[0].value).toBeCloseTo(0.8)
-    expect(collectLfoParameterWrites(tuned, 'lfo-1', 1).writes[0].value).toBeCloseTo(0.2)
-    expect(collectLfoParameterWrites(tuned, 'lfo-1', 0).writes[0].value).toBeCloseTo(0.5)
-  })
-
   it('ignores lfo nodes and lfo parameter edges in the audio topology', () => {
     const gs = loadLfoLinkGraph()
     const linked = connectLfoToParameter(gs, {
@@ -4858,13 +4808,6 @@ describe('EVC-R4 load-path migration of a pre-change graphState fixture', () => 
     expect(
       second.warnings.filter((w) => w.code === 'migratedEnvelopeParameterMappingToModulation'),
     ).toHaveLength(0)
-  })
-
-  it('collectEnvelopeParameterWrites on the migrated graph writes exactly base at env 0', () => {
-    const graphState = loadLegacy().graphState
-    const { writes } = collectEnvelopeParameterWrites(graphState, 'env-1', 0)
-    expect(writes).toHaveLength(1)
-    expect(writes[0]).toMatchObject({ effectInstanceId: 'effect-1', parameterId: 'cutoff', value: 0.2 })
   })
 
   it('updateParameterEdgeMapping cannot put a range mapping back on a migrated envelope edge', () => {

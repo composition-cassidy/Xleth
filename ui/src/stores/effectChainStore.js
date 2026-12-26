@@ -37,9 +37,10 @@ import {
   removeGraphNode,
   connectGraphNodes,
   spliceGraphNodeIntoEdge,
-  connectMacroToParameter,
-  connectEnvelopeToParameter,
-  connectLfoToParameter,
+  connectControlToParameter,
+  GRAPH_MACRO_NODE_TYPE,
+  GRAPH_ENVELOPE_NODE_TYPE,
+  GRAPH_LFO_NODE_TYPE,
   disconnectGraphEdge,
   collectMacroParameterWrites,
   isParameterEdge,
@@ -691,8 +692,7 @@ function graphRuntimeTopologyChanged(beforeGraphState, afterGraphState) {
   // is a silent key source; none has audio topology impact, so all are excluded from
   // the structural snapshot used to decide whether a runtime audio sync is needed.
   // This closure is distinct from linearGraphTopology.js's exported NON_AUDIO_NODE_TYPES
-  // set — kept in sync by hand, not shared, same as the rest of this file's
-  // mirror-don't-generalize convention.
+  // set — kept in sync by hand.
   const isNonAudioNodeType = (type) =>
     type === 'macro' || type === 'envelope' || type === 'lfo' || type === 'sidechainInput'
   const structuralSnapshot = (graphState) => ({
@@ -2716,7 +2716,7 @@ const useEffectChainStore = create((set, get) => ({
     const access = readGraphStateForMutation(get(), trackId)
     if (!access.ok) return access
 
-    const mutation = connectMacroToParameter(access.graphState, connectionDraft, {
+    const mutation = connectControlToParameter(access.graphState, connectionDraft, GRAPH_MACRO_NODE_TYPE, {
       idFactory: options.idFactory,
     })
     if (!mutation.ok) return mutation
@@ -2787,9 +2787,10 @@ const useEffectChainStore = create((set, get) => ({
       capturedBase = await captureEnvelopeModulationBase(get, access.key, access.graphState, draft, options)
     }
 
-    const mutation = connectEnvelopeToParameter(
+    const mutation = connectControlToParameter(
       access.graphState,
       capturedBase == null ? draft : { ...draft, mapping: { ...draftMapping, base: capturedBase } },
+      GRAPH_ENVELOPE_NODE_TYPE,
       { idFactory: options.idFactory },
     )
     if (!mutation.ok) return mutation
@@ -2837,9 +2838,10 @@ const useEffectChainStore = create((set, get) => ({
       capturedBase = await captureLfoModulationBase(get, access.key, access.graphState, draft, options)
     }
 
-    const mutation = connectLfoToParameter(
+    const mutation = connectControlToParameter(
       access.graphState,
       capturedBase == null ? draft : { ...draft, mapping: { ...draftMapping, base: capturedBase } },
+      GRAPH_LFO_NODE_TYPE,
       { idFactory: options.idFactory },
     )
     if (!mutation.ok) return mutation

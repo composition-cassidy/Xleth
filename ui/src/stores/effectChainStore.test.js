@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { connectMacroToParameter, createDefaultBezierCurve, GRAPH_PARAMETER_CURVE_BEZIER } from '../fxgraph/graphState.js'
+import {
+  connectControlToParameter,
+  createDefaultBezierCurve,
+  GRAPH_MACRO_NODE_TYPE,
+  GRAPH_PARAMETER_CURVE_BEZIER,
+} from '../fxgraph/graphState.js'
+
+const connectMacroToParameter = (gs, draft, options) =>
+  connectControlToParameter(gs, draft, GRAPH_MACRO_NODE_TYPE, options)
 
 function makeEffect(nodeId, pluginId, position, bypassed = false) {
   return { nodeId, pluginId, position, bypassed }
