@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useImperativeHandle, useLayoutEffect, useRef } from 'react'
 import { useThemeEpoch } from '../../theming/useThemeEpoch.js'
-import { ticksToBeats, PPQ } from '../../constants/timeline.js'
+import { ticksToBeats, pixelToTickExact } from '../../constants/timeline.js'
 import { snapTicksOf } from './pianoRollEdits.js'
 import { rulerMarks } from './pianoRollGeometry.js'
 import { readPianoRollPalette, uiFont } from './pianoRollPalette.js'
@@ -94,7 +94,7 @@ const PianoRollRuler = forwardRef(function PianoRollRuler({
   const tickAt = (clientX, alt) => {
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!rect) return 0
-    const exact = ((clientX - rect.left + (scrollXRef?.current || 0)) / Math.max(1e-6, pixelsPerBeatRef?.current || 1)) * PPQ
+    const exact = pixelToTickExact(clientX - rect.left + (scrollXRef?.current || 0), 0, Math.max(1e-6, pixelsPerBeatRef?.current || 1))
     if (alt) return Math.max(0, Math.round(exact))
     const step = snapTicksOf(propsRef.current.snap)
     return Math.max(0, Math.round(exact / step) * step)

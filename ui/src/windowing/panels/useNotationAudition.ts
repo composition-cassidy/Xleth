@@ -87,7 +87,7 @@ export function useNotationAudition(region: AuditionRegion | null) {
       }
     })();
     return () => { cancelled = true; };
-  }, [swappedPath, sourceId, audioFilePath]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [swappedPath, sourceId, audioFilePath]);
 
   useEffect(() => () => {
     runRef.current += 1;

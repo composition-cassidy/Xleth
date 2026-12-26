@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest'
-import { PPQ, TRACK_HEIGHT } from '../../constants/timeline.js'
+import { PPQ, TRACK_HEIGHT, beatsToTicks } from '../../constants/timeline.js'
 import {
   HOLD_THRESHOLD_UNLIMITED,
   isHoldThresholdUnlimited,
@@ -32,7 +32,7 @@ describe('hold threshold helpers', () => {
   })
 
   it('converts beats to ticks, and unlimited to null', () => {
-    expect(getHoldThresholdTicks({ videoHoldLastFrameThresholdBeats: 4 })).toBe(4 * PPQ)
+    expect(getHoldThresholdTicks({ videoHoldLastFrameThresholdBeats: 4 })).toBe(beatsToTicks(4))
     expect(getHoldThresholdTicks({ videoHoldLastFrameThresholdBeats: 0 })).toBe(0)
     expect(getHoldThresholdTicks({})).toBeNull()
   })
@@ -67,7 +67,7 @@ const TRACKS_HOLD_2BEATS = [
 const IDX = { 1: 0 }
 
 // One clip covering beats [0, 2), i.e. ticks [0, 2*PPQ).
-const ONE_CLIP = [{ id: 'c1', trackId: 1, positionTicks: 0, durationTicks: 2 * PPQ }]
+const ONE_CLIP = [{ id: 'c1', trackId: 1, positionTicks: 0, durationTicks: beatsToTicks(2) }]
 
 const PALETTE = { holdZoneFill: 'FILL', holdZoneEdge: 'EDGE' }
 
@@ -107,7 +107,7 @@ describe('drawHoldZones', () => {
   it('stops an unlimited zone at the next clip and draws no expiry tick', () => {
     const clips = [
       ...ONE_CLIP,
-      { id: 'c2', trackId: 1, positionTicks: 5 * PPQ, durationTicks: PPQ },
+      { id: 'c2', trackId: 1, positionTicks: beatsToTicks(5), durationTicks: PPQ },
     ]
     drawHoldZones(ctx, 800, TRACK_HEIGHT, 0, 100, clips, IDX, TRACKS_HOLD_UNLIMITED, PALETTE, null)
     const zones = zonesOf(ctx)
@@ -123,7 +123,7 @@ describe('drawHoldZones', () => {
     // Next clip at beat 3 — before clipEnd(2) + threshold(2) = 4.
     const clips = [
       ...ONE_CLIP,
-      { id: 'c2', trackId: 1, positionTicks: 3 * PPQ, durationTicks: PPQ },
+      { id: 'c2', trackId: 1, positionTicks: beatsToTicks(3), durationTicks: PPQ },
     ]
     drawHoldZones(ctx, 800, TRACK_HEIGHT, 0, 100, clips, IDX, TRACKS_HOLD_2BEATS, PALETTE, null)
     const zones = zonesOf(ctx)
@@ -239,7 +239,7 @@ describe('smart hold (mirror of engine SmartHold.h)', () => {
     const ctx = makeCtx()
     // [0,.5) [1,1.5)  rest 6.5  [8,8.5) [9,9.5)
     const clips = [0, 1, 8, 9].map((b, i) => ({
-      id: `c${i}`, trackId: 1, positionTicks: b * PPQ, durationTicks: PPQ / 2,
+      id: `c${i}`, trackId: 1, positionTicks: beatsToTicks(b), durationTicks: PPQ / 2,
     }))
     drawHoldZones(ctx, 2000, TRACK_HEIGHT, 0, 100, clips, IDX,
       [{ id: 1, videoHoldLastFrame: true, videoHoldSmart: true }], PALETTE, null)

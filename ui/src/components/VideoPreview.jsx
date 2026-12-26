@@ -338,7 +338,7 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
       }
     }
     restorePreviewSettings()
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     if (isVisible && !initReady) {

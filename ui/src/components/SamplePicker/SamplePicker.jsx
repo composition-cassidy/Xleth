@@ -234,7 +234,6 @@ export default function SamplePicker({ source, onClose, scopeRef, full = false, 
       window.xleth?.audio?.stopSource().catch(() => {})
       window.xleth?.audio?.unloadSource().catch(() => {})
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []) // Run only once; source won't change while picker is open
 
   // ── Playhead bookkeeping ───────────────────────────────────────────────────

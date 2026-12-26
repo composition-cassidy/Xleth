@@ -604,7 +604,7 @@ export default function MidiImportDialog({ isOpen, onClose, initialFilePath }) {
       }
       return next
     })
-  }, [outputTracks]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [outputTracks])
 
   // ── Strict validation gate ──────────────────────────────────────────────────
   const canImport = useMemo(() => {

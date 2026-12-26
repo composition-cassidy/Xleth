@@ -72,7 +72,6 @@ export function ThemeProvider({ children, writer, onLoaded }: ThemeProviderProps
       onLoaded?.(result);
     });
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const resolved = useMemo<ResolvedTheme | null>(() => {

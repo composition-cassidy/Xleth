@@ -81,7 +81,6 @@ export default function SimpleMode({ values, onChromeChange, onTokenChange, onNe
     if (surfaceKey === ownKey.current) return
     ownKey.current = surfaceKey
     setKnobs(readChromeKnobs(values, lastHue.current))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [surfaceKey])
 
   const set = (patch: Partial<ChromeKnobs>) => {

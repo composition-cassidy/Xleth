@@ -69,7 +69,6 @@ export default function CompressorFamilyDevice({ model: modelId, target, registe
     })
     return () => meterBus.unregister('device-gr')
     // readoutRefs are stable refs
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meterBus, midSide])
 
   const renderKnob = (item) => {

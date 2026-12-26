@@ -187,7 +187,6 @@ export default function SandboxSeparationStrip({ advancedOpen, onToggleAdvanced 
     }
     // candidateIds (not the array itself) keeps this from re-running every
     // render just because the derived list is a fresh array reference.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ensemblePair, candidateIds, setEnsemblePair])
 
   const running = !!job && !SEPARATION_TERMINAL_STATES.has(job.state)

@@ -46,7 +46,6 @@ export default function DiscordTab({
       }
     })()
     return () => { cancelled = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Resolve the export range duration in seconds for the bitrate estimate.

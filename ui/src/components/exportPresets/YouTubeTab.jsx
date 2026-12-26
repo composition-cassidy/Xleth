@@ -39,7 +39,6 @@ export default function YouTubeTab({
       }
     })()
     return () => { cancelled = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const res = YOUTUBE_RESOLUTIONS.find((r) => r.id === settings.resolution)

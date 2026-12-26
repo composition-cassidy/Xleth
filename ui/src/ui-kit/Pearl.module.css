@@ -39,7 +39,7 @@
     display: inline-grid;
     place-items: center;
     color: var(--ui-ink-3);
-    font-size: 14px;
+    font-size: var(--icon-sm);
   }
 
   .pearl:hover .glyph {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle } from 'react'
-import { PPQ, snapBeatToGrid, beatsToTicks, ticksToBeats, beatToPixel, pixelToBeat } from '../../constants/timeline.js'
+import { snapBeatToGrid, beatsToTicks, ticksToBeats, beatToPixel, pixelToBeat, pixelToTickExact } from '../../constants/timeline.js'
 import { PITCH_MIN, PITCH_MAX, pitchLabel, visibleRows, gridTiers } from './pianoRollGeometry.js'
 import { readPianoRollPalette } from './pianoRollPalette.js'
 import { drawNotes, drawGhosts, drawNoteHover, noteStyle } from './pianoRollNotes.js'
@@ -615,7 +615,7 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
       }
       // Alt + right-drag: scrub — the pointer is the playhead.
       if (e.altKey) {
-        const tick = Math.max(0, Math.round(((localX + sX) / ppb) * PPQ))
+        const tick = Math.max(0, beatsToTicks((localX + sX) / ppb))
         startGesture(e, { action: ACTION.SCRUB, tick })
         onScrubRef.current?.(tick)
         return
@@ -711,7 +711,7 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
     // (one note per slot), Alt = half-snap slots.
     if (activeTool === 'paint') {
       const slotTicks = e.altKey ? Math.max(MIN_NOTE_DURATION_TICKS, Math.round(snapTicks / 2)) : Math.max(MIN_NOTE_DURATION_TICKS, stickyNoteLength)
-      const exact = ((localX + sX) / ppb) * PPQ
+      const exact = pixelToTickExact(localX + sX, 0, ppb)
       const originTicks = Math.max(0, Math.floor(exact / snapTicks) * snapTicks)
       const pitch = pixelToPitch(localY)
       const cell = { slot: Math.floor((exact - originTicks) / slotTicks), pitch }
@@ -924,7 +924,7 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
     }
 
     if (ds.action === ACTION.SCRUB) {
-      const tick = Math.max(0, Math.round(((localX + scrollXRef.current) / pixelsPerBeatRef.current) * PPQ))
+      const tick = Math.max(0, beatsToTicks((localX + scrollXRef.current) / pixelsPerBeatRef.current))
       if (tick !== ds.tick) {
         ds.tick = tick
         onScrubRef.current?.(tick)
@@ -958,7 +958,7 @@ const PianoRollCanvas = forwardRef(function PianoRollCanvas({
     }
 
     if (ds.action === ACTION.PAINT) {
-      const exact = ((localX + scrollXRef.current) / pixelsPerBeatRef.current) * PPQ
+      const exact = pixelToTickExact(localX + scrollXRef.current, 0, pixelsPerBeatRef.current)
       const slot = Math.floor((exact - ds.originTicks) / ds.slotTicks)
       const pitch = pixelToPitch(localY)
       const last = ds.lastCell

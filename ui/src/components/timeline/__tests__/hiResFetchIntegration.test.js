@@ -3,12 +3,12 @@ import { planRegionFetches } from '../hiResFetchPlanner.js'
 import { hiResCoversWindow } from '../hiResCoverage.js'
 import { insertEntry } from '../hiResRegionCache.js'
 import { MARGIN_PX, MAX_FETCHES_PER_REGION, MERGE_GAP_PX } from '../waveformStore.js'
+import { beatsToTicks, ticksToBeats } from '../../../constants/timeline.js'
 
 // End-to-end check of the shape that motivated the coalescing planner: one long
 // region chopped into ~100 short clips. Computes each visible clip's source
 // window with the timeline's own arithmetic, then runs the real planner with
 // the real limits.
-const PPQ = 960
 const BPM = 140
 const CLIP_BEATS = 0.25
 const REGION_SEC = 60
@@ -16,7 +16,7 @@ const CLIPS_PER_HALF = 52
 const PPB = 229
 const VIEW_W = 1600
 
-const secToTicks = (sec) => Math.round(sec * (BPM / 60) * PPQ)
+const secToTicks = (sec) => beatsToTicks(sec * (BPM / 60))
 
 // First half: four phrases of the source, repeated in turn, so windows bunch up.
 // Second half: a scramble 2 s apart in the source, so nothing can merge.
@@ -30,7 +30,7 @@ function makeChoppedProject() {
       : (i * 2 * 7) % REGION_SEC
     clips.push({
       id: i + 1, regionId: 1,
-      positionTicks: i * CLIP_BEATS * PPQ, durationTicks: CLIP_BEATS * PPQ,
+      positionTicks: beatsToTicks(i * CLIP_BEATS), durationTicks: beatsToTicks(CLIP_BEATS),
       regionOffsetTicks: secToTicks(sourceSec),
     })
   }
@@ -40,13 +40,13 @@ function makeChoppedProject() {
 function planViewport(scroll) {
   const requested = []
   for (const clip of makeChoppedProject()) {
-    const x = (clip.positionTicks / PPQ - scroll) * PPB
-    const clipW = (clip.durationTicks / PPQ) * PPB
+    const x = (ticksToBeats(clip.positionTicks) - scroll) * PPB
+    const clipW = ticksToBeats(clip.durationTicks) * PPB
     const visL = Math.max(0, x)
     const visR = Math.min(VIEW_W, x + clipW)
     if (visR <= visL) continue // off-screen: the fetch effect skips these too
 
-    const regionOffsetSec = clip.regionOffsetTicks / PPQ / (BPM / 60)
+    const regionOffsetSec = ticksToBeats(clip.regionOffsetTicks) / (BPM / 60)
     const secPerPx = 1 / (PPB * (BPM / 60))
     requested.push({
       start: regionOffsetSec + (visL - x) * secPerPx,

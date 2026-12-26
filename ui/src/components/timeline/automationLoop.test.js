@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { planAutomationLoop } from './automationLoop.js'
 import { automationClipIdsInPixelRect } from './automationLaneGeometry.js'
-import { PPQ } from '../../constants/timeline.js'
+import { beatsToTicks } from '../../constants/timeline.js'
 
 const clip = (id, laneId, pos, dur, extra = {}) =>
   ({ id, laneId, envelopeId: id, positionTicks: pos, durationTicks: dur, offsetTicks: 0, ...extra })
-const BAR = PPQ * 4
+const BAR = beatsToTicks(4)
 
 describe('planAutomationLoop', () => {
   it('tiles a single clip up to the end tick, trimming the last copy', () => {

@@ -4,6 +4,7 @@ import { prioritiseProcessedJobs, padClipWindow } from '../hiResProcessedPlanner
 import {
   MARGIN_PX, MAX_FETCHES_PER_REGION, MAX_PROCESSED_FETCHES, MERGE_GAP_PX,
 } from '../waveformStore.js'
+import { ticksToBeats } from '../../../constants/timeline.js'
 
 // Budget gate for the shape that exposed the uncapped processed-clip fetch path
 // (reported 2026-09-12: "scrolling around the Timeline introduces stuttering for
@@ -18,7 +19,6 @@ import {
 // Every one of those calls serialises on the engine worker's single JS thread
 // (see ui/addon-worker.js), so the burst also delays whatever RPC the user
 // issues next, which is the copy/paste half of the same report.
-const PPQ = 960
 const REGIONS = 16
 
 function makeDenseStretchedProject() {
@@ -63,8 +63,8 @@ function planSettlePass(p, { ppb, scroll, w = 1600 }) {
     const regionDurSec = (region.endTime ?? 0) - (region.startTime ?? 0)
     if (regionDurSec <= 0) continue
 
-    const beatPos = clip.positionTicks / PPQ
-    const beatDur = clip.durationTicks / PPQ
+    const beatPos = ticksToBeats(clip.positionTicks)
+    const beatDur = ticksToBeats(clip.durationTicks)
     const x = (beatPos - scroll) * ppb
     const clipW = beatDur * ppb
     if (x + clipW < 0 || x > w) continue
@@ -74,7 +74,7 @@ function planSettlePass(p, { ppb, scroll, w = 1600 }) {
     visible++
 
     const clipDurSec = beatDur / (bpm / 60)
-    const regionOffsetSec = (clip.regionOffsetTicks ?? 0) / PPQ / (bpm / 60)
+    const regionOffsetSec = ticksToBeats(clip.regionOffsetTicks ?? 0) / (bpm / 60)
     const secPerPx = clipDurSec / clipW
     const hasProcessing = (clip.pitchOffset ?? 0) !== 0
                        || (clip.pitchOffsetCents ?? 0) !== 0
@@ -126,7 +126,7 @@ function planSettlePass(p, { ppb, scroll, w = 1600 }) {
  * the stretch-heavy viewport this gate exists to bound.
  */
 function worstAtZoom(p, ppb) {
-  const maxBeat = Math.max(...(p.clips || []).map((c) => c.positionTicks / PPQ))
+  const maxBeat = Math.max(...(p.clips || []).map((c) => ticksToBeats(c.positionTicks)))
   const step = (1600 / ppb) / 2
   let worst = null
   const cost = (r) => r.processedUncapped + r.peakFetches

@@ -29,7 +29,6 @@ function useCanvasPaint(draw, deps) {
   const canvasRef = useRef(null)
   const themeEpoch = useThemeEpoch()
   const dprEpoch = useDprEpoch()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const paint = useCallback(() => {
     const canvas = canvasRef.current
     if (!canvas) return

@@ -190,7 +190,6 @@ export default function RenderDialog({ isOpen, onClose, destinationHint, request
       }
     })()
     return () => { cancelled = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
@@ -216,7 +215,6 @@ export default function RenderDialog({ isOpen, onClose, destinationHint, request
     } else if (destinationHint === 'video') {
       setDestination((d) => (VIDEO_DESTINATIONS.includes(d) ? d : 'youtube'))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, requestNonce])
 
   // Clear a stale output path when hopping between the audio and video

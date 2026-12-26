@@ -117,6 +117,8 @@ export function snapTickToGrid(tick, modifiers = {}, granularity = '1/16') {
 
 export function ticksToBeats(ticks) { return ticks / PPQ }
 export function beatsToTicks(beats) { return Math.round(beats * PPQ) }
+// Unrounded, for thresholds that are compared and never written to the model.
+export function beatsToTicksExact(beats) { return beats * PPQ }
 
 // Tick <-> canvas pixel, unrounded. For GEOMETRY only (where is this tick on
 // screen, which ticks does the viewport cover). Anything that writes a

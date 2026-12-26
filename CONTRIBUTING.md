@@ -14,7 +14,7 @@ Every pull request and every push to `main` runs [.github/workflows/ci.yml](.git
 
 1. **Engine + bridge (MSVC x64)** — *gating.* Configures and builds the full CMake project (engine libraries, scanner, editor-host, and the engine test executables), then builds the bridge addon with cmake-js and verifies `xleth_native.node` was produced. If this job is red, the PR broke the native build. It then runs `ctest`, which fails the job on any red that is not listed (with a reason and a date) in [engine/known-ctest-failures.json](engine/known-ctest-failures.json); listed tests are excluded, so delete the entry when you fix the test.
 2. **Bridge contract tests** — runs `bridge/run_contract_tests.js` against the addon the first job built. It fails on any red that is not listed in [bridge/known-failures.json](bridge/known-failures.json) (a listed test that now passes is reported so its entry can go; `flaky` entries get one retry). GitHub's Windows runners have no audio device, so most scripts cannot run there: the runner reports them as **skipped**, never as passed, and the log and job summary say how many ("N of M bridge tests SKIPPED: no audio device").
-3. **UI (Vite build + vitest)** — *gating.* Runs the Vite production build and the vitest suite. A failure in either fails the workflow.
+3. **UI (lint + Vite build + vitest)** — *gating.* Runs `npm run lint` (ESLint), `npm run lint:css` (stylelint), the Vite production build and the vitest suite. A failure in any of them fails the workflow.
 
 The first CI run on a cold cache is slow (~1–2 h) because vcpkg compiles FFmpeg from source; compiled packages are stored in the GitHub Actions cache, so subsequent runs skip that.
 
@@ -43,6 +43,8 @@ cd ..
 :: UI build + tests (same as CI)
 cd ui
 npm ci
+npm run lint
+npm run lint:css
 npm run build
 npm test
 ```

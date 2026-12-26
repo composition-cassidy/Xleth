@@ -10,16 +10,16 @@
 // Ticks throughout (PPQ 960). A "range" is a time selection {start, end},
 // end exclusive.
 
-import { PPQ, GRANULARITY_BEATS } from '../../constants/timeline.js'
+import { GRANULARITY_BEATS, beatsToTicks } from '../../constants/timeline.js'
 import { PITCH_MIN, PITCH_MAX } from './pianoRollGeometry.js'
 
-export const BAR_TICKS = PPQ * 4
+export const BAR_TICKS = beatsToTicks(4)
 export const MIN_NOTE_TICKS = 60
 
 /** One snap step in ticks for a Snap select value (falls back to 1/16). */
 export function snapTicksOf(snap) {
   const beats = GRANULARITY_BEATS[snap] ?? GRANULARITY_BEATS['1/16']
-  return Math.max(1, Math.round(beats * PPQ))
+  return Math.max(1, beatsToTicks(beats))
 }
 
 const noteEnd = (n) => n.positionTicks + n.durationTicks

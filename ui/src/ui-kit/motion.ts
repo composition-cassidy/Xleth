@@ -301,6 +301,5 @@ export function useGhostExit(ref: RefObject<HTMLElement | null>, options?: Ghost
   useLayoutEffect(() => {
     const el = ref.current;
     return () => ghostExit(el ?? ref.current, options);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 }

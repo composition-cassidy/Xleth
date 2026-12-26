@@ -5,9 +5,9 @@
 
 import {
   TRACK_HEIGHT, BEATS_PER_BAR, SUB_GRID_THRESHOLD,
-  PPQ, CLIP_MIN_WIDTH_PX,
+  CLIP_MIN_WIDTH_PX,
   GRANULARITY_BEATS,
-  beatToPixel, ticksToBeats, pixelToTickExact,
+  beatToPixel, ticksToBeats, pixelToTickExact, beatsToTicksExact,
 } from '../../constants/timeline.js'
 import { labelHexColor, pickLabelHexColor, resolveLabelHexColors } from '../../constants/labels.js'
 import {
@@ -52,7 +52,7 @@ export function getClipRegionWaveformStartSec(clip, region, bpm) {
   if (!clip || !bpm) return 0
   const offsetTicks = Number(clip.regionOffsetTicks ?? 0)
   const offsetSec = Number.isFinite(offsetTicks)
-    ? (offsetTicks / PPQ) / (bpm / 60)
+    ? ticksToBeats(offsetTicks) / (bpm / 60)
     : 0
   const syllableIndex = Number(clip.syllableIndex)
   if (
@@ -792,8 +792,8 @@ export function drawHoldZones(
     // and the space after the last clip is never held.
     const smart = !!track.videoHoldSmart
     const smartTicks = smart
-      ? smartHoldThresholdBeats(gapsBetween(list.map((c) =>
-          [c.positionTicks / PPQ, (c.positionTicks + c.durationTicks) / PPQ]))) * PPQ
+      ? beatsToTicksExact(smartHoldThresholdBeats(gapsBetween(list.map((c) =>
+          [ticksToBeats(c.positionTicks), ticksToBeats(c.positionTicks + c.durationTicks)]))))
       : null
     const y = _trackTop(trackIdx, trackLayout) + CLIP_PAD + HOLD_ZONE_INSET
 
@@ -816,9 +816,9 @@ export function drawHoldZones(
         : clipEndTicks + thresholdTicks
       const zoneEndTicks = Math.min(expiryTicks, nextStartTicks)
 
-      const x0 = beatToPixel(clipEndTicks / PPQ, scrollOffset, ppb)
+      const x0 = beatToPixel(ticksToBeats(clipEndTicks), scrollOffset, ppb)
       const x1 = Number.isFinite(zoneEndTicks)
-        ? beatToPixel(zoneEndTicks / PPQ, scrollOffset, ppb)
+        ? beatToPixel(ticksToBeats(zoneEndTicks), scrollOffset, ppb)
         : w
       if (x1 < 0 || x0 > w) continue          // cull off-screen
 
@@ -839,7 +839,7 @@ export function drawHoldZones(
       // next clip. An unlimited hold, or one the next clip cuts short, has no
       // expiry point to mark.
       if (Number.isFinite(expiryTicks) && expiryTicks < nextStartTicks) {
-        const mx = beatToPixel(expiryTicks / PPQ, scrollOffset, ppb)
+        const mx = beatToPixel(ticksToBeats(expiryTicks), scrollOffset, ppb)
         if (mx >= 0 && mx <= w) {
           ctx.fillStyle = p.holdZoneEdge
           ctx.fillRect(Math.round(mx), y, HOLD_MARKER_W, zoneH)

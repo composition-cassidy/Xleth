@@ -25,7 +25,6 @@ export function DockSlotProvider({
     () => ({ region, tabIds, activeId }),
     // tabIds is rebuilt every render by the region; the joined key is what
     // actually changes, so memoize on that rather than on array identity.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [region, key, activeId],
   );
   return <DockSlotContext.Provider value={value}>{children}</DockSlotContext.Provider>;

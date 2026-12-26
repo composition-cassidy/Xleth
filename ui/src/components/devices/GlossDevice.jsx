@@ -132,7 +132,6 @@ export default function GlossDevice({ target, registerApplied }) {
       }
     })()
     return () => { cancelled = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeKey])
 
   // Load a bank through the preset system in one apply, then mirror what it set.

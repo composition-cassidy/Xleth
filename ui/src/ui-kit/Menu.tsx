@@ -115,7 +115,6 @@ export function Menu({
       const el = returnFocus.current as HTMLElement | null;
       if (el && typeof el.focus === 'function' && document.contains(el)) el.focus({ preventScroll: true });
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const me = useRef({}).current;

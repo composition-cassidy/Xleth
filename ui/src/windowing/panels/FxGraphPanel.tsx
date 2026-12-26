@@ -603,7 +603,7 @@ export default function FxGraphPanel() {
   const mixerTracks = useMixerStore((state) => state.tracks);
   const sidechainSources = React.useMemo(
     () => (selectedTrack?.id == null ? [] : getEligibleSidechainSources(selectedTrack.id)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mixerTracks drives recompute
+// mixerTracks drives recompute
     [getEligibleSidechainSources, selectedTrack?.id, mixerTracks],
   );
   const identityColor = useTrackIdentityColor(selectedTrack?.id);

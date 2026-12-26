@@ -250,7 +250,6 @@ export default function SyllableSplitter({
     })()
     return () => { cancelled = true }
     // regionPeaks is a stable per-region fallback snapshot; key drives reloads.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [audioKey, audioRev])
 
   // ── View math (derived from zoom + scroll) ──────────────────────────────────

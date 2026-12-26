@@ -23,7 +23,7 @@ function makeContainer() {
 
 function makeClip(over) {
   // 4 beats long, starting at beat 0 (positionTicks 0, durationTicks 4*PPQ).
-  return { id: 'c1', trackId: 't1', regionId: 'r1', positionTicks: 0, durationTicks: 4 * PPQ, regionOffsetTicks: 0, ...over }
+  return { id: 'c1', trackId: 't1', regionId: 'r1', positionTicks: 0, durationTicks: beatsToTicks(4), regionOffsetTicks: 0, ...over }
 }
 
 function makeDeps({ clip = makeClip(), selected = true } = {}) {

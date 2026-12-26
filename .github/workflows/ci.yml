@@ -234,6 +234,12 @@ jobs:
       - name: Install UI deps
         run: npm ci
 
+      - name: ESLint
+        run: npm run lint
+
+      - name: Stylelint
+        run: npm run lint:css
+
       # Gating check: the renderer must at least compile.
       - name: Vite production build
         run: npm run build

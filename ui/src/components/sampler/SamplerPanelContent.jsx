@@ -21,7 +21,7 @@ import { slotSource, startFromFields, startFromOptions } from './samplerModes.js
 import { MANGLE_OFF, MANGLE_MAX } from './mangleModes.js'
 import useSamplerModulationStore from '../../stores/samplerModulationStore.js'
 import usePianoRollStore from '../../stores/usePianoRollStore.js'
-import { PPQ } from '../../constants/timeline.js'
+import { ticksToBeats } from '../../constants/timeline.js'
 import { nudgeEventFor, applyRecordFor, autoLoopSummary } from './autoLoopTelemetry.js'
 import styles from './Sampler.module.css'
 
@@ -977,7 +977,7 @@ export default function SamplerPanelContent({ regionId, onClose }) {
   const sourceDuration = numSamples > 0 && audioInfo?.rawNumSamples > 0
     ? bakedDuration * audioInfo.rawNumSamples / numSamples : bakedDuration
   const prepBypassed = prepIsBypassed(settings)
-  auditionSecRef.current = bpm > 0 ? (auditionTicks / PPQ) * 60 / bpm : 0
+  auditionSecRef.current = bpm > 0 ? ticksToBeats(auditionTicks) * 60 / bpm : 0
   const stretchKeys = slots.some((sl) => noteBehaviour(sl) === 'stretch')
     ? { ticks: auditionTicks, sec: auditionSecRef.current }
     : null
