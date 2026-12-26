@@ -1,83 +1,91 @@
 import { describe, it, expect } from 'vitest'
-import fs from 'node:fs'
-import os from 'node:os'
 import { planRegionFetches } from '../hiResFetchPlanner.js'
 import { hiResCoversWindow } from '../hiResCoverage.js'
 import { insertEntry } from '../hiResRegionCache.js'
+import { MARGIN_PX, MAX_FETCHES_PER_REGION, MERGE_GAP_PX } from '../waveformStore.js'
 
-// End-to-end sanity check against the REAL ppg quote project (the one that
-// motivated this whole investigation — see project_timeline_viewport_perf
-// memory: region 193 alone has 103 clips). Reproduces exactly what the
-// TimelineView settle-effect computes per clip (visStartSec/visEndSec via
-// the same beatPos/x/secPerPx arithmetic), then runs it through the real
-// planner + cache modules to prove the fetch count collapses.
-// Lives in the developer's own projects folder (~/Desktop/SR), not in the repo.
-const PROJECT = `${os.homedir().replace(/\\/g, '/')}/Desktop/SR/ppg quote/project.json`
+// End-to-end check of the shape that motivated the coalescing planner: one long
+// region chopped into ~100 short clips. Computes each visible clip's source
+// window with the timeline's own arithmetic, then runs the real planner with
+// the real limits.
 const PPQ = 960
+const BPM = 140
+const CLIP_BEATS = 0.25
+const REGION_SEC = 60
+const CLIPS_PER_HALF = 52
+const PPB = 229
+const VIEW_W = 1600
 
-describe('ppg quote: coalesced hi-res fetch planning', () => {
-  it('collapses per-clip requests on the busiest region into far fewer fetches', () => {
-    const p = JSON.parse(fs.readFileSync(PROJECT, 'utf8'))
-    const clips = p.clips || []
-    const regions = Object.fromEntries((p.regions || []).map(r => [String(r.id), r]))
-    const bpm = p.bpm || 120
+const secToTicks = (sec) => Math.round(sec * (BPM / 60) * PPQ)
 
-    // region 193 is the busiest — 103 clips reference it (see memory doc).
-    const targetRegionId = '193'
-    const region = regions[targetRegionId]
-    expect(region).toBeTruthy()
-    const regionDurSec = (region.endTime ?? 0) - (region.startTime ?? 0)
-
-    const ppb = 229 // matches the toolbar readout in the reported screenshots
-    const w = 1600  // viewport width
-    const scroll = 0
-
-    const requested = []
-    for (const clip of clips) {
-      if (String(clip.regionId) !== targetRegionId) continue
-      const beatPos = clip.positionTicks / PPQ
-      const beatDur = clip.durationTicks / PPQ
-      const x = (beatPos - scroll) * ppb
-      const clipW = beatDur * ppb
-      if (x + clipW < 0 || x > w) continue // off-screen — the fetch effect skips these too
-
-      const visL = Math.max(0, x)
-      const visR = Math.min(w, x + clipW)
-      if (visR <= visL) continue
-
-      const clipDurSec = (clip.durationTicks / PPQ) / (bpm / 60)
-      const regionOffsetSec = (clip.regionOffsetTicks ?? 0) / PPQ / (bpm / 60)
-      const secPerPx = clipDurSec / clipW
-      const visStartSec = regionOffsetSec + (visL - x) * secPerPx
-      const visEndSec   = regionOffsetSec + (visR - x) * secPerPx
-      requested.push({ start: visStartSec, end: visEndSec })
-    }
-
-    // Sanity: this region really does have multiple clips visible in one
-    // viewport at this zoom — otherwise the test would prove nothing.
-    expect(requested.length).toBeGreaterThan(1)
-
-    const pixelsPerSecond = ppb * (bpm / 60)
-    const marginSec = 150 / pixelsPerSecond
-    const mergeGapSec = 300 / pixelsPerSecond
-
-    const planned = planRegionFetches(requested, [], {
-      marginSec, mergeGapSec, maxSec: regionDurSec, maxFetches: 6,
+// First half: four phrases of the source, repeated in turn, so windows bunch up.
+// Second half: a scramble 2 s apart in the source, so nothing can merge.
+function makeChoppedProject() {
+  const clipSec = CLIP_BEATS / (BPM / 60)
+  const phraseStarts = [2, 14, 27, 41]
+  const clips = []
+  for (let i = 0; i < CLIPS_PER_HALF * 2; i++) {
+    const sourceSec = i < CLIPS_PER_HALF
+      ? phraseStarts[Math.floor(i / 4) % 4] + (i % 4) * clipSec
+      : (i * 2 * 7) % REGION_SEC
+    clips.push({
+      id: i + 1, regionId: 1,
+      positionTicks: i * CLIP_BEATS * PPQ, durationTicks: CLIP_BEATS * PPQ,
+      regionOffsetTicks: secToTicks(sourceSec),
     })
+  }
+  return clips
+}
 
-    console.log(`\n  region ${targetRegionId}: ${requested.length} visible clips -> ${planned.length} fetch(es) (old code: ${requested.length} serial IPC calls, one per clip, into a single overwritten slot)`)
+function planViewport(scroll) {
+  const requested = []
+  for (const clip of makeChoppedProject()) {
+    const x = (clip.positionTicks / PPQ - scroll) * PPB
+    const clipW = (clip.durationTicks / PPQ) * PPB
+    const visL = Math.max(0, x)
+    const visR = Math.min(VIEW_W, x + clipW)
+    if (visR <= visL) continue // off-screen: the fetch effect skips these too
 
+    const regionOffsetSec = clip.regionOffsetTicks / PPQ / (BPM / 60)
+    const secPerPx = 1 / (PPB * (BPM / 60))
+    requested.push({
+      start: regionOffsetSec + (visL - x) * secPerPx,
+      end: regionOffsetSec + (visR - x) * secPerPx,
+    })
+  }
+  const pixelsPerSecond = PPB * (BPM / 60)
+  const planned = planRegionFetches(requested, [], {
+    marginSec: MARGIN_PX / pixelsPerSecond,
+    mergeGapSec: MERGE_GAP_PX / pixelsPerSecond,
+    maxSec: REGION_SEC,
+    maxFetches: MAX_FETCHES_PER_REGION,
+  })
+  return { requested, planned }
+}
+
+describe('100 clips on one region: coalesced hi-res fetch planning', () => {
+  it('collapses per-clip requests on repeated phrases into far fewer fetches', () => {
+    const { requested, planned } = planViewport(0)
+
+    expect(requested.length).toBeGreaterThan(20)
     expect(planned.length).toBeGreaterThan(0)
     expect(planned.length).toBeLessThan(requested.length)
-    // Never more than the hard cap, however many clips are visible.
-    expect(planned.length).toBeLessThanOrEqual(6)
+    // One fetch per phrase, not one per clip.
+    expect(planned.length).toBe(4)
 
-    // Every clip's window is still coverable — the fix must never leave a
+    // Every clip's window is still coverable: merging must never leave a
     // visible clip permanently unable to get hi-res data.
-    for (const w2 of requested) {
-      const covered = planned.some((m) => m.start <= w2.start + 1e-9 && m.end >= w2.end - 1e-9)
+    for (const w of requested) {
+      const covered = planned.some((m) => m.start <= w.start + 1e-9 && m.end >= w.end - 1e-9)
       expect(covered).toBe(true)
     }
+  })
+
+  it('never exceeds six fetches, however scattered the visible clips are', () => {
+    const { requested, planned } = planViewport(CLIPS_PER_HALF * CLIP_BEATS)
+
+    expect(requested.length).toBeGreaterThan(20)
+    expect(planned.length).toBe(6)
   })
 
   it('a full settle-pass simulation never overwrites one clip window with another', () => {

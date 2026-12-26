@@ -1,37 +1,40 @@
 import { describe, it, expect } from 'vitest'
-import fs from 'node:fs'
-import os from 'node:os'
 import { planRegionFetches } from '../hiResFetchPlanner.js'
 import { prioritiseProcessedJobs, padClipWindow } from '../hiResProcessedPlanner.js'
+import {
+  MARGIN_PX, MAX_FETCHES_PER_REGION, MAX_PROCESSED_FETCHES, MERGE_GAP_PX,
+} from '../waveformStore.js'
 
-// Budget gate against the REAL `BFDIA 9` project — the case that exposed the
-// uncapped processed-clip fetch path (reported 2026-09-12: "scrolling around
-// the Timeline introduces stuttering for a bit, especially on lower-end
-// computers", plus copy/paste going dead for a period).
+// Budget gate for the shape that exposed the uncapped processed-clip fetch path
+// (reported 2026-09-12: "scrolling around the Timeline introduces stuttering for
+// a bit, especially on lower-end computers", plus copy/paste going dead).
 //
-// That project is near worst-case for this path: 3133 clips over 16 referenced
-// regions, and 129 stretched clips clustered in one stretch of the timeline,
-// so nearly every stretched clip in the project is on screen at once at a
-// normal working zoom. The per-region coalescing cap (hiResFetchPlanner.js)
-// was doing its job — 7-11 fetches across ALL regions — while the processed
-// path, which had no cap at all, contributed ~95% of the traffic.
+// Near worst case for this path: plain clips over 16 regions along the whole
+// timeline, and 129 stretched clips packed into one stretch of it, so nearly
+// every stretched clip is on screen at once at a normal working zoom. The
+// per-region cap (hiResFetchPlanner.js) holds the plain clips to a handful of
+// fetches; without its own cap the processed path is ~95% of the traffic.
 //
 // Every one of those calls serialises on the engine worker's single JS thread
 // (see ui/addon-worker.js), so the burst also delays whatever RPC the user
-// issues next — which is the copy/paste half of the same report.
-//
-// Like the ppg quote test next door this reads a real project off disk, so it
-// skips rather than fails where that file isn't present (CI, another machine).
-const PROJECT = `${os.homedir().replace(/\\/g, '/')}/Desktop/SR/BFDIA 9/project.json`
+// issues next, which is the copy/paste half of the same report.
 const PPQ = 960
+const REGIONS = 16
 
-// Must match TimelineView.jsx's constants.
-const HIRES_MARGIN_PX = 150
-const HIRES_MERGE_GAP_PX = 300
-const HIRES_MAX_FETCHES_PER_REGION = 6
-const HIRES_MAX_PROCESSED_FETCHES = 24
-
-const hasProject = fs.existsSync(PROJECT)
+function makeDenseStretchedProject() {
+  const regions = Array.from({ length: REGIONS }, (_, i) => ({ id: i + 1, startTime: 0, endTime: 8 }))
+  const clips = []
+  const add = (step, extra) => clips.push({
+    id: clips.length + 1, positionTicks: step * 120, durationTicks: 120, ...extra,
+  })
+  // An eighth of a beat each, 200 beats, moving to the next region every 2 beats.
+  for (let i = 0; i < 1600; i++) {
+    add(i, { regionId: (Math.floor(i / 16) % REGIONS) + 1, regionOffsetTicks: (i % 16) * 120 })
+  }
+  // The stretched cluster, on a second track from beat 64.
+  for (let i = 0; i < 129; i++) add(64 * 8 + i, { regionId: (i % REGIONS) + 1, stretchRatio: 1.5 })
+  return { bpm: 140, regions, clips }
+}
 
 /**
  * Replicates TimelineView's settle-pass passes 1, 2 and 2b for one viewport,
@@ -47,8 +50,8 @@ function planSettlePass(p, { ppb, scroll, w = 1600 }) {
   const regime = spp <= 0.5 ? 'sample' : spp <= 8 ? 'waveform' : spp <= 200 ? 'trace' : 'envelope'
   if (regime === 'envelope') return null
 
-  const marginSec = HIRES_MARGIN_PX / pixelsPerSecond
-  const mergeGapSec = HIRES_MERGE_GAP_PX / pixelsPerSecond
+  const marginSec = MARGIN_PX / pixelsPerSecond
+  const mergeGapSec = MERGE_GAP_PX / pixelsPerSecond
   const regionPeakRequests = new Map()
   const regionMaxSec = new Map()
   const processedJobs = []
@@ -99,10 +102,10 @@ function planSettlePass(p, { ppb, scroll, w = 1600 }) {
     peakFetches += planRegionFetches(requests, [], {
       marginSec, mergeGapSec,
       maxSec: regionMaxSec.get(regionId),
-      maxFetches: HIRES_MAX_FETCHES_PER_REGION,
+      maxFetches: MAX_FETCHES_PER_REGION,
     }).length
   }
-  const capped = prioritiseProcessedJobs(processedJobs, HIRES_MAX_PROCESSED_FETCHES)
+  const capped = prioritiseProcessedJobs(processedJobs, MAX_PROCESSED_FETCHES)
 
   return {
     regime, visible, peakFetches,
@@ -118,7 +121,7 @@ function planSettlePass(p, { ppb, scroll, w = 1600 }) {
  * PRE-FIX cost (uncapped processed + region fetches).
  *
  * Ranking by the post-cap total instead would be useless: the cap saturates at
- * HIRES_MAX_PROCESSED_FETCHES across most of this project, so the maximiser
+ * MAX_PROCESSED_FETCHES across most of this project, so the maximiser
  * would be driven entirely by the region-fetch count and would never land on
  * the stretch-heavy viewport this gate exists to bound.
  */
@@ -134,12 +137,15 @@ function worstAtZoom(p, ppb) {
   return worst
 }
 
-describe.skipIf(!hasProject)('BFDIA 9: hi-res fetch budget per settle pass', () => {
-  const p = hasProject ? JSON.parse(fs.readFileSync(PROJECT, 'utf8')) : null
+describe('dense stretched clips: hi-res fetch budget per settle pass', () => {
+  const p = makeDenseStretchedProject()
+  // Written out, not imported: raising a limit in waveformStore.js must fail here.
+  const PROCESSED_LIMIT = 24
+  const REGION_LIMIT = 6
 
   it('caps total IPC round-trips per settle pass at every working zoom', () => {
     const ZOOMS = [120, 160, 229, 400, 800, 2000]
-    const ceiling = HIRES_MAX_PROCESSED_FETCHES + HIRES_MAX_FETCHES_PER_REGION * 16
+    const ceiling = PROCESSED_LIMIT + REGION_LIMIT * REGIONS
 
     for (const ppb of ZOOMS) {
       const w = worstAtZoom(p, ppb)
@@ -149,18 +155,17 @@ describe.skipIf(!hasProject)('BFDIA 9: hi-res fetch budget per settle pass', () 
         + `${w.processedCapped} processed = ${w.total} IPC `
         + `(uncapped processed was ${w.processedUncapped})`)
 
-      expect(w.processedCapped).toBeLessThanOrEqual(HIRES_MAX_PROCESSED_FETCHES)
+      expect(w.processedCapped).toBeLessThanOrEqual(PROCESSED_LIMIT)
       expect(w.total).toBeLessThanOrEqual(ceiling)
     }
   })
 
   it('the cap actually bites at the zoom levels that stuttered', () => {
-    // If this ever stops being true the project changed, and the numbers in
-    // hiResProcessedPlanner.js's header no longer describe it — the budget
-    // assertions above would then be passing vacuously.
+    // If this ever stops being true the generated project no longer stresses
+    // the cap, and the budget assertions above are passing vacuously.
     const w = worstAtZoom(p, 120)
     expect(w.processedUncapped).toBeGreaterThan(80)
-    expect(w.processedCapped).toBe(HIRES_MAX_PROCESSED_FETCHES)
+    expect(w.processedCapped).toBe(PROCESSED_LIMIT)
     // The headline: one settle pass used to cost >100 serialised round-trips.
     expect(w.processedUncapped + w.peakFetches).toBeGreaterThan(100)
     expect(w.total).toBeLessThan(40)

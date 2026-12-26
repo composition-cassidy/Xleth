@@ -31,11 +31,11 @@ const UNMAPPED_TRIES = 10
 
 const SETTLE_MS = 80
 // In pixels, so they scale with zoom.
-const MARGIN_PX = 150
-const MERGE_GAP_PX = 300
+export const MARGIN_PX = 150
+export const MERGE_GAP_PX = 300
 const MAX_WINDOWS_PER_KEY = 12
-const MAX_FETCHES_PER_REGION = 6
-const MAX_PROCESSED_FETCHES = 24
+export const MAX_FETCHES_PER_REGION = 6
+export const MAX_PROCESSED_FETCHES = 24
 const DETAIL_BACKOFF_MS = 1500
 
 // getRegionPeaks slot: the region's own audio. Clips do not play the sampler's

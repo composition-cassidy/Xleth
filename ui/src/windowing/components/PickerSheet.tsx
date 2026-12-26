@@ -13,6 +13,10 @@ export const PICKER_SHEET_MIN_HEIGHT = 280;
 const TOP_REGION_SELECTOR = '[data-testid="xleth-dock-region-top"]';
 const FULL_KEY = 'xleth-picker-full';
 
+function loadFull() {
+  try { return localStorage.getItem(FULL_KEY) === '1'; } catch { return false; }
+}
+
 /**
  * The sample picker as a sheet over the Preview and Inspector row, or, with its
  * full-screen button, over everything between the title bar and the hint bar.
@@ -31,7 +35,7 @@ export function PickerSheet() {
   const sheetRef = useRef<HTMLElement>(null);
   const originRef = useRef<HTMLElement | null>(null);
   const [topHeight, setTopHeight] = useState(0);
-  const [full, setFull] = useState(() => localStorage.getItem(FULL_KEY) === '1');
+  const [full, setFull] = useState(loadFull);
   const [bounds, setBounds] = useState<CSSProperties>({});
   const open = pickerSource != null;
 
@@ -76,7 +80,7 @@ export function PickerSheet() {
   }, [open, full]);
 
   const toggleFull = () => {
-    localStorage.setItem(FULL_KEY, full ? '0' : '1');
+    try { localStorage.setItem(FULL_KEY, full ? '0' : '1'); } catch { /* private mode */ }
     setFull(!full);
   };
 
