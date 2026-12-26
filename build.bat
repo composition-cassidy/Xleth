@@ -10,7 +10,7 @@ REM   bridge-clean Wipe bridge/build and rebuild from scratch
 REM   ui           Vite production build (ui/dist)
 REM   engine       Configure + build engine (standalone exe + tests) in build/
 REM   engine-clean Wipe build/ and reconfigure + rebuild engine
-REM   tests        Run ALL engine self-tests (46 test_* executables) via ctest.
+REM   tests        Run ALL engine self-tests (the test_* executables) via ctest.
 REM                Equivalent to: ctest --test-dir build -C Release
 REM                Bridge contract tests are separate: cd bridge ^&^& npm test
 REM   all          engine + bridge + ui  (most common "rebuild everything")
@@ -36,7 +36,7 @@ echo   2) bridge-clean - wipe bridge/build, rebuild
 echo   3) ui           - vite production build
 echo   4) engine       - build engine + tests (CMake main build)
 echo   5) engine-clean - wipe build/, reconfigure + build
-echo   6) tests        - run all 46 engine self-tests via ctest
+echo   6) tests        - run all engine self-tests via ctest
 echo   7) all          - engine + bridge + ui
 echo   8) all-clean    - nuke everything, then all
 echo   9) dev          - launch electron dev (kills running instances)
