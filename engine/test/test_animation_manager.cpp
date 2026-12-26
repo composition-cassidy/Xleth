@@ -13,7 +13,7 @@
 //   * NextNormalNote chain-while-latched: a slide while latched chains into a
 //     new slide and preserves the original baseline
 //   * Baseline-not-refreshed-while-latched
-//   * resetTrack/resetAll clear all latch + return fields
+//   * resetAll clears all latch + return fields
 //
 // Pure CPU — no GPU, decoder, or JUCE needed beyond what XlethEngineCore links.
 

@@ -332,19 +332,6 @@ struct FormantTrack {
         if (okCount == 0) return kNaN;
         return std::sqrt(sumVar / okCount);
     }
-
-    std::array<double, kNumFormants> spanFormantsCents(int64_t start, int64_t end) const
-    {
-        int lo, hi; frameRange(start, end, lo, hi);
-        std::array<double, kNumFormants> out{kNaN, kNaN, kNaN};
-        for (int f = 0; f < kNumFormants; ++f) {
-            const double n = count[(size_t)hi * kNumFormants + f] - count[(size_t)lo * kNumFormants + f];
-            if (n < 1.0) continue;
-            const double s1 = sum1[(size_t)hi * kNumFormants + f] - sum1[(size_t)lo * kNumFormants + f];
-            out[(size_t)f] = s1 / n + offset[(size_t)f];
-        }
-        return out;
-    }
 };
 
 FormantTrack trackFormants(const float* x, int N, double sampleRate, int64_t start, int64_t end)
@@ -363,18 +350,6 @@ FormantTrack trackFormants(const float* x, int N, double sampleRate, int64_t sta
     }
     t.build();
     return t;
-}
-
-double formantDistanceCents(const std::array<double, kNumFormants>& a,
-                            const std::array<double, kNumFormants>& b)
-{
-    double sum = 0.0; int cnt = 0;
-    for (int f = 0; f < kNumFormants; ++f)
-        if (std::isfinite(a[(size_t)f]) && std::isfinite(b[(size_t)f])) {
-            const double d = a[(size_t)f] - b[(size_t)f];
-            sum += d * d; cnt++;
-        }
-    return cnt == 0 ? kNaN : std::sqrt(sum / cnt);
 }
 
 // ── Engine clamp (mirrors Sampler.cpp) ──────────────────────────────────────
@@ -561,18 +536,6 @@ std::vector<Span> driftGatedSpans(const std::vector<Span>& pool, double& median,
 }
 
 } // namespace
-
-// ── Public primitives ────────────────────────────────────────────────────────
-
-std::vector<double> measureHopPeriods(const float* x, int N, double sampleRate)
-{
-    return measureHops(x, N, sampleRate).periods;
-}
-
-double periodInWindow(const float* x, int N, double sampleRate, int64_t start, int64_t end)
-{
-    return medianVoicedInWindow(measureHops(x, N, sampleRate), start, end);
-}
 
 // ── The policy v2 chain ──────────────────────────────────────────────────────
 

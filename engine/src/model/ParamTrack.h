@@ -89,7 +89,6 @@ std::size_t moveKeyframe(ParamTrack& track, std::size_t index, double newT);
 
 // Returns false when index is out of range.
 bool setKeyframeValue(ParamTrack& track, std::size_t index, double value);
-bool setKeyframeCurve(ParamTrack& track, std::size_t index, const EaseCurve& c);
 
 // Restores the sorted invariant on a track built by hand or loaded from a
 // malformed payload. Also collapses duplicate t values (last one wins).

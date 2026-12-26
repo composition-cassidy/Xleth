@@ -69,14 +69,6 @@ inline int butterworthOrder(int slope) noexcept
     return kOrder[std::clamp(slope, 0, kNumSlopes - 1)];
 }
 
-inline const char* slopeLabel(int slope) noexcept
-{
-    static constexpr const char* kLabels[kNumSlopes] = {
-        "6 dB/oct", "12 dB/oct", "18 dB/oct", "24 dB/oct", "36 dB/oct",
-        "48 dB/oct", "72 dB/oct", "96 dB/oct", "Brickwall" };
-    return kLabels[std::clamp(slope, 0, kNumSlopes - 1)];
-}
-
 // 1st-order bilinear section with K = tan(w0 / 2) (-3 dB at w0).
 inline Biquad firstOrder(bool highPass, double K) noexcept
 {

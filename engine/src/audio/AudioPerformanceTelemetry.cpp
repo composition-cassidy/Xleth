@@ -432,12 +432,6 @@ AudioPerformanceTelemetry::finishCaptureAccumulation()
     return result;
 }
 
-AudioTelemetryCounterSnapshot
-AudioPerformanceTelemetry::getCounterSnapshot() const noexcept
-{
-    return loadCounters();
-}
-
 std::uint32_t AudioPerformanceTelemetry::effectTypeFromPluginId(const char* pluginId) noexcept
 {
     if (equals(pluginId, "resonancesuppressor"))
@@ -514,15 +508,6 @@ const char* AudioPerformanceTelemetry::classifyCoverageQuality(
     if (callbackCoverage >= 50.0)
         return "usable";
     return "poor";
-}
-
-AudioPerformanceTelemetrySnapshot
-AudioPerformanceTelemetry::summarizeTimingSamples(
-    const std::vector<AudioTelemetryTimingSample>& samples,
-    const AudioTelemetryCounterSnapshot& counters,
-    std::uint64_t minSequence)
-{
-    return summarizeSamples(samples, counters, minSequence);
 }
 
 RealtimeRsHqRiskDiagnostics AudioPerformanceTelemetry::classifyRealtimeRsHqRisk(

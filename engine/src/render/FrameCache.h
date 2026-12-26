@@ -185,10 +185,6 @@ public:
     void setMemoryLimit(size_t bytes);
     void setFrameLimit(int count);
 
-    CacheCapacityMode getCapacityMode() const { return capacityMode_; }
-    size_t getMemoryLimit() const { return memoryLimitBytes_; }
-    int    getFrameLimit()  const { return frameLimitCount_; }
-
     // ── Stats ───────────────────────────────────────────────────────────────
 
     RenderCacheStats getStats() const;

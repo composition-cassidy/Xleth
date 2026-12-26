@@ -447,11 +447,6 @@ void MixEngine::parallelTrackWorker(void* p)
     _mm_setcsr(savedCsr);
 }
 
-int MixEngine::getTrackWorkerCount() const noexcept
-{
-    return trackWorkerPool_ ? trackWorkerPool_->numWorkers() : 0;
-}
-
 MixEngine::MixEngine()
 {
     // Publish an empty chain snapshot before anything can call processBlock.
@@ -3258,12 +3253,6 @@ void MixEngine::syncSidechainTargetBuses()
     }
 }
 
-bool MixEngine::hasSampler(int trackId, int regionId) const
-{
-    const auto set = samplerSet_.load();
-    return set->playback.find({trackId, regionId}) != set->playback.end();
-}
-
 Sampler* MixEngine::getSamplerPtr(int trackId, int regionId)
 {
     // The raw pointer outlives the local pin because the main thread is the
@@ -3602,17 +3591,6 @@ void MixEngine::renderPreviewSamplers(juce::AudioBuffer<float>& outputBuffer,
 }
 
 // ── Effect chain management (main thread only) ─────────────────────────────
-
-void MixEngine::initEffectChain(int trackId)
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    if (effectChains_.count(trackId)) return;
-    auto chain = std::make_shared<EffectChainManager>();
-    chain->setPluginRegistry(pluginRegistry_.get());
-    chain->init(preparedSampleRate_, preparedBlockSize_);
-    effectChains_[trackId] = std::move(chain);
-}
 
 void MixEngine::destroyEffectChain(int trackId)
 {
@@ -8505,7 +8483,6 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
     xleth::audio::RealtimeWorkerPool* const trackPool = trackWorkerPool_.get();
     const bool parallelMix = trackPool != nullptr && trackPool->numWorkers() > 0
                           && parallelTrackJob_ != nullptr
-                          && parallelTracksEnabled_.load(std::memory_order_relaxed)
                           && chainsLocked && numTrackSlots >= 2;
     if (!parallelMix)
     {

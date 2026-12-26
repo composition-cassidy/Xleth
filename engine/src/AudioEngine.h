@@ -206,7 +206,6 @@ public:
     std::vector<std::string> getOutputDevices()       const;
     std::string              getCurrentOutputDevice()  const;
     std::string              setOutputDevice(const std::string& deviceName);
-    void                     setPreferredOutputDevice(const std::string& name) { preferredOutputDevice_ = name; }
 
     // Re-scans every registered device type (WASAPI/ASIO/etc.) for hardware
     // changes — a hot-plugged interface, an unplugged one — and returns the

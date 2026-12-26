@@ -645,13 +645,6 @@ window.xleth = ({
     ipcRenderer.on('xleth:project-loaded', h);
     return () => ipcRenderer.removeListener('xleth:project-loaded', h);
   },
-
-  // ── Update notifier ───────────────────────────────────────────────────────
-  onUpdateAvailable: (callback) => {
-    const h = (_e, data) => callback(data);
-    ipcRenderer.on('xleth:update-available', h);
-    return () => ipcRenderer.removeListener('xleth:update-available', h);
-  },
 });
 
 // ── Manifest-generated RPC wrappers (AUDIT.md S1) ─────────────────────────────

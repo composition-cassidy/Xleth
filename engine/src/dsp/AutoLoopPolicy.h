@@ -141,14 +141,6 @@ AutoLoopResult autoLoopForSelection(const float* x, int N, double sampleRate,
 
 // ─── Primitives exposed for the unit tests ────────────────────────────────────
 
-// Per-hop fundamental period across [0, N), in samples, sub-sample refined; 0.0
-// where a hop is unvoiced.
-std::vector<double> measureHopPeriods(const float* x, int N, double sampleRate);
-
-// Median voiced hop period inside [start, end). NaN if no voiced hop anywhere.
-double periodInWindow(const float* x, int N, double sampleRate,
-                      int64_t start, int64_t end);
-
 // F1-F3 of one already-extracted frame, in Hz (NaN where unresolved). The raw
 // LPC pole read.
 std::array<double, kNumFormants> frameFormantsHz(const float* frame, int n,

@@ -4294,14 +4294,6 @@ static SampleRegion jsToRegion(const JsonApi::Object& o, const SampleRegion* bas
     return r;
 }
 
-// After a command that adds an entity, find the newly inserted ID by comparing
-// to maxIdBefore (IDs are monotonically increasing in Timeline).
-static int findNewId(const std::vector<int>& idsBefore, int maxBefore) {
-    (void)idsBefore;
-    (void)maxBefore;
-    return maxBefore; // placeholder — actual callers use getAllX().back()->id
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Engine lifecycle
 // ─────────────────────────────────────────────────────────────────────────────

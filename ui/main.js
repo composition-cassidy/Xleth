@@ -6,7 +6,6 @@ const fs = require('fs');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 const { runtimeResource, userDataPath } = require('./runtimePaths');
-const { checkForUpdates } = require('./update-checker');
 
 // Fixed name for the Windows file mapping that backs the FrameOutput double
 // buffer. The engine worker creates it via FrameOutput::initSharedMemory;
@@ -860,8 +859,6 @@ function openWorkspaceWindow({ handleSplash }) {
       log('[HWND] Failed to read native window handle: ' + e.message);
     }
   }
-
-  checkForUpdates(win);
 }
 
 // Welcome's onProjectReady callback (project already created/loaded and

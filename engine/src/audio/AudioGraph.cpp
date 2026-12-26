@@ -2148,67 +2148,6 @@ void AudioGraph::computePDC()
     }
 }
 
-void AudioGraph::refreshOutputLatencyCache()
-{
-    if (!graph_)
-        return;
-
-    auto levels = topologicalSortWithLevels();
-    if (levels.empty())
-    {
-        outputLatencySamples_.store(0, std::memory_order_release);
-        return;
-    }
-
-    const int inUid = static_cast<int>(inputNode_.uid);
-    const int outUid = static_cast<int>(outputNode_.uid);
-
-    std::unordered_map<int, int> cumLatency;
-    cumLatency[inUid] = 0;
-
-    for (const auto& level : levels)
-    {
-        for (int uid : level)
-        {
-            if (uid == inUid)
-                continue;
-
-            int maxInputLat = 0;
-            auto rIt = adjReverse_.find(uid);
-            if (rIt != adjReverse_.end())
-            {
-                for (int pred : rIt->second)
-                {
-                    auto cIt = cumLatency.find(pred);
-                    if (cIt != cumLatency.end())
-                        maxInputLat = std::max(maxInputLat, cIt->second);
-                }
-            }
-
-            int nodeLat = 0;
-            auto nIt = nodes_.find(uid);
-            if (nIt != nodes_.end())
-            {
-                if (auto* node = graph_->getNodeForId(nIt->second.apgNodeId))
-                {
-                    if (auto* proc = node->getProcessor())
-                        nodeLat = proc->getLatencySamples();
-                }
-            }
-
-            const int cumulativeLatency = maxInputLat + nodeLat;
-            cumLatency[uid] = cumulativeLatency;
-
-            if (nIt != nodes_.end())
-                nIt->second.cumulativeLatency = cumulativeLatency;
-        }
-    }
-
-    auto outIt = cumLatency.find(outUid);
-    outputLatencySamples_.store((outIt != cumLatency.end()) ? outIt->second : 0,
-                                std::memory_order_release);
-}
-
 // ─── APG rebuild ────────────────────────────────────────────────────────────
 
 void AudioGraph::rebuildAPGConnections()

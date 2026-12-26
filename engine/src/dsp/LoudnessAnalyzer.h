@@ -99,8 +99,8 @@ public:
     // keeping the allocation and coefficients from prepare(). Alloc-free.
     void reset() noexcept;
 
-    // Streaming entry point. `channels` must point to at least
-    // getNumMeasuredChannels() non-null channel pointers of `numSamples` floats.
+    // Streaming entry point. `channels` must hold a non-null pointer
+    // to `numSamples` floats for each measured channel (the first two at most).
     // No allocation, no locking. A no-op before prepare().
     void processBlock(const float* const* channels, int numSamples) noexcept;
 
@@ -129,7 +129,6 @@ public:
     static Results analyze(const juce::AudioBuffer<float>& buffer, double sampleRate);
 
     double getSampleRate()          const noexcept { return sampleRate_; }
-    int    getNumMeasuredChannels() const noexcept { return numChannels_; }
 
     // ── Spec-visible internals (exposed for the compliance tests) ────────────
     // A K-weighting stage as normalised biquad coefficients (a0 divided out).

@@ -313,11 +313,6 @@ public:
         stageMask_.store(enabled ? (cur | bit) : (cur & ~bit), std::memory_order_relaxed);
     }
 
-    bool isStageEnabled(Stage s) const noexcept
-    {
-        return (stageMask_.load(std::memory_order_relaxed) & (1u << static_cast<int>(s))) != 0u;
-    }
-
     void setAllStagesEnabled(bool enabled) noexcept
     {
         stageMask_.store(enabled ? 0xFFFFFFFFu : 0u, std::memory_order_relaxed);
@@ -328,7 +323,6 @@ public:
     int getOversamplingLatencySamples() const noexcept { return osLatencySamples_; }
     int getConvolutionLatencySamples()  const noexcept { return convLatencySamples_; }
     int getWetLatencySamples()          const noexcept { return wetLatencySamples_; }
-    int getCabinetIrSamples()           const noexcept { return cabIrSamples_; }
     double getOversampledRate()         const noexcept { return oversampledRate_; }
 
     // ── Constructor ─────────────────────────────────────────────────────────

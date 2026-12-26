@@ -43,8 +43,6 @@ public:
     // ── Queries (audio-thread safe) ─────────────────────────────────────────
     int  getActivePitch()    const { return noteActive_ ? lastArpPitch_ : -1; }
     bool hasHeldNotes()      const { return !heldNotes_.empty(); }
-    bool isNoteActive()      const { return noteActive_; }
-    int  getLastArpPitch()   const { return lastArpPitch_; }
 
     // Call once per audio sample. Returns an event (may be empty).
     ArpEvent processSample(double sampleRate, double bpm);

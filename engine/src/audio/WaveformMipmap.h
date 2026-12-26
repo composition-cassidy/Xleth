@@ -81,7 +81,6 @@ public:
     // Before the mipmap is published (ready): readers take no lock.
     void     setSourceBuffer(std::shared_ptr<const juce::AudioBuffer<float>> buf) { sourceBuffer_ = std::move(buf); }
     void     setSourceHash(uint64_t hash) { sourceHash_ = hash; }
-    uint64_t getSourceHash() const { return sourceHash_; }
 
     // ── Hashing ─────────────────────────────────────────────────────────────
 

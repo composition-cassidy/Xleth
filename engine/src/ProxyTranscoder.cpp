@@ -418,25 +418,6 @@ static bool smokeTestDecode(const std::string& path)
 }
 
 // ── ffmpegAvailable (SECONDARY diagnostic only) ───────────────────────────────
-// No longer gates generation. Kept purely so a diagnostic capture can still note
-// whether the legacy CLI happens to be on PATH. Probed once and cached.
-bool ProxyTranscoder::ffmpegAvailable()
-{
-    static const bool available = [] {
-        std::string cmd = "ffmpeg -version >";
-#if defined(_WIN32) || defined(_WIN64)
-        cmd += " NUL 2>&1";
-#else
-        cmd += " /dev/null 2>&1";
-#endif
-        const bool ok = (std::system(cmd.c_str()) == 0);
-        std::cout << "[ProxyTranscoder] (diag) ffmpeg CLI on PATH: "
-                  << (ok ? "yes" : "no")
-                  << " — generation is in-process and does NOT depend on this.\n";
-        return ok;
-    }();
-    return available;
-}
 
 // ── source bit-depth probe (cached) ───────────────────────────────────────────
 // Opens the container + reads the video stream's coded params (no decode) to get

@@ -70,14 +70,6 @@ public:
     const TrackInfo*             getTrack(int id) const;
     TrackInfo*                   getTrackMutable(int id);
     std::vector<const TrackInfo*> getAllTracks() const;
-    // Bumped every time track membership or order changes (add/remove/reorder
-    // — syncTrackOrdersFromLayout() is the single choke point every such
-    // mutation funnels through). MixEngine polls this to know when its
-    // per-block track-slot snapshot needs rebuilding, instead of rebuilding
-    // it from getAllTracks() on every audio callback.
-    uint64_t getTrackTopologyGeneration() const {
-        return m_trackTopologyGeneration.load(std::memory_order_relaxed);
-    }
     bool                         setTrackOrder(const std::vector<int>& trackIdsInOrder);
     bool                         removeTrack(int id);
     TrackLayout                  getTrackLayout() const;
@@ -100,14 +92,6 @@ public:
     const Clip*                getClip(int id) const;
     Clip*                      getClipMutable(int id);
     std::vector<const Clip*>   getAllClips() const;
-    // Bumped on every clip add/remove/move/resize/restore/bulk-load. MixEngine
-    // uses this to know when its position-sorted clip cache (and the
-    // incremental active-clip scan built on top of it) must fully rebuild,
-    // rather than trusting cached Clip* pointers that a removal could have
-    // invalidated or a move/resize could have made stale.
-    uint64_t getClipTopologyGeneration() const {
-        return m_clipTopologyGeneration.load(std::memory_order_relaxed);
-    }
     bool                       removeClip(int id);
     std::vector<const Clip*>   getClipsOnTrack(int trackId) const;
     // Returns clips whose position falls in [start, end)

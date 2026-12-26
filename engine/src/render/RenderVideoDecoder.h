@@ -212,15 +212,14 @@ public:
      *  already cached keep the size they were decoded at. */
     void setMaxOutputSize(int w, int h) { maxOutputW_ = w; maxOutputH_ = h; }
 
-    /** Worker threads for SOFTWARE decode (frame + slice threading). 0 — the
-     *  default — picks clamp(hardware_concurrency / 2, 1, kMaxDecodeThreads):
+    /** Worker threads for SOFTWARE decode (frame + slice threading):
+     *  clamp(hardware_concurrency / 2, 1, kMaxDecodeThreads), i.e.
      *  half the machine, so the audio callback, the UI and the renderer keep
      *  their cores, capped because frame threading past four buys little at
-     *  preview sizes. Applies to contexts opened AFTER the call. FFmpeg's own
+     *  preview sizes. FFmpeg's own
      *  default is ONE thread, which left every sw decode (DNxHR proxies, any
      *  file D3D11VA declines, every export on a machine without hw decode)
      *  serial on one core. The hw (D3D11VA) path is unaffected. */
-    void setDecodeThreads(int threads) { decodeThreads_ = threads; }
     static constexpr int kMaxDecodeThreads = 4;
     static int defaultDecodeThreads();
 
@@ -461,5 +460,4 @@ private:
 
     int maxOutputW_ = 0;   // setMaxOutputSize(); 0 = decode size
     int maxOutputH_ = 0;
-    int decodeThreads_ = 0;   // setDecodeThreads(); 0 = defaultDecodeThreads()
 };

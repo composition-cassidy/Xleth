@@ -491,12 +491,6 @@ struct SampleRegion {
         if (index < 0 || index >= static_cast<int>(slots.size())) index = 0;
         return slots[static_cast<size_t>(index)];
     }
-    // True when any slot is solo'd — the audio path then sounds ONLY solo'd
-    // slots (and mute is ignored on them, matching mixer solo semantics).
-    bool anySlotSolo() const {
-        for (const auto& s : slots) if (s.solo) return true;
-        return false;
-    }
 
     // Clip Color Grade for a Pattern Track (model/ColorGrade.h): this region's
     // own look wherever a pattern plays it, applied after its source's grade.
@@ -791,16 +785,6 @@ enum class VideoFlipMode {
     Clockwise,         // Cycle: normal → flipY → flipXY → flipX → repeat
     CounterClockwise   // Cycle: normal → flipX → flipXY → flipY → repeat
 };
-
-inline std::string videoFlipModeToString(VideoFlipMode m) {
-    switch (m) {
-        case VideoFlipMode::None:             return "None";
-        case VideoFlipMode::HorizontalEven:   return "HorizontalEven";
-        case VideoFlipMode::Clockwise:        return "Clockwise";
-        case VideoFlipMode::CounterClockwise: return "CounterClockwise";
-        default:                              return "None";
-    }
-}
 
 inline VideoFlipMode stringToVideoFlipMode(const std::string& s) {
     if (s == "HorizontalEven")   return VideoFlipMode::HorizontalEven;

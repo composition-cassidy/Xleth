@@ -86,7 +86,6 @@ public:
     // Changing it does NOT invalidate memory entries: the key is content-based,
     // so the same bake is still the same bake in a different project.
     void        setCacheDir(const std::string& dir);
-    std::string cacheDir() const;
 
     // Non-blocking. Returns the baked buffer when it is already in memory,
     // else nullptr. Never touches the disk and never runs DSP. Not const: a

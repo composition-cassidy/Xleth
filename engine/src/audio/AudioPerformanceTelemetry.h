@@ -214,7 +214,6 @@ public:
     void beginCaptureAccumulation(std::uint64_t minSequence);
     void drainPendingTimingSamplesForCapture();
     AudioPerformanceTelemetryCaptureResult finishCaptureAccumulation();
-    AudioTelemetryCounterSnapshot getCounterSnapshot() const noexcept;
 
     static std::uint32_t effectTypeFromPluginId(const char* pluginId) noexcept;
     static std::uint32_t flagsFromPluginId(const char* pluginId) noexcept;
@@ -225,10 +224,6 @@ public:
     static const char* classifyCoverageQuality(std::uint64_t callbackSampleCount,
                                                std::uint64_t mixEngineSampleCount,
                                                std::uint64_t expectedCallbackCount) noexcept;
-    static AudioPerformanceTelemetrySnapshot summarizeTimingSamples(
-        const std::vector<AudioTelemetryTimingSample>& samples,
-        const AudioTelemetryCounterSnapshot& counters,
-        std::uint64_t minSequence = 0);
     static RealtimeRsHqRiskDiagnostics classifyRealtimeRsHqRisk(
         const RealtimeRsHqRiskInputs& inputs);
 

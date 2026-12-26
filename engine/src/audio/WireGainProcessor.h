@@ -40,16 +40,6 @@ public:
         muted_.store(m, std::memory_order_relaxed);
     }
 
-    float getTargetGain() const { return targetGain_.load(std::memory_order_relaxed); }
-    bool  isMuted()       const { return muted_.load(std::memory_order_relaxed); }
-
-    // True when gain == 1.0 and not muted (can be removed from APG).
-    bool isUnity() const
-    {
-        return !muted_.load(std::memory_order_relaxed)
-            && targetGain_.load(std::memory_order_relaxed) == 1.0f;
-    }
-
     // ── AudioProcessor overrides ────────────────────────────────────────
 
     void prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock) override

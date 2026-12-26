@@ -618,7 +618,6 @@ private:
 
     // Compute cumulative latencies and insert/remove delay nodes.
     void computePDC();
-    void refreshOutputLatencyCache();
 
     // Rebuild all APG connections from topology data. Idempotent.
     void rebuildAPGConnections();

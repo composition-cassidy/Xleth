@@ -122,11 +122,6 @@ struct VideoEvent {
     int lensTrackId = -1;
 };
 
-// The track whose Track Lens an event plays (see VideoEvent::lensTrackId).
-inline int videoEventLensTrackId(const VideoEvent& ev) {
-    return ev.lensTrackId >= 0 ? ev.lensTrackId : ev.trackId;
-}
-
 // An event's start and clamped length in ticks: the exact span when the
 // builder set it, else derived from the beats (see VideoEvent::startTick).
 inline double videoEventStartTick(const VideoEvent& ev) {

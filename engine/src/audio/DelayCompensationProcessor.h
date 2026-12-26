@@ -34,11 +34,6 @@ public:
         delaySamples_.store(std::max(0, samples), std::memory_order_relaxed);
     }
 
-    int getDelaySamples() const
-    {
-        return delaySamples_.load(std::memory_order_relaxed);
-    }
-
     // ── AudioProcessor overrides ────────────────────────────────────────
 
     void prepareToPlay(double /*sampleRate*/, int maximumExpectedSamplesPerBlock) override

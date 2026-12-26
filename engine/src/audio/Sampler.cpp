@@ -333,7 +333,6 @@ void Sampler::setLoopPoints(bool enabled, int64_t loopStart, int64_t loopEnd)
     s.loopEnd     = std::max<int64_t>(0, loopEnd);
 }
 
-void Sampler::setRootNote(int note)      { slots_[0].rootNote  = note; }
 void Sampler::setDeclickMs(float ms)     { slots_[0].declickMs = std::max(0.0f, ms); }
 
 void Sampler::setMonoMode(bool enabled)

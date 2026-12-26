@@ -774,9 +774,6 @@ uint64_t prefixHash(const std::vector<SandboxOp>& ops, size_t count) noexcept;
 // Digest of the whole stack — prefixHash(ops, ops.size()).
 uint64_t stackHash(const std::vector<SandboxOp>& ops) noexcept;
 
-// Length the whole stack produces from `inputLength`, without rendering.
-int64_t stackOutputLength(const std::vector<SandboxOp>& ops, int64_t inputLength) noexcept;
-
 // ─── JSON ─────────────────────────────────────────────────────────────────────
 // Round-trips losslessly. Op objects carry every field explicitly rather than
 // omitting defaults: a stack is small, and an explicit shape means a future

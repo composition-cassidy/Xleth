@@ -283,9 +283,6 @@ public:
     // Test/observability hooks.
     xleth::audio::SlotBakeCache* slotBakeCache() { return slotBakeCache_.get(); }
 
-    // True if a Sampler is currently loaded for this pair. Main thread only.
-    bool hasSampler(int trackId, int regionId) const;
-
     // Returns the Sampler for this pair, or nullptr if none loaded.
     // Main-thread only.
     Sampler* getSamplerPtr(int trackId, int regionId);
@@ -618,17 +615,8 @@ public:
     // callback (and offline renders). Output is bit-identical to the serial mix:
     // only the chains move; every sum still happens on the calling thread in
     // processOrder. Helpers are created by prepare() (HardwareTier::
-    // audioWorkerThreads(); 0 on small machines → always serial). The switch is
-    // read once per block, so it can be flipped live (tests, A/B).
-    void setParallelTrackProcessingEnabled(bool enabled) noexcept
-    {
-        parallelTracksEnabled_.store(enabled, std::memory_order_relaxed);
-    }
-    bool isParallelTrackProcessingEnabled() const noexcept
-    {
-        return parallelTracksEnabled_.load(std::memory_order_relaxed);
-    }
-    int getTrackWorkerCount() const noexcept;
+    // audioWorkerThreads(); 0 on small machines → always serial). To force the
+    // serial mix (tests, A/B) set XLETH_HW_AUDIO_WORKERS=0.
     bool isRealtimeDiagnosticsEnabled() const;
     void resetRealtimeDiagnostics();
     RealtimeDiagnosticsSnapshot getRealtimeDiagnosticsSnapshot(uint64_t minTimingSequence = 0) const;
@@ -651,10 +639,6 @@ public:
     void setRealtimeDeadlineOverrideNs(uint64_t deadlineNs) noexcept
     {
         realtimeDeadlineOverrideNs_.store(deadlineNs, std::memory_order_relaxed);
-    }
-    uint64_t getRealtimeDeadlineOverrideNs() const noexcept
-    {
-        return realtimeDeadlineOverrideNs_.load(std::memory_order_relaxed);
     }
 
     // ── Debug log ────────────────────────────────────────────────────────────
@@ -880,7 +864,6 @@ public:
     // thread is mutating the map, the audio thread skips chain processing
     // for that block (brief glitch, practically inaudible).
 
-    void initEffectChain(int trackId);
     void destroyEffectChain(int trackId);
 
     // Tear down ALL per-track effect chains and the master chain. Used by
@@ -2013,13 +1996,6 @@ private:
         ChainSnapshotPublisher& operator=(const ChainSnapshotPublisher&) = delete;
     };
 
-    // Convenience for the ~40 message-thread mutators: take the lock, run `fn`,
-    // republish before releasing. Returns whatever `fn` returns.
-    std::shared_ptr<const ChainSnapshot> currentChainSnapshot() const noexcept
-    {
-        return chainSnapshot_.load(std::memory_order_acquire);
-    }
-
     // Evaluate the plan at `tick` and write each target's value. AUDIO THREAD.
     // Reads everything it touches out of `chains`, which pins both the runtime
     // and the effects it points into. No allocation, no locks, no logging.
@@ -2378,14 +2354,13 @@ private:
     // Held by pointer so MixEngine.h need not pull in the DSP headers.
     std::unique_ptr<xleth::audio::SlotBakeCache> slotBakeCache_;
 
-    // Parallel track processing (see setParallelTrackProcessingEnabled). The job
+    // Parallel track processing. The job
     // block is preallocated so the callback never allocates; its layout lives in
     // MixEngine.cpp.
     struct ParallelTrackJob;
     static void parallelTrackWorker(void* job);
     std::unique_ptr<xleth::audio::RealtimeWorkerPool> trackWorkerPool_;
     std::unique_ptr<ParallelTrackJob>                 parallelTrackJob_;
-    std::atomic<bool>                                 parallelTracksEnabled_{true};
 
     // Bakes queued but not yet published, keyed by regionId*MAX_SAMPLE_SLOTS +
     // slotIndex — the same flat key slotSampleMap_ uses. Main thread only.

@@ -198,18 +198,4 @@ inline float maskCoverage(Point p, const MaskDraw* masks, int maskCount,
     return acc;
 }
 
-// Where the final draw shows texel `t` (0..1 of the cell texture): the inverse
-// of its orientation (GridComposite.hlsl: sampleUV = orient(localUV)), so the
-// mask stays put on screen while the content flips under it.
-inline void inverseOrientation(int orientation, float tu, float tv, float& lu, float& lv) {
-    switch (orientation) {
-        case 1:  lu = 1.0f - tu; lv = tv;        break;
-        case 2:  lu = tu;        lv = 1.0f - tv; break;
-        case 3:  lu = 1.0f - tu; lv = 1.0f - tv; break;
-        case 4:  lu = 1.0f - tv; lv = tu;        break;
-        case 5:  lu = tv;        lv = 1.0f - tu; break;
-        default: lu = tu;        lv = tv;        break;
-    }
-}
-
 } // namespace maskmath

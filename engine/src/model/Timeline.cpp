@@ -485,8 +485,7 @@ void Timeline::syncTrackOrdersFromLayout() {
             if (it != m_tracks.end()) it->second.order = order++;
         }
     }
-    // Single choke point for every track add/remove/reorder — see
-    // getTrackTopologyGeneration().
+    // Single choke point for every track add/remove/reorder.
     m_trackTopologyGeneration.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -596,7 +595,7 @@ Clip* Timeline::getClipMutable(int id) {
     // position/duration/trackId straight through this pointer, bypassing
     // moveClip/resizeClip/resizeClipLeft entirely. Since Timeline can't see
     // what the caller does with it, treat every call as a potential
-    // topology change — see getClipTopologyGeneration().
+    // topology change.
     m_clipTopologyGeneration.fetch_add(1, std::memory_order_relaxed);
     return &it->second;
 }

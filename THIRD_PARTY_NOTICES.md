@@ -158,4 +158,4 @@ accepts the notice shown in the app. Each one remains under its own license.
 
 Nothing: the FST headers that used to be listed here are compiled in since VST2 hosting landed (section 1).
 
-`vendor/ffmpeg/` (docs, presets, `LICENSE`, `README.txt`) and `vendor/node/node.exe` are the shipped tools already listed in section 2.
+`vendor/ffmpeg/` (presets, `LICENSE`, `README.txt`) and `vendor/node/node.exe` are the shipped tools already listed in section 2.

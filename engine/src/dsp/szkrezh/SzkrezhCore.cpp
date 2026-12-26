@@ -144,11 +144,6 @@ const char* divisionLabel(int index) noexcept
     return kDivisions[std::clamp(index, 0, kNumDivisions - 1)].label;
 }
 
-const char* scaleName(int index) noexcept
-{
-    return kScales[std::clamp(index, 0, kNumScales - 1)].name;
-}
-
 int harmonyShiftSemitones(int note, int key, int scale, int steps) noexcept
 {
     const ScaleDef& sc = kScales[std::clamp(scale, 0, kNumScales - 1)];
@@ -963,14 +958,6 @@ int Core::lastKeyNote() const noexcept
 {
     const Frame* f = keysFromHost_ ? host_.newest() : keys_.newest();
     return f ? f->hi : -1;
-}
-
-int Core::activeGrains(int ch) const noexcept
-{
-    int n = 0;
-    for (const auto& g : ch_[ch & 1].grains)
-        if (g.active) ++n;
-    return n;
 }
 
 } // namespace xleth::dsp::szkrezh

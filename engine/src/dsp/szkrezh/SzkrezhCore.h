@@ -73,7 +73,6 @@ const char* divisionLabel(int index) noexcept;
 // ── Scales (Harmony) ────────────────────────────────────────────────────────
 constexpr int kNumScales = 9;   // Major, Minor, Harmonic minor, Dorian, Phrygian, Mixolydian,
                                 // Major pentatonic, Minor pentatonic, Chromatic
-const char* scaleName(int index) noexcept;
 
 // Semitones from `note` to the note `steps` scale degrees away in (key, scale). key 0 = C.
 int harmonyShiftSemitones(int note, int key, int scale, int steps) noexcept;
@@ -184,12 +183,10 @@ public:
     float dynGain() const noexcept { return blockMinDynGain_; }
     float wetPeak(int ch) const noexcept { return wetPeak_[ch & 1]; }
     double sampleRate() const noexcept { return sr_; }
-    std::size_t tapeSamples() const noexcept { return static_cast<std::size_t>(N_); }
 
     // ── Test hooks ──────────────────────────────────────────────────────────
     std::int64_t spawnCount() const noexcept { return spawnTotal_; }
     SpawnRecord  spawn(std::int64_t i) const noexcept { return spawnLog_[i % kSpawnLogSize]; }
-    int          activeGrains(int ch) const noexcept;
 
 private:
     struct Svf
