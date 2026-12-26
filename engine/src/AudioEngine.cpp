@@ -1,6 +1,5 @@
 #include "AudioEngine.h"
 #include "render/RenderClock.h"
-#include "util/StartLatencyTrace.h"  // TEMP/DIAGNOSTIC — start-latency probe
 #include "util/PerfProbe.h"
 
 #include <algorithm>
@@ -1071,19 +1070,10 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
     // f) Source preview (Sample Picker)
     sourcePlayer_.processBlock(outBuf, numSamples);
 
-    // [StartLatencyTrace] TEMP/DIAGNOSTIC — (b) first audio block produced.
-    // Guarded by isPlaying() so silent blocks during the pre-play rebuild
-    // barrier are NOT counted. Lock-free single atomic store, RT-safe; the
-    // logging happens off-thread (preview loop flush). Remove with
-    // util/StartLatencyTrace.h.
-    if (transport_.isPlaying())
-        xleth::diag::StartLatencyTrace::instance().markFirstAudio();
-
     // Master clock already advanced, per sub-block, inside (e) — the loop wrap
     // has to happen mid-buffer at the seam, so it cannot be deferred to here.
     // Nothing between (e) and this point reads the transport position:
-    // SourcePlayer is position-independent, the WAV writer takes raw samples,
-    // and StartLatencyTrace only reads isPlaying().
+    // SourcePlayer is position-independent and the WAV writer takes raw samples.
 
     // Device-health heartbeat. Relaxed is sufficient: the watchdog only needs to
     // observe that the value changed, never a happens-before on anything else.

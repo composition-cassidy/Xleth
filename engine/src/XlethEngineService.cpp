@@ -41,7 +41,6 @@
 #include "model/ClipSourceAnchor.h"
 #include "model/ClipSplit.h"
 #include "audio/TrackRouting.h"
-#include "util/StartLatencyTrace.h"  // TEMP/DIAGNOSTIC — start-latency probe
 #include "util/PerfProbe.h"
 #include "commands/ImportMidiCommand.h"
 #include "commands/UndoManager.h"
@@ -5168,15 +5167,6 @@ static void videoThreadBody()
                             g_previewDiag.maxCompositeUs);
                         g_previewDiag.compositeFrameCount.fetch_add(1, std::memory_order_relaxed);
 
-                        // [StartLatencyTrace] TEMP/DIAGNOSTIC — (c) first video
-                        // frame composited after Play. Guarded by isPlaying() so
-                        // stopped-preview composites are excluded. flush() prints
-                        // the (b)/(c) deltas off the audio thread. Remove with
-                        // util/StartLatencyTrace.h.
-                        if (audioEngine && audioEngine->getTransport().isPlaying())
-                            xleth::diag::StartLatencyTrace::instance().markFirstFrame();
-                        xleth::diag::StartLatencyTrace::instance().flush();
-
                         // ── Direct readback into the shm back buffer ──────────
                         // The readback used to land in the compositor's owning
                         // vector and then be copied again into shared memory.
@@ -6440,33 +6430,17 @@ void Play(const JsonApi::CallbackInfo& info)
     }
     std::cout << "[Bridge] → transport.play\n" << std::flush;
 
-    // [StartLatencyTrace] TEMP/DIAGNOSTIC — (a) Play pressed. Arms the audio &
-    // video first-event probes. Remove with util/StartLatencyTrace.h.
-    xleth::diag::StartLatencyTrace::instance().markPlayPressed();
-
     // Ensure every {trackId, regionId} sampler pair referenced by a
     // PatternBlock is loaded before audio starts. Defensive — rebuildAllSamplers
     // already fires on mutation / load / undo, but this catches edge cases
     // (blocks added before audio engine was initialised, region→sample
     // mapping updated post-creation, etc.). Main-thread only — never
     // allocates on the audio thread.
-    // [StartLatencyTrace] TEMP/DIAGNOSTIC — time the two synchronous rebuilds
-    // that gate transport.play() so the play→first-audio barrier is attributable.
-    {
-        const auto tRebuildStart = std::chrono::steady_clock::now();
-        audioEngine->getMixEngine().rebuildAllSamplers();
-        const auto tSamplersDone = std::chrono::steady_clock::now();
-        rebuildVideoEventsFromClips();
-        // This IS the rebuild the video thread would otherwise do for a pending
-        // request, so retire the flag instead of leaving a redundant pass queued.
-        g_videoEventsDirty.store(false, std::memory_order_release);
-        const auto tVideoDone = std::chrono::steady_clock::now();
-        std::cout << "[StartLatencyTrace] rebuildAllSamplers = "
-                  << std::chrono::duration<double, std::milli>(tSamplersDone - tRebuildStart).count()
-                  << " ms ; rebuildVideoEventsFromClips = "
-                  << std::chrono::duration<double, std::milli>(tVideoDone - tSamplersDone).count()
-                  << " ms (both block transport.play)\n" << std::flush;
-    }
+    audioEngine->getMixEngine().rebuildAllSamplers();
+    rebuildVideoEventsFromClips();
+    // This IS the rebuild the video thread would otherwise do for a pending
+    // request, so retire the flag instead of leaving a redundant pass queued.
+    g_videoEventsDirty.store(false, std::memory_order_release);
 
     // ── Poster prepass gate (Option B) ───────────────────────────────────────
     // If poster preview is on, make sure the one-poster-per-source cache is warm
