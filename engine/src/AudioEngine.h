@@ -8,7 +8,6 @@
 #include <string>
 #include <vector>
 
-#include "AudioScheduler.h"
 #include "TriggerQueue.h"
 #include "VoiceManager.h"
 #include "SampleBank.h"
@@ -42,7 +41,6 @@ public:
     void queueTrigger(int sampleId, float velocity = 1.0f);
 
     Transport&      getTransport()       { return transport_; }
-    AudioScheduler& getAudioScheduler() { return audioScheduler_; }
     MixEngine&      getMixEngine()       { return mixEngine_; }
     SourcePlayer&   getSourcePlayer()    { return sourcePlayer_; }
     xleth::Metronome& getMetronome()     { return metronome_; }
@@ -251,7 +249,6 @@ private:
     VoiceManager             voiceManager_  { 32  };
     const SampleBank*        sampleBank_    = nullptr;
     Transport                transport_;
-    AudioScheduler           audioScheduler_;
     MixEngine                mixEngine_;
     SourcePlayer             sourcePlayer_;
     xleth::Metronome         metronome_;

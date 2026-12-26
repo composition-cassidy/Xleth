@@ -193,11 +193,10 @@ audioHandlers.init({ safeHandler });
 effectsHandlers.init({ safeHandler });
 effectsGraphHandlers.init({ safeHandler, graphHandler });
 
-// ── Extracted handler domains: Phase 0 compat / launchers / preview / patterns /
+// ── Extracted handler domains: launchers / preview / patterns /
 //    VST3 / export / diagnostics (S5 Stage 5) ──────────────────────────────────
 // Final handler-domain stage. Channel names, behavior and defaults unchanged;
 // pure move. graphHandler / the WORLD poll / shm frame output stay in main.js.
-const phase0Compat = require('./electron-main/phase0-compat');
 const quickLaunchers = require('./electron-main/quick-launchers');
 const previewVisibility = require('./electron-main/preview-visibility');
 const patternHandlers = require('./electron-main/patterns');
@@ -208,7 +207,6 @@ const diagnosticsHandlers = require('./electron-main/diagnostics');
 // the RPC manifest: every manifest entry names a C++ engine handler symbol,
 // and separation never reaches the engine.
 const separationHandlers = require('./electron-main/separation');
-phase0Compat.init({ safeHandler });
 quickLaunchers.init({ getWin: () => win });
 previewVisibility.init({ safeHandler });
 patternHandlers.init({ safeHandler });
@@ -991,11 +989,6 @@ function graphHandler(keyFn, fn) {
   });
 }
 
-// ── Phase 0 handlers (backward compat) ───────────────────────────────────────
-// Extracted to electron-main/phase0-compat.js (S5 Stage 5). Flat legacy
-// transport/frame/sync channels; still routed to by preload's legacy + namespaced
-// wrappers, so load-bearing (see module header for retirement conditions).
-
 // ── Video frame output: Windows named shared memory ─────────────────────────
 // The engine worker creates a named file mapping and writes the double-buffer
 // there; the renderer (via preload.js + shm_helper.node) opens the same name
@@ -1052,74 +1045,6 @@ ipcMain.handle('xleth:video:getFrameShm', safeHandler(async (_, width, height) =
 ipcMain.handle('xleth:readStartupLog', () => {
   try { return fs.readFileSync(logPath, 'utf8'); } catch { return '(log unavailable)'; }
 });
-
-async function importVideoPathIntoDemoTimeline(filePath) {
-  if (!filePath || typeof filePath !== 'string') return null;
-
-  await callWorker('clearTimeline');
-
-  await callWorker('setBPM', [140]);
-  const drumPattern = [
-    { offset: 0.00, id: 0 },
-    { offset: 1.00, id: 2 },
-    { offset: 1.25, id: 2 },
-    { offset: 2.00, id: 0 },
-    { offset: 2.00, id: 1 },
-    { offset: 3.00, id: 2 },
-    { offset: 3.25, id: 2 },
-  ];
-  for (let bar = 0; bar < 8; bar++) {
-    for (const hit of drumPattern) {
-      await callWorker('addAudioEvent', [bar * 4 + hit.offset, hit.id, 1.0]);
-    }
-  }
-
-  const sourceId = await callWorker('loadVideo', [filePath]);
-  log(`Video loaded: sourceId=${sourceId}`);
-
-  const drums = {
-    0: { sourceTime: 30, layer: 0, x: 0,       y: 2/3, w: 1/3, h: 1/3 },
-    2: { sourceTime: 60, layer: 1, x: 1/3,     y: 2/3, w: 1/3, h: 1/3 },
-    1: { sourceTime: 90, layer: 2, x: 2/3,     y: 2/3, w: 1/3, h: 1/3 },
-  };
-  const hitDuration = { 0: 0.5, 1: 0.5, 2: 0.25 };
-
-  for (let bar = 0; bar < 8; bar++) {
-    for (const hit of drumPattern) {
-      const d = drums[hit.id];
-      await callWorker('addVideoEvent', [{
-        startBeat:       bar * 4 + hit.offset,
-        durationBeats:   hitDuration[hit.id],
-        sourceId,
-        sourceStartTime: d.sourceTime,
-        layerIndex:      d.layer,
-        x: d.x, y: d.y,
-        width: d.w, height: d.h,
-        opacity: 1,
-      }]);
-    }
-  }
-
-  log(`Video chopped: ${8 * drumPattern.length} events`);
-  return filePath;
-}
-
-ipcMain.handle('xleth:importVideoFromPath', safeHandler((_, filePath) => (
-  importVideoPathIntoDemoTimeline(filePath)
-)));
-
-ipcMain.handle('xleth:importVideo', safeHandler(async () => {
-  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-    title: 'Import Video',
-    filters: [
-      { name: 'Video Files', extensions: ['mp4', 'avi', 'mkv', 'mov', 'webm', 'wmv'] },
-      { name: 'All Files', extensions: ['*'] },
-    ],
-    properties: ['openFile'],
-  });
-  if (canceled || !filePaths.length) return null;
-  return importVideoPathIntoDemoTimeline(filePaths[0]);
-}));
 
 // ── Phase 1 handlers — Project ────────────────────────────────────────────────
 // Extracted to electron-main/project.js (S5 Stage 3) — registers inside
@@ -2508,24 +2433,6 @@ app.whenReady().then(async () => {
       log(`shm init FAILED: ${e.message}`);
     }
     splashStatus('Finalizing startup…', 85);
-
-    // Set up audio-scheduler timeline (drum pattern for legacy transport)
-    await callWorker('setBPM', [140]);
-    const drumPattern = [
-      { offset: 0.00, id: 0 },
-      { offset: 1.00, id: 2 },
-      { offset: 1.25, id: 2 },
-      { offset: 2.00, id: 0 },
-      { offset: 2.00, id: 1 },
-      { offset: 3.00, id: 2 },
-      { offset: 3.25, id: 2 },
-    ];
-    for (let bar = 0; bar < 8; bar++) {
-      for (const hit of drumPattern) {
-        await callWorker('addAudioEvent', [bar * 4 + hit.offset, hit.id, 1.0]);
-      }
-    }
-    log('Timeline populated (8 bars, kick|hh hh|kick+snare|hh hh at BPM=140)');
 
   } catch (e) {
     setAddonError(e.message);

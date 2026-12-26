@@ -307,16 +307,6 @@ Napi::Value Shutdown(const Napi::CallbackInfo& info)
     return dispatchToService(info, "shutdown");
 }
 
-Napi::Value TriggerSample(const Napi::CallbackInfo& info)
-{
-    return dispatchToService(info, "triggerSample");
-}
-
-Napi::Value LoadVideo(const Napi::CallbackInfo& info)
-{
-    return dispatchToService(info, "loadVideo");
-}
-
 Napi::Value GetVideoDuration(const Napi::CallbackInfo& info)
 {
     return dispatchToService(info, "getVideoDuration");
@@ -345,21 +335,6 @@ Napi::Value InitFrameOutput(const Napi::CallbackInfo& info)
 Napi::Value InitVideoSharedMemory(const Napi::CallbackInfo& info)
 {
     return dispatchToService(info, "initVideoSharedMemory");
-}
-
-Napi::Value AddAudioEvent(const Napi::CallbackInfo& info)
-{
-    return dispatchToService(info, "addAudioEvent");
-}
-
-Napi::Value AddVideoEvent(const Napi::CallbackInfo& info)
-{
-    return dispatchToService(info, "addVideoEvent");
-}
-
-Napi::Value ClearTimeline(const Napi::CallbackInfo& info)
-{
-    return dispatchToService(info, "clearTimeline");
 }
 
 // project_create / project_save / project_saveAs / project_hasProjectDir /
@@ -860,17 +835,12 @@ Napi::Object Init(Napi::Env env, Napi::Object exports)
     // ── Phase 0 (backward-compatible) ───────────────────────────────────────
     exports.Set("initialize",         Napi::Function::New(env, Initialize));
     exports.Set("shutdown",           Napi::Function::New(env, Shutdown));
-    exports.Set("triggerSample",      Napi::Function::New(env, TriggerSample));
-    exports.Set("loadVideo",          Napi::Function::New(env, LoadVideo));
     exports.Set("getVideoDuration",   Napi::Function::New(env, GetVideoDuration));
     exports.Set("setBPM",             Napi::Function::New(env, SetBPM));
     exports.Set("getCurrentFrame",    Napi::Function::New(env, GetCurrentFrame));
     exports.Set("getFrameBuffer",     Napi::Function::New(env, GetFrameBuffer));
     exports.Set("initFrameOutput",    Napi::Function::New(env, InitFrameOutput));
     exports.Set("initVideoSharedMemory", Napi::Function::New(env, InitVideoSharedMemory));
-    exports.Set("addAudioEvent",      Napi::Function::New(env, AddAudioEvent));
-    exports.Set("addVideoEvent",      Napi::Function::New(env, AddVideoEvent));
-    exports.Set("clearTimeline",      Napi::Function::New(env, ClearTimeline));
 
     // ── Phase 1 — Project ────────────────────────────────────────────────────
     // Most project exports come from the manifest (XlethRpcExports.inc, S1 slice

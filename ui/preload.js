@@ -108,11 +108,8 @@ window.xleth = ({
   getDroppedFilePath: (file) => webUtils.getPathForFile(file),
 
   // ── Legacy flat API (Phase 0 backward compat) ─────────────────────────────
-  triggerSample:      (id)    => invoke('xleth:trigger', id),
   // play / stop / pause / getTransportState / getCurrentFrame / getFrameRGBA /
   // getSyncStats / setVideoResolution come from the RPC manifest below.
-  importVideo:        ()      => invoke('xleth:importVideo'),
-  importVideoFromPath:(path)  => invoke('xleth:importVideoFromPath', path),
   readStartupLog:     ()      => invoke('xleth:readStartupLog'),
 
   // ── Phase 1: project ──────────────────────────────────────────────────────
@@ -263,7 +260,6 @@ window.xleth = ({
   // setRealtimeDiagnosticsEnabled (coerces !!enabled) and captureAudioPerformanceReport
   // (main-process supplies a userDataPath outputDir default).
   audio: {
-    triggerSample:     (id, vel)            => invoke('xleth:trigger', id, vel),
     setRealtimeDiagnosticsEnabled: (enabled) => invoke('xleth:audio:setRealtimeDiagnosticsEnabled', !!enabled),
     captureAudioPerformanceReport: (options) => invoke('xleth:audio:captureAudioPerformanceReport', options || {}),
     // Replaced by WaveformMipmap N-API bindings — see window.xleth.waveform

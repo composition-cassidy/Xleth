@@ -33,6 +33,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   full-width colon (`：`), Cyrillic or Japanese reported "project.json not
   found", and New Project wrote into a garbled folder instead. A project made
   that way sits under the garbled name; open that folder or rename it.
+- **The Preview's Import button is gone, because it reset your tempo.** It was a
+  leftover drum demo: it set the project to 140 BPM with no undo and never added
+  the video to the project. Import videos from the Media tab.
 
 ---
 

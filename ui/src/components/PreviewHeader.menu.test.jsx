@@ -33,8 +33,6 @@ const base = {
   onPosterToggle: () => {},
   railsOpen: false,
   onRailsChange: () => {},
-  importing: false,
-  onImport: () => {},
 }
 
 let container, root, timeline

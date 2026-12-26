@@ -101,7 +101,6 @@ static constexpr double kFallback   = 48000.0;
 
 // ─────────────────────────────────────────────────────────────────────────────
 AudioEngine::AudioEngine()
-    : audioScheduler_(transport_, *this)
 {
     formatManager_.registerBasicFormats();
 }

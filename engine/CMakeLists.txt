@@ -311,7 +311,6 @@ target_compile_definitions(XlethEngineModel PRIVATE
 # target or anywhere else.
 add_library(XlethEngineCore STATIC
     src/AudioEngine.cpp
-    src/AudioScheduler.cpp
     src/Transport.cpp
     src/SampleBank.cpp
     src/midi/MidiImporter.cpp

@@ -19,7 +19,6 @@
 // Engine headers — XlethEngineCore only (no GLFW/GLEW/OpenGL anywhere in the tree)
 #include "AudioEngine.h"
 #include "util/MediaInput.h"
-#include "AudioScheduler.h"
 #include "FrameCache.h"
 #include "ProxyTranscoder.h"
 #include "SampleBank.h"
@@ -124,7 +123,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -351,11 +349,6 @@ static void restoreAndClearClipControlEditsForClip(int clipId)
 // Phase 1B — FrameServer (fast frame extraction for SamplePicker)
 std::unique_ptr<FrameServer> g_frameServer;
 
-// Decoder ownership uses std::deque so that push_back never invalidates
-// existing element pointers.
-std::deque<std::unique_ptr<VideoDecoder>> decoderOwner;
-std::vector<VideoDecoder*>                decoderPtrs;
-
 // There is deliberately NO per-region or per-source legacy VideoDecoder kept
 // for project media any more. Each finished region proxy used to get one,
 // opened on the VIDEO thread (a blocking avformat/avcodec open, 5-50 ms — a
@@ -365,7 +358,6 @@ std::vector<VideoDecoder*>                decoderPtrs;
 // session. Every project video source got one too, purely as a "has video"
 // flag for the event builder. The preview decodes through RenderVideoDecoder,
 // which opens what it needs when it needs it and closes what goes idle.
-// decoderOwner / decoderPtrs above survive only for the legacy loadVideo RPC.
 
 std::unique_ptr<ProxyManager> g_proxyManager;
 
@@ -1533,8 +1525,8 @@ static void demoteUnopenableProxies(const std::vector<std::string>& paths) {
 // the clip and pattern loops; see render/VideoEventBuilder.h for how the two
 // copies had drifted.
 //
-// It also used to drop every event whose source had no legacy VideoDecoder open
-// (decoderPtrs). Export had no such gate, and the gate made a source whose
+// It also used to drop every event whose source had no legacy VideoDecoder open.
+// Export had no such gate, and the gate made a source whose
 // original file is offline vanish from the preview even when a ready proxy
 // could have shown it. A source that genuinely cannot be opened is now handled
 // where the open happens: the preview decoder backs off instead of retrying
@@ -6133,10 +6125,6 @@ static void releaseProjectMediaHandles()
     {
         std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
         if (syncManager) syncManager->clearEvents();
-        for (auto& d : decoderOwner)
-            if (d) d->close();
-        decoderOwner.clear();
-        decoderPtrs.clear();
         if (frameCache) frameCache->clear();
     }
     if (g_frameServer) g_frameServer->closeAll();
@@ -6258,12 +6246,6 @@ void Shutdown(const JsonApi::CallbackInfo& info)
 
     syncManager.reset();
     std::fprintf(stderr, "[BridgeShutdown] sync manager released\n");
-
-    for (auto& d : decoderOwner)
-        d->close();
-    decoderOwner.clear();
-    decoderPtrs.clear();
-    std::fprintf(stderr, "[BridgeShutdown] decoders released\n");
 
     g_posterEnqueued.clear();
     g_proxyEnqueuedRegions.clear();
@@ -6413,81 +6395,9 @@ JsonApi::Value LoadSample(const JsonApi::CallbackInfo& info)
     return JsonApi::Number::New(env, id);
 }
 
-void TriggerSample(const JsonApi::CallbackInfo& info)
-{
-    JsonApi::Env env = info.Env();
-
-    if (!isInitialised()) {
-        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
-        return;
-    }
-
-    if (info.Length() < 1 || !info[0].IsNumber()) {
-        JsonApi::TypeError::New(env, "triggerSample(sampleId: number, velocity?: number)")
-            .ThrowAsJavaScriptException();
-        return;
-    }
-
-    int   sampleId = info[0].As<JsonApi::Number>().Int32Value();
-    float velocity = (info.Length() > 1 && info[1].IsNumber())
-                         ? info[1].As<JsonApi::Number>().FloatValue()
-                         : 1.0f;
-
-    audioEngine->queueTrigger(sampleId, velocity);
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Video management
 // ─────────────────────────────────────────────────────────────────────────────
-
-JsonApi::Value LoadVideo(const JsonApi::CallbackInfo& info)
-{
-    JsonApi::Env env = info.Env();
-
-    if (!isInitialised()) {
-        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
-        return JsonApi::Number::New(env, -1);
-    }
-
-    if (info.Length() < 1 || !info[0].IsString()) {
-        JsonApi::TypeError::New(env, "loadVideo(filePath: string)")
-            .ThrowAsJavaScriptException();
-        return JsonApi::Number::New(env, -1);
-    }
-
-    std::string srcPath  = info[0].As<JsonApi::String>().Utf8Value();
-    std::string proxyDir = "proxies";
-    BridgeCallLog log("video.loadVideo");
-
-    std::string openPath = ProxyTranscoder::proxyExists(srcPath, proxyDir)
-                               ? ProxyTranscoder::getProxyPath(srcPath, proxyDir)
-                               : srcPath;
-
-    if (!ProxyTranscoder::proxyExists(srcPath, proxyDir)) {
-        std::thread([srcPath, proxyDir]() {
-            ProxyTranscoder::transcode(srcPath, proxyDir, nullptr);
-        }).detach();
-    }
-
-    auto decoder = std::make_unique<VideoDecoder>();
-    if (!decoder->open(openPath)) {
-        JsonApi::Error::New(env, "Failed to open video: " + openPath)
-            .ThrowAsJavaScriptException();
-        return JsonApi::Number::New(env, -1);
-    }
-
-    int sourceId = static_cast<int>(decoderPtrs.size());
-    decoderPtrs.push_back(decoder.get());
-    decoderOwner.push_back(std::move(decoder));
-
-    // Front-load proxies for any regions already on the timeline that reference
-    // this source. No-op when nothing references it yet (the lazy video-tick
-    // trigger still covers clips added afterward).
-    enqueueAllRegionProxies();
-
-    log.done(std::to_string(sourceId));
-    return JsonApi::Number::New(env, sourceId);
-}
 
 JsonApi::Value GetVideoDuration(const JsonApi::CallbackInfo& info)
 {
@@ -6507,13 +6417,6 @@ JsonApi::Value GetVideoDuration(const JsonApi::CallbackInfo& info)
     int sourceId = info[0].As<JsonApi::Number>().Int32Value();
     if (sourceId < 0)
         return JsonApi::Number::New(env, 0.0);
-
-    // A source opened through the legacy loadVideo RPC has its own decoder.
-    if (sourceId < static_cast<int>(decoderPtrs.size())) {
-        VideoDecoder* dec = decoderPtrs[static_cast<size_t>(sourceId)];
-        if (dec && dec->isOpen())
-            return JsonApi::Number::New(env, dec->getDuration());
-    }
 
     // Project sources no longer keep a decoder open just to be asked this; the
     // duration was probed at import and lives on the SourceMedia.
@@ -7269,106 +7172,6 @@ void SetVideoResolution(const JsonApi::CallbackInfo& info)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Legacy timeline events (AudioScheduler / SyncManager)
-// ─────────────────────────────────────────────────────────────────────────────
-
-void AddAudioEvent(const JsonApi::CallbackInfo& info)
-{
-    JsonApi::Env env = info.Env();
-
-    if (!isInitialised()) {
-        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
-        return;
-    }
-
-    if (info.Length() < 3 || !info[0].IsNumber() || !info[1].IsNumber() || !info[2].IsNumber()) {
-        JsonApi::TypeError::New(env, "addAudioEvent(beatPosition: number, sampleId: number, velocity: number)")
-            .ThrowAsJavaScriptException();
-        return;
-    }
-
-    AudioEvent ev;
-    ev.beatPosition = info[0].As<JsonApi::Number>().DoubleValue();
-    ev.sampleId     = info[1].As<JsonApi::Number>().Int32Value();
-    ev.velocity     = info[2].As<JsonApi::Number>().FloatValue();
-    audioEngine->getAudioScheduler().addEvent(ev);
-}
-
-void AddVideoEvent(const JsonApi::CallbackInfo& info)
-{
-    JsonApi::Env env = info.Env();
-
-    if (!isInitialised()) {
-        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
-        return;
-    }
-
-    if (!syncManager) return;
-
-    if (info.Length() < 1 || !info[0].IsObject()) {
-        JsonApi::TypeError::New(env, "addVideoEvent({ startBeat, durationBeats, sourceId, "
-                                  "sourceStartTime, layerIndex, x, y, width, height, opacity })")
-            .ThrowAsJavaScriptException();
-        return;
-    }
-
-    JsonApi::Object o = info[0].As<JsonApi::Object>();
-
-    VideoEvent ev;
-    ev.startBeat       = o.Get("startBeat").As<JsonApi::Number>().DoubleValue();
-    ev.durationBeats   = o.Get("durationBeats").As<JsonApi::Number>().DoubleValue();
-    ev.sourceId        = o.Get("sourceId").As<JsonApi::Number>().Int32Value();
-    ev.sourceStartTime = o.Get("sourceStartTime").As<JsonApi::Number>().DoubleValue();
-    ev.sourceClampStartTime = ev.sourceStartTime;
-    ev.layerIndex      = o.Get("layerIndex").As<JsonApi::Number>().Int32Value();
-    ev.x       = o.Get("x").As<JsonApi::Number>().FloatValue();
-    ev.y       = o.Get("y").As<JsonApi::Number>().FloatValue();
-    ev.width   = o.Get("width").As<JsonApi::Number>().FloatValue();
-    ev.height  = o.Get("height").As<JsonApi::Number>().FloatValue();
-    ev.opacity = o.Get("opacity").As<JsonApi::Number>().FloatValue();
-
-    {
-        std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
-        syncManager->addEvent(ev);
-    }
-}
-
-void ClearTimeline(const JsonApi::CallbackInfo& info)
-{
-    JsonApi::Env env = info.Env();
-
-    if (!isInitialised()) {
-        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
-        return;
-    }
-
-    audioEngine->getAudioScheduler().clearEvents();
-
-    {
-        std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
-        if (syncManager) syncManager->clearEvents();
-
-        for (auto& d : decoderOwner)
-            d->close();
-        decoderOwner.clear();
-        decoderPtrs.clear();
-    }
-    // Events are gone; the video thread must rebuild them before it can draw.
-    g_videoEventsDirty.store(true, std::memory_order_release);
-
-    if (frameCache) frameCache->clear();
-
-    // [PreviewUnify] Clear GPU render pipeline state
-    {
-        std::lock_guard<std::mutex> lock(g_previewCompositorMutex);
-        if (g_previewRenderCache)   g_previewRenderCache->clear();
-        if (g_previewRenderDecoder) g_previewRenderDecoder->closeAll();
-    }
-
-    if (frameOutput.isInitialized()) frameOutput.writeBlackFrame();
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Stats
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -7720,10 +7523,6 @@ JsonApi::Value Project_NewBlank(const JsonApi::CallbackInfo& info)
     {
         std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
         if (syncManager) syncManager->clearEvents();
-        for (auto& d : decoderOwner)
-            if (d) d->close();
-        decoderOwner.clear();
-        decoderPtrs.clear();
         // New project → re-attempt poster + proxy self-heal for its sources.
         g_posterEnqueued.clear();
         g_proxyEnqueuedRegions.clear();
@@ -8183,10 +7982,6 @@ JsonApi::Value Project_Load(const JsonApi::CallbackInfo& info)
     {
         std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
         if (syncManager) syncManager->clearEvents();
-        for (auto& d : decoderOwner)
-            if (d) d->close();
-        decoderOwner.clear();
-        decoderPtrs.clear();
         // The per-session generation guards are keyed by ids that the loaded
         // project reuses — same reset as project_newBlank.
         g_posterEnqueued.clear();
@@ -8431,18 +8226,9 @@ JsonApi::Value Project_RemoveSource(const JsonApi::CallbackInfo& info)
     int sourceId = info[0].As<JsonApi::Number>().Int32Value();
     BridgeCallLog log("project.removeSource");
 
-    // Close frame-server and decoder resources before removing from timeline.
+    // Close frame-server resources before removing from timeline.
     if (g_frameServer)
         g_frameServer->closeSource(sourceId);
-
-    {
-        std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
-        if (sourceId >= 0 && static_cast<size_t>(sourceId) < decoderPtrs.size()
-            && decoderPtrs[static_cast<size_t>(sourceId)]) {
-            decoderPtrs[static_cast<size_t>(sourceId)]->close();
-            decoderPtrs[static_cast<size_t>(sourceId)] = nullptr;
-        }
-    }
 
     bool ok = false;
     {
@@ -28525,17 +28311,12 @@ nlohmann::json XlethEngineService::dispatch(const std::string& method,
 
     if (method == "initialize") return Initialize(info).raw();
     if (method == "shutdown") { Shutdown(info); return JsonApi::Env{}.Undefined().raw(); }
-    if (method == "triggerSample") { TriggerSample(info); return JsonApi::Env{}.Undefined().raw(); }
-    if (method == "loadVideo") return LoadVideo(info).raw();
     if (method == "getVideoDuration") return GetVideoDuration(info).raw();
     if (method == "setBPM") { SetBPM(info); return JsonApi::Env{}.Undefined().raw(); }
     if (method == "getCurrentFrame") return GetCurrentFrame(info).raw();
     if (method == "getFrameBuffer") return GetFrameBuffer(info).raw();
     if (method == "initFrameOutput") return InitFrameOutput(info).raw();
     if (method == "initVideoSharedMemory") return InitVideoSharedMemory(info).raw();
-    if (method == "addAudioEvent") { AddAudioEvent(info); return JsonApi::Env{}.Undefined().raw(); }
-    if (method == "addVideoEvent") { AddVideoEvent(info); return JsonApi::Env{}.Undefined().raw(); }
-    if (method == "clearTimeline") { ClearTimeline(info); return JsonApi::Env{}.Undefined().raw(); }
     // project_create / project_save / project_saveAs / project_hasProjectDir /
     // project_importSource / project_removeSource / project_validateMedia /
     // project_relinkSource / project_relinkRegionAudio / project_getInfo /

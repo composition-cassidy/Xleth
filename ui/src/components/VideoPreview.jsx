@@ -13,8 +13,6 @@ import { tokenValue } from '../theming/tokenValue.ts'
 import useLayerToolStore from '../stores/useLayerToolStore.js'
 import { usePanelVisibility } from '../windowing/contexts/PanelVisibilityContext'
 import { uiCanvasFont } from '../styles/typography.js'
-import { getPickerPath, openFilePicker } from './filePicker/filePickerService.js'
-import { VIDEO_EXTENSIONS } from './filePicker/filePickerHelpers.js'
 import { subscribe, completePick, cancelPick } from './grid/chromaKeyEyedropper.js'
 import { setPreviewFrameReader } from '../colorGrade/frameFeed.js'
 import styles from './VideoPreview.module.css'
@@ -192,7 +190,6 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
   // gl viewport, sabWidth/sabHeight closures) after previewResolutionScale
   // changes the compositor's — and therefore the shm's — output dimensions.
   const applyShmResizeRef = useRef(null)
-  const [importing, setImporting] = useState(false)
   const [fps, setFps] = useState(0)
   const [mode, setMode] = useState('init')
   const [outputDims, setOutputDims] = useState({ w: 0, h: 0 })
@@ -464,31 +461,6 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
     await window.xleth?.timeline?.setPreviewPosterMode(next)
     await window.xleth?.settings?.set('previewPosterMode', next)
   }, [posterMode])
-
-  const handleImport = useCallback(async () => {
-    setImporting(true)
-    try {
-      const picked = await openFilePicker({
-        mode: 'openFile',
-        title: 'Import Video',
-        subtitle: 'Choose a video source for the preview timeline.',
-        actionLabel: 'Import',
-        filters: [
-          { name: 'Video Files', extensions: VIDEO_EXTENSIONS },
-          { name: 'All Files', extensions: ['*'] },
-        ],
-        legacyPicker: () => window.xleth?.importVideo?.(),
-      })
-      const pickedPath = getPickerPath(picked)
-      if (!pickedPath) return
-      // The engine does the import; nothing here needs the file name any more.
-      if (!picked.legacy) await window.xleth?.importVideoFromPath?.(pickedPath)
-    } catch (e) {
-      console.error('Video import failed:', e)
-    } finally {
-      setImporting(false)
-    }
-  }, [])
 
   useEffect(() => {
     if (!initReady) return
@@ -1092,8 +1064,6 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
         onPosterToggle={handlePosterModeToggle}
         railsOpen={railsOpen}
         onRailsChange={setRailsOpen}
-        importing={importing}
-        onImport={handleImport}
         headerActions={headerActions}
         inTitlebar={headerSlot != null}
       />

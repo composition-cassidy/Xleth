@@ -3,8 +3,8 @@
 //
 // RenderClock is the single owner of every engine-side timing conversion.
 // Before the consolidation the same formula was written inline, in double
-// arithmetic, in AutomationPlan, MixEngine (twice), Transport, AudioScheduler
-// and seven places in XlethEngineService. Those copies disagreed at exact tick
+// arithmetic, in AutomationPlan, MixEngine (twice), Transport, a since-removed
+// event scheduler and seven places in XlethEngineService. Those copies disagreed at exact tick
 // boundaries: (745290 / 44100.0) * (60/60.0) * 960.0 is 16223.999999999998, so
 // a truncating cast returned tick 16223 for a position that is *exactly* tick
 // 16224. Notes and automation could therefore miss a boundary by one buffer.
@@ -189,8 +189,8 @@ static void testBeats()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 6. sample <-> beats, and the beat -> sample path used by Transport,
-//    AudioScheduler and the seek / scrub RPCs.
+// 6. sample <-> beats, and the beat -> sample path used by Transport
+//    and the seek / scrub RPCs.
 // ─────────────────────────────────────────────────────────────────────────────
 static void testSampleBeats()
 {

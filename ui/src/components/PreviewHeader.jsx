@@ -14,7 +14,6 @@ const IcStack = iconComponent('stack')
 const IcMagnet = iconComponent('magnet')
 const IcCrop = iconComponent('frame-corners')
 const IcInfo = iconComponent('info')
-const IcTrayArrowDown = iconComponent('tray-arrow-down')
 
 export const RESOLUTION_CHOICES = [
   { value: 'auto', label: 'Auto' },
@@ -134,8 +133,6 @@ export default function PreviewHeader({
   onPosterToggle,
   railsOpen,
   onRailsChange,
-  importing,
-  onImport,
   headerActions = null,
   inTitlebar = false,
 }) {
@@ -261,16 +258,6 @@ export default function PreviewHeader({
             ? 'Snapping on: a dragged layer catches the canvas, the snap grid and the other layers; a PanCrop frame catches the source and the snap grid. Hold Alt to place it freely.'
             : 'Snapping off: layers go exactly where you drag them'}
         />
-        <Button
-          size="sm"
-          glyph={<IcTrayArrowDown />}
-          aria-label="Import"
-          disabled={importing}
-          hint="Import a video source for the preview timeline"
-          onClick={onImport}
-        >
-          <span className={styles.label}>{importing ? 'Loading…' : 'Import'}</span>
-        </Button>
         {headerActions}
       </div>
 
