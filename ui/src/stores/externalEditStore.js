@@ -36,6 +36,15 @@ export async function countSampleUsage(regionId, timeline = window.xleth?.timeli
   }
 }
 
+/** Ids of every sample a clip or pattern plays: the same two lists countSampleUsage counts. */
+export async function usedRegionIds(timeline = window.xleth?.timeline) {
+  const [clips, patterns] = await Promise.all([
+    safeList(() => timeline?.getClips?.()),
+    safeList(() => timeline?.getAllPatterns?.()),
+  ])
+  return new Set([...clips, ...patterns].map((x) => x?.regionId))
+}
+
 /**
  * What Undo does after an apply, from the region as it was before: play the previous
  * replacement again, or go back to the sample's own audio (also when the new file took

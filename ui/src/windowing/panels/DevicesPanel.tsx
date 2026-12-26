@@ -59,7 +59,7 @@ export function DevicesLanes() {
     >
       <div className={styles.lanes}>
         <section className={styles.lane} data-lane="audio" aria-label="Audio effects">
-          <div className={styles.tabRail}>
+          <div className={styles.tabRail} data-window-drag>
             <div className={styles.railPin}>
               <span className={styles.tab} data-testid="xleth-lane-tab-audio">Audio</span>
               <div className={styles.railSlot} ref={setAudioRailSlot} />

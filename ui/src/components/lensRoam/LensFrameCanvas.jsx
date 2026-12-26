@@ -278,7 +278,7 @@ export default function LensFrameCanvas({
     }
   }
 
-  const cursor = hover === 'move' ? 'move' : hover ? 'nwse-resize' : 'default'
+  const cursor = hover === 'move' ? 'var(--cursor-move)' : hover ? 'var(--cursor-nwse-resize)' : 'var(--cursor-default)'
 
   return (
     <div ref={wrapRef} className={styles.well} style={fill ? { height: '100%' } : undefined}>

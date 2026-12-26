@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from 'react'
-import { timelineEvents } from './timelineEvents.js'
+import { coalesce, readPatterns, timelineEvents } from './timelineEvents.js'
 import TitleBar from './components/TitleBar.jsx'
 import RenderDialog from './components/RenderDialog.jsx'
 import ExportZipDialog from './components/ExportZipDialog.jsx'
@@ -537,7 +537,7 @@ function XlethRootInner() {
 
   const fetchAllPatterns = useCallback(async () => {
     try {
-      const list = await window.xleth?.timeline?.getAllPatterns()
+      const list = await readPatterns()
       if (Array.isArray(list)) {
         const byId = {}
         for (const pattern of list) byId[pattern.id] = pattern
@@ -550,7 +550,7 @@ function XlethRootInner() {
 
   useEffect(() => {
     fetchAllPatterns()
-    const onChanged = () => fetchAllPatterns()
+    const onChanged = coalesce(fetchAllPatterns)
     timelineEvents.addEventListener('timeline-patterns-changed', onChanged)
     timelineEvents.addEventListener('timeline-pattern-changed', onChanged)
     return () => {

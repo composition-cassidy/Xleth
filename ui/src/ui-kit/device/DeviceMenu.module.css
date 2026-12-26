@@ -36,7 +36,7 @@
     font: inherit;
     font-size: var(--type-12);
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .item:is(:hover, :focus-visible):not(:disabled) {
@@ -46,7 +46,7 @@
 
   .item:disabled {
     opacity: var(--ui-mute-opacity);
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   .dangerGlyph {

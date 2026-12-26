@@ -49,7 +49,7 @@
     color: var(--ui-ink-2);
     font-family: var(--ui-font);
     font-size: var(--type-12);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .drop:is(:hover, :focus-visible):not(:disabled) {
@@ -60,7 +60,7 @@
 
   .drop:disabled {
     opacity: var(--ui-mute-opacity);
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   .empty {

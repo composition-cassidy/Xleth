@@ -28,6 +28,7 @@ import { DEFAULT_TRANSPOSE_SEMITONES, clampTransposeSemitones } from './transpos
 import { playheadClock } from '../../services/PlayheadClock.js'
 import { beatsToTicks } from '../../constants/timeline.js'
 import { iconComponent } from '../../ui-kit/icons'
+import { announceHistoryStep } from '../../utils/historyStep.js'
 
 const IcCheckCircle = iconComponent('check-circle')
 const IcWarning = iconComponent('warning')
@@ -689,6 +690,8 @@ export default function MidiImportDialog({ isOpen, onClose, initialFilePath }) {
       await window.xleth.midi.executeImport(noteData, commitOptions)
       const t2 = performance.now()
       console.log('[MidiImport] executeImport complete:', (t2 - t1).toFixed(1), 'ms', 'total=', (t2 - t0).toFixed(1), 'ms')
+      // One undoable step that adds tracks, patterns and blocks: every panel reads them now.
+      announceHistoryStep()
 
       // Learn from this import: remember every enabled output track's final
       // name → sample assignment, including manual overrides, so a re-import

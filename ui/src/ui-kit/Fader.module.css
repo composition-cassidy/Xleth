@@ -8,7 +8,7 @@
     min-width: var(--hit-min);
     min-height: 64px;
     border-radius: var(--ui-radius-1);
-    cursor: ns-resize;
+    cursor: var(--cursor-ns-resize);
     -webkit-app-region: no-drag;
     touch-action: none;
     user-select: none;
@@ -72,7 +72,7 @@
 
   .fader[data-disabled] {
     opacity: var(--ui-mute-opacity);
-    cursor: default;
+    cursor: var(--cursor-default);
     pointer-events: none;
   }
 }

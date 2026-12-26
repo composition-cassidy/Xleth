@@ -335,8 +335,9 @@ export function FxGraphPanelContent({
         className={`xleth-fx-graph-panel__header ${styles.header}`}
         style={identityColor ? ({ '--fx-identity': identityColor } as React.CSSProperties) : undefined}
         data-has-identity={identityColor ? 'true' : undefined}
+        data-window-drag
       >
-        <h2 className={`xleth-fx-graph-panel__title ${styles.title}`}>
+        <h2 className={`xleth-fx-graph-panel__title ${styles.title}`} data-window-drag>
           {hasTrack ? trackLabel : 'No track selected'}
         </h2>
         {showPersistedPreview && <SignalLegend />}

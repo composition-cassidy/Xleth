@@ -16,7 +16,7 @@ try {
   await lib.setViewport(app, page, 1600, 1000)
   const DOCK = '[data-testid="xleth-detail-dock"]'
   const tab = page.locator('[data-detail-tab="pianoRoll"]').first()
-  for (let i = 0; i < 3 && (await tab.getAttribute('aria-selected')) !== 'true'; i++) { await tab.click(); await sleep(900) }
+  for (let i = 0; i < 3 && (await tab.getAttribute('aria-pressed')) !== 'true'; i++) { await tab.click(); await sleep(900) }
   await page.getByText('Pattern 8', { exact: false }).first().dblclick()
   await sleep(1500)
 

@@ -9,16 +9,11 @@ import {
 import styles from '../inspector/Inspector.module.css'
 import lens from './lensRoam.module.css'
 
-// The Simple Lens controls for a Pattern Track source's hit curve: the four
-// presets, Strength, Short notes. (Docs/XLETH_LENS_ROAM_SPEC.md, "Hit curve
+// A Pattern Track source's hit curve without its keys: the four presets and
+// Strength. (Docs/XLETH_LENS_ROAM_SPEC.md, "Hit curve
 // presets".) The preset keys come from the engine (timeline_getHitPresets); a
 // curve that is not exactly a scaled preset is "Custom", and Strength waits for a
 // preset to scale.
-
-const SHORT_NOTE_OPTIONS = [
-  { value: 'Squash', label: 'Squash', hint: 'A note shorter than the head plus the tail plays all of it, squeezed to fit. The default.' },
-  { value: 'Cut', label: 'Cut', hint: 'A note shorter than the head plus the tail keeps the tail whole and cuts the head short.' },
-]
 
 const REFERENCE_NOTE_TICKS = 960   // the sparkline's note: a quarter
 
@@ -109,8 +104,9 @@ function HitCurveSparkline({ keys, zones }) {
  * @param {object} props
  * @param {{curve: {keys: object[], zones: object}|null, write: Function, applyPreset: Function}} props.source  useSourceCurve()
  * @param {{name: string, keys: object[]}[]|null} props.presets   from the engine
+ * @param {boolean} [props.showCurve]  false while the keyframe lanes below draw the same curve
  */
-export default function LensHitControls({ source, presets }) {
+export default function LensHitControls({ source, presets, showCurve = true }) {
   const { curve, write, applyPreset } = source
   const [strengthDraft, setStrengthDraft] = useState(null)
   const ready = !!curve && !!presets
@@ -131,13 +127,13 @@ export default function LensHitControls({ source, presets }) {
 
   return (
     <div data-testid="lens-hit-controls">
-      <Row label="Hit curve">
+      <Row label="Motion">
         {ready ? (
           <SegmentedControl
             size="sm" label="Hit curve preset" options={options} className={lens.presetGrid}
             value={match?.name ?? '__custom'}
             onChange={(name) => { setStrengthDraft(null); applyPreset(name) }}
-            hint="The animation every note of this source plays when it hits. Presets only; Advanced edits the keys."
+            hint="The animation every note of this source plays when it hits. Keyframes below edits it key by key."
           />
         ) : (
           <span className={lens.note}>{presets === null ? 'Presets unavailable' : 'Loading…'}</span>
@@ -160,19 +156,10 @@ export default function LensHitControls({ source, presets }) {
           onCancel={() => setStrengthDraft(null)}
           hint={canScale
             ? 'How far the preset moves the picture. 100 % is the preset as designed.'
-            : 'Pick a preset with motion to scale it. Still has none, and a custom curve is edited in Advanced.'}
+            : 'Pick a preset with motion to scale it. Still has none, and a custom curve is edited in Keyframes.'}
         />
       </Row>
-      <Row label="Short notes">
-        <SegmentedControl
-          size="sm" label="Short notes" options={SHORT_NOTE_OPTIONS}
-          value={curve?.zones?.shortNote === 'Cut' ? 'Cut' : 'Squash'}
-          disabled={!curve}
-          onChange={(shortNote) => write(keys, { shortNote })}
-          hint="What a note shorter than the head plus the tail does with the curve."
-        />
-      </Row>
-      {ready && <HitCurveSparkline keys={previewKeys} zones={curve.zones} />}
+      {ready && showCurve && <HitCurveSparkline keys={previewKeys} zones={curve.zones} />}
     </div>
   )
 }

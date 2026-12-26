@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { coalesce, timelineEvents } from '../../timelineEvents.js'
+import { coalesce, readClips, readPatterns, readTracks, timelineEvents } from '../../timelineEvents.js'
 import useInspectorStore from '../../stores/useInspectorStore.js'
 import { cellGeometry } from '../../lensRoam/lensRoamModel.js'
 import { panCropTarget } from '../../lensRoam/panCropTarget.js'
@@ -32,7 +32,7 @@ export default function PanCropStage() {
     const tl = window.xleth?.timeline
     try {
       const [tracks, clips, blocks, patterns, regions, sources] = await Promise.all([
-        tl?.getTracks?.(), tl?.getClips?.(), tl?.getPatternBlocks?.(), tl?.getAllPatterns?.(), tl?.getRegions?.(), tl?.getSources?.(),
+        readTracks(), readClips(), tl?.getPatternBlocks?.(), readPatterns(), tl?.getRegions?.(), tl?.getSources?.(),
       ])
       setData({
         tracks: list(tracks), clips: list(clips), blocks: list(blocks),

@@ -1,6 +1,6 @@
 // ─── delayVizMath.js ──────────────────────────────────────────────────────────
 // Pure, side-effect-free math shared by the Delay panel's two canvases
-// (DelayEchoFieldVisualizer, DelayFilterCurve) and by DelayPanel's readouts.
+// (DelayEchoFieldVisualizer, FilterBandCurve) and by DelayPanel's readouts.
 //
 // Nothing here touches the DOM, the canvas, or the theme — every export is
 // directly unit-testable. See __tests__/delayViz.test.js.

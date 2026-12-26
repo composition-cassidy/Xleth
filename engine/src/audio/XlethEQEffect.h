@@ -180,7 +180,7 @@ public:
                 EditScope edit(*this);
 
                 int count = xml->getIntAttribute("bandCount", -1);
-                apvts_.replaceState(juce::ValueTree::fromXml(*xml));
+                apvts_.replaceState(stateFromXml(*xml));
 
                 // Backward compat: old saves lack bandCount attr.
                 // Infer by scanning for bands with non-default gain (gain != 0).
@@ -195,8 +195,9 @@ public:
                     }
                 }
 
+                count = std::min(count, kMaxBands);   // sizes stack arrays elsewhere
                 bandCount_.store(count, std::memory_order_relaxed);
-                for (int i = 0; i < count && i < kMaxBands; ++i)
+                for (int i = 0; i < count; ++i)
                     requestBandClear(i);
                 // [EQCore] the audio thread adopts the restored Spectral
                 // structure at once (no fade) with this edit's snapshot.

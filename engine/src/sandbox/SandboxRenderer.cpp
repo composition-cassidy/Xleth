@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -343,6 +345,7 @@ SandboxBuffer applyPaste(const SandboxBuffer& in, const PasteParams& p, const Sa
     const int64_t len    = in.getNumSamples();
     const int64_t insLen = std::max<int64_t>(0, p.clipboardLengthSamples);
     const int64_t at     = std::clamp<int64_t>(p.atSample, 0, len);
+    if (p.insert && !fitsInBuffer(len, insLen)) return in;
 
     auto writeMaterial = [&](SandboxBuffer& dst, int64_t destStart, int64_t count) {
         if (count <= 0) return;
@@ -392,6 +395,7 @@ SandboxBuffer applySplice(const SandboxBuffer& in, const SpliceParams& p) {
     const int64_t head = at;
     const int64_t tail = len - at;
     const int64_t gap  = (p.mode == SandboxRippleMode::Gap) ? std::max<int64_t>(0, p.gapSamples) : 0;
+    if (!fitsInBuffer(len, gap)) return in;
 
     SandboxBuffer dst = makeBuffer(in.getNumChannels(), tail + gap + head);
     for (int ch = 0; ch < in.getNumChannels(); ++ch) {
@@ -454,7 +458,7 @@ SandboxBuffer applyPitchResample(const SandboxBuffer& in, const PitchParams& p) 
     const int64_t inLen = in.getNumSamples();
     const double  ratio = xleth::dsp::varispeedRatio(p.cents);
     const int64_t outLen = xleth::dsp::varispeedOutputLength(inLen, p.cents);
-    if (inLen <= 0 || outLen <= 0) return in;
+    if (inLen <= 0 || outLen <= 0 || !fitsInBuffer(0, outLen)) return in;
 
     SandboxBuffer dst(in.getNumChannels(), static_cast<int>(outLen));
     dst.clear();
@@ -983,12 +987,17 @@ public:
           rate_(bufferSampleRate) {}
 
     JobStatus runJob() override {
-        const SandboxRenderResult res =
-            owner_.renderStack(sourceBufferId_, source_, ops_, rate_);
-        // Record the refusal BEFORE publishing: a caller woken by the new
-        // buffer must find the explanation already in place, not race it.
-        owner_.recordRefusal(layerId_, res.refusedOps, res.refusalReason);
-        if (res.valid()) owner_.publish(layerId_, res.buffer);
+        // Nothing above this catches: an edit too big for memory would end the engine.
+        try {
+            const SandboxRenderResult res =
+                owner_.renderStack(sourceBufferId_, source_, ops_, rate_);
+            // Record the refusal BEFORE publishing: a caller woken by the new
+            // buffer must find the explanation already in place, not race it.
+            owner_.recordRefusal(layerId_, res.refusedOps, res.refusalReason);
+            if (res.valid()) owner_.publish(layerId_, res.buffer);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "[Sandbox] render failed: layer=%d (%s)\n", layerId_, e.what());
+        }
         owner_.finishJob(layerId_);
         return jobHasFinished;
     }
@@ -1007,12 +1016,11 @@ private:
 SandboxRenderer::SandboxRenderer(size_t maxBytes)
     // kThreads (2) on small machines; up to 4 workers from 12 logical cores
     // (HardwareTier::backgroundWorkers — never more than a quarter of the CPU).
-    : pool_(std::make_unique<juce::ThreadPool>(xleth::hw::backgroundWorkers(kThreads, 4))),
+    : pool_(std::make_unique<xleth::util::JoiningThreadPool>(xleth::hw::backgroundWorkers(kThreads, 4))),
       maxBytes_(maxBytes) {}
 
 SandboxRenderer::~SandboxRenderer() {
-    if (pool_) pool_->removeAllJobs(true, 5000);
-    pool_.reset();
+    pool_.reset();   // drops queued renders, waits for running ones
 }
 
 // ─── Op evaluation ────────────────────────────────────────────────────────────
@@ -1086,6 +1094,10 @@ SandboxCompositeResult SandboxRenderer::renderComposite(const std::vector<Sandbo
         if (!l.buffer || l.buffer->getNumSamples() <= 0 || l.bufferSampleRate <= 0.0) continue;
         const int64_t startAt     = std::max<int64_t>(0, l.offsetSamples);
         const double  rateRatio   = compositeRate / l.bufferSampleRate;
+        // A layer offset is project data: refuse a mix no buffer can hold.
+        if ((static_cast<double>(startAt) + l.buffer->getNumSamples()) * rateRatio
+                >= std::numeric_limits<int>::max() - 1)
+            return result;
         const int64_t placedLen   = static_cast<int64_t>(std::llround(l.buffer->getNumSamples() * rateRatio));
         const int64_t placedStart = static_cast<int64_t>(std::llround(static_cast<double>(startAt) * rateRatio));
         compositeLen = std::max(compositeLen, placedStart + placedLen);

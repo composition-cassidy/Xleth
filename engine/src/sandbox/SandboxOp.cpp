@@ -708,19 +708,21 @@ int64_t SandboxOp::outputLength(int64_t inputLength) const noexcept {
             const int64_t insLen = std::max<int64_t>(0, p.clipboardLengthSamples);
             // Overwrite never changes length, even past the buffer end — the
             // renderer clamps what actually gets written, same as GAIN/FADE.
-            return p.insert ? inputLength + insLen : inputLength;
+            return p.insert && fitsInBuffer(inputLength, insLen) ? inputLength + insLen : inputLength;
         }
         case SandboxOpType::Splice: {
             const auto& p = std::get<SpliceParams>(params);
             if (p.mode != SandboxRippleMode::Gap) return inputLength;
-            return inputLength + std::max<int64_t>(0, p.gapSamples);
+            const int64_t gap = std::max<int64_t>(0, p.gapSamples);
+            return fitsInBuffer(inputLength, gap) ? inputLength + gap : inputLength;
         }
         // The ONE length-changing pitch mode. Preserve holds length by
         // definition and falls through to the in-place default below.
         case SandboxOpType::Pitch: {
             const auto& p = std::get<PitchParams>(params);
             if (p.mode != SandboxPitchMode::Resample) return inputLength;
-            return xleth::dsp::varispeedOutputLength(inputLength, p.cents);
+            const int64_t out = xleth::dsp::varispeedOutputLength(inputLength, p.cents);
+            return fitsInBuffer(0, out) ? out : inputLength;
         }
         // Reverse / Fade / Gain / Crossfade are all in-place.
         default:

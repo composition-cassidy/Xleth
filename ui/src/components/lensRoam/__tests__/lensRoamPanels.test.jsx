@@ -6,7 +6,6 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { timelineEvents } from '../../../timelineEvents.js'
 import { useRoamDraftStore } from '../../../lensRoam/useLensRoam.js'
-import useLensPanelMode from '../../../lensRoam/lensPanelMode.js'
 import LensPanel from '../LensPanel.jsx'
 import RoamPanel from '../RoamPanel.jsx'
 
@@ -55,7 +54,6 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   useRoamDraftStore.getState().clearDraft()
-  useLensPanelMode.setState({ mode: 'simple' })
 })
 
 afterEach(() => {
@@ -69,14 +67,13 @@ const hintOf = (el) => el.closest('[data-hint], [aria-label]')?.getAttribute('da
 const byLabel = (label) => container.querySelector(`[aria-label="${label}"]`)
 
 describe('LensPanel', () => {
-  const mount = async (target = { kind: 'clip', clipId: 5 }, context = 'Take 1 · this event only') => {
-    await act(async () => { root.render(<LensPanel target={target} cellTrackId={7} context={context} frameRef={null} />) })
+  const mount = async (target = { kind: 'clip', clipId: 5 }, name = 'Take 1') => {
+    await act(async () => { root.render(<LensPanel target={target} cellTrackId={7} name={name} frameRef={null} />) })
     await flush()
   }
 
-  it('shows the context in its header and asks the engine for the target', async () => {
-    await mount({ kind: 'source', trackId: 7, regionId: 3 }, 'Chorus · applies to all notes')
-    expect(container.querySelector('[data-testid="xleth-lens-context"]').textContent).toBe('Chorus · applies to all notes')
+  it('asks the engine for the target', async () => {
+    await mount({ kind: 'source', trackId: 7, regionId: 3 }, 'Chorus')
     expect(timeline.getLensRoam).toHaveBeenCalledWith({ sources: [{ trackId: 7, regionId: 3 }] })
   })
 
@@ -89,12 +86,9 @@ describe('LensPanel', () => {
     }
     expect(container.querySelector('[data-testid="lens-frame-canvas"]').getAttribute('data-hint')).toBeTruthy()
     expect([...container.querySelectorAll('button')].some((b) => b.textContent === 'Reset')).toBe(true)
-    // P9: the Simple | Advanced toggle, Simple by default; Simple shows nothing of the Advanced block.
-    const mode = byLabel('PanCrop panel mode')
-    expect(mode).not.toBeNull()
-    expect(hintOf(mode)).toBeTruthy()
-    expect([...mode.querySelectorAll('[role="radio"]')].map((r) => `${r.textContent}:${r.getAttribute('aria-checked')}`)).toEqual(['Simple:true', 'Advanced:false'])
-    expect(container.querySelector('[data-testid="lens-advanced"]')).toBeNull()
+    // A clip has one scope, and its keyframes are folded until asked for.
+    expect(byLabel('PanCrop scope')).toBeNull()
+    expect(container.querySelector('[data-testid="lens-keyframes"]')).toBeNull()
   })
 
   it('a Fit change is one setClipLens with only that field', async () => {

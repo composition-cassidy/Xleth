@@ -36,6 +36,7 @@ what most tools in this position use.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -61,6 +62,8 @@ ASSET = (f"cpython-{PYTHON_VERSION}+{PBS_RELEASE}-x86_64-pc-windows-msvc-"
          "install_only.tar.gz")
 ASSET_URL = ("https://github.com/astral-sh/python-build-standalone/releases/"
              f"download/{PBS_RELEASE}/{ASSET}")
+# From the release's own SHA256SUMS; update it together with the version above.
+ASSET_SHA256 = "e90c1b6419da3bd812dd73bb3de40287a21abf153438147639ec5e20375ea93f"
 
 # Removed after the install. Each is either a build-time tool the runtime never
 # calls, or a stdlib component the sidecar has no use for.
@@ -160,6 +163,9 @@ def main() -> int:
 
     print(f"Building the sidecar runtime (CPython {PYTHON_VERSION})")
     archive = download(ASSET_URL, args.cache / ASSET)
+    actual = hashlib.sha256(archive.read_bytes()).hexdigest()
+    if actual != ASSET_SHA256:
+        sys.exit(f"{archive} has sha256 {actual}, expected {ASSET_SHA256}. Delete it and retry.")
 
     staging = args.cache / "staging"
     print("  extracting…")

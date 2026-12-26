@@ -89,7 +89,7 @@ export default function PatchBar({ onSave, onLoad, disabled, startFrom = [], onS
   const isUser = selected.startsWith('user:')
 
   return (
-    <div className={styles.patch}>
+    <div className={styles.patch} data-window-drag>
       <Select
         size="sm"
         className={styles.startFrom}

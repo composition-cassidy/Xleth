@@ -7,6 +7,7 @@
 //   [3] Project setting: Timeline accepts 6..9 as the global method, rejects 10
 //   [4] Pitch Shifter device: clip_method choices 5..8 map to StretchMethod 6..9, old indices unchanged
 //   [5] Timeline clip: a clip set to each engine renders through MixEngine at the right pitch
+//   [7] Clicks: no silence when an engine runs out of input, crossfaded cuts, faded source ends
 //   [6] Sampler pitch engine (realtime): pitch, length kept, formants kept, glide, long-note stretch, loop crossfade
 
 #include "clip_fx_test_scenarios.h"
@@ -366,6 +367,90 @@ static void testSamplerEngine()
     }
 }
 
+// ─── [7] Clicks ─────────────────────────────────────────────────────────────
+// Largest sample-to-sample jump of channel 0 over [a, b).
+static float maxStep(const juce::AudioBuffer<float>& y, int a, int b)
+{
+    float m = 0; const float* x = y.getReadPointer(0);
+    for (int i = std::max(a, 1); i < std::min(b, y.getNumSamples()); ++i) m = std::max(m, std::abs(x[i] - x[i - 1]));
+    return m;
+}
+
+static void testNoClicks()
+{
+    std::cout << "\n[7] Clicks\n";
+    xleth::dsp::DeclickEnvelope::initialize();
+
+    // Engines: input cut mid-note used to leave holes of silence near the end.
+    const auto voice = makeVoice(1, kSR, 0.3, kF0);
+    const float natural = maxStep(voice, 0, voice.getNumSamples());
+    for (int e = 0; e < 4; ++e)
+        for (double sx : { 0.6, 0.8, 1.333, 1.5, 2.667, 4.0 }) {
+            const auto y = run(voice, e, 0.0, sx);
+            const int n = y.getNumSamples();
+            int silent = 0, worst = 0;
+            for (int i = n - n / 3; i < n; ++i) { silent = y.getSample(0, i) == 0.0f ? silent + 1 : 0; worst = std::max(worst, silent); }
+            CHECK(worst < 24, kNames[e] << " stretch " << sx << ": " << worst << " silent samples in the last third");
+            if (e & 1) CHECK(maxStep(y, n - n / 3, n) < 1.5f * natural, kNames[e] << " stretch " << sx << ": step " << maxStep(y, n - n / 3, n) << " vs " << natural);
+        }
+
+    // Timeline cuts, at the crossfade the app uses.
+    const int fadeN = static_cast<int>(std::lround(xleth::dsp::DeclickEnvelope::kDefaultMs * 0.001 * kSR));
+    const auto ready = [](MixEngine& e, int id) { return e.getClipProcessedBuffer(id) != nullptr; };
+    clipfx_test::Scenario s;
+    s.bakeRate = s.exportRate = kSR; s.srcSeconds = 2.0; s.clipBeats = 1.0;      // 120 BPM: one beat is 24000 samples
+    const int start = 6000, cut = start + 24000;
+
+    auto renderTwo = [&](double offsetBeats, int fade) {
+        auto long2 = s; long2.tailSeconds = 0.7;
+        auto rig = clipfx_test::buildRig(long2, ready);
+        rig.engine->setClipBoundaryFadeSamples(fade);
+        Clip c = *rig.timeline->getClip(rig.clipId);
+        c.position = TickTime::fromBeats(1.25); c.regionOffset = TickTime::fromBeats(offsetBeats);
+        rig.timeline->addClip(c);
+        rig.engine->setTimeline(rig.timeline.get());   // publish the second clip
+        return clipfx_test::renderRig(rig, long2);
+    };
+    auto whole = s; whole.clipBeats = 2.0; whole.tailSeconds = 0.2;
+    auto wholeRig = clipfx_test::buildRig(whole, ready);
+    wholeRig.engine->setClipBoundaryFadeSamples(fadeN);
+    const auto unsplit = clipfx_test::renderRig(wholeRig, whole);
+    const auto split   = renderTwo(1.0, fadeN);
+    float err = 0;
+    for (int i = 0; i < std::min(split.getNumSamples(), unsplit.getNumSamples()); ++i)
+        err = std::max(err, std::abs(split.getSample(0, i) - unsplit.getSample(0, i)));
+    CHECK(err < 1e-5f, "a split clip must play like the unsplit one, off by " << err);
+
+    const float slope = maxStep(unsplit, start + 2000, cut - 2000);
+    const float hard = maxStep(renderTwo(0.3037, 0), cut - 50, cut + 400), soft = maxStep(renderTwo(0.3037, fadeN), cut - 50, cut + 400);
+    std::printf("    cut to another part of the sample: step %.3f without the crossfade, %.3f with (natural slope %.3f)\n", hard, soft, slope);
+    CHECK(hard > 2 * slope, "the cut scenario has no click to remove");
+    CHECK(soft < 1.5f * slope, "the crossfade left a step of " << soft);
+
+    // The clip outlasts its source: raw, pitched and stretched.
+    for (int mode = 0; mode < 3; ++mode) {
+        auto sh = s; sh.srcSeconds = 0.2013; sh.warm = mode != 0;
+        sh.pitchSemis = mode == 1 ? 3 : 0; sh.stretch = mode == 2 ? 1.5 : 1.0; sh.method = StretchMethod::XlethSpeechPlus;
+        auto rig = clipfx_test::buildRig(sh, ready);
+        rig.engine->setClipBoundaryFadeSamples(fadeN);
+        const auto y = clipfx_test::renderRig(rig, sh);
+        CHECK(maxStep(y, start + 500, y.getNumSamples()) < 1.7f * slope, "source end, mode " << mode << ": step " << maxStep(y, start + 500, y.getNumSamples()));
+        CHECK(rms(y, start, 8000) > 0.1, "source end, mode " << mode << ": clip is silent");
+    }
+
+    // A reversed clip still starts on its last source sample, and runs on past its end into the audio before it.
+    auto rev = s; rev.reversed = true; rev.warm = true; rev.regionOffsetBeats = 0.5;
+    const auto src = clipfx_test::makeTone(2, kSR, 2.0, rev.srcFreq, rev.srcAm);
+    auto rig = clipfx_test::buildRig(rev, ready);
+    const auto buf = rig.engine->getClipProcessedBuffer(rig.clipId);
+    CHECK(buf != nullptr && buf->getNumSamples() == 24000 + ClipRenderCache::tailSamples(kSR), "reversed render length");
+    if (buf) {
+        bool same = true;
+        for (int i = 0; i < buf->getNumSamples(); ++i) same = same && buf->getSample(0, i) == src.getSample(0, 12000 + 24000 - 1 - i);
+        CHECK(same, "reversed clip does not read its source backwards from its end");
+    }
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -375,6 +460,7 @@ int main()
     testPitchShifterMapping();
     testTimelineClip();
     testSamplerEngine();
+    testNoClicks();
     std::cout << "\n" << g_passed << " passed, " << g_failed << " failed\n";
     if (g_failed == 0) std::cout << "ALL TESTS PASSED\n";
     return g_failed == 0 ? 0 : 1;

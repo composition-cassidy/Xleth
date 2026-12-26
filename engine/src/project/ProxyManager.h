@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include "util/JoiningThreadPool.h"
 
 #include "ProxyTranscoder.h"   // ProxyCodec
 
@@ -233,7 +234,13 @@ public:
     // can never publish a result keyed by an id the new project reuses. Keeps
     // object identity (unlike shutdown()+reset) because the video thread drains
     // through the same g_proxyManager pointer without a lock.
+    //
+    // Every enqueue is ignored from here until resume(): the old timeline is still
+    // live, so its jobs would be queued again and run beside the new project's.
     void cancelAll();
+
+    // Accept work again. Call once the new project's timeline is in place.
+    void resume();
 
     // Join all worker jobs and tear down the pool.
     // Idempotent — calling after shutdown is a no-op.
@@ -257,7 +264,7 @@ private:
     void publishSourcePreviewProgress(int sourceId, float progress, int epoch);
     void publishSourcePreviewResult(SourcePreviewResult&& r, int epoch);
 
-    std::unique_ptr<juce::ThreadPool> pool_;
+    std::unique_ptr<xleth::util::JoiningThreadPool> pool_;
     bool                              shutdown_ = false;
 
     // mutable so the read-only getStatus() const can take the lock for its
@@ -311,6 +318,9 @@ private:
     // drops its result if the epoch has moved on (it belongs to a previous
     // project). Guarded by resultMtx_.
     int                               epoch_ = 0;
+
+    // False between cancelAll() and resume(). Guarded by resultMtx_.
+    bool                              accepting_ = true;
 
     // Shared by getMigrationStatus / getRebuildStatus (caller holds resultMtx_).
     MigrationStatus batchStatusLocked(int total, int completed, int failed,

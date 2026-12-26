@@ -81,4 +81,39 @@
     outline: 1px solid var(--ui-select);
     outline-offset: -1px;
   }
+
+  /* Station windows have no title bar. A grip and the window buttons sit over the right end of the
+   * panel's own top row, which leaves --window-controls-w free for them (and, where the panel has
+   * no such row, adds one --window-controls-h tall). Docked and rolled-up panels set neither. */
+  .frame[data-bare="true"] {
+    --window-controls-w: 124px;
+    --window-controls-h: 28px;
+  }
+
+  .bare {
+    position: absolute;
+    top: var(--window-controls-top, 2px);
+    right: var(--window-controls-right, 2px);
+    z-index: 5;
+    display: flex;
+    height: var(--hit-min);
+  }
+
+  .bare .controls {
+    padding: 0;
+  }
+
+  .grip {
+    cursor: var(--cursor-grab);
+  }
+
+  .frame[data-panel-id="pianoRoll"] {
+    --window-controls-top: 4px;
+  }
+
+  /* Clear of the lanes' 18px vertical scrollbar. */
+  .frame[data-panel-id="devices"] {
+    --window-controls-right: 20px;
+    --window-controls-top: 3px;
+  }
 }

@@ -159,10 +159,6 @@ public:
     // Uses 50 ms debounced rebuild.
     bool removeConnection(int sourceNodeId, int destNodeId);
 
-    // Replace all runtime connections with input -> ordered nodes -> output.
-    // An empty path leaves the graph in safe passthrough.
-    bool replaceConnectionsWithLinearPath(const std::vector<int>& orderedNodeIds);
-
     // Replace all runtime connections with an arbitrary acyclic edge set
     // (fan-out / fan-in supported; JUCE APG sums multiple inputs natively).
     // Each pair is {sourceNodeId, destNodeId} in engine uid space (I/O or
@@ -171,15 +167,11 @@ public:
     // endpoint is unknown or an edge would create a cycle (caller fail-closes).
     bool replaceConnectionsWithGraph(const std::vector<std::pair<int, int>>& edges);
 
-    // Clear all runtime connections; rebuildAPGConnections wires direct
-    // input -> output passthrough when no logical connections remain.
-    bool clearConnectionsForPassthrough();
-
     // Clear all runtime connections AND suppress the empty-graph passthrough so
     // Track Output receives nothing (true silence). Used by graph mode to
     // fail-closed when there is no valid Track Input -> Track Output route, so
     // the old chain route can never leak. Any subsequent connection rebuild
-    // (replaceConnectionsWith*, addEffect, addConnection) restores passthrough.
+    // (replaceConnectionsWithGraph, addEffect, addConnection) restores passthrough.
     bool clearConnectionsToSilence();
 
     // ── Wire properties (main thread) ───────────────────────────────────
@@ -669,6 +661,9 @@ private:
 
     // Recompute linearOrder_ from adjacency lists.
     void updateLinearOrder();
+
+    // Wire a freshly added node into the linear chain at `position` and rebuild.
+    void spliceIntoChain(int uid, int position);
 
     // Remove every logical connection and any helper gain/delay nodes.
     void clearAllConnections();

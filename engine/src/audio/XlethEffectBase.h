@@ -738,7 +738,21 @@ public:
     {
         auto xml = getXmlFromBinary(data, sizeInBytes);
         if (xml && xml->hasTagName(apvts_.state.getType()))
-            apvts_.replaceState(juce::ValueTree::fromXml(*xml));
+            apvts_.replaceState(stateFromXml(*xml));
+    }
+
+    // Saved state is project or preset data. NaN passes every clamp and ends up as
+    // a table index, so such a value is dropped and the parameter keeps its own.
+    static juce::ValueTree stateFromXml(const juce::XmlElement& xml)
+    {
+        auto tree = juce::ValueTree::fromXml(xml);
+        for (int i = tree.getNumChildren(); --i >= 0;)
+        {
+            const auto child = tree.getChild(i);
+            if (child.hasType("PARAM") && !std::isfinite(static_cast<float>(child.getProperty("value"))))
+                tree.removeChild(i, nullptr);
+        }
+        return tree;
     }
 
     void reset() override

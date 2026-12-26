@@ -2808,6 +2808,70 @@ target_compile_definitions(test_chain_effect_identity PRIVATE
 
 target_link_options(test_chain_effect_identity PRIVATE /STACK:8388608)
 
+# ── test_untrusted_project ────────────────────────────────────────────────────
+# A project, preset or peak file from someone else must not load a DLL, name a
+# file to delete, or size a buffer.
+add_executable(test_untrusted_project
+    test/test_untrusted_project.cpp
+)
+
+target_link_libraries(test_untrusted_project PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_compile_definitions(test_untrusted_project PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_PLUGINHOST_VST3=1            # its control loads a decoy .vst3 through JUCE
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+target_link_options(test_untrusted_project PRIVATE /STACK:8388608)
+
+# ── test_proxy_cancel ────────────────────────────────────────────────────
+# Between projects, the old project's proxy jobs must not be queued again.
+add_executable(test_proxy_cancel
+    test/test_proxy_cancel.cpp
+)
+
+target_link_libraries(test_proxy_cancel PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    juce::juce_core
+    juce::juce_audio_basics
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_events
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+target_compile_definitions(test_proxy_cancel PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
+target_link_options(test_proxy_cancel PRIVATE /STACK:8388608)
+
 # ── test_distortion ──────────────────────────────────────────────────────────
 # Focused Distortion diagnostics. Kept separate from test_effects so it can run
 # independently while unrelated effect tests are being repaired.
@@ -4585,6 +4649,8 @@ set(XLETH_ENGINE_TESTS
     test_fsc_score_parser
     test_effects
     test_chain_effect_identity
+    test_untrusted_project
+    test_proxy_cancel
     test_pdc_stage1
     test_device_watchdog
     test_source_player_unload

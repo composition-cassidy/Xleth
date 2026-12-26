@@ -11,6 +11,10 @@ class DeclickEnvelope {
 public:
     static constexpr int kLutSize = 1024;
 
+    // Clip boundary crossfade width. The project's value lies in [0, kMaxMs].
+    static constexpr double kDefaultMs = 3.0;
+    static constexpr double kMaxMs     = 5.0;
+
     // Call once at engine boot. Safe to call multiple times (no-op after first).
     static void initialize();
 
@@ -32,6 +36,13 @@ public:
         if (posFromEnd <= 0) return 0.0f;
         const int idx = posFromEnd * (kLutSize - 1) / rampLen;
         return sLut[idx];
+    }
+
+    // Gain of the audio that plays on PAST a cut, posAfterCut samples after it.
+    // Exact complement of fadeIn, so two halves of a split clip sum to the original.
+    static inline float tail(int posAfterCut, int rampLen) noexcept
+    {
+        return 1.0f - fadeIn(posAfterCut, rampLen);
     }
 
     // Convert milliseconds to samples. Clamped to >= 0.

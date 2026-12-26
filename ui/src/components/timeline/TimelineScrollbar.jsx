@@ -82,7 +82,7 @@ const TimelineScrollbar = forwardRef(function TimelineScrollbar({
     dragging.current = true
     dragStartX.current = e.clientX
     dragStartScroll.current = scrollOffsetRef.current
-    document.body.style.cursor = 'grabbing'
+    document.body.style.cursor = 'var(--cursor-grabbing)'
     document.body.style.userSelect = 'none'
   }, [scrollOffsetRef])
 

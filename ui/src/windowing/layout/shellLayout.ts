@@ -1,8 +1,6 @@
 // How the centre column (top row, arrangement, detail dock) shares its height.
 // Pure arithmetic so the rule is testable without a DOM. ui/DESIGN.md section 8.1.
 
-/** Detail dock collapsed: the 28px tab strip plus its 1px top border. */
-export const DOCK_STRIP_H = 29;
 /** The smallest the detail dock can be dragged to (MIN_DOCK_REGION_SIZES.bottom). */
 export const DOCK_MIN_H = 160;
 /** Default open height = clamp(320, 40% of the column, 520). */
@@ -70,7 +68,7 @@ export function isTopUserSized(stored: number): boolean {
 export function computeShellLayout(input: ShellLayoutInput): ShellLayout {
   const { columnH: A, dockOpen, dockStored, dockUserSized, topStored, topUserSized, topPresent } = input;
 
-  let dock = DOCK_STRIP_H;
+  let dock = 0; // collapsed: the top bar's station buttons reopen it
   if (dockOpen) dock = Math.max(DOCK_MIN_H, dockUserSized ? Math.round(dockStored) : autoDockHeight(A));
 
   if (!topPresent) {

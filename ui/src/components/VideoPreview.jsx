@@ -1057,7 +1057,7 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
     const onContext = (e) => { e.preventDefault(); cancelPick() }
 
     const prevCursor = canvas.style.cursor
-    canvas.style.cursor = 'crosshair'
+    canvas.style.cursor = 'var(--cursor-crosshair)'
     // Capture phase so the grid-editor overlay cannot swallow the pick click.
     canvas.addEventListener('click', onClick, true)
     canvas.addEventListener('contextmenu', onContext, true)

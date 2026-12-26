@@ -640,7 +640,7 @@ public:
         {
             const int count  = xml->getIntAttribute("slotCount", 0);
             const int schema = xml->getIntAttribute("modSchema", 0);
-            apvts_.replaceState(juce::ValueTree::fromXml(*xml));
+            apvts_.replaceState(stateFromXml(*xml));
             slotCount_.store(std::clamp(count, 0, kMaxSlots), std::memory_order_relaxed);
             if (schema < 1)
                 migrateLegacyMods();

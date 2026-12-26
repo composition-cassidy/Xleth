@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  KEY_LIMITS, TICKS_PER_BAR, barBeatOf, clampKeyValue, compileRoamKeys, formatBarBeat, formatRoamValue, keyAtPlayhead,
-  keyedChannels, keyIndexAt, laneValueToY, laneYToValue, moveKey, offsetForCenter, planRoamEdit, positionKeyTicks,
-  resolveRoamAt, roamLaneRange, roamMotionPath, sameKeys, splitRoamPatch, upsertKey,
+  KEY_LIMITS, TICKS_PER_BAR, barBeatOf, clampKeyValue, compileRoamKeys, formatBarBeat, keyAtPlayhead,
+  keyedChannels, keyIndexAt, moveKey, offsetForCenter, planRoamEdit, positionKeyTicks,
+  resolveRoamAt, roamMotionPath, sameKeys, splitRoamPatch, upsertKey,
 } from './roamKeyModel.js'
 import { cellGeometry } from './lensRoamModel.js'
 
@@ -176,61 +176,12 @@ describe('planRoamEdit', () => {
   })
 })
 
-describe('lane scale', () => {
-  it('offsets: a symmetric range that snaps to a few steps and contains every key', () => {
-    expect(roamLaneRange('offsetX', [], BASE)).toEqual({ min: -1, max: 1, log: false })
-    expect(roamLaneRange('offsetX', [K('offsetX', 0, 1.2)], BASE)).toEqual({ min: -2, max: 2, log: false })
-    expect(roamLaneRange('offsetX', [K('offsetX', 0, -5)], BASE)).toEqual({ min: -6, max: 6, log: false })
-  })
-
-  it('rotation: 45 degrees at least, then 90 / 180 / 360 / 720', () => {
-    expect(roamLaneRange('rotationDeg', [], BASE).max).toBe(45)
-    expect(roamLaneRange('rotationDeg', [K('rotationDeg', 0, 100)], BASE).max).toBe(180)
-    expect(roamLaneRange('rotationDeg', [K('rotationDeg', 0, -500)], BASE).max).toBe(720)
-    // past the last step the lane keeps doubling, so any key fits
-    expect(roamLaneRange('rotationDeg', [K('rotationDeg', 0, 2000)], BASE).max).toBe(2880)
-  })
-
-  it('scale: log, in octave steps around 1, always containing 1 and every key', () => {
-    expect(roamLaneRange('scale', [], BASE)).toEqual({ min: 0.5, max: 2, log: true })
-    const r = roamLaneRange('scale', [K('scale', 0, 0.2), K('scale', 1, 5)], BASE)
-    expect(r.log).toBe(true)
-    expect(r.min).toBeLessThanOrEqual(0.2)
-    expect(r.max).toBeGreaterThanOrEqual(5)
-  })
-
-  it('value <-> y round-trips; past the lane edge it extrapolates up to what a key may hold', () => {
-    const inner = { top: 10, height: 40 }
-    for (const [ch, range, v] of [['offsetX', { min: -2, max: 2, log: false }, 0.75], ['scale', { min: 0.25, max: 4, log: true }, 2]]) {
-      const y = laneValueToY(range, inner, v)
-      expect(laneYToValue(range, inner, y, ch)).toBeCloseTo(v, 6)
-    }
-    // offsets keep their eight-cell ceiling
-    expect(laneYToValue({ min: -2, max: 2, log: false }, inner, -999, 'offsetX')).toBe(8)
-    expect(laneYToValue({ min: -2, max: 2, log: false }, inner, 999, 'offsetX')).toBe(-8)
-    // rotation has none: a drag above the lane keeps turning (a 40 px lane over +-45 deg)
-    expect(laneYToValue({ min: -45, max: 45, log: false }, inner, 10 - 40, 'rotationDeg')).toBeCloseTo(135, 6)
-    // the top of the lane is the maximum
-    expect(laneValueToY({ min: -2, max: 2, log: false }, inner, 2)).toBe(10)
-  })
-})
-
-describe('time and values as printed', () => {
+describe('time as printed', () => {
   it('bar.beat.ticks, 1-based, 4/4', () => {
     expect(barBeatOf(0)).toEqual({ bar: 1, beat: 1, ticks: 0 })
     expect(barBeatOf(3 * BAR)).toEqual({ bar: 4, beat: 1, ticks: 0 })
     expect(barBeatOf(4 * BAR + 960 + 120)).toEqual({ bar: 5, beat: 2, ticks: 120 })
     expect(formatBarBeat(3 * BAR + 2 * 960)).toBe('4.3.0')
-  })
-
-  it('values: number, thin space, unit, true minus', () => {
-    expect(formatRoamValue('offsetX', -1.5)).toBe('−1.50 cells')
-    expect(formatRoamValue('scale', 0.5)).toBe('0.50 ×')
-    expect(formatRoamValue('rotationDeg', 45)).toBe('45.0 °')
-    expect(formatRoamValue('offsetX', 2, { short: true })).toBe('2.0')
-    expect(formatRoamValue('scale', 4, { short: true })).toBe('×4.00')
-    expect(formatRoamValue('rotationDeg', -45, { short: true })).toBe('−45°')
-    expect(formatRoamValue('offsetX', -0.0001)).toBe('0.00 cells')        // never "-0.00"
   })
 })
 

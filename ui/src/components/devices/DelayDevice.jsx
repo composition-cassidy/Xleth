@@ -5,7 +5,7 @@ import {
 import AutomatableKnob from './AutomatableKnob.jsx'
 import AutomationTarget from './AutomationTarget.jsx'
 import DelayEchoFieldVisualizer from '../mixer/DelayEchoFieldVisualizer.jsx'
-import DelayFilterCurve from '../mixer/DelayFilterCurve.jsx'
+import FilterBandCurve from '../mixer/FilterBandCurve.jsx'
 import { subscribe as subscribeTransport, getTransportState } from '../../transportStore.js'
 import {
   clamp, syncDivLabel, divisionToMs, stereoWidthLabel,
@@ -36,6 +36,9 @@ const DEFAULTS = Object.freeze({
   filter_hi: 12000,
   mix: 30,
 })
+
+const FILTER_LO = { id: 'filter_lo', min: 20, max: 2000 }
+const FILTER_HI = { id: 'filter_hi', min: 1000, max: 20000 }
 
 const WELL_W = 248
 const TIME_MIN = 1
@@ -209,9 +212,12 @@ export default function DelayDevice({ target, registerApplied }) {
           {knob('duck_amount', 'Duck', '%', { min: 0, max: 100, size: 32, width: 56 })}
         </div>
         <div className={styles.curve} data-hint="Feedback filter: drag the low-cut and high-cut handles">
-          <DelayFilterCurve
+          <FilterBandCurve
             loHz={params.filter_lo}
             hiHz={params.filter_hi}
+            loParam={FILTER_LO}
+            hiParam={FILTER_HI}
+            title="Drag the corner handles to set the feedback filter band"
             onPreview={preview}
             onCommit={commit}
           />

@@ -29,13 +29,13 @@
     font-family: var(--ui-font);
     font-size: var(--type-12);
     line-height: 1;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
     touch-action: none;
     user-select: none;
   }
 
   .chip[data-movable="true"] {
-    cursor: grab;
+    cursor: var(--cursor-grab);
   }
 
   .chip:hover {

@@ -83,7 +83,12 @@ public:
 
     JobStatus runJob() override {
         juce::ScopedNoDenormals noDenormals;
-        owner_->getOrCompute(key_, source_);
+        // Nothing above this catches: a bake too big for memory would end the engine.
+        try {
+            owner_->getOrCompute(key_, source_);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "[SlotBake] bake failed (%s)\n", e.what());
+        }
         owner_->finishJob(key_);
         return JobStatus::jobHasFinished;
     }
@@ -99,12 +104,12 @@ private:
 SlotBakeCache::SlotBakeCache(size_t maxBytes)
     // kThreads (2) on small machines; up to 4 workers from 12 logical cores
     // (HardwareTier::backgroundWorkers — never more than a quarter of the CPU).
-    : pool_(std::make_unique<juce::ThreadPool>(xleth::hw::backgroundWorkers(kThreads, 4)))
+    : pool_(std::make_unique<xleth::util::JoiningThreadPool>(xleth::hw::backgroundWorkers(kThreads, 4)))
     , maxBytes_(maxBytes)
 {}
 
 SlotBakeCache::~SlotBakeCache() {
-    if (pool_) pool_->removeAllJobs(true, 5000);
+    pool_.reset();   // drops queued bakes, waits for running ones
 }
 
 // ─── Cache dir ───────────────────────────────────────────────────────────────

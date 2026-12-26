@@ -17,14 +17,13 @@
 
 import {
   BEZIER_PRESETS, DEFAULT_BEZ, applyKeyOp, bezierHandlePoints, dragBezierHandle, interpOp, keyEquals,
-  keysOfChannel, makeKey, sanitizeBez, segmentEase, sortEventKeys, unitToValue, valueAtEvent, valueToUnit,
+  keysOfChannel, makeKey, sanitizeBez, segmentEase, sortEventKeys, valueAtEvent,
 } from './lensKeyModel.js'
 import { SCALE_MAX, SCALE_MIN, roamQuad } from './lensRoamModel.js'
-import { MINUS, THIN_SPACE } from '../ui-kit/format.ts'
 
 export {
   BEZIER_PRESETS, DEFAULT_BEZ, applyKeyOp, bezierHandlePoints, dragBezierHandle, interpOp, keyEquals,
-  keysOfChannel, makeKey, sanitizeBez, segmentEase, unitToValue, valueToUnit,
+  keysOfChannel, makeKey, sanitizeBez, segmentEase,
 }
 
 export const TICKS_PER_BEAT = 960
@@ -49,16 +48,13 @@ export const SWEEP_CHANNEL_LABELS = {
   zoom: 'Zoom', centerX: 'Center X', centerY: 'Center Y', rotationDeg: 'Rotate',
 }
 export const SWEEP_CHANNEL_OPTIONS = SWEEP_CHANNELS.map((c) => ({ value: c, label: SWEEP_CHANNEL_LABELS[c] }))
-// Every channel the lane can draw, in lane order (Roam's, then Sweep's own).
-const LANE_CHANNELS = [...ROAM_CHANNELS, 'zoom', 'centerX', 'centerY']
 
 /** A multiplier channel (identity 1, drawn on a log lane): Roam's scale, Sweep's zoom. */
 export const isMultiplierChannel = (channel) => channel === 'scale' || channel === 'scaleY' || channel === 'zoom'
 
 // The most a key may hold. The engine accepts any finite number (a scale > 0). A
 // cell can leave the picture from the far corner of an 8 x 8 grid, so offsets reach
-// eight cells. Rotation and the Sweep centre offsets are unbounded: the lane grows
-// to fit whatever a key holds (roamLaneRange), so there is no ceiling to hit.
+// eight cells. Rotation and the Sweep centre offsets are unbounded.
 export const KEY_LIMITS = {
   offsetX: [-8, 8],
   offsetY: [-8, 8],
@@ -149,26 +145,6 @@ export function applySweepLayer(lensValue, layer) {
   }
 }
 
-// ── Formatting (value, thin space, unit; true minus) ─────────────────────────
-
-/** A key's value as the UI prints it. `short` drops the unit (a lane's axis labels). */
-export function formatRoamValue(channel, value, { short = false } = {}) {
-  const num = (v, d) => {
-    const t = (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d)
-    return t.startsWith('-') ? `${MINUS}${t.slice(1)}` : t
-  }
-  if (isMultiplierChannel(channel)) return short ? `\u00d7${num(value, 2)}` : `${num(value, 2)}${THIN_SPACE}\u00d7`
-  if (channel === 'rotationDeg') return short ? `${num(value, 0)}\u00b0` : `${num(value, 1)}${THIN_SPACE}\u00b0`
-  // A Sweep centre offset is a fraction of the SOURCE frame, printed as a signed percent.
-  if (channel === 'centerX' || channel === 'centerY') {
-    const pct = (Math.abs(value) < 0.5e-3 ? 0 : value) * 100
-    const t = Math.abs(pct).toFixed(short ? 0 : 1)
-    const sign = pct > 0 && Number(t) !== 0 ? '+' : pct < 0 && Number(t) !== 0 ? MINUS : ''
-    return short ? `${sign}${t}%` : `${sign}${t}${THIN_SPACE}%`
-  }
-  return short ? num(value, 1) : `${num(value, 2)}${THIN_SPACE}cells`
-}
-
 // ── Time ─────────────────────────────────────────────────────────────────────
 
 /** 1-based "bar.beat.ticks" of a timeline tick, 4/4: 3840.1.0 would be bar 2. */
@@ -184,63 +160,6 @@ export function barBeatOf(tick) {
 export function formatBarBeat(tick) {
   const { bar, beat, ticks } = barBeatOf(tick)
   return `${bar}.${beat}.${ticks}`
-}
-
-// ── Lane scale ───────────────────────────────────────────────────────────────
-
-const OFFSET_STEPS = [1, 2, 3, 4, 6, 8]
-const CENTER_STEPS = [0.25, 0.5, 1, 2]
-const ROTATION_STEPS = [45, 90, 180, 360, 720]
-
-// The first step that holds x; past the last step the lane keeps doubling, so a
-// key of any size fits.
-function niceCeil(x, steps) {
-  for (const s of steps) if (x <= s) return s
-  let s = steps[steps.length - 1]
-  while (s < x && Number.isFinite(s)) s *= 2
-  return s
-}
-
-/**
- * The value range one lane shows, { min, max, log }. Snapped to a few steps so the
- * lane does not rescale on every nudge, and it always contains the identity, the
- * base value and every key, so a key can never sit off the lane.
- */
-export function roamLaneRange(channel, keys, base) {
-  const values = keysOfChannel(keys, channel).map((k) => k.value).filter(Number.isFinite)
-  const b = base?.[channel]
-  if (Number.isFinite(b)) values.push(b)
-  if (isMultiplierChannel(channel)) {
-    const lo = Math.min(1, ...values)
-    const hi = Math.max(1, ...values)
-    // Octave steps around 1, at least 1/2 .. 2.
-    const down = Math.max(1, Math.ceil(Math.log2(1 / Math.max(lo, 1e-6)) - 1e-9))
-    const up = Math.max(1, Math.ceil(Math.log2(hi) - 1e-9))
-    return {
-      min: Math.max(SCALE_MIN, 2 ** -down), max: Math.min(SCALE_MAX, 2 ** up), log: true,
-    }
-  }
-  const peak = Math.max(0, ...values.map((v) => Math.abs(v)))
-  const half = channel === 'rotationDeg' ? niceCeil(peak, ROTATION_STEPS)
-    : (channel === 'centerX' || channel === 'centerY') ? niceCeil(peak, CENTER_STEPS)
-      : niceCeil(peak, OFFSET_STEPS)
-  return { min: -half, max: half, log: false }
-}
-
-/** Value -> y inside a lane (0 at the top). `inner` is { top, height }. */
-export function laneValueToY(range, inner, value) {
-  const u = clamp(valueToUnit(range, value), 0, 1)
-  return inner.top + (1 - u) * inner.height
-}
-
-/**
- * y -> a value on the lane, clamped only to what a key may hold. A y past the lane's
- * edge extrapolates past its range: that is how a drag pushes a key beyond the
- * current scale (the lane then rescales to fit the key).
- */
-export function laneYToValue(range, inner, y, channel) {
-  const u = 1 - (y - inner.top) / Math.max(1, inner.height)
-  return clampKeyValue(channel, unitToValue(range, u))
 }
 
 // ── Key edits (pure; every result is a new array) ────────────────────────────
@@ -289,12 +208,6 @@ export function moveKey(keys, match, { pos, value }) {
 export const sameKeyRef = (a, b) => !!a && !!b
   && a.trackId === b.trackId && a.channel === b.channel && Math.abs(a.pos - b.pos) < SAME_TICK
 
-/** `refs` with `ref` added, or removed when it is already there. */
-export function toggleKeyRef(refs, ref) {
-  const list = refs ?? []
-  return list.some((r) => sameKeyRef(r, ref)) ? list.filter((r) => !sameKeyRef(r, ref)) : [...list, ref]
-}
-
 /** The keys of one track's list that `refs` address, in list order. */
 export function keysForRefs(keys, refs, trackId) {
   const mine = (refs ?? []).filter((r) => r.trackId === trackId)
@@ -310,18 +223,6 @@ export function setInterpForRefs(keys, refs, trackId, interp, bez = null) {
   const hit = keysForRefs(keys, refs, trackId)
   if (hit.length === 0) return keys
   return applyKeyOp(keys, interpOp(hit, interp, bez)) ?? keys
-}
-
-/** Every addressed key of one track removed. Returns `keys` itself when none was there. */
-export function removeKeysForRefs(keys, refs, trackId) {
-  const hit = keysForRefs(keys, refs, trackId)
-  if (hit.length === 0) return keys
-  return keys.filter((k) => !hit.includes(k))
-}
-
-/** The keys in time order per channel, channels in lane order (a stable display order). */
-export function sortedForDisplay(keys) {
-  return LANE_CHANNELS.flatMap((ch) => sortEventKeys(keysOfChannel(keys, ch)))
 }
 
 // ── Auto-key and the edit router ─────────────────────────────────────────────

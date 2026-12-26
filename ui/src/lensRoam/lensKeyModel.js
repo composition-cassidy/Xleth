@@ -393,6 +393,9 @@ export function makeKey({ channel, anchor, pos, value, interp = 'Linear', bez })
  *   { type: 'add', key }
  *   { type: 'update', match, patch }
  *   { type: 'remove', match }
+ *   { type: 'set', key }        the key at that channel and place takes the value (keeping its
+ *                               interp), or is added; the first key of a channel, set past the
+ *                               start, also pins the start where it was, so the note moves to it
  *   { type: 'batch', ops }      several of the above in order, ONE result (one commit,
  *                               one undo step): how a multi-selection changes interp
  * Returns the new list, or null when the edit does not apply to this list
@@ -413,6 +416,15 @@ export function applyKeyOp(keys, op) {
     if (keys.some((k) => keyEquals(k, op.key))) return null
     return [...keys, makeKey(op.key)]
   }
+  if (op.type === 'set') {
+    const at = keys.find((k) => k.channel === op.key.channel && k.anchor === op.key.anchor && k.pos === op.key.pos)
+    if (at) return applyKeyOp(keys, { type: 'update', match: at, patch: { value: op.key.value } })
+    const pinStart = !keys.some((k) => k.channel === op.key.channel) && !(op.key.anchor === 'Head' && op.key.pos === 0)
+    const from = pinStart
+      ? applyKeyOp(keys, { type: 'add', key: makeKey({ channel: op.key.channel, anchor: 'Head', pos: 0, value: layerIdentity(op.key.channel) }) })
+      : keys
+    return applyKeyOp(from, { type: 'add', key: op.key })
+  }
   const i = keys.findIndex((k) => keyEquals(k, op.match))
   if (i < 0) return null
   if (op.type === 'remove') return keys.filter((_, j) => j !== i)
@@ -422,6 +434,26 @@ export function applyKeyOp(keys, op) {
     return keys.map((k, j) => (j === i ? next : k))
   }
   return null
+}
+
+/**
+ * The op that makes a note's framing `pose` (final values, per channel) `t` ticks into it.
+ * `without` is the framing there with the note's own keys taken out, so each key carries
+ * only what the note adds: a zoom factor, a centre / rotation offset.
+ */
+export function poseKeysOp({ pose, without, span, t }) {
+  const place = keyPlaceAt(span, t)
+  const pos = place.anchor === 'Body' ? Math.round(place.pos * 1000) / 1000 : Math.round(place.pos)
+  return {
+    type: 'batch',
+    ops: LENS_CHANNELS.filter((ch) => pose[ch] !== undefined).map((channel) => ({
+      type: 'set',
+      key: makeKey({
+        channel, anchor: place.anchor, pos,
+        value: clampChannelValue(channel, channel === 'zoom' ? pose.zoom / without.zoom : pose[channel] - without[channel]),
+      }),
+    })),
+  }
 }
 
 /**

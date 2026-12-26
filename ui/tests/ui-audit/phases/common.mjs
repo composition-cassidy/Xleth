@@ -25,7 +25,7 @@ export const devicePlugins = (page) => page.evaluate(() => [...document.querySel
 
 export async function openDock(page, id) {
   const t = page.locator(`[data-detail-tab="${id}"]`).first();
-  if ((await t.getAttribute('aria-selected')) !== 'true') await t.click();
+  if ((await t.getAttribute('aria-pressed')) !== 'true') await t.click();
   await sleep(700);
 }
 

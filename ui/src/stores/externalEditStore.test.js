@@ -51,6 +51,11 @@ describe('edit in an external editor', () => {
     expect(xleth.audio.swapRegionAudio).not.toHaveBeenCalled()   // nothing changes before Apply
   })
 
+  it('lists the samples a clip or pattern plays', async () => {
+    const { usedRegionIds } = await import('./externalEditStore.js')
+    expect([...await usedRegionIds()].sort()).toEqual([5, 9])
+  })
+
   it('Apply is the ordinary swap and never writes the root note', async () => {
     await toReview()
     xleth.audio.detectRootNote.mockResolvedValue({ note: 64 })

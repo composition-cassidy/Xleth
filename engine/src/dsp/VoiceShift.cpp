@@ -103,10 +103,15 @@ void Splice(const float* in, int ch, int frames, const Vec& mix, int sr, double 
         return lagAt[key] = lo + (int)j;
     };
     for (long long o = 0, src = 0; o < n;) {
-        double d = src - o / stretch; int T = 0;
+        double d = src - o / stretch; int T = 0; long long to = 0;
         if (fabs(d) >= lo / 2.0 && (d > 0) == (stretch > 1)) { T = bestLag(src); if (fabs(d) < T / 2.0) T = 0; }
+        if (T) to = src - (d > 0 ? 1 : -1) * std::max(1LL, llrint(fabs(d) / T)) * T;
+        if (T && std::max(src, to) + T > frames) T = 0;   // never blend with audio that isn't there
+        if (!T && src + hi + 32 >= frames && n - o > frames - src) {
+            const int P = bestLag(src);                   // out of input: repeat the last period, not silence
+            if (src + P + 32 >= frames && src >= P && src < frames) { T = (int)std::min<long long>(P, frames - src); to = src - P; }
+        }
         if (T) {                                  // half a period off: crossfade to a whole number of periods away
-            long long to = src - (d > 0 ? 1 : -1) * std::max(1LL, llrint(fabs(d) / T)) * T;
             for (int i = 0; i < T && o + i < n; i++) { float f = (float)Fade(i, T);
                 for (int c = 0; c < ch; c++) y[(o + i) * ch + c] = (1 - f) * At(in, ch, frames, src + i, c) + f * At(in, ch, frames, to + i, c); }
             o += T; src = to + T;
@@ -238,9 +243,12 @@ void SplicePlus(const float* in, int ch, int frames, const Vec& mix, int sr, dou
             auto l = lag(src); int T = l.first, K = K0; r = l.second; double m = std::clamp((r - 0.6) / 0.3, 0.0, 1.0);
             if (behind > T) { m = 0; K = std::max(K0, (int)llround(behind / T + rho)); }   // catching up after waiting out an attack
             double Lb = T + m * (std::min(K * T / rho, 8.0 * T) - T);
-            if (behind >= K * T / 2.0 - rho * Lb / 2
+            const long long left = frames - src, ahead = dir > 0 ? (long long)K * T : 0;   // input left for the blend's leading head
+            if (src >= T && left > 0 && left <= T && n - o > left) {   // out of input: repeat the last period, not silence
+                off = -T; f = 0; df = 1.0 / left;
+            } else if (ahead + T <= left && behind >= K * T / 2.0 - rho * Lb / 2
                 && (behind >= 1800 * k || !hasAttack(src - (long long)K * T - 128, src + (long long)K * T + (long long)Lb + 128))) {   // never blend across an attack if it can wait
-                off = dir * (long long)K * T; f = 0; df = 1 / Lb;
+                off = dir * (long long)K * T; f = 0; df = 1 / std::min(Lb, (double)(left - ahead));
             }
         }
         double q = 0, g = 1;

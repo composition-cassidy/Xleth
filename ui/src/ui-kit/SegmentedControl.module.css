@@ -30,7 +30,7 @@
     font-size: var(--type-12);
     font-weight: var(--weight-medium);
     white-space: nowrap;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .seg:first-child {
@@ -59,6 +59,6 @@
 
   .seg:disabled {
     opacity: var(--ui-mute-opacity);
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 }

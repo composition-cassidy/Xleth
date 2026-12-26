@@ -22,7 +22,7 @@
     font-weight: var(--weight-medium);
     line-height: 1;
     white-space: nowrap;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
     user-select: none;
     -webkit-app-region: no-drag;
   }
@@ -159,6 +159,6 @@
 
   .btn:disabled {
     opacity: var(--ui-mute-opacity);
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 }

@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
 import useInspectorStore from '../../stores/useInspectorStore.js'
-import { Button, IconButton } from '../../ui-kit'
+import { IconButton } from '../../ui-kit'
 import { iconComponent } from '../../ui-kit/icons'
 import useNoteSelectionStore from '../../stores/useNoteSelectionStore.js'
-import useLensPanelMode from '../../lensRoam/lensPanelMode.js'
 import { useNoteSource } from '../../lensRoam/useLensKeys.js'
 import TrackVideoProperties from '../timeline/TrackVideoProperties.jsx'
 import ClipInspector from './ClipInspector.jsx'
@@ -32,29 +31,20 @@ export default function InspectorBody() {
   const live = useInspectorStore((s) => s.selection)
   const togglePin = useInspectorStore((s) => s.togglePin)
 
-  // Advanced Lens editing follows the NOTES the user picked in the Piano Roll or
-  // the Reel lane: the Lens panel of that note's source replaces the arrangement
-  // selection while the notes were the last thing touched. Simple mode never does
-  // this (Advanced only reveals more), and the arrangement selection is untouched.
-  // A pinned Inspector stays on its item: notes do not take it over.
-  const advanced = useLensPanelMode((s) => s.mode) === 'advanced'
+  // Notes picked in the Piano Roll or the Reel lane are a selection like any other: while
+  // they were the last thing touched, the Inspector shows the PanCrop of their source. The
+  // arrangement selection is untouched, and a pinned Inspector stays on its item.
   const noteSelection = useNoteSelectionStore((s) => s.byPattern)
   const [lastTouched, setLastTouched] = useState('arrangement')
   // Order matters: when one click changes both (a Reel ghost selects its track AND
   // its note), the effect declared last wins, and that is the note.
   useEffect(() => { setLastTouched('arrangement') }, [live])
   useEffect(() => { if (Object.keys(noteSelection).length) setLastTouched('notes') }, [noteSelection])
-  const followNotes = advanced && !pinned && lastTouched === 'notes'
+  const followNotes = !pinned && lastTouched === 'notes'
   const noteSource = useNoteSource(followNotes)
   const fromNotes = followNotes && !!noteSource
 
   const selection = pinned ?? (fromNotes ? { kind: 'blocks', count: 1, ...noteSource } : live)
-
-  // Simple mode with notes just picked in the Piano Roll: the Inspector stays on the
-  // arrangement item, so say so and offer the switch (the follow rule itself is unchanged).
-  const setMode = useLensPanelMode((s) => s.setMode)
-  const pickedNotes = Object.values(noteSelection).reduce((n, ids) => n + (ids?.size ?? 0), 0)
-  const notesCue = !advanced && !pinned && lastTouched === 'notes' && pickedNotes > 0
 
   return (
     <div className={styles.frame}>
@@ -76,19 +66,6 @@ export default function InspectorBody() {
           >
             {pinned ? <IcLock aria-hidden="true" /> : <IcLockOpen aria-hidden="true" />}
           </IconButton>
-        </div>
-      ) : null}
-      {notesCue ? (
-        <div className={styles.notesCue} data-testid="xleth-inspector-notes-cue">
-          <span className={styles.followText}>
-            {pickedNotes} {pickedNotes === 1 ? 'note' : 'notes'} picked in the Piano Roll
-          </span>
-          <Button
-            size="sm" variant="ghost" onClick={() => setMode('advanced')}
-            hint="Switch PanCrop to Advanced: the picked notes then take over the Inspector. Nothing in Simple moves"
-          >
-            Edit them here
-          </Button>
         </div>
       ) : null}
       <div className={styles.frameBody}>

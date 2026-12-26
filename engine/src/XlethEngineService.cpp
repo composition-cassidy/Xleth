@@ -18,6 +18,7 @@
 
 // Engine headers — XlethEngineCore only (no GLFW/GLEW/OpenGL anywhere in the tree)
 #include "AudioEngine.h"
+#include "util/MediaInput.h"
 #include "AudioScheduler.h"
 #include "FrameCache.h"
 #include "ProxyTranscoder.h"
@@ -32,7 +33,6 @@
 #include "VideoDecoder.h"
 #include "video/FrameOutput.h"
 #include "video/FrameServer.h"
-#include "video/SwsDestBuffer.h"
 
 // Phase 1 — model, commands, project
 #include "midi/MidiImporter.h"
@@ -146,7 +146,6 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
 #include <libavutil/log.h>
-#include <libswscale/swscale.h>
 #include <libavutil/pixfmt.h>
 #include <libavutil/channel_layout.h>
 }
@@ -780,131 +779,10 @@ static std::unordered_set<long long> g_posterPrepassPending;
 // the new height so a fresh proxy is built/engaged at the new size.
 static int   g_previewProxyTargetHeight = 720;
 
-// Per-source scaler cache (source dimensions may differ)
-struct ScalerEntry {
-    SwsContext* ctx = nullptr;
-    int srcW = 0, srcH = 0;
-    int dstW = 0, dstH = 0;
-};
-std::unordered_map<int, ScalerEntry> scalerCache;
-
-// Convert a YUV CachedFrame and blit it onto the canvas at (dx,dy,dw,dh).
-// opacity < 1.0f performs per-pixel alpha blending into the existing canvas;
-// opacity >= 1.0f uses memcpy (fast path).
-void blitYuvToCanvas(std::vector<uint8_t>& canvas,
-                     const CachedFrame& cf,
-                     int dx, int dy, int dw, int dh,
-                     int canvasW,
-                     float opacity = 1.0f,
-                     bool  flipX   = false,
-                     bool  flipY   = false)
-{
-    if (dw <= 0 || dh <= 0) return;
-
-    int key = cf.width * 10000 + cf.height * 100 + dw * 10 + dh;
-
-    auto& sc = scalerCache[key];
-    if (!sc.ctx || sc.srcW != cf.width || sc.srcH != cf.height || sc.dstW != dw || sc.dstH != dh) {
-        if (sc.ctx) sws_freeContext(sc.ctx);
-        sc.ctx = sws_getContext(cf.width, cf.height, AV_PIX_FMT_YUV420P,
-                                dw, dh, AV_PIX_FMT_RGBA,
-                                SWS_BILINEAR, nullptr, nullptr, nullptr);
-        sc.srcW = cf.width; sc.srcH = cf.height;
-        sc.dstW = dw;       sc.dstH = dh;
-    }
-    if (!sc.ctx) return;
-
-    const uint8_t* srcSlice[3] = { cf.yPlane.data(), cf.uPlane.data(), cf.vPlane.data() };
-    int srcStride[3] = { cf.yStride, cf.uStride, cf.vStride };
-
-    // Decode into a temp buffer at target cell size, padded for
-    // sws_scale's write slack (see video/SwsDestBuffer.h).
-    auto cellBuf = xleth::makeSwsDestBuffer(static_cast<size_t>(dw) * dh * 4);
-    uint8_t* dstSlice[1] = { cellBuf.data() };
-    int dstStride[1] = { dw * 4 };
-    sws_scale(sc.ctx, srcSlice, srcStride, 0, cf.height, dstSlice, dstStride);
-
-    const bool blend = (opacity < 0.999f);
-    const int  alpha = blend ? static_cast<int>(opacity * 256.0f + 0.5f) : 256;
-
-    const int invA = 256 - alpha;
-
-    // Blit onto canvas. flipX/flipY mirror the source via index remap — no
-    // extra buffers, no extra memcpy.
-    for (int row = 0; row < dh; ++row) {
-        int cy = dy + row;
-        if (cy < 0 || cy >= CANVAS_H) continue;
-        if (dx < 0) continue;
-        int copyW = std::min(dw, canvasW - dx);
-        if (copyW <= 0) continue;
-        const int srcRow = flipY ? (dh - 1 - row) : row;
-        int dstOff = (cy * canvasW + dx) * 4;
-
-        if (!flipX) {
-            // Contiguous source walk — memcpy fast path or per-pixel blend.
-            int srcOff = srcRow * dw * 4;
-            if (!blend) {
-                std::memcpy(&canvas[static_cast<size_t>(dstOff)],
-                            &cellBuf[static_cast<size_t>(srcOff)],
-                            static_cast<size_t>(copyW) * 4);
-            } else {
-                uint8_t*       dp = &canvas[static_cast<size_t>(dstOff)];
-                const uint8_t* sp = &cellBuf[static_cast<size_t>(srcOff)];
-                for (int px = 0; px < copyW; ++px) {
-                    dp[0] = static_cast<uint8_t>((sp[0] * alpha + dp[0] * invA) >> 8);
-                    dp[1] = static_cast<uint8_t>((sp[1] * alpha + dp[1] * invA) >> 8);
-                    dp[2] = static_cast<uint8_t>((sp[2] * alpha + dp[2] * invA) >> 8);
-                    // dp[3] (alpha) left as-is (canvas is opaque RGBA)
-                    dp += 4; sp += 4;
-                }
-            }
-        } else {
-            // flipX: walk source right-to-left. Per-pixel inner loop either way.
-            uint8_t* dp = &canvas[static_cast<size_t>(dstOff)];
-            for (int px = 0; px < copyW; ++px) {
-                const int srcX = dw - 1 - px;
-                const uint8_t* sp = &cellBuf[static_cast<size_t>((srcRow * dw + srcX) * 4)];
-                if (!blend) {
-                    dp[0] = sp[0]; dp[1] = sp[1]; dp[2] = sp[2]; dp[3] = sp[3];
-                } else {
-                    dp[0] = static_cast<uint8_t>((sp[0] * alpha + dp[0] * invA) >> 8);
-                    dp[1] = static_cast<uint8_t>((sp[1] * alpha + dp[1] * invA) >> 8);
-                    dp[2] = static_cast<uint8_t>((sp[2] * alpha + dp[2] * invA) >> 8);
-                }
-                dp += 4;
-            }
-        }
-    }
-}
-
-// Find the active VideoEvent on the given track at beatPos (mute-aware).
-// Returns nullptr when no event is active, or when the track is muted.
-// If multiple events on the same track are active, the latest-starting one
-// wins. Same-tick note stacks (a chord) all carry the same resolved flip
-// state, so the same-start tie-break only needs to be deterministic: lowest
-// pitch, then lowest emission order.
-static const VideoEvent* findActiveEventOnTrack(
-    const std::vector<VideoEvent>& events, int trackId, double beatPos)
-{
-    if (trackId < 0 || !g_timeline) return nullptr;
-    const TrackInfo* track = g_timeline->getTrack(trackId);
-    if (track && track->pictureHidden()) return nullptr;
-
-    const VideoEvent* best = nullptr;
-    for (const auto& ev : events) {
-        if (ev.trackId != trackId) continue;
-        if (beatPos < ev.startBeat) continue;
-        if (beatPos >= ev.startBeat + ev.durationBeats) continue;
-        if (!best
-            || ev.startBeat > best->startBeat
-            || (ev.startBeat == best->startBeat
-                && (ev.pitch < best->pitch
-                    || (ev.pitch == best->pitch
-                        && ev.originalEmissionOrder < best->originalEmissionOrder)))) {
-            best = &ev;
-        }
-    }
-    return best;
+// The height a source's preview proxy should have: min(target, srcHeight), even,
+// >=2. Never upscales.
+static int previewProxyHeightFor(const SourceMedia& src) {
+    return std::max(2, std::min(g_previewProxyTargetHeight, src.height) & ~1);
 }
 
 // ── Sync stats snapshot ───────────────────────────────────────────────────
@@ -1144,25 +1022,6 @@ void stopAudioHealthSampler()
 }
 
 } // namespace
-
-// Rebuild every per-{track,region} sampler referenced by a PatternBlock on
-// the given track. Pattern tracks no longer bind to a single region — samplers
-// are per-{trackId, regionId} pair, one for each unique region used by blocks
-// on that track. No-op if audioEngine/timeline are null or track is missing.
-static void refreshSamplerForTrack(int trackId)
-{
-    if (!audioEngine || !g_timeline) return;
-    auto& mix = audioEngine->getMixEngine();
-    const TrackInfo* t = g_timeline->getTrack(trackId);
-    if (t == nullptr || t->type != TrackInfo::Type::Pattern) {
-        mix.unloadSamplersForTrack(trackId);
-        return;
-    }
-    // Walk every block on this track, load a sampler per unique regionId.
-    // Delegating to rebuildAllSamplers keeps things consistent with any
-    // state elsewhere in the timeline (prune + reload).
-    mix.rebuildAllSamplers();
-}
 
 // Refresh every sampler pair using this region, plus the region's preview
 // sampler. Called after region settings (ADSR/loop/root) change so every
@@ -1963,7 +1822,7 @@ static void sweepRetiredProxies() {
     }
 }
 
-// Drop the current proxy for a region: close the decoder, delete the file,
+// Drop the current proxies for a region: close the decoder, delete the files,
 // clear the metadata. Caller may re-enqueue afterwards if appropriate.
 // Takes syncEventsMutex internally for the decoder map mutation.
 static void invalidateRegionProxy(int regionId) {
@@ -1971,46 +1830,27 @@ static void invalidateRegionProxy(int regionId) {
     SampleRegion* r = g_timeline->getRegionMutable(regionId);
     if (!r) return;
 
-    std::string oldPath;
     {
         std::lock_guard<std::recursive_mutex> lk(syncEventsMutex);
-        oldPath = r->proxyPath;
-        g_unopenableProxyPaths.erase(oldPath);
+        g_unopenableProxyPaths.erase(r->proxyPath);
         r->proxyPath.clear();
         r->proxyReady     = false;
         r->proxyStartTime = 0.0;
         r->proxyEndTime   = 0.0;
     }
-    if (!oldPath.empty()) {
-        // The live-preview decoder caches an open context per path and may still
-        // hold this proxy open. On Windows that makes the remove below FAIL, and
-        // a proxy file that survives invalidation is silently reused forever:
-        // ProxyManager::enqueue short-circuits on fs::exists(outputPath), so the
-        // re-transcode never runs and the region keeps rendering its pre-swap
-        // video. Release the handle first, then delete.
-        {
-            std::lock_guard<std::mutex> compLock(g_previewCompositorMutex);
-            if (g_previewRenderDecoder) g_previewRenderDecoder->closeSource(oldPath);
-        }
-        std::error_code ec;
-        std::filesystem::remove(oldPath, ec);
-        // Never swallow this: a surviving file means the next enqueue silently
-        // serves stale pixels, which is invisible without a log line.
-        if (ec || std::filesystem::exists(oldPath)) {
-            std::cerr << "[Proxy] WARNING: could not delete stale proxy '" << oldPath
-                      << "' (" << ec.message() << ") — forcing a re-transcode\n";
-        }
-    }
-    // The region may also have a proxy under the OTHER codec's name (an H.264
-    // migration beside its legacy intra predecessor). It holds the same stale
-    // pixels, and maybeEnqueueRegionProxy would happily engage it — drop it too.
+    // Delete by the names XLETH generates, never by r->proxyPath: that string is
+    // loaded from project.json. Both codecs' names, because an H.264 migration can
+    // sit beside its legacy intra predecessor. A file that survives is silently
+    // reused forever (ProxyManager::enqueue short-circuits on an existing output),
+    // hence tryDeleteProxyFile, which first releases the preview decoder's handle,
+    // and the warning.
     if (g_projectManager) {
         const std::string dir = g_projectManager->getProxiesDir();
         for (ProxyCodec c : { ProxyCodec::H264, ProxyCodec::Intra }) {
-            const std::string other = ProxyTranscoder::getRegionProxyPath(dir, regionId, c);
-            if (other == oldPath || !ProxyTranscoder::fileExistsUtf8(other)) continue;
-            if (!tryDeleteProxyFile(other))
-                std::cerr << "[Proxy] WARNING: could not delete stale proxy '" << other
+            const std::string proxy = ProxyTranscoder::getRegionProxyPath(dir, regionId, c);
+            if (!ProxyTranscoder::fileExistsUtf8(proxy)) continue;
+            if (!tryDeleteProxyFile(proxy))
+                std::cerr << "[Proxy] WARNING: could not delete stale proxy '" << proxy
                           << "' — it will be re-validated on next enqueue\n";
         }
     }
@@ -2066,7 +1906,7 @@ static void maybeEnqueueRegionProxy(int regionId, int trackId,
     // and it is a legacy intra proxy due for migration (handled below).
     bool alreadyEngaged = false;
     if (r->proxyReady && !r->proxyPath.empty()) {
-        if (std::filesystem::exists(r->proxyPath)) {
+        if (ProxyTranscoder::fileExistsUtf8(r->proxyPath)) {
             const bool migratable = allowMigration && !forceRetranscode
                                  && wantCodec == ProxyCodec::H264
                                  && r->proxyPath != h264Path;
@@ -2128,8 +1968,8 @@ static void maybeEnqueueRegionProxy(int regionId, int trackId,
     // "ready"), else a fresh build in the current codec setting. A forced
     // re-transcode always builds in the current setting (invalidateRegionProxy
     // already deleted both codecs' stale files).
-    const bool haveH264  = !forceRetranscode && std::filesystem::exists(h264Path);
-    const bool haveIntra = !forceRetranscode && std::filesystem::exists(intraPath);
+    const bool haveH264  = !forceRetranscode && ProxyTranscoder::fileExistsUtf8(h264Path);
+    const bool haveIntra = !forceRetranscode && ProxyTranscoder::fileExistsUtf8(intraPath);
     bool migrate = false;
     if (haveH264) {
         req.codec = ProxyCodec::H264;
@@ -2241,7 +2081,7 @@ static void drainProxyResults() {
 
     for (auto& r : results) {
         Ready out{ r.regionId, r.ok, r.outputPath, r.startTime, r.endTime, r.migration };
-        if (r.ok && (r.outputPath.empty() || !std::filesystem::exists(r.outputPath))) {
+        if (r.ok && (r.outputPath.empty() || !ProxyTranscoder::fileExistsUtf8(r.outputPath))) {
             std::cerr << "[Proxy] region=" << r.regionId
                       << " — reported OK but file missing: " << r.outputPath << "\n";
             out.ok = false;
@@ -2748,10 +2588,7 @@ static void maybeEnqueueSourcePreviewProxy(int sourceId) {
     if (!src || !src->hasVideo) return;
     if (src->width <= 0 || src->height <= 0) return;
 
-    // Resolve target height: min(target, srcHeight), even, >=2. Never upscale.
-    int h = std::min(g_previewProxyTargetHeight, src->height);
-    h &= ~1;
-    if (h < 2) h = 2;
+    const int h = previewProxyHeightFor(*src);
 
     // Already engaged at this height — nothing to do. Cheap fast-path so we don't
     // stat the disk every video tick once the proxy is live (this runs per active
@@ -2797,14 +2634,9 @@ static void maybeEnqueueSourcePreviewProxy(int sourceId) {
         return;
     }
 
-    // Not on disk at this height. If in-memory flags still claim ready at a
-    // different height (target was changed), drop them so preview falls back to
-    // poster/original while the new-size proxy builds.
-    if (src->previewProxyReady && src->previewProxyHeight != h) {
-        src->previewProxyReady = false;
-        src->previewProxyPath.clear();
-    }
-
+    // Not on disk at this height. A proxy of another height (target was changed)
+    // stays engaged while this one builds: it is far cheaper to decode than the
+    // original.
     g_sourcePreviewEnqueued.insert(sourceId);
 
     ProxyManager::SourcePreviewRequest req;
@@ -2878,6 +2710,12 @@ static void drainSourcePreviewResults() {
             noteGenFailure(r.sourceId);
             std::cerr << "[SourceProxy] source=" << r.sourceId
                       << " build failed — preview falls back to poster/original\n";
+        }
+        // The target height changed while this one was building (one build per
+        // source at a time): go on to the right size.
+        if (r.proxyHeight != previewProxyHeightFor(*src)) {
+            g_sourcePreviewEnqueued.erase(r.sourceId);
+            maybeEnqueueSourcePreviewProxy(r.sourceId);
         }
     }
     if (anyInstalled) g_previewDirty = true;
@@ -3167,8 +3005,11 @@ static JsonApi::Value opaqueJsonToValue(JsonApi::Env env, const nlohmann::json& 
     }
 
     JsonApi::Object obj = JsonApi::Object::New(env);
-    for (auto it = value.begin(); it != value.end(); ++it)
+    for (auto it = value.begin(); it != value.end(); ++it) {
+        // The bridge reads this key as "a buffer at this address"; here it is file data.
+        if (it.key() == JsonApi::detail::kType) continue;
         obj.Set(it.key(), opaqueJsonToValue(env, it.value()));
+    }
     return obj;
 }
 
@@ -5815,28 +5656,6 @@ static void videoThreadBody()
                     }
                 }
 
-#if 0 // [PreviewUnify] legacy CPU blit path, kept as fallback reference
-                // === BEGIN LEGACY CPU PATH ===
-                std::vector<uint8_t> canvasScratch;
-                const int canvasW = frameOutput.getWidth();
-                const int canvasH = frameOutput.getHeight();
-                const GridLayout layout = g_timeline
-                    ? g_timeline->getGridLayout() : GridLayout{};
-                double beatPos = tickBeatPos;
-                double bpm     = t.getBPM();
-                uint8_t* canvas = frameOutput.getBackBuffer();
-                if (canvas) {
-                    const size_t bufSize = static_cast<size_t>(frameOutput.getBufferSize());
-                    if (canvasScratch.size() != bufSize) canvasScratch.resize(bufSize);
-                    std::memset(canvasScratch.data(), 0, bufSize);
-                    // chorus/grid/crash blit calls were here
-                    std::memcpy(canvas, canvasScratch.data(), bufSize);
-                    frameOutput.swapBuffers();
-                    blackWritten = isPlaying ? false : true;
-                }
-                // === END LEGACY CPU PATH ===
-#endif
-
             } else if (!isPlaying && forceRender) {
                 // Something asked for a stopped render and we could not do it —
                 // reaching here with forceRender set means `events` was empty.
@@ -6343,6 +6162,10 @@ static void purgeClosingProject(const std::string& closingDir, const char* why)
     // No job may be writing (or republishing a result) while we delete.
     if (g_proxyManager) g_proxyManager->cancelAll();
     releaseProjectMediaHandles();
+    // Held until the files are gone: the preview still draws the closing project
+    // and would open one again, which makes its delete fail.
+    std::lock_guard<std::mutex> compLock(g_previewCompositorMutex);
+    if (g_previewRenderDecoder) g_previewRenderDecoder->closeAll();
 
     const RegenLayout layout = RegenLayout::forProjectDir(closingDir);
     const RegenScan   scan   = scanRegenerable(layout, *g_timeline);
@@ -6405,17 +6228,11 @@ void Shutdown(const JsonApi::CallbackInfo& info)
     }
     std::fprintf(stderr, "[BridgeShutdown] preview pipeline released\n");
 
-    for (auto& [k, sc] : scalerCache) {
-        if (sc.ctx) sws_freeContext(sc.ctx);
-    }
-    scalerCache.clear();
-    std::fprintf(stderr, "[BridgeShutdown] scaler cache cleared\n");
-
     frameOutput.shutdown();
     std::fprintf(stderr, "[BridgeShutdown] frame output stopped\n");
 
     // Tear down the proxy pool before SyncManager — proxy jobs can still be
-    // running ffmpeg subprocesses, and shutdown() waits up to 10 s for them.
+    // running, and shutdown() cancels them and waits for them.
     std::fprintf(stderr, "[BridgeShutdown] stopping proxy manager\n");
     if (g_proxyManager) g_proxyManager->shutdown();
     g_proxyManager.reset();
@@ -7834,15 +7651,10 @@ JsonApi::Value Project_NewBlank(const JsonApi::CallbackInfo& info)
         audioEngine->getMixEngine().silenceAllSamplers();
     }
 
-    // 2. Tear down the ProxyManager pool. shutdown() is one-shot (sets an
-    //    internal flag), so rebuild a fresh instance for the next project.
-    //    This joins the 2-thread pool — cannot preempt an in-flight FFmpeg
-    //    subprocess, but waits for it to complete.
-    if (g_proxyManager) {
-        g_proxyManager->shutdown();
-        g_proxyManager.reset();
-    }
-    g_proxyManager = std::make_unique<ProxyManager>();
+    // 2. Abandon the closing project's proxy jobs, as project_load does. Never
+    //    replace the ProxyManager object: the video thread uses the pointer
+    //    without a lock.
+    if (g_proxyManager) g_proxyManager->cancelAll();
 
     // 2b. Purge-on-close for the project being closed (no-op unless the setting
     //     is on). Before step 4: the registry reads the still-loaded timeline.
@@ -7872,6 +7684,7 @@ JsonApi::Value Project_NewBlank(const JsonApi::CallbackInfo& info)
         std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
         g_timeline->clear();
         g_timeline->setGlobalStretchMethod(newProjectGlobalStretchMethod);
+        if (g_proxyManager) g_proxyManager->resume();
     }
     publishLensRoamSnapshot("new project");
     resetColorGradeState();
@@ -8074,6 +7887,7 @@ JsonApi::Value Project_Load(const JsonApi::CallbackInfo& info)
         // torn down and rebuilt by this one assignment.
         std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
         *g_timeline = std::move(*loaded);
+        if (g_proxyManager) g_proxyManager->resume();
     }
     publishLensRoamSnapshot("project load");
     resetColorGradeState();
@@ -8454,8 +8268,7 @@ JsonApi::Value Project_Load(const JsonApi::CallbackInfo& info)
             if (!s || !s->hasVideo) continue;
             if (s->width <= 0 || s->height <= 0) continue;
 
-            int h = std::min(g_previewProxyTargetHeight, s->height) & ~1;
-            if (h < 2) h = 2;
+            const int h = previewProxyHeightFor(*s);
             const ProxyCodec wantCodec = ProxyTranscoder::codecForTargetSize(
                 static_cast<int>(std::lround(static_cast<double>(s->width) * h / s->height)), h);
 
@@ -8503,8 +8316,10 @@ JsonApi::Value Project_Load(const JsonApi::CallbackInfo& info)
             // If the JSON flag says "ready" but the file is gone, reset it so
             // the video tick's self-heal doesn't keep returning early thinking
             // the proxy is live. Do this under syncEventsMutex so the video
-            // thread reads a coherent state.
-            if (s->previewProxyReady && !onDisk) {
+            // thread reads a coherent state. A proxy of another height (the
+            // project was last used with the other proxy size) was validated by
+            // the loader and stays in use until the right one is built.
+            if (s->previewProxyReady && s->previewProxyHeight == h && !onDisk) {
                 std::lock_guard<std::recursive_mutex> lk(syncEventsMutex);
                 SourceMedia* sm = g_timeline->getSourceMutable(s->id);
                 if (sm) {
@@ -8779,17 +8594,6 @@ JsonApi::Value Timeline_GetBPM(const JsonApi::CallbackInfo& info)
     return JsonApi::Number::New(env, g_timeline->getBPM());
 }
 
-// timeline_getDeclickMs() → number
-JsonApi::Value Timeline_GetDeclickMs(const JsonApi::CallbackInfo& info)
-{
-    JsonApi::Env env = info.Env();
-    if (!g_timeline) {
-        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-    return JsonApi::Number::New(env, g_timeline->getDeclickMs());
-}
-
 // timeline_getGlobalStretchMethod() -> number
 JsonApi::Value Timeline_GetGlobalStretchMethod(const JsonApi::CallbackInfo& info)
 {
@@ -8799,26 +8603,6 @@ JsonApi::Value Timeline_GetGlobalStretchMethod(const JsonApi::CallbackInfo& info
         return env.Undefined();
     }
     return JsonApi::Number::New(env, g_timeline->getGlobalStretchMethod());
-}
-
-// timeline_setDeclickMs(ms: number) → void
-// Intentionally bypasses UndoManager — clip boundary fade is a render preference,
-// not a creative timeline edit. Applies immediately to the audio thread via atomic.
-void Timeline_SetDeclickMs(const JsonApi::CallbackInfo& info)
-{
-    JsonApi::Env env = info.Env();
-    if (!isInitialised() || !g_timeline) {
-        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
-        return;
-    }
-    if (info.Length() < 1 || !info[0].IsNumber()) {
-        JsonApi::TypeError::New(env, "timeline_setDeclickMs(ms: number)")
-            .ThrowAsJavaScriptException();
-        return;
-    }
-    const double ms = info[0].As<JsonApi::Number>().DoubleValue();
-    g_timeline->setDeclickMs(ms);
-    syncClipFadeToMixEngine();
 }
 
 // timeline_setGlobalStretchMethod(method: number) -> void
@@ -12916,7 +12700,8 @@ JsonApi::Value Waveform_GetClipPeaks(const JsonApi::CallbackInfo& info)
 
     const double sr         = mix.getPreparedSampleRate();
     const int    numCh      = buf->getNumChannels();
-    const int    numSamples = buf->getNumSamples();
+    // The buffer carries a fade-out tail past the clip's end; draw the clip.
+    const int    numSamples = std::max(0, buf->getNumSamples() - ClipRenderCache::tailSamples(sr));
 
     // Map time window to sample range.  endSec <= 0 means "full buffer".
     const double effEnd = (endSec > 0.0) ? endSec
@@ -16928,62 +16713,6 @@ void Timeline_SetTrackCornerRadius(const JsonApi::CallbackInfo& info)
     log.done();
 }
 
-// timeline_setTrackGapScaleOverride(trackId, value)
-void Timeline_SetTrackGapScaleOverride(const JsonApi::CallbackInfo& info)
-{
-    JsonApi::Env env = info.Env();
-    if (!isInitialised() || !g_timeline || !g_undoManager) {
-        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
-        return;
-    }
-    if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsNumber()) {
-        JsonApi::TypeError::New(env, "timeline_setTrackGapScaleOverride(trackId: number, value: number)")
-            .ThrowAsJavaScriptException();
-        return;
-    }
-    int   trackId = info[0].As<JsonApi::Number>().Int32Value();
-    float value   = info[1].As<JsonApi::Number>().FloatValue();
-    BridgeCallLog log("timeline.setTrackGapScaleOverride");
-    g_undoManager->execute(
-        std::make_unique<SetTrackGapScaleOverrideCommand>(trackId, value, *g_timeline),
-        *g_timeline);
-    g_previewDirty = true;
-    log.done();
-}
-
-// timeline_setTrackSubdivisionFactor(trackId, factor)
-//
-// Sets the per-track subdivisionFactor (1, 2, 4, or 8). Existing GridSlots
-// are NOT resized retroactively — only future placements use the new factor.
-// Undo-tracked. Invalid factors are rejected by the Timeline setter.
-void Timeline_SetTrackSubdivisionFactor(const JsonApi::CallbackInfo& info)
-{
-    JsonApi::Env env = info.Env();
-    if (!isInitialised() || !g_timeline || !g_undoManager) {
-        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
-        return;
-    }
-    if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsNumber()) {
-        JsonApi::TypeError::New(env,
-            "timeline_setTrackSubdivisionFactor(trackId: number, factor: 1|2|4|8)")
-            .ThrowAsJavaScriptException();
-        return;
-    }
-    int trackId = info[0].As<JsonApi::Number>().Int32Value();
-    int factor  = info[1].As<JsonApi::Number>().Int32Value();
-    if (factor != 1 && factor != 2 && factor != 4 && factor != 8) {
-        JsonApi::RangeError::New(env, "subdivisionFactor must be 1, 2, 4, or 8")
-            .ThrowAsJavaScriptException();
-        return;
-    }
-    BridgeCallLog log("timeline.setTrackSubdivisionFactor");
-    g_undoManager->execute(
-        std::make_unique<SetTrackSubdivisionFactorCommand>(trackId, factor, *g_timeline),
-        *g_timeline);
-    g_previewDirty = true;
-    log.done();
-}
-
 // timeline_setTrackColor(trackId, {
 //     mode: 'auto' | 'paletteSlot' | 'custom',
 //     slot?: 1..16,
@@ -19327,12 +19056,6 @@ void Timeline_SetPreviewResolutionScale(const JsonApi::CallbackInfo& info)
     applyPreviewResolutionScaleInternal(scale);
 }
 
-JsonApi::Value Timeline_GetPreviewResolutionAutoMode(const JsonApi::CallbackInfo& info)
-{
-    return JsonApi::Boolean::New(info.Env(),
-        g_previewResolutionAutoMode.load(std::memory_order_relaxed));
-}
-
 void Timeline_SetPreviewResolutionAutoMode(const JsonApi::CallbackInfo& info)
 {
     if (info.Length() < 1 || !info[0].IsBoolean()) return;
@@ -19867,23 +19590,18 @@ void Timeline_SetPreviewProxyHeight(const JsonApi::CallbackInfo& info)
     // Only 480 / 720 are meaningful preview targets; clamp anything else to 720.
     if (h != 480 && h != 720) h = 720;
     if (h == g_previewProxyTargetHeight) return;
-    g_previewProxyTargetHeight = h;
 
-    // Re-resolve every source against the new height: drop in-memory ready flags
-    // and the per-session enqueue guard so maybeEnqueueSourcePreviewProxy engages
-    // an existing on-disk proxy at the new size (or rebuilds one). The old-height
-    // proxy files stay on disk and are reused if the user switches back.
+    // Engage each source's proxy at the new size, or start building it: here, since
+    // the video tick's self-heal only runs during live playback. Until it is ready a
+    // source keeps the proxy it has. The old-height files stay on disk and are reused
+    // if the user switches back.
     {
         std::lock_guard<std::recursive_mutex> lk(syncEventsMutex);
+        g_previewProxyTargetHeight = h;
         g_sourcePreviewEnqueued.clear();
-        if (g_timeline) {
-            for (const SourceMedia* csrc : g_timeline->getAllSources()) {
-                SourceMedia* src = g_timeline->getSourceMutable(csrc->id);
-                if (!src) continue;
-                src->previewProxyReady = false;
-                src->previewProxyPath.clear();
-            }
-        }
+        if (g_timeline)
+            for (const SourceMedia* src : g_timeline->getAllSources())
+                maybeEnqueueSourcePreviewProxy(src->id);
     }
     g_previewDirty = true;
     std::fprintf(stderr, "[Preview] Preview proxy target height: %dp\n",
@@ -20952,19 +20670,6 @@ JsonApi::Value Audio_SetRealtimeDiagnosticsEnabled(const JsonApi::CallbackInfo& 
     return JsonApi::Boolean::New(env, true);
 }
 
-// audio_resetRealtimeDiagnostics() -> boolean
-JsonApi::Value Audio_ResetRealtimeDiagnostics(const JsonApi::CallbackInfo& info)
-{
-    JsonApi::Env env = info.Env();
-    if (!isInitialised()) {
-        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-
-    audioEngine->getMixEngine().resetRealtimeDiagnostics();
-    return JsonApi::Boolean::New(env, true);
-}
-
 // audio_getRealtimeDiagnostics() -> JSON string
 JsonApi::Value Audio_GetRealtimeDiagnostics(const JsonApi::CallbackInfo& info)
 {
@@ -21847,8 +21552,10 @@ JsonApi::Value jsonToValue(JsonApi::Env env, const nlohmann::json& value)
     }
 
     JsonApi::Object obj = JsonApi::Object::New(env);
-    for (auto it = value.begin(); it != value.end(); ++it)
+    for (auto it = value.begin(); it != value.end(); ++it) {
+        if (it.key() == JsonApi::detail::kType) continue;   // see opaqueJsonToValue
         obj.Set(it.key(), jsonToValue(env, it.value()));
+    }
     return obj;
 }
 
@@ -22568,20 +22275,6 @@ JsonApi::Value Audio_SetMetronome(const JsonApi::CallbackInfo& info)
         m.setVolume(o.Get("volume").As<JsonApi::Number>().FloatValue());
     if (o.Has("sound") && o.Get("sound").IsNumber())
         m.setSound(static_cast<int>(o.Get("sound").As<JsonApi::Number>().Int32Value()));
-    return metronomeStateObject(env);
-}
-
-// audio_getMetronome() → { enabled, volume, sound }
-JsonApi::Value Audio_GetMetronome(const JsonApi::CallbackInfo& info)
-{
-    JsonApi::Env env = info.Env();
-    if (!isInitialised()) {
-        JsonApi::Object out = JsonApi::Object::New(env);
-        out.Set("enabled", JsonApi::Boolean::New(env, false));
-        out.Set("volume",  JsonApi::Number::New(env, 0.8));
-        out.Set("sound",   JsonApi::Number::New(env, 0));
-        return out;
-    }
     return metronomeStateObject(env);
 }
 
@@ -25186,7 +24879,7 @@ ProbedAudioInfo probeAudioInfo(const std::string& filePath)
 {
     ProbedAudioInfo out{ 44100, 0.0 };
     AVFormatContext* fmt = nullptr;
-    if (avformat_open_input(&fmt, filePath.c_str(), nullptr, nullptr) < 0)
+    if (xleth::openMediaFile(&fmt, filePath.c_str()) < 0)
         return out;
     if (avformat_find_stream_info(fmt, nullptr) >= 0) {
         if (fmt->duration != AV_NOPTS_VALUE)
@@ -25957,7 +25650,7 @@ static bool muxVideoSectionWithAudio(const std::string& videoOnlyPath,
         if (inFmt) avformat_close_input(&inFmt);
     };
 
-    if (avformat_open_input(&inFmt, videoOnlyPath.c_str(), nullptr, nullptr) < 0) {
+    if (xleth::openMediaFile(&inFmt, videoOnlyPath.c_str()) < 0) {
         std::cerr << "[Video Export] Failed to reopen encoded video for muxing: "
                   << videoOnlyPath << "\n";
         cleanup(); return false;
@@ -28884,8 +28577,6 @@ nlohmann::json XlethEngineService::dispatch(const std::string& method,
     if (method == "timeline_quantizeClipsBatch") return Timeline_QuantizeClipsBatch(info).raw();
     if (method == "timeline_resizeNotesBatch") { Timeline_ResizeNotesBatch(info); return JsonApi::Env{}.Undefined().raw(); }
     if (method == "timeline_previewNote") { Timeline_PreviewNote(info); return JsonApi::Env{}.Undefined().raw(); }
-    if (method == "timeline_getPreviewProxyHeight") return Timeline_GetPreviewProxyHeight(info).raw();
-    if (method == "timeline_setPreviewProxyHeight") { Timeline_SetPreviewProxyHeight(info); return JsonApi::Env{}.Undefined().raw(); }
     if (method == "preview_setEnabled") return Preview_SetEnabled(info).raw();
     // DEPRECATED: use getTransportState instead.
     if (method == "transport_getState") return GetTransportState(info).raw();

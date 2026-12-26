@@ -32,7 +32,7 @@
   font-weight: 700;
   letter-spacing: 0.04em;
   line-height: 1;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   box-sizing: border-box;
 }
 
@@ -45,7 +45,7 @@
 }
 
 .compressor-sidechain-toggle--readonly {
-  cursor: default;
+  cursor: var(--cursor-default);
   color: var(--theme-text-muted);
 }
 
@@ -55,7 +55,7 @@
   margin: 0;
   flex-shrink: 0;
   accent-color: var(--theme-accent);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 /* Source dropdown sits directly below the toggle, full width */
@@ -78,12 +78,12 @@
   font-weight: 600;
   padding: 0 7px;
   box-shadow: var(--theme-depth-well-inner-shadow);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .compressor-sidechain-source select:disabled {
   opacity: 0.5;
-  cursor: not-allowed;
+  cursor: var(--cursor-not-allowed);
 }
 
 .compressor-sidechain-status {

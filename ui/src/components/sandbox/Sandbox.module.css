@@ -339,7 +339,7 @@
     gap: var(--space-1);
     min-height: 28px;
     padding: 0 var(--space-1);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .layer:not([data-active]) .layerRow:hover { background: var(--ui-g2); }
@@ -426,12 +426,12 @@
     gap: var(--space-1);
     min-height: 36px;
     padding: 0 var(--space-1) 0 var(--space-2);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .op:not([data-selected]) .opRow:hover { background: var(--ui-g2); }
 
-  .grip { flex: 0 0 auto; color: var(--ui-ink-3); cursor: grab; }
+  .grip { flex: 0 0 auto; color: var(--ui-ink-3); cursor: var(--cursor-grab); }
 
   .opIndex {
     flex: 0 0 auto;
@@ -531,7 +531,7 @@
     box-sizing: border-box;
     padding: 0;
     border: 1px solid var(--ui-boundary);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .keyWhite {

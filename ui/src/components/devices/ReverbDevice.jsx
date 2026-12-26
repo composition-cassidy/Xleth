@@ -3,8 +3,11 @@ import { DeviceSection, DisplayWell, Select, THIN_SPACE } from '../../ui-kit'
 import AutomatableKnob from './AutomatableKnob.jsx'
 import AutomationTarget from './AutomationTarget.jsx'
 import ReverbDecayFieldVisualizer from '../mixer/ReverbDecayFieldVisualizer.jsx'
-import ReverbFilterCurve from '../mixer/ReverbFilterCurve.jsx'
-import { REVERB_STYLE_LABELS, STYLE_PLATE, styleIndexOf } from '../mixer/reverbVizMath.js'
+import FilterBandCurve from '../mixer/FilterBandCurve.jsx'
+import {
+  REVERB_STYLE_LABELS, STYLE_PLATE, styleIndexOf,
+  REVERB_LOCUT_MIN, REVERB_LOCUT_MAX, REVERB_HICUT_MIN, REVERB_HICUT_MAX,
+} from '../mixer/reverbVizMath.js'
 import useDeviceParams from './useDeviceParams.js'
 import styles from './deviceBody.module.css'
 
@@ -20,6 +23,9 @@ const RANGES = {
   er_level: [0, 100], er_late: [0, 100], smoothness: [0, 100],
   mod_rate: [0, 100], mod_depth: [0, 100], mix: [0, 100],
 }
+
+const LOCUT = { id: 'locut', min: REVERB_LOCUT_MIN, max: REVERB_LOCUT_MAX }
+const HICUT = { id: 'hicut', min: REVERB_HICUT_MIN, max: REVERB_HICUT_MAX }
 
 const WELL_W = 264
 
@@ -130,9 +136,12 @@ export default function ReverbDevice({ target, registerApplied }) {
       <DeviceSection title="Filter" width={156}>
         <div className={styles.column}>
           <div className={styles.curve} data-hint="Wet filter: drag the low-cut and high-cut handles">
-            <ReverbFilterCurve
+            <FilterBandCurve
               loHz={params.locut}
               hiHz={params.hicut}
+              loParam={LOCUT}
+              hiParam={HICUT}
+              title="Drag the corner handles to set the reverb's wet filter band"
               onPreview={preview}
               onCommit={commit}
             />

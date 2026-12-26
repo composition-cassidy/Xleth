@@ -19,6 +19,7 @@ const path = require('path');
 const { execFile, spawn } = require('child_process');
 const { callWorker } = require('./worker');
 const { loadSettings } = require('./settings');
+const { ffmpegInput } = require('./security');
 const { createStableDetector, parseFfmpegAudioInfo, safeFileStem } = require('./externalEditWatch');
 
 const POLL_MS = 500;
@@ -39,7 +40,7 @@ function runFfmpeg(args, timeout) {
 
 // `ffmpeg -i` with no output exits 1 by design: the banner on stderr is the answer.
 async function probe(filePath) {
-  return parseFfmpegAudioInfo((await runFfmpeg(['-i', filePath], 6000)).stderr);
+  return parseFfmpegAudioInfo((await runFfmpeg(ffmpegInput(filePath), 6000)).stderr);
 }
 
 async function listWavs(dir) {
@@ -125,7 +126,7 @@ async function renderWorkingFile(region, sources, workingPath) {
   const length = Math.abs(region.endTime - region.startTime);
   const range = swapped ? [] : ['-ss', String(start), '-t', String(length)];
   // 16-bit PCM at the source's own rate, as Export Audio writes it.
-  const { err } = await runFfmpeg(['-y', ...range, '-i', input, '-vn', '-c:a', 'pcm_s16le', workingPath], 60000);
+  const { err } = await runFfmpeg(['-y', ...range, ...ffmpegInput(input), '-vn', '-c:a', 'pcm_s16le', workingPath], 60000);
   return err ? 'Could not write the sample audio for editing.' : '';
 }
 

@@ -180,11 +180,11 @@ describe('Envelope tool on the canvas', () => {
 
   it('the cursor says what a press will do: grab a breakpoint, add on the line, select elsewhere', async () => {
     await mouse(envCanvas(), 'mousemove', at(24000, -12))
-    expect(envCanvas().style.cursor).toBe('grab')
+    expect(envCanvas().style.cursor).toBe('var(--cursor-grab)')
     await mouse(envCanvas(), 'mousemove', at(12000, -6))
-    expect(envCanvas().style.cursor).toBe('copy')
+    expect(envCanvas().style.cursor).toBe('var(--cursor-copy)')
     await mouse(envCanvas(), 'mousemove', at(12000, -40))
-    expect(envCanvas().style.cursor).toBe('text')
+    expect(envCanvas().style.cursor).toBe('var(--cursor-text)')
   })
 
   it('still grabs the right breakpoint after zooming in', async () => {

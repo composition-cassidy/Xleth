@@ -26,7 +26,7 @@
     font-size: var(--type-12);
     font-weight: var(--weight-medium);
     white-space: nowrap;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   /* Reserve the semibold width so selecting a tab never shifts its neighbours. */
@@ -85,6 +85,6 @@
 
   .tab:disabled {
     opacity: var(--ui-mute-opacity);
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 }

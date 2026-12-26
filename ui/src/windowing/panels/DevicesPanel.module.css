@@ -71,6 +71,7 @@
     top: 0;
     z-index: 3;
     display: flex;
+    padding-right: var(--window-controls-w, 0px);
     height: var(--space-5);
     padding-top: var(--space-1);
     border-bottom: 2px solid var(--ui-g3);

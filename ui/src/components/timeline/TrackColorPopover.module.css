@@ -20,7 +20,7 @@
     border: 1px solid var(--ui-g0);
     border-radius: var(--ui-radius-1);
     background: var(--swatch);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .swatch:hover {
@@ -65,7 +65,7 @@
     border: 1px solid var(--ui-boundary);
     border-radius: var(--ui-radius-1);
     background: var(--ui-g3);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .custom[data-selected="true"] .colorInput {

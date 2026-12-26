@@ -1,6 +1,6 @@
 'use strict';
 
-const { ipcRenderer, webUtils, shell } = require('electron');
+const { ipcRenderer, webUtils } = require('electron');
 const { runtimeResource } = require('./runtimePaths');
 const { attachRpcWrappers } = require('./rpc-manifest');
 
@@ -184,48 +184,10 @@ window.xleth = ({
     autoTrimClip:            (id, thresholdDb=-54) => invoke('xleth:timeline:autoTrimClip', id, thresholdDb),
     spliceClipsAtPlayhead:   (entries)             => invoke('xleth:timeline:spliceClipsAtPlayhead', entries),
     getGridLayout:       ()                              => invoke('xleth:timeline:getGridLayout'),
-    createSnapshot:      (name)                          => invoke('xleth:timeline:createSnapshot', name),
-    duplicateSnapshot:   (name)                          => invoke('xleth:timeline:duplicateSnapshot', name),
-    deleteSnapshot:      (id)                            => invoke('xleth:timeline:deleteSnapshot', id),
-    renameSnapshot:      (id, name)                      => invoke('xleth:timeline:renameSnapshot', id, name),
-    setActiveSnapshot:   (id)                            => invoke('xleth:timeline:setActiveSnapshot', id),
-    listSnapshots:       ()                              => invoke('xleth:timeline:listSnapshots'),
-    // Grid cues (time-based snapshot resolution). tick is an integer tick count
-    // (same unit as clip position/duration). addCue → updated cue list;
-    // moveCue/removeCue → bool (false when no cue exists at that tick);
-    // listCues → GridCue[] ascending; getDefaultSnapshot → snapshot id string.
-    addCue:              (tick, snapshotId)              => invoke('xleth:timeline:addCue', tick, snapshotId),
-    moveCue:             (oldTick, newTick)              => invoke('xleth:timeline:moveCue', oldTick, newTick),
-    removeCue:           (tick)                          => invoke('xleth:timeline:removeCue', tick),
-    listCues:            ()                              => invoke('xleth:timeline:listCues'),
-    // Set the boundary animation on the cue at `tick`. transition is
-    // { enabled, startOffsetTicks, endOffsetTicks, type, geomAngleDeg,
-    //   edgeSoftness, zoomAmount, dissolveGrainPx, radialOriginX, radialOriginY,
-    //   pixelateMaxBlockPx, glitchIntensity, glitchBlockPx, blurRadiusPx,
-    //   displacementAmount, displacementScale, effectSeed, easing }
-    // with offsets in ticks; enabled=false (or a zero-length window) is a hard cut.
-    // Returns the updated cue list. No-op if no cue exists at that tick.
-    setCueTransition:    (tick, transition)              => invoke('xleth:timeline:setCueTransition', tick, transition),
-    getDefaultSnapshot:  ()                              => invoke('xleth:timeline:getDefaultSnapshot'),
     setGridLayout:       (layout)                        => invoke('xleth:timeline:setGridLayout', layout),
-    assignTrackToGrid:   (trackId, gx, gy, sx, sy)       => invoke('xleth:timeline:assignTrackToGrid', trackId, gx, gy, sx, sy),
-    assignTrackToGridWithZOrder: (trackId, gx, gy, sx, sy, z) => invoke('xleth:timeline:assignTrackToGridWithZOrder', trackId, gx, gy, sx, sy, z),
-    removeTrackFromGrid: (trackId)                       => invoke('xleth:timeline:removeTrackFromGrid', trackId),
     setFullscreenLayers: (layers)                        => invoke('xleth:timeline:setFullscreenLayers', layers),
     setPlacementZOrder:  (trackId, zOrder)               => invoke('xleth:timeline:setPlacementZOrder', trackId, zOrder),
     setPreviewFps:       (fps)                           => invoke('xleth:timeline:setPreviewFps', fps),
-    // Convenience wrappers for grid-level gapScale (delegate to full grid layout
-    // round-trip — dedicated named endpoints for consistency with the rest of
-    // the four-layer bridge). Range is clamped engine-side in jsToGridLayout.
-    getGapScale:         async () => {
-      const l = await invoke('xleth:timeline:getGridLayout');
-      return l && typeof l.gapScale === 'number' ? l.gapScale : 0;
-    },
-    setGapScale:         async (v) => {
-      const l = await invoke('xleth:timeline:getGridLayout');
-      if (!l) return;
-      return invoke('xleth:timeline:setGridLayout', { ...l, gapScale: v });
-    },
     // ── Patterns / regions / notes ───────────────────────────────────────
     // The region, pattern, pattern-block and single-note pass-throughs (and
     // fsc.parse) come from the RPC manifest (attachRpcWrappers below, S1 slice
@@ -559,7 +521,6 @@ window.xleth = ({
     saveUserOverride:  (pluginId, layout) => invoke('xleth:pluginUi:saveUserOverride', pluginId, layout),
     clearUserOverride: (pluginId)         => invoke('xleth:pluginUi:clearUserOverride', pluginId),
     importFromPath:    (filePath)         => invoke('xleth:pluginUi:importFromPath', filePath),
-    exportToPath:      (pluginId, layout, filePath) => invoke('xleth:pluginUi:exportToPath', pluginId, layout, filePath),
     importDialog:      ()                 => invoke('xleth:dialog:importPluginUi'),
     exportDialog:      (pluginId, layout) => invoke('xleth:dialog:exportPluginUi', pluginId, layout),
     listKnobPresets:   ()                 => invoke('xleth:pluginUi:listKnobPresets'),
@@ -596,7 +557,6 @@ window.xleth = ({
   shell: {
     showItemInFolder: (path) => invoke('xleth:shell:showItemInFolder', path),
     openPath:         (path) => invoke('xleth:shell:openPath', path),
-    openExternal:     (url)  => shell.openExternal(url),
   },
 
   // ── Quick Launchers ────────────────────────────────────────────────────────

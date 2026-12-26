@@ -1,5 +1,6 @@
-/* Detail dock (ui/DESIGN.md section 8): a 28px tab strip over one docked panel.
- * Collapsed, the dock IS the strip. */
+/* Detail dock (ui/DESIGN.md section 8): one docked panel. A station draws its pop-out and focus
+ * buttons over its own top row; any other window gets a 28px header.
+ * The station buttons in the top bar open it; collapsed, it takes no room. */
 @layer kit {
   .dock {
     position: relative;
@@ -13,6 +14,11 @@
     border-top: 1px solid var(--ui-g4);
   }
 
+  .dock[data-dock-state="collapsed"] {
+    min-height: 0;
+    border-top: 0;
+  }
+
   /* The shared region resizer straddles the dock's top edge instead of sitting
    * inside it, so it never eats into the tabs' 24px hit area. */
   .dock :global(.xleth-dock-region-resizer--bottom) {
@@ -20,9 +26,34 @@
     height: var(--space-2);
   }
 
-  /* The tab strip and the focus button at its right end. The strip scrolls; the
-   * button stays put. */
-  .stripRow {
+  /* The panel's top row leaves --window-controls-w free for these (and, where it has no such
+   * row, adds one --window-controls-h tall). */
+  .dock[data-bare="true"] {
+    --window-controls-w: 56px;
+    --window-controls-h: 28px;
+  }
+
+  .tools {
+    position: absolute;
+    top: var(--window-controls-top, 2px);
+    right: var(--window-controls-right, 2px);
+    z-index: calc(var(--xleth-z-window-docked) + 1);   /* above the docked panel's frame */
+    display: flex;
+    height: var(--hit-min);
+  }
+
+  .dock[data-panel="pianoRoll"] {
+    --window-controls-top: 4px;
+  }
+
+  /* Clear of the lanes' 18px vertical scrollbar. */
+  .dock[data-panel="devices"] {
+    --window-controls-right: 20px;
+    --window-controls-top: 3px;
+  }
+
+  /* A non-station's name and its pop-out button; the focus button at the far end. */
+  .header {
     display: flex;
     align-items: stretch;
     flex: 0 0 var(--panel-header-h);
@@ -31,52 +62,18 @@
     background: var(--ui-g2);
   }
 
-  .strip {
-    display: flex;
-    align-items: stretch;
-    flex: 1 1 auto;
-    height: var(--panel-header-h);
-    min-width: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    background: var(--ui-g2);
-    scrollbar-width: none;
-  }
-
-  .tab {
-    display: flex;
-    align-items: stretch;
-    flex: 0 0 auto;
-    border-right: 1px solid var(--ui-g4);
-  }
-
-  .tabButton,
-  .popButton {
-    margin: 0;
-    border: 0;
-    background: transparent;
-    color: var(--ui-ink-2);
-    font-family: var(--ui-font);
-    font-size: var(--type-12);
-    font-weight: var(--weight-medium);
-    cursor: pointer;
-  }
-
-  .tabButton {
+  .title {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    min-width: var(--hit-min);
+    min-width: 0;
     padding: 0 var(--space-2) 0 var(--space-3);
+    overflow: hidden;
+    color: var(--ui-ink);
+    font-family: var(--ui-font);
+    font-size: var(--type-12);
+    font-weight: var(--weight-semibold);
     white-space: nowrap;
-  }
-
-  /* Narrow CSS viewport (small window or high UI scale): tighter tab padding, so the
-   * five names and their pop-out buttons fit a 683 px window at 200 % without scrolling. */
-  @media (max-width: 800px) {
-    .tabButton {
-      padding: 0 var(--space-1) 0 var(--space-2);
-    }
+    user-select: none;
   }
 
   .popButton {
@@ -85,8 +82,12 @@
     justify-content: center;
     width: var(--hit-min);
     min-height: var(--hit-min);
+    margin: 0;
     padding: 0;
+    border: 0;
+    background: transparent;
     color: var(--ui-ink-3);
+    cursor: var(--cursor-pointer);
   }
 
   .popButton svg {
@@ -101,13 +102,13 @@
     flex: 0 0 var(--hit-min);
     width: var(--hit-min);
     min-height: var(--hit-min);
-    margin: 0;
+    margin: 0 0 0 auto;
     padding: 0;
     border: 0;
     border-left: 1px solid var(--ui-g4);
     background: transparent;
     color: var(--ui-ink-2);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .focusButton svg {
@@ -122,35 +123,20 @@
     min-height: 0;
   }
 
-  .tabButton:hover,
   .popButton:hover,
   .focusButton:hover {
     background: var(--ui-g3);
     color: var(--ui-ink);
   }
 
-  .tabButton:focus-visible,
+  .tools .focusButton {
+    border-left: 0;
+  }
+
   .popButton:focus-visible,
   .focusButton:focus-visible {
     outline: 1px solid var(--ui-select);
     outline-offset: -1px;
-  }
-
-  /* The open tab continues into the body below it (same g1 ground) and is set
-   * in ink at 600: shape and weight, not colour alone. */
-  .tab[data-state="open"] {
-    background: var(--ui-g1);
-  }
-
-  .tab[data-state="open"] .tabButton {
-    color: var(--ui-ink);
-    font-weight: var(--weight-semibold);
-  }
-
-  /* Popped out: the panel lives in its own window. The return-to-dock glyph in
-   * the pop button carries the state as well. */
-  .tab[data-state="popped"] .tabButton {
-    color: var(--ui-ink-3);
   }
 
   .body {

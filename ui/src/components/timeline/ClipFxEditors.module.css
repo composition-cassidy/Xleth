@@ -33,11 +33,11 @@
     padding: 0 var(--space-1) 0 var(--space-2);
     border-bottom: 1px solid var(--ui-g4);
     background: var(--ui-g2);
-    cursor: grab;
+    cursor: var(--cursor-grab);
   }
 
   .titlebar:active {
-    cursor: grabbing;
+    cursor: var(--cursor-grabbing);
   }
 
   .title {

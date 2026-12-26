@@ -19,7 +19,7 @@
     font-family: var(--ui-font);
     font-size: var(--type-12);
     font-weight: var(--weight-medium);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
     -webkit-app-region: no-drag;
   }
 
@@ -59,7 +59,7 @@
 
   .trigger:disabled {
     opacity: var(--ui-mute-opacity);
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   .popup {
@@ -104,7 +104,7 @@
     font: inherit;
     font-size: var(--type-12);
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .option[data-highlighted="true"] {
@@ -118,7 +118,7 @@
 
   .option:disabled {
     opacity: var(--ui-mute-opacity);
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   .optionLabel {

@@ -192,7 +192,7 @@
     aspect-ratio: 1;
     border-radius: var(--ui-radius-0);
     outline: none;
-    cursor: crosshair;
+    cursor: var(--cursor-crosshair);
     touch-action: none;
   }
 
@@ -225,7 +225,7 @@
     aspect-ratio: 1;
     max-height: 272px;
     outline: none;
-    cursor: crosshair;
+    cursor: var(--cursor-crosshair);
     touch-action: none;
   }
 

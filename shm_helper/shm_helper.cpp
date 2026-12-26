@@ -96,7 +96,8 @@ Napi::Value ReadBytes(const Napi::CallbackInfo& info) {
         return env.Undefined();
     }
     Mapping* m = g_mappings[handle].get();
-    if (srcOffset + length > m->size || length > dst.ByteLength()) {
+    // Compared this way round because srcOffset + length can wrap past zero.
+    if (length > m->size || srcOffset > m->size - length || length > dst.ByteLength()) {
         Napi::RangeError::New(env, "readBytes out of range").ThrowAsJavaScriptException();
         return env.Undefined();
     }
@@ -122,7 +123,7 @@ Napi::Value ReadInt32(const Napi::CallbackInfo& info) {
         return env.Undefined();
     }
     Mapping* m = g_mappings[handle].get();
-    if (off + 4 > m->size) {
+    if (m->size < 4 || off > m->size - 4) {
         Napi::RangeError::New(env, "readInt32 out of range").ThrowAsJavaScriptException();
         return env.Undefined();
     }

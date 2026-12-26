@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_ZONES, anchorOffset, anchorReached, applyKeyOp, clampChannelValue, keyEquals, keyPlaceAt,
+  DEFAULT_ZONES, anchorOffset, anchorReached, applyKeyOp, clampChannelValue, keyEquals, keyPlaceAt, poseKeysOp,
   laneRange, matchPreset, noteSpan, positionAtNoteTime, reanchorKey, resolveClipLens, resolveNoteLens,
   scalePresetKeys, sortNoteKeys, unitToValue, valueAtEvent, valueAtNote, valueToUnit, zoneAt,
 } from './lensKeyModel.js'
@@ -270,5 +270,23 @@ describe('lane scales', () => {
     expect(c.min).toBeLessThan(0)
     expect(c.max).toBeGreaterThan(1)
     expect(laneRange('rotationDeg', [90]).max).toBeGreaterThanOrEqual(90)
+  })
+})
+
+describe('poseKeysOp: a framing edit as keys', () => {
+  const span = noteSpan(960, DEFAULT_ZONES)
+  const without = { zoom: 1.35, centerX: 0.5, centerY: 0.5, rotationDeg: 0 }
+
+  it('at the start: one key per edited value, holding what the note adds', () => {
+    const keys = applyKeyOp([], poseKeysOp({ pose: { zoom: 2.7 }, without, span, t: 0 }))
+    expect(keys).toHaveLength(1)
+    expect(keys[0]).toMatchObject({ channel: 'zoom', anchor: 'Head', pos: 0, value: 2 })
+  })
+
+  it('later in the note: the first key of a value pins its start, so it moves; the next ones do not', () => {
+    const one = applyKeyOp([], poseKeysOp({ pose: { centerX: 0.7 }, without, span, t: 420 }))
+    expect(one.map((k) => [k.anchor, k.pos, Number(k.value.toFixed(3))])).toEqual([['Head', 0, 0], ['Body', 0.5, 0.2]])
+    expect(applyKeyOp(one, poseKeysOp({ pose: { centerX: 0.6 }, without, span, t: 420 }))).toHaveLength(2)
+    expect(applyKeyOp(one, poseKeysOp({ pose: { centerX: 0.6 }, without, span, t: 900 }))).toHaveLength(3)
   })
 })

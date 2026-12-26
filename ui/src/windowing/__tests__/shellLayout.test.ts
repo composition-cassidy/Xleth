@@ -45,10 +45,10 @@ describe('computeShellLayout', () => {
 
   it('dock collapsed keeps the stored top row at 1080 and trims it at 768', () => {
     expect(computeShellLayout({ ...base, dockOpen: false })).toEqual({
-      dockH: 29, topMode: 'full', topH: 340, arrangementH: 653,
+      dockH: 0, topMode: 'full', topH: 340, arrangementH: 682,
     });
     expect(computeShellLayout({ ...base, dockOpen: false, columnH: 710 })).toEqual({
-      dockH: 29, topMode: 'full', topH: 310, arrangementH: 371,
+      dockH: 0, topMode: 'full', topH: 339, arrangementH: 371,
     });
   });
 

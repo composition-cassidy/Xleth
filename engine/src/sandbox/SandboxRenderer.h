@@ -5,6 +5,7 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
+#include "util/JoiningThreadPool.h"
 
 #include <atomic>
 #include <cstdint>
@@ -431,7 +432,7 @@ private:
     // blocking, which is the bar the audio thread actually has to clear.
     mutable std::atomic<SandboxBufferPtr> published_[kMaxLayers];
 
-    std::unique_ptr<juce::ThreadPool> pool_;
+    std::unique_ptr<xleth::util::JoiningThreadPool> pool_;
 
     std::atomic<size_t>   maxBytes_;
     std::atomic<size_t>   bytesNow_{0};

@@ -54,7 +54,7 @@
   /* ── The envelope curve (SVG) and the LFO shape (canvas) ───────────── */
 
   .graph { display: block; touch-action: none; }
-  .graph[data-editable="true"] { cursor: default; }
+  .graph[data-editable="true"] { cursor: var(--cursor-default); }
 
   .baseline {
     stroke: var(--ui-g4);
@@ -81,14 +81,14 @@
   .handleHit {
     fill: transparent;
     stroke: none;
-    cursor: ew-resize;
+    cursor: var(--cursor-ew-resize);
   }
 
   .handleHit:focus-visible { outline: none; }
   .handleHit:focus-visible + .handleMark { stroke: var(--ui-select); stroke-width: 2.5; }
 
   .shape { display: block; touch-action: none; }
-  .shape[data-editable="true"] { cursor: ns-resize; }
+  .shape[data-editable="true"] { cursor: var(--cursor-ns-resize); }
 
   /* ── The editor sheet ───────────────────────────────────────────────── */
 
@@ -119,7 +119,7 @@
     padding: 0 2px 0 var(--space-2);
     border-radius: var(--ui-radius-2) var(--ui-radius-2) 0 0;
     background: var(--ui-g2);
-    cursor: grab;
+    cursor: var(--cursor-grab);
     user-select: none;
   }
 
@@ -191,8 +191,8 @@
     vector-effect: non-scaling-stroke;
   }
 
-  .bezHit { fill: transparent; cursor: grab; }
-  .bezHit:active { cursor: grabbing; }
+  .bezHit { fill: transparent; cursor: var(--cursor-grab); }
+  .bezHit:active { cursor: var(--cursor-grabbing); }
   .bezCp { fill: var(--ui-g0); stroke: var(--ui-signal-parameter); stroke-width: 1.5; pointer-events: none; }
   .bezEnd { fill: var(--ui-ink-3); }
 

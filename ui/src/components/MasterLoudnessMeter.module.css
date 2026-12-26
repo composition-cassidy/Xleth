@@ -178,7 +178,7 @@
     color: var(--ui-ink-2);
     font-family: var(--ui-font);
     font-size: var(--type-12);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .railButton:hover {

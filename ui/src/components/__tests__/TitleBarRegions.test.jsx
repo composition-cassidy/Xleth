@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import TitleBarRegions, { REGION_TOGGLES, TOOL_PANELS, panelShortcut } from '../TitleBarRegions.jsx'
+import TitleBarRegions, { REGION_TOGGLES, StationToggles, TOOL_PANELS, panelShortcut } from '../TitleBarRegions.jsx'
 import { usePanelRegistry } from '../../windowing/registry/PanelRegistry'
 import { DETAIL_DOCK_TAB_IDS } from '../../windowing/registry/panelCatalog'
 
@@ -17,11 +17,21 @@ describe('top bar panel controls', () => {
     expect(html.match(/<button/g)).toHaveLength(5)
   })
 
-  it('no longer repeats what the detail dock tabs open', () => {
+  it('leaves the stations to their own buttons beside the menus', () => {
     for (const name of ['Piano Roll', 'Mixer', 'FX Graph', 'Sampler', 'Timeline']) {
       expect(html).not.toContain(`Toggle ${name}`)
     }
     expect(REGION_TOGGLES).not.toEqual(expect.arrayContaining(DETAIL_DOCK_TAB_IDS))
+  })
+
+  it('offers one toggle per station, in order, with its shortcut', () => {
+    const stations = renderToStaticMarkup(<StationToggles />)
+    expect([...stations.matchAll(/data-detail-tab="(\w+)"/g)].map((m) => m[1])).toEqual(DETAIL_DOCK_TAB_IDS)
+    for (const name of ['Devices', 'Mixer', 'Piano Roll', 'Sampler', 'FX Graph']) {
+      expect(stations).toContain(`aria-label="Toggle ${name}"`)
+    }
+    expect(stations).toContain('data-hint-mods="F9"')
+    expect(stations.match(/aria-pressed="false"/g)).toHaveLength(5)
   })
 
   it('every control documents itself in the hint bar, shortcut included where one exists', () => {

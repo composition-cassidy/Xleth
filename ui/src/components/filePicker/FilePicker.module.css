@@ -65,7 +65,7 @@
     color: var(--ui-ink-2);
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .sideItem span {
@@ -126,7 +126,7 @@
     color: var(--ui-ink);
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .row:hover { background: var(--ui-g1); }

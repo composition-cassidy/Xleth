@@ -11,13 +11,13 @@
     font-family: var(--ui-font);
     font-size: var(--type-12);
     font-weight: var(--weight-regular);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
     user-select: none;
   }
 
   .row[data-disabled] {
     opacity: 0.45;
-    cursor: not-allowed;
+    cursor: var(--cursor-not-allowed);
   }
 
   .box {

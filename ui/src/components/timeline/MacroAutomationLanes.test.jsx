@@ -101,21 +101,21 @@ describe('MacroAutomationLanes', () => {
   })
 
   it('applies point hover state to the hovered point and clip', () => {
-    const hoverTarget = { kind: 'point', clipId: 'c1', laneId: 'lane-m1', pointIndex: 0, cursor: 'move' }
+    const hoverTarget = { kind: 'point', clipId: 'c1', laneId: 'lane-m1', pointIndex: 0, cursor: 'var(--cursor-move)' }
     const html = render(gs(), { initialHoverTarget: hoverTarget })
     expect(html).toContain('is-hover-point')
     expect(html).toContain('macro-automation-point is-hovered')
   })
 
   it('applies segment hover state and renders the segment hover overlay', () => {
-    const hoverTarget = { kind: 'segment', clipId: 'c1', laneId: 'lane-m1', segmentIndex: 0, cursor: 'crosshair' }
+    const hoverTarget = { kind: 'segment', clipId: 'c1', laneId: 'lane-m1', segmentIndex: 0, cursor: 'var(--cursor-crosshair)' }
     const html = render(gs(), { initialHoverTarget: hoverTarget })
     expect(html).toContain('is-hover-segment')
     expect(html).toContain('macro-automation-clip-curve-segment-hover')
   })
 
   it('applies resize-start hover state separately from point and segment hover', () => {
-    const hoverTarget = { kind: 'resize-start', clipId: 'c1', laneId: 'lane-m1', cursor: 'ew-resize' }
+    const hoverTarget = { kind: 'resize-start', clipId: 'c1', laneId: 'lane-m1', cursor: 'var(--cursor-ew-resize)' }
     const html = render(gs(), { initialHoverTarget: hoverTarget })
     expect(html).toContain('is-hover-resize-start')
     expect(html).not.toContain('is-hover-point')
@@ -123,7 +123,7 @@ describe('MacroAutomationLanes', () => {
   })
 
   it('applies a distinct clip-body hover state', () => {
-    const hoverTarget = { kind: 'clip-body', clipId: 'c1', laneId: 'lane-m1', cursor: 'grab' }
+    const hoverTarget = { kind: 'clip-body', clipId: 'c1', laneId: 'lane-m1', cursor: 'var(--cursor-grab)' }
     const html = render(gs(), { initialHoverTarget: hoverTarget })
     expect(html).toContain('is-hover-body')
   })

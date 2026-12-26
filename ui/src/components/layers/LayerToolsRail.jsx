@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Checkbox, NumberBox, SectionHeader, Toggle, THIN_SPACE } from '../../ui-kit'
-import { timelineEvents } from '../../timelineEvents.js'
+import { readTracks, timelineEvents } from '../../timelineEvents.js'
 import useLayerToolStore from '../../stores/useLayerToolStore.js'
 import { CanvasSettingsPopoverAt } from '../timeline/VideoCanvasSettingsPopover.jsx'
 import MasterFxSection from '../masterFx/MasterFxSection.jsx'
@@ -55,7 +55,7 @@ export default function LayerToolsRail() {
     try {
       const [l, t] = await Promise.all([
         window.xleth?.timeline?.getGridLayout?.(),
-        window.xleth?.timeline?.getTracks?.(),
+        readTracks(),
       ])
       if (l) setLayout(l)
       if (Array.isArray(t)) setTracks(t)

@@ -24,6 +24,16 @@
     scrollbar-color: var(--ui-g4) var(--ui-g1);
   }
 
+  /* A floating Mixer has its window buttons in the top row: the folder row when there is one,
+   * else a row added for them (no folders, nothing else up there). */
+  .panel {
+    padding-top: var(--window-controls-h, 0px);
+  }
+
+  .panel:has(> .dock[data-folders]) {
+    padding-top: 0;
+  }
+
   .panel > .scroll,
   .panel > .dock {
     min-height: min-content;
@@ -91,7 +101,7 @@
     display: flex;
     flex: none;
     width: max-content;
-    height: var(--row-h-compact);
+    height: var(--window-controls-h, var(--row-h-compact));
   }
 
   .folder {
@@ -148,7 +158,7 @@
 
   .dock[data-folders],
   .gutterDock[data-folders] {
-    padding-top: var(--row-h-compact);
+    padding-top: var(--window-controls-h, var(--row-h-compact));
   }
 
   .gutterDock {

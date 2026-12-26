@@ -34,6 +34,11 @@
     --type-12: 12px;
     --type-13: 13px;
     --type-16: 16px;
+    /* Same images and hotspots as src/ui-kit/cursors.css. */
+    --cursor-default: image-set(url("assets/cursors/default@1x.png") 1x, url("assets/cursors/default@1.5x.png") 1.5x, url("assets/cursors/default@2x.png") 2x) 2 2, default;
+    --cursor-pointer: image-set(url("assets/cursors/pointer@1x.png") 1x, url("assets/cursors/pointer@1.5x.png") 1.5x, url("assets/cursors/pointer@2x.png") 2x) 10 2, pointer;
+    --cursor-text: image-set(url("assets/cursors/text@1x.png") 1x, url("assets/cursors/text@1.5x.png") 1.5x, url("assets/cursors/text@2x.png") 2x) 16 16, text;
+    --cursor-not-allowed: image-set(url("assets/cursors/not-allowed@1x.png") 1x, url("assets/cursors/not-allowed@1.5x.png") 1.5x, url("assets/cursors/not-allowed@2x.png") 2x) 16 16, not-allowed;
   }
 
   /* assets/fonts/ sits beside this file (ui/); same packaging tier as xleth.svg. */
@@ -65,6 +70,8 @@
 
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { height: 100%; }
+  html, label, select { cursor: var(--cursor-default); }
+  input { cursor: var(--cursor-text); }
 
   body {
     font-family: var(--font);
@@ -77,7 +84,7 @@
   }
 
   button, input, select { font: inherit; color: inherit; }
-  button { cursor: pointer; }
+  button { cursor: var(--cursor-pointer); }
 
   :focus-visible { outline: 2px solid var(--value); outline-offset: 1px; }
 
@@ -200,10 +207,10 @@
 
   .checkline {
     display: flex; align-items: center; gap: 8px;
-    color: var(--ink-2); user-select: none; cursor: pointer;
+    color: var(--ink-2); user-select: none; cursor: var(--cursor-pointer);
     min-height: 24px;
   }
-  .checkline input { accent-color: var(--value); width: 14px; height: 14px; cursor: pointer; }
+  .checkline input { accent-color: var(--value); width: 14px; height: 14px; cursor: var(--cursor-pointer); }
 
   /* ---- new project ---- */
   .new-col { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--g1); }
@@ -253,13 +260,13 @@
   .btn.small { height: 28px; padding: 0 10px; }
   .btn.primary { background: var(--value); border-color: var(--value); color: var(--value-ink); font-weight: 600; }
   .btn.primary:hover:not(:disabled) { background: var(--value); filter: brightness(1.12); }
-  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn:disabled { opacity: 0.45; cursor: var(--cursor-not-allowed); }
 
   /* aspect ratio: a radio group. The selected cell is the inverted ink chip
      (the workspace's "on" state), never a coloured fill. */
   .aspect-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
   .aspect-cell { position: relative; display: block; }
-  .aspect-cell input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .aspect-cell input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: var(--cursor-pointer); }
   .aspect-face {
     height: 72px;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;

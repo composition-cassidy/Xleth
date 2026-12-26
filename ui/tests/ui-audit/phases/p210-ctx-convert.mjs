@@ -18,7 +18,7 @@ export default async ({ page, sleep }) => {
   });
 
   await step('166 media row', async () => {
-    const sel = page.locator('[data-detail-tab][aria-selected="true"]').first();
+    const sel = page.locator('[data-detail-tab][aria-pressed="true"]').first();
     if (await sel.count()) { await sel.click(); await sleep(600); }
     await page.getByRole('tab', { name: /^Media/ }).first().click(); await sleep(600);
     await page.getByText(/tiktok_mi/).first().click({ button: 'right' }); await sleep(600);
@@ -29,7 +29,7 @@ export default async ({ page, sleep }) => {
   await step('167 sampler knob', async () => {
     const DOCK = '[data-testid="xleth-detail-dock"]';
     const prTab = page.locator('[data-detail-tab="pianoRoll"]').first();
-    if ((await prTab.getAttribute('aria-selected')) !== 'true') { await prTab.click(); await sleep(800); }
+    if ((await prTab.getAttribute('aria-pressed')) !== 'true') { await prTab.click(); await sleep(800); }
     await page.getByText('Pattern 8', { exact: false }).first().dblclick(); await sleep(1300);   // the button is disabled until a pattern with a sample region is open
     await page.locator(`${DOCK} button[title^="Sampler settings" i], ${DOCK} button[aria-label^="Sampler settings" i]`).first().click(); await sleep(1200);
     await page.locator(`${DOCK} [role="slider"]:visible`).first().click({ button: 'right', timeout: 4000 }); await sleep(600);

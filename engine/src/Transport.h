@@ -36,7 +36,6 @@ public:
 
     // Seek
     void seekToSample(int64_t sample);
-    void seekToBeat(double beat);
 
     // ── Live playback loop trap ───────────────────────────────────────────────
     // Set the loop window (already converted to samples by the caller using the

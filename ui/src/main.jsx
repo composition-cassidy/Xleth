@@ -26,6 +26,7 @@ import '@fontsource/ibm-plex-mono/500.css'
 
 import './styles/legacy.css'
 import './ui-kit/tokens.css'
+import './ui-kit/cursors.css'
 import './ui-kit/motion.css'
 import { useMotionStore } from './stores/motionStore.js'
 

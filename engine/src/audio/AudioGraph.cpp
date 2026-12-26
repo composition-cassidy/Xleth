@@ -506,47 +506,6 @@ bool AudioGraph::removeConnection(int sourceNodeId, int destNodeId)
 
 // ─── Wire properties ────────────────────────────────────────────────────────
 
-bool AudioGraph::replaceConnectionsWithLinearPath(const std::vector<int>& orderedNodeIds)
-{
-    if (!graph_) return false;
-
-    std::unordered_set<int> seen;
-    for (int nodeId : orderedNodeIds)
-    {
-        if (!nodes_.count(nodeId)) return false;
-        if (!seen.insert(nodeId).second) return false;
-    }
-
-    clearAllConnections();
-
-    const int inUid = static_cast<int>(inputNode_.uid);
-    const int outUid = static_cast<int>(outputNode_.uid);
-    int previous = inUid;
-
-    for (int nodeId : orderedNodeIds)
-    {
-        GraphConnection conn;
-        conn.sourceNodeId = previous;
-        conn.destNodeId = nodeId;
-        connections_[{previous, nodeId}] = conn;
-        addAdj(previous, nodeId);
-        previous = nodeId;
-    }
-
-    if (!orderedNodeIds.empty())
-    {
-        GraphConnection conn;
-        conn.sourceNodeId = previous;
-        conn.destNodeId = outUid;
-        connections_[{previous, outUid}] = conn;
-        addAdj(previous, outUid);
-    }
-
-    updateLinearOrder();
-    rebuildImmediate();
-    return true;
-}
-
 bool AudioGraph::replaceConnectionsWithGraph(const std::vector<std::pair<int, int>>& edges)
 {
     if (!graph_) return false;
@@ -586,14 +545,6 @@ bool AudioGraph::replaceConnectionsWithGraph(const std::vector<std::pair<int, in
     }
 
     updateLinearOrder();
-    rebuildImmediate();
-    return true;
-}
-
-bool AudioGraph::clearConnectionsForPassthrough()
-{
-    if (!graph_) return false;
-    clearAllConnections();
     rebuildImmediate();
     return true;
 }
@@ -675,73 +626,7 @@ bool AudioGraph::setWireMute(int sourceNodeId, int destNodeId, bool muted)
 int AudioGraph::addEffect(const std::string& pluginId, int position)
 {
     const int uid = addNode(pluginId);
-    if (uid < 0) return -1;
-
-    const int inUid  = static_cast<int>(inputNode_.uid);
-    const int outUid = static_cast<int>(outputNode_.uid);
-
-    // If chain is empty, wire: input → node → output
-    if (linearOrder_.empty())
-    {
-        // An empty chain still passes audio, so removeEffect() leaves a direct
-        // input → output passthrough behind when the last effect is deleted.
-        // That wire is exactly the one this node is being spliced INTO, so it
-        // must be consumed here — the same erase the non-empty branch below
-        // performs on pred → succ.
-        //
-        // Without it the passthrough survives as a parallel DRY path summed
-        // with the new node's output, which is both an unintended blend and
-        // self-perpetuating: the resulting fan-out makes updateLinearOrder()
-        // bail (leaving linearOrder_ empty), so every later addEffect takes
-        // this branch too and stacks yet another parallel branch. For a
-        // phase-rotating effect — any multiband/crossover unit such as APEX —
-        // summing that dry path back in comb-filters the signal, which is how
-        // the bug was found.
-        eraseConnectionIfPresent(inUid, outUid);
-
-        GraphConnection gc1;
-        gc1.sourceNodeId = inUid;
-        gc1.destNodeId   = uid;
-        connections_[{inUid, uid}] = gc1;
-        addAdj(inUid, uid);
-
-        GraphConnection gc2;
-        gc2.sourceNodeId = uid;
-        gc2.destNodeId   = outUid;
-        connections_[{uid, outUid}] = gc2;
-        addAdj(uid, outUid);
-    }
-    else
-    {
-        const int pos = std::clamp(position, 0, static_cast<int>(linearOrder_.size()));
-
-        // Determine predecessor and successor in the chain
-        const int pred = (pos == 0)
-                       ? inUid
-                       : linearOrder_[static_cast<size_t>(pos - 1)];
-        const int succ = (pos == static_cast<int>(linearOrder_.size()))
-                       ? outUid
-                       : linearOrder_[static_cast<size_t>(pos)];
-
-        // Remove old pred → succ connection
-        eraseConnectionIfPresent(pred, succ);
-
-        // Insert pred → uid → succ
-        GraphConnection gc1;
-        gc1.sourceNodeId = pred;
-        gc1.destNodeId   = uid;
-        connections_[{pred, uid}] = gc1;
-        addAdj(pred, uid);
-
-        GraphConnection gc2;
-        gc2.sourceNodeId = uid;
-        gc2.destNodeId   = succ;
-        connections_[{uid, succ}] = gc2;
-        addAdj(uid, succ);
-    }
-
-    updateLinearOrder();
-    rebuildImmediate();
+    if (uid >= 0) spliceIntoChain(uid, position);
     return uid;
 }
 
@@ -750,56 +635,45 @@ int AudioGraph::addProcessorForTesting(const std::string& pluginId,
                                        int position)
 {
     const int uid = addProcessorToGraph(pluginId, std::move(proc));
-    if (uid < 0) return -1;
+    if (uid >= 0) spliceIntoChain(uid, position);
+    return uid;
+}
 
-    const int inUid  = static_cast<int>(inputNode_.uid);
-    const int outUid = static_cast<int>(outputNode_.uid);
+void AudioGraph::spliceIntoChain(int uid, int position)
+{
+    // Predecessor and successor in the chain; for an empty chain these are the
+    // graph's own input and output.
+    const int pos = std::clamp(position, 0, static_cast<int>(linearOrder_.size()));
+    const int pred = (pos == 0)
+                   ? static_cast<int>(inputNode_.uid)
+                   : linearOrder_[static_cast<size_t>(pos - 1)];
+    const int succ = (pos == static_cast<int>(linearOrder_.size()))
+                   ? static_cast<int>(outputNode_.uid)
+                   : linearOrder_[static_cast<size_t>(pos)];
 
-    if (linearOrder_.empty())
-    {
-        // Consume the empty-chain passthrough — see addEffect().
-        eraseConnectionIfPresent(inUid, outUid);
+    // The pred → succ wire is the one this node is spliced INTO, so it must go.
+    // That includes the direct input → output passthrough removeEffect() leaves
+    // in an emptied chain: if it survives, it is a parallel DRY path summed with
+    // the new node's output, which comb-filters any phase-rotating effect (how
+    // the bug was found, with APEX). It is also self-perpetuating: the fan-out
+    // makes updateLinearOrder() bail and leave linearOrder_ empty, so every later
+    // add stacks yet another parallel branch.
+    eraseConnectionIfPresent(pred, succ);
 
-        GraphConnection gc1;
-        gc1.sourceNodeId = inUid;
-        gc1.destNodeId   = uid;
-        connections_[{inUid, uid}] = gc1;
-        addAdj(inUid, uid);
+    GraphConnection gc1;
+    gc1.sourceNodeId = pred;
+    gc1.destNodeId   = uid;
+    connections_[{pred, uid}] = gc1;
+    addAdj(pred, uid);
 
-        GraphConnection gc2;
-        gc2.sourceNodeId = uid;
-        gc2.destNodeId   = outUid;
-        connections_[{uid, outUid}] = gc2;
-        addAdj(uid, outUid);
-    }
-    else
-    {
-        const int pos = std::clamp(position, 0, static_cast<int>(linearOrder_.size()));
-        const int pred = (pos == 0)
-                       ? inUid
-                       : linearOrder_[static_cast<size_t>(pos - 1)];
-        const int succ = (pos == static_cast<int>(linearOrder_.size()))
-                       ? outUid
-                       : linearOrder_[static_cast<size_t>(pos)];
-
-        eraseConnectionIfPresent(pred, succ);
-
-        GraphConnection gc1;
-        gc1.sourceNodeId = pred;
-        gc1.destNodeId   = uid;
-        connections_[{pred, uid}] = gc1;
-        addAdj(pred, uid);
-
-        GraphConnection gc2;
-        gc2.sourceNodeId = uid;
-        gc2.destNodeId   = succ;
-        connections_[{uid, succ}] = gc2;
-        addAdj(uid, succ);
-    }
+    GraphConnection gc2;
+    gc2.sourceNodeId = uid;
+    gc2.destNodeId   = succ;
+    connections_[{uid, succ}] = gc2;
+    addAdj(uid, succ);
 
     updateLinearOrder();
     rebuildImmediate();
-    return uid;
 }
 
 bool AudioGraph::removeEffect(int nodeId)
@@ -1503,22 +1377,30 @@ bool AudioGraph::fromJSON(const nlohmann::json& j,
                 juce::PluginDescription desc;
                 const bool descOk = (xmlElem != nullptr && desc.loadFromXml(*xmlElem));
 
+                // Only a plugin the user has scanned is loaded, and from the scanned
+                // path: `desc` comes from the project file, and loading the path in
+                // it would run any DLL a shared project points at.
+                const juce::PluginDescription known = (descOk && pluginRegistry_)
+                    ? pluginRegistry_->findPluginByIdentifier(desc.createIdentifierString())
+                    : juce::PluginDescription{};
+
                 bool instantiated = false;
                 // P2: a plugin that crashed the engine while loading is never
                 // instantiated blindly on load — it takes the placeholder path
                 // (state preserved) until audio_unquarantinePlugin.
                 const bool quarantined =
-                    descOk && pluginRegistry_ && pluginRegistry_->isQuarantined(desc);
+                    descOk && pluginRegistry_
+                    && (pluginRegistry_->isQuarantined(desc) || pluginRegistry_->isQuarantined(known));
                 if (quarantined)
                     std::fprintf(stderr,
                                  "[PluginHost] \"%s\" is quarantined (crashed the engine while loading) - "
                                  "placeholder kept, state preserved (%zu bytes)\n",
                                  desc.name.toRawUTF8(), storedState.getSize());
-                if (descOk && pluginRegistry_ && !quarantined)
+                if (known.name.isNotEmpty() && !quarantined)
                 {
                     // Breadcrumb for this one load: instantiate -> prepare -> setState.
                     PluginLoadBreadcrumb crumb;
-                    crumb.begin(pluginRegistry_->getDataDir(), desc, "projectLoad");
+                    crumb.begin(pluginRegistry_->getDataDir(), known, "projectLoad");
                     juce::String errorMsg;
                     std::unique_ptr<juce::AudioPluginInstance> instance;
                     auto& fmtMgr = pluginRegistry_->getFormatManager();
@@ -1530,7 +1412,7 @@ bool AudioGraph::fromJSON(const nlohmann::json& j,
 #endif
                     const bool createOk = xleth::pluginGuardCall([&]
                     {
-                        instance = fmtMgr.createPluginInstance(desc, sr, bs, errorMsg);
+                        instance = fmtMgr.createPluginInstance(known, sr, bs, errorMsg);
                     });
                     if (!createOk)
                     {
@@ -1547,7 +1429,7 @@ bool AudioGraph::fromJSON(const nlohmann::json& j,
                         newId = addProcessorToGraph(plugId, std::move(wrapped));
                         if (newId >= 0)
                         {
-                            vstDescriptions_[newId] = desc;
+                            vstDescriptions_[newId] = known;
                             // Restore state on the live plugin instance.  The wrapper's
                             // setStateInformation is self-guarded — a crash there will
                             // mark the node crashed and skip state restore.
@@ -1759,7 +1641,11 @@ bool AudioGraph::tryResolvePlugin(int nodeId, PluginRegistry& registry)
     auto* passthru = dynamic_cast<PassthroughProcessor*>(apgNode->getProcessor());
     if (!passthru) return false;
 
-    const juce::PluginDescription desc         = passthru->getStoredDescription();
+    // The stored description came from the project file: look the plugin up in the
+    // scan list and load that file (see fromJSON).
+    const juce::PluginDescription desc         = registry.findPluginByIdentifier(
+        passthru->getStoredDescription().createIdentifierString());
+    if (desc.name.isEmpty()) return false;
     const juce::MemoryBlock       storedState  = passthru->getStoredState();
     const std::string             pluginId     = nit->second.pluginId;
     const float                   savedX       = nit->second.x;

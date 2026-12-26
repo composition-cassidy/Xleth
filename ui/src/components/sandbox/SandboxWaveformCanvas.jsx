@@ -1399,7 +1399,7 @@ export default function SandboxWaveformCanvas() {
     const canvas = overlayCanvasRef.current
     if (!canvas || dragRef.current) return
     const w = sizeRef.current.w
-    canvas.style.cursor = hitSelectionEdge(getLocalX(e), w) ? 'ew-resize' : 'text'
+    canvas.style.cursor = hitSelectionEdge(getLocalX(e), w) ? 'var(--cursor-ew-resize)' : 'var(--cursor-text)'
   }, [getLocalX, hitSelectionEdge])
 
   // ── Envelope editing ─────────────────────────────────────────────────────
@@ -1475,7 +1475,7 @@ export default function SandboxWaveformCanvas() {
 
     envDragRef.current = { points, index }
     envHoverRef.current = -1
-    if (envCanvasRef.current) envCanvasRef.current.style.cursor = 'grabbing'
+    if (envCanvasRef.current) envCanvasRef.current.style.cursor = 'var(--cursor-grabbing)'
     drawEnvelope()
 
     const onMove = (me) => {
@@ -1527,7 +1527,7 @@ export default function SandboxWaveformCanvas() {
     const pos = envLocal(e)
     if (!pos || !(layer?.renderedBuffer?.numSamples > 0)) return
     const target = envTargetAt(committedPoints, pos)
-    canvas.style.cursor = target.kind === 'handle' ? 'grab' : target.kind === 'line' ? 'copy' : 'text'
+    canvas.style.cursor = target.kind === 'handle' ? 'var(--cursor-grab)' : target.kind === 'line' ? 'var(--cursor-copy)' : 'var(--cursor-text)'
     const hover = target.kind === 'handle' ? target.index : -1
     if (hover !== envHoverRef.current) {
       envHoverRef.current = hover

@@ -1,9 +1,12 @@
 #pragma once
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include "util/JoiningThreadPool.h"
+#include "dsp/DeclickEnvelope.h"
 #include "model/TimelineTypes.h"
 
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <list>
@@ -27,7 +30,7 @@ struct CacheKey {
     int     sourceSampleId      = -1;  // SampleBank id: a same-length swap is still new audio
     int     syllableIndex       = -1;
     int64_t regionOffsetSamples = 0;   // start frame inside raw PCM
-    int64_t durationSamples     = 0;   // desired output buffer length
+    int64_t durationSamples     = 0;   // clip length; the buffer adds tailSamples()
     int64_t sourceLengthSamples = 0;   // full raw PCM length (for identity)
     int     pitchOffsetSemis    = 0;
     int     pitchOffsetCents    = 0;
@@ -42,7 +45,7 @@ struct CacheKey {
     // this the SHIFTED render of the same clip: the clip's own pitch fields
     // above are left alone and ClipRenderJob sums the two (see
     // resolveEffectiveRender). stretchRatio is never touched by the fx, so a
-    // shifted buffer is always exactly durationSamples long — the clip's A/V
+    // shifted buffer is always durationSamples + tailSamples() long — the clip's A/V
     // sync is preserved structurally, not by compensation.
     int     fxPitchSemis        = 0;
     int     fxPitchCents        = 0;
@@ -195,6 +198,14 @@ public:
 
     ClipRenderCache();
     ~ClipRenderCache();
+
+    // Every buffer holds this much audio past the clip's end, for the mixer to
+    // fade out over (see MixEngine's clip boundary crossfade). Content that runs
+    // out sooner is faded here, so a buffer never stops dead.
+    static int tailSamples(double sampleRate) noexcept
+    {
+        return static_cast<int>(std::ceil(xleth::dsp::DeclickEnvelope::kMaxMs * 0.001 * sampleRate));
+    }
 
     // Monotonic milliseconds, the clock every lastHitMs stamp uses. Lock- and
     // allocation-free (QueryPerformanceCounter underneath), audio-thread safe.
@@ -377,7 +388,7 @@ private:
 
     friend class ClipRenderJob;
 
-    std::unique_ptr<juce::ThreadPool> threadPool_;
+    std::unique_ptr<xleth::util::JoiningThreadPool> threadPool_;
 
     xleth::audio::WorldStretchCache* worldCache_ = nullptr;
 };

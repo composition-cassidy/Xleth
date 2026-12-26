@@ -134,7 +134,7 @@ function PreviewCanvas({ width, height, state, spec, previewState, onPreviewStat
     if (dragRef.current) return
     const hit = hitAt(event)
     setHoverKind(hit?.kind || null)
-    if (canvasRef.current) canvasRef.current.style.cursor = hit?.kind === 'volume' ? 'ns-resize' : (hit ? 'ew-resize' : 'default')
+    if (canvasRef.current) canvasRef.current.style.cursor = hit?.kind === 'volume' ? 'var(--cursor-ns-resize)' : (hit ? 'var(--cursor-ew-resize)' : 'var(--cursor-default)')
   }, [hitAt])
 
   const handlePointerDown = useCallback((event) => {

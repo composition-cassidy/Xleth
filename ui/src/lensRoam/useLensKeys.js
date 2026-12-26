@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import useNoteSelectionStore from '../stores/useNoteSelectionStore.js'
 import {
-  applyHitPreset, getHitPresets, getLensRoam, revertNotesToFollow, setClipLensKeys, setHitCurve,
+  applyHitPreset, getHitPresets, getLensRoam, setClipLensKeys, setHitCurve,
   setNoteLensMode, setNotesLensKeys, setTrackSweepKeys,
 } from './lensRoamApi.js'
 import { REFRESH_EVENTS, useRefreshOn } from './useLensRoam.js'
@@ -199,11 +199,6 @@ export function useSelectedNotes(trackId, regionId, enabled = true) {
     return setNoteLensMode(refs, mode)
   }, [JSON.stringify(refs)])
 
-  const revert = useCallback(async () => {
-    if (!refs.length) return null
-    return revertNotesToFollow(refs)
-  }, [JSON.stringify(refs)])
-
   /**
    * One key edit (see lensKeyModel.applyKeyOp), applied to every selected note's
    * own keys; notes the edit does not apply to are left alone. ONE engine call.
@@ -241,7 +236,6 @@ export function useSelectedNotes(trackId, regionId, enabled = true) {
     mode,
     placements,
     setMode,
-    revert,
     applyOp,
   }
 }
@@ -275,9 +269,4 @@ export function useNoteSource(enabled) {
   useEffect(() => { refresh() }, [refresh])
   useRefreshOn(NOTE_EVENTS, refresh)
   return source
-}
-
-/** Deselect every note (back to editing the hit curve). */
-export function clearNoteSelection() {
-  useNoteSelectionStore.getState().clear()
 }

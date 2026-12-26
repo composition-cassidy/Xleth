@@ -160,7 +160,7 @@
     border: 0;
     background: transparent;
     color: var(--ui-ink-2);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .twirl:hover {
@@ -205,7 +205,7 @@
     height: var(--hit-min);
     overflow: hidden;
     text-overflow: ellipsis;
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   .labelText {
@@ -282,7 +282,7 @@
     border-radius: 2px;
     background: transparent;
     color: var(--ui-ink-3);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .stopwatch:hover {
@@ -294,7 +294,7 @@
   }
 
   .stopwatch:disabled {
-    cursor: default;
+    cursor: var(--cursor-default);
     opacity: var(--ui-mute-opacity);
   }
 
@@ -377,6 +377,6 @@
   }
 
   .canvas[data-layer="overlay"] {
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 }

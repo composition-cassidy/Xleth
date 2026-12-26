@@ -215,7 +215,7 @@ export default function WaveshaperCurveCanvas({
     if (!drag) {
       const { points: pts, flags } = propsRef.current
       const i = hitIndex(x, y, w, h)
-      canvas.style.cursor = i < 0 ? 'crosshair' : (flags.lockEnds && isEndPoint(pts, i) ? 'default' : 'grab')
+      canvas.style.cursor = i < 0 ? 'var(--cursor-crosshair)' : (flags.lockEnds && isEndPoint(pts, i) ? 'var(--cursor-default)' : 'var(--cursor-grab)')
       return
     }
     if (drag.kind !== 'move') return

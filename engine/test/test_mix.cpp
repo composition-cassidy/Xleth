@@ -721,6 +721,17 @@ static void testMute()
     std::cout << "    Snare region RMS (unmuted): " << snareRegionRms << "\n";
     CHECK(snareRegionRms > 0.001f, "unmuted snare is audible");
 
+    // The speaker off with the picture on (visualOnly) silences a CLIP track as well;
+    // only pattern tracks used to honour it, through their sampler.
+    timeline.getTrackMutable(kickId)->muted = false;
+    timeline.getTrackMutable(kickId)->visualOnly = true;
+    auto visualOnlyOut = offlineRender(engine, transport, totalSamples);
+    const float kickVisualOnlyRms = computeRMS(visualOnlyOut, 0, 0, std::min(sampleLen, beatSamples));
+    std::cout << "    Kick region RMS (sound off, picture on): " << kickVisualOnlyRms << "\n";
+    CHECK(kickVisualOnlyRms < 0.001f, "visual-only kick clip track is silent");
+    CHECK(computeRMS(visualOnlyOut, 0, snareStart, std::min(sampleLen, beatSamples)) > 0.001f,
+          "snare still audible beside a visual-only track");
+
     tempDir.deleteRecursively();
 }
 

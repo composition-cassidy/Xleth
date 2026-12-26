@@ -9,6 +9,14 @@
     -webkit-app-region: no-drag;
   }
 
+  /* The station buttons, set off from the menus beside them. */
+  .stations {
+    flex: none;
+    margin-left: var(--space-1);
+    padding-left: var(--space-2);
+    border-left: 1px solid var(--ui-g4);
+  }
+
   .divider {
     align-self: stretch;
     width: 1px;

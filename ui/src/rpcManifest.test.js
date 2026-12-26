@@ -248,11 +248,11 @@ describe('rpc-manifest invariants', () => {
     expect(reflow.returns).toBe('value');
     expect(reflow.binary).toBe(null);
 
-    // The older cue RPCs are hand-wired in grid-layout.js / preload.js; a
-    // manifest entry for one of them would register its channel twice.
+    // The older cue RPCs are engine-only now (bridge tests and old projects);
+    // the UI has no wrapper for them.
     for (const legacy of ['timeline_addCue', 'timeline_moveCue', 'timeline_removeCue',
                           'timeline_listCues', 'timeline_setCueTransition']) {
-      expect(byMethod[legacy], `${legacy} must stay hand-wired`).toBeUndefined();
+      expect(byMethod[legacy], `${legacy} must stay out of the manifest`).toBeUndefined();
     }
   });
 

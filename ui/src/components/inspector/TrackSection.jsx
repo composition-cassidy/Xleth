@@ -23,11 +23,12 @@ function writeFolded(id, folded) {
   } catch { /* storage can be blocked */ }
 }
 
-export function useFold(id) {
-  const [folded, setFolded] = useState(() => readFolded().has(id))
+/** `startFolded`: the stored set then remembers the sections the user OPENED. */
+export function useFold(id, startFolded = false) {
+  const [folded, setFolded] = useState(() => readFolded().has(id) !== startFolded)
   const toggle = useCallback(() => {
-    setFolded((f) => { writeFolded(id, !f); return !f })
-  }, [id])
+    setFolded((f) => { writeFolded(id, !f !== startFolded); return !f })
+  }, [id, startFolded])
   return [folded, toggle]
 }
 

@@ -28,7 +28,7 @@
     font-weight: var(--weight-medium);
     line-height: 1.2;
     white-space: nowrap;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
     -webkit-app-region: no-drag;
   }
 

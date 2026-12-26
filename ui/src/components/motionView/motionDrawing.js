@@ -23,13 +23,12 @@ import {
   BAR_LINE_MIN_PX, BEAT_LINE_MIN_PX, barGroupBars, barStrideFor, getSnapGridIntervalBeats, resolveTimelinePalette,
   withAlpha, MUTE_OPACITY,
 } from '../timeline/timelineDrawing.js'
-import { ROAM_KEY_HIT_R, ROAM_KEY_R } from '../timeline/roamLaneModel.js'
 import { BEATS_PER_BAR, SUB_GRID_THRESHOLD, pixelToTickExact, tickToPixel } from '../../constants/timeline.js'
 import { lowerBound } from '../../motion/useMotionData.js'
 import { rowIndexAtY, rowKeyTicks, rowKeys, summaryTicks, tickRange, visibleRowRange } from '../../motion/rowRegistry.js'
 
-export const KEY_R = ROAM_KEY_R
-export const KEY_HIT_R = ROAM_KEY_HIT_R
+export const KEY_R = 4.5      // drawn radius of a key
+export const KEY_HIT_R = 11   // hit radius: the 24 px target floor, radius 12 less a hair
 const SUMMARY_R = 2.5
 
 // ── Palette ──────────────────────────────────────────────────────────────────
@@ -111,7 +110,7 @@ export function hitTestKey(view, x, y) {
 
 // ── Glyphs ───────────────────────────────────────────────────────────────────
 
-/** The key glyph path by interp (the roamLaneDrawing shapes: Hold square, Linear circle, Ease out diamond, Bezier hexagon). */
+/** The key glyph path by interp (Hold square, Linear circle, Ease out diamond, Bezier hexagon). */
 export function keyGlyph(ctx, interp, x, y, r) {
   ctx.beginPath()
   if (interp === 'Hold') {

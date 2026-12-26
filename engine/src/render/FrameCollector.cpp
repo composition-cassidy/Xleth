@@ -1768,18 +1768,6 @@ const VideoEvent* FrameCollector::activeEventAt(const std::vector<VideoEvent>& e
     return best;
 }
 
-int64_t FrameCollector::computeSourceFrame(
-    const VideoEvent& ev,
-    double            beatPos,
-    double            bpm,
-    int               sampleRate,
-    AVRational        sourceRate)
-{
-    return computeSourceFrameFromTime(
-        computeSourceTime(ev, beatPos, bpm, sampleRate, av_q2d(sourceRate)),
-        sourceRate);
-}
-
 double FrameCollector::computeSourceTime(
     const VideoEvent& ev,
     double            beatPos,

@@ -13,7 +13,6 @@ import { buildPianoRollMenu, buildScaleMenu, comboOf, shortModeLabel } from './p
 import styles from './PianoRoll.module.css'
 import { iconComponent } from '../../ui-kit/icons'
 
-const IcArrowLineDown = iconComponent('arrow-line-down')
 const IcArrowSquareOut = iconComponent('arrow-square-out')
 const IcList = iconComponent('list')
 const IcRepeat = iconComponent('repeat')
@@ -111,7 +110,7 @@ export default function PianoRollToolbar({
   // Menu: runs a command of the roll's command table by id; keymap prints each row's combo.
   onCommand, keymap, selectionCount = 0,
   onClose,
-  floating = false, onDetach, onDock,
+  floating = false, onDetach,
   availablePatterns, currentPatternId, onSwitchPattern, onNewPattern,
   regions, currentRegionId, onRegionChange,
   regionSlots = [], refSlotIndex = 0, onRefSlotChange,
@@ -169,7 +168,7 @@ export default function PianoRollToolbar({
 
   const flat = styles.flat
   return (
-    <div className={styles.toolbar}>
+    <div className={styles.toolbar} data-window-drag>
       <div className={styles.group}>
         <IconButton
           size="sm"
@@ -411,24 +410,21 @@ export default function PianoRollToolbar({
         >{`${selectionCount} selected`}</span>
       ) : null}
 
-      <span className={styles.spacer} />
+      <span className={styles.spacer} data-window-drag />
 
-      <div className={styles.group}>
-        {floating ? (
-          <IconButton size="sm" label="Dock" onClick={onDock} hint="Return the piano roll to the dock">
-            <IcArrowLineDown size={16} />
-          </IconButton>
-        ) : (
-          onDetach ? (
+      {/* In its own window the window's buttons dock and close it. */}
+      {floating ? null : (
+        <div className={styles.group}>
+          {onDetach ? (
             <IconButton size="sm" label="Detach" onClick={onDetach} hint="Float the piano roll in its own window">
               <IcArrowSquareOut size={16} />
             </IconButton>
-          ) : null
-        )}
-        <IconButton size="sm" label={floating ? 'Close' : 'Back to timeline'} onClick={onClose} hint={floating ? 'Close the piano roll' : 'Close the piano roll and return to the timeline'}>
-          <IcX size={16} />
-        </IconButton>
-      </div>
+          ) : null}
+          <IconButton size="sm" label="Back to timeline" onClick={onClose} hint="Close the piano roll and return to the timeline">
+            <IcX size={16} />
+          </IconButton>
+        </div>
+      )}
       {menu ? (
         <TrackContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />
       ) : null}

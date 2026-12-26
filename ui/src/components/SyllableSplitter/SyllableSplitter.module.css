@@ -32,7 +32,7 @@
     height: 18px;
     background: var(--ui-g0);
     border-top: 1px solid var(--ui-g4);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .thumb {
@@ -42,10 +42,10 @@
     border: 1px solid var(--ui-value);
     border-radius: var(--ui-radius-1);
     background: var(--ui-g3);
-    cursor: grab;
+    cursor: var(--cursor-grab);
   }
 
-  .thumb:active { cursor: grabbing; }
+  .thumb:active { cursor: var(--cursor-grabbing); }
 
   .sections {
     display: grid;
@@ -65,7 +65,7 @@
     background: var(--ui-g2);
     border: 1px solid var(--ui-g4);
     border-radius: var(--ui-radius-1);
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   .card[data-selected] { border-color: var(--ui-select); outline: 1px solid var(--ui-select); outline-offset: -2px; }

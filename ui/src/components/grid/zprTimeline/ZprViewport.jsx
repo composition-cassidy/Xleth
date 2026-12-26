@@ -392,11 +392,11 @@ export default function ZprViewport({
     onContextMenu?.(e.clientX, e.clientY)
   }, [onContextMenu])
 
-  const cursor = hoverId === 'rotate' ? 'grab'
-    : hoverId === 'pivot' ? 'move'
-    : hoverId === 'move' ? 'move'
-    : hoverId ? 'crosshair'
-    : 'default'
+  const cursor = hoverId === 'rotate' ? 'var(--cursor-grab)'
+    : hoverId === 'pivot' ? 'var(--cursor-move)'
+    : hoverId === 'move' ? 'var(--cursor-move)'
+    : hoverId ? 'var(--cursor-crosshair)'
+    : 'var(--cursor-default)'
 
   return (
     <div ref={wrapRef} className={styles.viewportWrap}>

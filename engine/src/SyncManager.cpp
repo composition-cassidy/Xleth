@@ -52,13 +52,6 @@ void SyncManager::addEvent(const VideoEvent& event)
     events_ = std::move(next);
 }
 
-void SyncManager::addSlideEvent(const SlideAnimationEvent& e)
-{
-    auto next = std::make_shared<SlideEventList>(*slideEvents_);
-    next->push_back(e);
-    slideEvents_ = std::move(next);
-}
-
 void SyncManager::clearEvents()
 {
     events_      = std::make_shared<const EventList>();

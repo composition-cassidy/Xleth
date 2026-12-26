@@ -355,7 +355,7 @@ export default function FilterResponseCanvas({
     const { x, y, w, h } = local(e)
     const drag = dragRef.current
     if (!drag) {
-      canvas.style.cursor = hit(x, y) ? 'grab' : 'default'
+      canvas.style.cursor = hit(x, y) ? 'var(--cursor-grab)' : 'var(--cursor-default)'
       return
     }
     drag.last = patchFor(drag, x, y, w, h)

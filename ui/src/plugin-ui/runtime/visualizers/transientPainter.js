@@ -20,6 +20,10 @@
 
 import { uiCanvasFont } from '../../../styles/typography.js'
 import { dbToY } from './scaling.js'
+import {
+  assignColumnX, clamp, collectBuckets, fillLevelEnvelope,
+  finiteOr, maxColumnsForWidth, smoothRisingFalling, strokeLinePath,
+} from './painterShared.js'
 
 export const TRANSIENT_DISPLAY = Object.freeze({
   level: Object.freeze({
@@ -59,14 +63,6 @@ const COLORS = Object.freeze({
 
 const meterStateByContext = new WeakMap()
 
-function finiteOr(value, fallback) {
-  return Number.isFinite(value) ? value : fallback
-}
-
-function clamp(value, min, max) {
-  return Math.min(max, Math.max(min, value))
-}
-
 function sanitizeLevelDb(value) {
   const { minDb, maxDb } = TRANSIENT_DISPLAY.level
   return clamp(finiteOr(value, minDb), minDb, maxDb)
@@ -90,40 +86,6 @@ export function transientGainToY(db, h) {
   const safeDb = clamp(finiteOr(db, 0), -maxGainDb, maxGainDb)
   const t = (safeDb + maxGainDb) / (2 * maxGainDb)
   return Math.round((1 - t) * (safeH - 1))
-}
-
-function collectTransientBuckets(source) {
-  if (!source) return []
-  if (Array.isArray(source)) return source.filter(Boolean)
-  if (typeof source.forEachInOrder !== 'function' || !source.count) return []
-
-  const buckets = []
-  source.forEachInOrder((bucket) => {
-    if (bucket) buckets.push(bucket)
-  })
-  return buckets
-}
-
-function maxColumnsForWidth(plotWidth, options = {}) {
-  const width = Math.max(1, Math.floor(finiteOr(plotWidth, 1)))
-  const columnWidthPx = Math.max(1, finiteOr(options.columnWidthPx, TRANSIENT_DISPLAY.columnWidthPx))
-  return Math.max(1, Math.min(width, Math.ceil(width / columnWidthPx)))
-}
-
-function assignColumnX(columns, plotWidth, maxColumns) {
-  const width = Math.max(1, Math.floor(finiteOr(plotWidth, 1)))
-  if (columns.length === 0) return columns
-  if (columns.length === 1) {
-    columns[0].x = width - 1
-    return columns
-  }
-
-  const stepPx = maxColumns <= 1 ? 1 : (width - 1) / Math.max(1, maxColumns - 1)
-  const startX = Math.max(0, width - 1 - stepPx * (columns.length - 1))
-  for (let i = 0; i < columns.length; i++) {
-    columns[i].x = Math.round(startX + i * stepPx)
-  }
-  return columns
 }
 
 function aggregateRange(buckets, start, end) {
@@ -178,10 +140,10 @@ function aggregateRange(buckets, start, end) {
 }
 
 export function downsampleTransientHistory(source, plotWidth, options = {}) {
-  const buckets = collectTransientBuckets(source)
+  const buckets = collectBuckets(source)
   if (buckets.length === 0) return []
 
-  const maxColumns = maxColumnsForWidth(plotWidth, options)
+  const maxColumns = maxColumnsForWidth(plotWidth, finiteOr(options.columnWidthPx, TRANSIENT_DISPLAY.columnWidthPx))
   const historyMaxBuckets = Math.max(
     1,
     Math.floor(finiteOr(options.historyMaxBuckets, TRANSIENT_DISPLAY.historyMaxBuckets)),
@@ -202,17 +164,6 @@ export function downsampleTransientHistory(source, plotWidth, options = {}) {
   }
 
   return assignColumnX(columns, plotWidth, maxColumns)
-}
-
-function smoothRisingFalling(previous, current, attack, release, peakHold = 0) {
-  const safeCurrent = finiteOr(current, finiteOr(previous, 0))
-  if (!Number.isFinite(previous)) return safeCurrent
-
-  const rising = safeCurrent > previous
-  const alpha = rising ? attack : release
-  const smoothed = previous + (safeCurrent - previous) * alpha
-  if (rising && peakHold > 0) return Math.max(smoothed, safeCurrent - peakHold)
-  return smoothed
 }
 
 export function smoothTransientDisplayHistory(columns, options = {}) {
@@ -364,57 +315,6 @@ function drawLevelGrid(ctx, x, y, w, h, theme) {
       ctx.fillText(db < 0 ? `−${-db}` : `${db}`, w - 6, clamp(yy, 7, h - 7))
     }
   }
-  ctx.restore()
-}
-
-function strokeLinePath(ctx, columns, yForColumn, color, lineWidth, alpha = 1) {
-  if (!columns || columns.length === 0) return
-
-  ctx.save()
-  ctx.globalAlpha = alpha
-  ctx.strokeStyle = color
-  ctx.lineWidth = lineWidth
-  ctx.beginPath()
-
-  const firstY = yForColumn(columns[0])
-  ctx.moveTo(columns[0].x, firstY)
-
-  if (columns.length === 1) {
-    ctx.lineTo(columns[0].x + 0.5, firstY)
-  } else if (typeof ctx.quadraticCurveTo === 'function' && columns.length > 2) {
-    for (let i = 1; i < columns.length - 1; i++) {
-      const current = columns[i]
-      const next = columns[i + 1]
-      const midX = (current.x + next.x) * 0.5
-      const midY = (yForColumn(current) + yForColumn(next)) * 0.5
-      ctx.quadraticCurveTo(current.x, yForColumn(current), midX, midY)
-    }
-    const last = columns[columns.length - 1]
-    ctx.lineTo(last.x, yForColumn(last))
-  } else {
-    for (let i = 1; i < columns.length; i++) {
-      ctx.lineTo(columns[i].x, yForColumn(columns[i]))
-    }
-  }
-  ctx.stroke()
-  ctx.restore()
-}
-
-function fillLevelEnvelope(ctx, columns, h, yForColumn, color, alpha) {
-  if (!columns || columns.length === 0) return
-
-  ctx.save()
-  ctx.globalAlpha = alpha
-  ctx.fillStyle = color
-  ctx.beginPath()
-  ctx.moveTo(columns[0].x, h)
-  ctx.lineTo(columns[0].x, yForColumn(columns[0]))
-  for (let i = 1; i < columns.length; i++) {
-    ctx.lineTo(columns[i].x, yForColumn(columns[i]))
-  }
-  ctx.lineTo(columns[columns.length - 1].x, h)
-  ctx.closePath()
-  ctx.fill()
   ctx.restore()
 }
 

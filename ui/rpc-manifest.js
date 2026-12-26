@@ -269,14 +269,6 @@ const METHODS = [
 
   // ── Timeline queries + single-entity mutations (AUDIT.md S1 slice 2) ──
   {
-    method: 'timeline_getDeclickMs',
-    channels: ['xleth:timeline:getDeclickMs'],
-    api: { 'timeline.getDeclickMs': 'xleth:timeline:getDeclickMs' },
-    handler: 'Timeline_GetDeclickMs',
-    returns: 'value',
-    binary: null,
-  },
-  {
     method: 'timeline_getGlobalStretchMethod',
     channels: ['xleth:timeline:getGlobalStretchMethod'],
     api: { 'timeline.getGlobalStretchMethod': 'xleth:timeline:getGlobalStretchMethod' },
@@ -381,18 +373,18 @@ const METHODS = [
     binary: null,
   },
   {
-    method: 'timeline_getPreviewResolutionAutoMode',
-    channels: ['xleth:timeline:getPreviewResolutionAutoMode'],
-    api: { 'timeline.getPreviewResolutionAutoMode': 'xleth:timeline:getPreviewResolutionAutoMode' },
-    handler: 'Timeline_GetPreviewResolutionAutoMode',
-    returns: 'value',
-    binary: null,
-  },
-  {
     method: 'timeline_getPreviewPosterMode',
     channels: ['xleth:timeline:getPreviewPosterMode'],
     api: { 'timeline.getPreviewPosterMode': 'xleth:timeline:getPreviewPosterMode' },
     handler: 'Timeline_GetPreviewPosterMode',
+    returns: 'value',
+    binary: null,
+  },
+  {
+    method: 'timeline_getPreviewProxyHeight',
+    channels: ['xleth:timeline:getPreviewProxyHeight'],
+    api: { 'timeline.getPreviewProxyHeight': 'xleth:timeline:getPreviewProxyHeight' },
+    handler: 'Timeline_GetPreviewProxyHeight',
     returns: 'value',
     binary: null,
   },
@@ -402,14 +394,6 @@ const METHODS = [
     api: { 'timeline.getVisualEffectChain': 'xleth:timeline:getVisualEffectChain' },
     handler: 'Timeline_GetVisualEffectChain',
     returns: 'value',
-    binary: null,
-  },
-  {
-    method: 'timeline_setDeclickMs',
-    channels: ['xleth:timeline:setDeclickMs'],
-    api: { 'timeline.setDeclickMs': 'xleth:timeline:setDeclickMs' },
-    handler: 'Timeline_SetDeclickMs',
-    returns: 'void',
     binary: null,
   },
   {
@@ -796,22 +780,6 @@ const METHODS = [
     binary: null,
   },
   {
-    method: 'timeline_setTrackGapScaleOverride',
-    channels: ['xleth:timeline:setTrackGapScaleOverride'],
-    api: { 'timeline.setTrackGapScaleOverride': 'xleth:timeline:setTrackGapScaleOverride' },
-    handler: 'Timeline_SetTrackGapScaleOverride',
-    returns: 'void',
-    binary: null,
-  },
-  {
-    method: 'timeline_setTrackSubdivisionFactor',
-    channels: ['xleth:timeline:setTrackSubdivisionFactor'],
-    api: { 'timeline.setTrackSubdivisionFactor': 'xleth:timeline:setTrackSubdivisionFactor' },
-    handler: 'Timeline_SetTrackSubdivisionFactor',
-    returns: 'void',
-    binary: null,
-  },
-  {
     method: 'timeline_setTrackColor',
     channels: ['xleth:timeline:setTrackColor'],
     api: { 'timeline.setTrackColor': 'xleth:timeline:setTrackColor' },
@@ -983,7 +951,7 @@ const METHODS = [
   // only when it has some). Like every other cue edit they are not on the
   // UndoManager. No streaming path: a drag previews locally and commits one
   // setCueLandings on release. The older cue RPCs (addCue, setCueTransition, ...)
-  // are still hand-wired in grid-layout.js / preload.js / XlethAddon.cpp; these
+  // are hand-wired in XlethAddon.cpp only (the UI no longer calls them); these
   // two are pure pass-throughs, so they are declared here and nowhere else.
   {
     method: 'timeline_setCueLandings',
@@ -1131,6 +1099,14 @@ const METHODS = [
     channels: ['xleth:timeline:setPreviewPosterMode'],
     api: { 'timeline.setPreviewPosterMode': 'xleth:timeline:setPreviewPosterMode' },
     handler: 'Timeline_SetPreviewPosterMode',
+    returns: 'void',
+    binary: null,
+  },
+  {
+    method: 'timeline_setPreviewProxyHeight',
+    channels: ['xleth:timeline:setPreviewProxyHeight'],
+    api: { 'timeline.setPreviewProxyHeight': 'xleth:timeline:setPreviewProxyHeight' },
+    handler: 'Timeline_SetPreviewProxyHeight',
     returns: 'void',
     binary: null,
   },
@@ -2003,14 +1979,6 @@ const METHODS = [
     binary: null,
   },
   {
-    method: 'audio_resetRealtimeDiagnostics',
-    channels: ['xleth:audio:resetRealtimeDiagnostics'],
-    api: { 'audio.resetRealtimeDiagnostics': 'xleth:audio:resetRealtimeDiagnostics' },
-    handler: 'Audio_ResetRealtimeDiagnostics',
-    returns: 'value',
-    binary: null,
-  },
-  {
     method: 'audio_getRealtimeDiagnostics',
     channels: ['xleth:audio:getRealtimeDiagnostics'],
     api: { 'audio.getRealtimeDiagnostics': 'xleth:audio:getRealtimeDiagnostics' },
@@ -2071,14 +2039,6 @@ const METHODS = [
     channels: ['xleth:audio:setMetronome'],
     api: { 'audio.setMetronome': 'xleth:audio:setMetronome' },
     handler: 'Audio_SetMetronome',
-    returns: 'value',
-    binary: null,
-  },
-  {
-    method: 'audio_getMetronome',
-    channels: ['xleth:audio:getMetronome'],
-    api: { 'audio.getMetronome': 'xleth:audio:getMetronome' },
-    handler: 'Audio_GetMetronome',
     returns: 'value',
     binary: null,
   },

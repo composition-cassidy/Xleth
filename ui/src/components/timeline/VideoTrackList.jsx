@@ -94,7 +94,7 @@ export default function VideoTrackList({ tracks = [], layout, identity: identity
     const start = [...placed]
     dragRef.current = { id, currentIdx: idx, order: start }
     setDragOrder(start)
-    document.body.style.cursor = 'grabbing'
+    document.body.style.cursor = 'var(--cursor-grabbing)'
   }, [placed])
 
   const handleDragOver = useCallback((toIdx) => {

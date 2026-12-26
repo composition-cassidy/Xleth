@@ -251,8 +251,8 @@ export default function EnvCanvas({
     if (d.moved) onDragEnd?.()
   }, [onDragEnd])
 
-  const cursor = !active ? 'default'
-    : (active === 'decay' ? 'move' : (ENV_TENSIONS.includes(active) ? 'ns-resize' : 'ew-resize'))
+  const cursor = !active ? 'var(--cursor-default)'
+    : (active === 'decay' ? 'var(--cursor-move)' : (ENV_TENSIONS.includes(active) ? 'var(--cursor-ns-resize)' : 'var(--cursor-ew-resize)'))
 
   return (
     <canvas

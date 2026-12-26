@@ -109,7 +109,7 @@
     border-radius: var(--ui-radius-1);
     color: var(--ui-ink-2);
     font-weight: var(--weight-medium);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .listItem:hover { background: var(--ui-g3); color: var(--ui-ink); }
@@ -164,7 +164,7 @@
     color: var(--ui-ink);
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .treeHeader:hover { background: var(--ui-g3); }
@@ -264,7 +264,7 @@
     border: 1px solid var(--ui-boundary);
     border-radius: var(--ui-radius-1);
     background: var(--ui-g0);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .pickerInput:focus-visible {

@@ -631,6 +631,156 @@ void MixEngine::resetRealtimeDiagnostics()
     audioPerformanceTelemetry_.setEnabled(enabled);
 }
 
+// Everything both snapshots take from the telemetry the same way: block shape, timing
+// percentiles, counters, the diagnosis and the RS High Quality risk. The caller has
+// already filled what `perf` may leave alone (block counts, active RS instances).
+static void fillFromTelemetry(MixEngine::RealtimeDiagnosticsSnapshot& snapshot,
+                              const xleth::audio::AudioPerformanceTelemetrySnapshot& perf,
+                              bool offlineOrExport)
+{
+    const auto usToMs = [](double us) noexcept { return us / 1000.0; };
+
+    snapshot.lastBlockSize = perf.counters.lastBlockSize > 0
+        ? static_cast<int>(perf.counters.lastBlockSize)
+        : snapshot.lastBlockSize;
+    snapshot.lastSampleRate = perf.counters.lastSampleRateMilliHz > 0
+        ? static_cast<double>(perf.counters.lastSampleRateMilliHz) / 1000.0
+        : snapshot.lastSampleRate;
+    snapshot.lastDeadlineMs = perf.counters.lastDeadlineUs > 0
+        ? usToMs(static_cast<double>(perf.counters.lastDeadlineUs))
+        : snapshot.lastDeadlineMs;
+
+    if (perf.mixBlock.count > 0)
+    {
+        snapshot.avgProcessBlockMs = usToMs(perf.mixBlock.averageUs);
+        snapshot.p50ProcessBlockMs = usToMs(perf.mixBlock.p50Us);
+        snapshot.p95ProcessBlockMs = usToMs(perf.mixBlock.p95Us);
+        snapshot.p99ProcessBlockMs = usToMs(perf.mixBlock.p99Us);
+        snapshot.maxProcessBlockMs = usToMs(perf.mixBlock.maxUs);
+        snapshot.maxProcessBlockRatio =
+            perf.counters.lastDeadlineUs > 0
+                ? static_cast<double>(perf.mixBlock.maxUs)
+                    / static_cast<double>(perf.counters.lastDeadlineUs)
+                : snapshot.maxProcessBlockRatio;
+    }
+
+    if (perf.callback.count > 0)
+    {
+        snapshot.avgAudioCallbackMs = usToMs(perf.callback.averageUs);
+        snapshot.p50AudioCallbackMs = usToMs(perf.callback.p50Us);
+        snapshot.p95AudioCallbackMs = usToMs(perf.callback.p95Us);
+        snapshot.p99AudioCallbackMs = usToMs(perf.callback.p99Us);
+        snapshot.maxAudioCallbackMs = usToMs(perf.callback.maxUs);
+        snapshot.maxAudioCallbackRatio =
+            perf.counters.lastDeadlineUs > 0
+                ? static_cast<double>(perf.callback.maxUs)
+                    / static_cast<double>(perf.counters.lastDeadlineUs)
+                : snapshot.maxAudioCallbackRatio;
+    }
+
+    snapshot.overBudgetBlockCount = perf.counters.overBudgetBlockCount;
+    snapshot.overrunBlockCount = perf.counters.mixOverrunCount;
+    snapshot.audioCallbackOverrunCount = perf.counters.callbackOverrunCount;
+    snapshot.droppedTelemetrySamples = perf.counters.droppedTimingSamples;
+    snapshot.chainLockMissCount = perf.counters.chainLockMissCount;
+    snapshot.chainSnapshotMissingCount = perf.counters.chainSnapshotMissingCount;
+    snapshot.masterChainSkippedCount = perf.counters.masterChainSkippedCount;
+    snapshot.trackChainSkippedCount = perf.counters.trackChainSkippedCount;
+    snapshot.staleSnapshotReuseCount = perf.counters.staleSnapshotReuseCount;
+    snapshot.guardedPluginCrashedSkippedCount =
+        perf.counters.guardedPluginCrashedSkippedCount;
+    snapshot.latencyEpochChangeCount = perf.counters.latencyEpochChangeCount;
+    snapshot.pdcRetargetCount = perf.counters.compensationTargetChangeCount;
+    snapshot.pdcDelayProcessCount = perf.counters.pdcDelayProcessCount;
+
+    if (perf.trackChain.count > 0)
+    {
+        snapshot.avgTrackChainMs = usToMs(perf.trackChain.averageUs);
+        snapshot.p95TrackChainMs = usToMs(perf.trackChain.p95Us);
+        snapshot.p99TrackChainMs = usToMs(perf.trackChain.p99Us);
+        snapshot.maxTrackChainMs = usToMs(perf.trackChain.maxUs);
+    }
+    if (perf.masterChain.count > 0)
+    {
+        snapshot.avgMasterChainMs = usToMs(perf.masterChain.averageUs);
+        snapshot.p95MasterChainMs = usToMs(perf.masterChain.p95Us);
+        snapshot.p99MasterChainMs = usToMs(perf.masterChain.p99Us);
+        snapshot.maxMasterChainMs = usToMs(perf.masterChain.maxUs);
+    }
+    if (perf.pdcDelay.count > 0)
+    {
+        snapshot.avgPdcDelayMs = usToMs(perf.pdcDelay.averageUs);
+        snapshot.p95PdcDelayMs = usToMs(perf.pdcDelay.p95Us);
+        snapshot.p99PdcDelayMs = usToMs(perf.pdcDelay.p99Us);
+        snapshot.maxPdcDelayMs = usToMs(perf.pdcDelay.maxUs);
+    }
+    if (perf.effect.count > 0)
+    {
+        snapshot.pluginCallCount = perf.effect.count;
+        snapshot.avgPluginMs = usToMs(perf.effect.averageUs);
+        snapshot.p95PluginMs = usToMs(perf.effect.p95Us);
+        snapshot.p99PluginMs = usToMs(perf.effect.p99Us);
+        snapshot.maxPluginMs = usToMs(perf.effect.maxUs);
+    }
+
+    snapshot.recentAudioCallbackUs = perf.recentCallbackDurationUs;
+    snapshot.worstEffectsByMax = perf.worstEffectsByMax;
+    snapshot.worstEffectsByP99 = perf.worstEffectsByP99;
+    snapshot.worstChainsByMax = perf.worstChainsByMax;
+    snapshot.worstChainsByP99 = perf.worstChainsByP99;
+
+    snapshot.resonanceSuppressorWolaCallCount =
+        perf.counters.resonanceSuppressorWolaCallCount;
+    if (perf.effectSection.count > 0)
+    {
+        snapshot.avgResonanceSuppressorWolaMs = usToMs(perf.effectSection.averageUs);
+        snapshot.p99ResonanceSuppressorWolaMs = usToMs(perf.effectSection.p99Us);
+        snapshot.maxResonanceSuppressorWolaMs = usToMs(perf.effectSection.maxUs);
+    }
+    snapshot.resonanceSuppressorAudioThreadReprepareCount =
+        perf.counters.resonanceSuppressorAudioThreadReprepareCount;
+    snapshot.resonanceSuppressorDeferredReprepareCount =
+        perf.counters.resonanceSuppressorDeferredReprepareCount;
+    snapshot.nanInfBlockCount = perf.counters.nanInfBlockCount;
+
+    if (snapshot.overrunBlockCount > 0 || snapshot.audioCallbackOverrunCount > 0)
+        snapshot.diagnosis = "realtime_cpu_overrun";
+    else if (snapshot.blockCount > 0 && snapshot.pdcRetargetCount > (snapshot.blockCount / 4))
+        snapshot.diagnosis = "pdc_target_churn";
+    else if (snapshot.chainLockMissCount > 0)
+        snapshot.diagnosis = "chain_lock_contention";
+    else if (snapshot.overBudgetBlockCount > 0)
+        snapshot.diagnosis = "realtime_cpu_margin_risk";
+    else
+        snapshot.diagnosis = "no_realtime_instability_observed";
+
+    const double safeWolaMs = snapshot.lastDeadlineMs * 0.70;
+    snapshot.highQualityResonanceSuppressorRealtimeSafe =
+        snapshot.resonanceSuppressorWolaCallCount > 0
+        && snapshot.maxResonanceSuppressorWolaMs <= safeWolaMs
+        && snapshot.resonanceSuppressorAudioThreadReprepareCount == 0
+        && snapshot.overrunBlockCount == 0;
+
+    xleth::audio::RealtimeRsHqRiskInputs rsHqInputs;
+    rsHqInputs.sampleRate = snapshot.lastSampleRate;
+    rsHqInputs.blockSize = static_cast<std::uint32_t>(std::max(0, snapshot.lastBlockSize));
+    rsHqInputs.offlineOrExport = offlineOrExport;
+    rsHqInputs.activeHighQualityInstanceCount =
+        static_cast<std::uint32_t>(
+            std::max(0, snapshot.activeResonanceSuppressorHighQualityInstanceCount));
+    rsHqInputs.counters = perf.counters;
+    rsHqInputs.callback = perf.callback;
+    rsHqInputs.mixBlock = perf.mixBlock;
+    rsHqInputs.resonanceSuppressorWola = perf.effectSection;
+    const auto rsHqRisk =
+        xleth::audio::AudioPerformanceTelemetry::classifyRealtimeRsHqRisk(rsHqInputs);
+    snapshot.activeResonanceSuppressorHighQualityInstanceCount =
+        static_cast<int>(rsHqRisk.activeResonanceSuppressorHighQualityInstanceCount);
+    snapshot.realtimeRsHqRiskLevel = rsHqRisk.realtimeRsHqRiskLevel;
+    snapshot.realtimeRsHqRiskReasons = rsHqRisk.realtimeRsHqRiskReasons;
+    snapshot.recommendedAction = rsHqRisk.recommendedAction;
+}
+
 MixEngine::RealtimeDiagnosticsSnapshot MixEngine::getRealtimeDiagnosticsSnapshot(
     uint64_t minTimingSequence) const
 {
@@ -638,10 +788,6 @@ MixEngine::RealtimeDiagnosticsSnapshot MixEngine::getRealtimeDiagnosticsSnapshot
     const auto perf = minTimingSequence > 0
         ? audioPerformanceTelemetry_.getSnapshotSince(minTimingSequence)
         : audioPerformanceTelemetry_.getSnapshot();
-    const auto usToMs = [](double us) noexcept { return us / 1000.0; };
-    const auto metricAvgMs = [&](const xleth::audio::AudioTelemetryMetricSummary& metric) {
-        return usToMs(metric.averageUs);
-    };
     {
         std::lock_guard<std::mutex> lock(chainsMutex_);
         snapshot.activeResonanceSuppressorHighQualityInstanceCount =
@@ -768,88 +914,7 @@ MixEngine::RealtimeDiagnosticsSnapshot MixEngine::getRealtimeDiagnosticsSnapshot
         : perf.counters.audioCallbackCount > 0
         ? perf.counters.audioCallbackCount
         : snapshot.audioCallbackCount;
-    snapshot.lastBlockSize = perf.counters.lastBlockSize > 0
-        ? static_cast<int>(perf.counters.lastBlockSize)
-        : snapshot.lastBlockSize;
-    snapshot.lastSampleRate = perf.counters.lastSampleRateMilliHz > 0
-        ? static_cast<double>(perf.counters.lastSampleRateMilliHz) / 1000.0
-        : snapshot.lastSampleRate;
-    snapshot.lastDeadlineMs = perf.counters.lastDeadlineUs > 0
-        ? usToMs(static_cast<double>(perf.counters.lastDeadlineUs))
-        : snapshot.lastDeadlineMs;
-
-    if (perf.mixBlock.count > 0)
-    {
-        snapshot.avgProcessBlockMs = metricAvgMs(perf.mixBlock);
-        snapshot.p50ProcessBlockMs = usToMs(perf.mixBlock.p50Us);
-        snapshot.p95ProcessBlockMs = usToMs(perf.mixBlock.p95Us);
-        snapshot.p99ProcessBlockMs = usToMs(perf.mixBlock.p99Us);
-        snapshot.maxProcessBlockMs = usToMs(perf.mixBlock.maxUs);
-        snapshot.maxProcessBlockRatio =
-            perf.counters.lastDeadlineUs > 0
-                ? static_cast<double>(perf.mixBlock.maxUs)
-                    / static_cast<double>(perf.counters.lastDeadlineUs)
-                : snapshot.maxProcessBlockRatio;
-    }
-
-    if (perf.callback.count > 0)
-    {
-        snapshot.avgAudioCallbackMs = metricAvgMs(perf.callback);
-        snapshot.p50AudioCallbackMs = usToMs(perf.callback.p50Us);
-        snapshot.p95AudioCallbackMs = usToMs(perf.callback.p95Us);
-        snapshot.p99AudioCallbackMs = usToMs(perf.callback.p99Us);
-        snapshot.maxAudioCallbackMs = usToMs(perf.callback.maxUs);
-        snapshot.maxAudioCallbackRatio =
-            perf.counters.lastDeadlineUs > 0
-                ? static_cast<double>(perf.callback.maxUs)
-                    / static_cast<double>(perf.counters.lastDeadlineUs)
-                : snapshot.maxAudioCallbackRatio;
-    }
-
-    snapshot.overBudgetBlockCount = perf.counters.overBudgetBlockCount;
-    snapshot.overrunBlockCount = perf.counters.mixOverrunCount;
-    snapshot.audioCallbackOverrunCount = perf.counters.callbackOverrunCount;
-    snapshot.droppedTelemetrySamples = perf.counters.droppedTimingSamples;
-    snapshot.chainLockMissCount = perf.counters.chainLockMissCount;
-    snapshot.chainSnapshotMissingCount = perf.counters.chainSnapshotMissingCount;
-    snapshot.masterChainSkippedCount = perf.counters.masterChainSkippedCount;
-    snapshot.trackChainSkippedCount = perf.counters.trackChainSkippedCount;
-    snapshot.staleSnapshotReuseCount = perf.counters.staleSnapshotReuseCount;
-    snapshot.guardedPluginCrashedSkippedCount =
-        perf.counters.guardedPluginCrashedSkippedCount;
-    snapshot.latencyEpochChangeCount = perf.counters.latencyEpochChangeCount;
-    snapshot.pdcRetargetCount = perf.counters.compensationTargetChangeCount;
-    snapshot.pdcDelayProcessCount = perf.counters.pdcDelayProcessCount;
-
-    if (perf.trackChain.count > 0)
-    {
-        snapshot.avgTrackChainMs = metricAvgMs(perf.trackChain);
-        snapshot.p95TrackChainMs = usToMs(perf.trackChain.p95Us);
-        snapshot.p99TrackChainMs = usToMs(perf.trackChain.p99Us);
-        snapshot.maxTrackChainMs = usToMs(perf.trackChain.maxUs);
-    }
-    if (perf.masterChain.count > 0)
-    {
-        snapshot.avgMasterChainMs = metricAvgMs(perf.masterChain);
-        snapshot.p95MasterChainMs = usToMs(perf.masterChain.p95Us);
-        snapshot.p99MasterChainMs = usToMs(perf.masterChain.p99Us);
-        snapshot.maxMasterChainMs = usToMs(perf.masterChain.maxUs);
-    }
-    if (perf.pdcDelay.count > 0)
-    {
-        snapshot.avgPdcDelayMs = metricAvgMs(perf.pdcDelay);
-        snapshot.p95PdcDelayMs = usToMs(perf.pdcDelay.p95Us);
-        snapshot.p99PdcDelayMs = usToMs(perf.pdcDelay.p99Us);
-        snapshot.maxPdcDelayMs = usToMs(perf.pdcDelay.maxUs);
-    }
-    if (perf.effect.count > 0)
-    {
-        snapshot.pluginCallCount = perf.effect.count;
-        snapshot.avgPluginMs = metricAvgMs(perf.effect);
-        snapshot.p95PluginMs = usToMs(perf.effect.p95Us);
-        snapshot.p99PluginMs = usToMs(perf.effect.p99Us);
-        snapshot.maxPluginMs = usToMs(perf.effect.maxUs);
-    }
+    fillFromTelemetry(snapshot, perf, nonRealtime_.load(std::memory_order_relaxed));
 
     if (!perf.worstEffectsByMax.empty())
     {
@@ -859,63 +924,6 @@ MixEngine::RealtimeDiagnosticsSnapshot MixEngine::getRealtimeDiagnosticsSnapshot
         snapshot.worstPluginTrackId = worst.trackId;
         snapshot.worstPluginNodeId = worst.slotOrNodeId;
     }
-
-    snapshot.recentAudioCallbackUs = perf.recentCallbackDurationUs;
-    snapshot.worstEffectsByMax = perf.worstEffectsByMax;
-    snapshot.worstEffectsByP99 = perf.worstEffectsByP99;
-    snapshot.worstChainsByMax = perf.worstChainsByMax;
-    snapshot.worstChainsByP99 = perf.worstChainsByP99;
-
-    snapshot.resonanceSuppressorWolaCallCount =
-        perf.counters.resonanceSuppressorWolaCallCount;
-    if (perf.effectSection.count > 0)
-    {
-        snapshot.avgResonanceSuppressorWolaMs = metricAvgMs(perf.effectSection);
-        snapshot.p99ResonanceSuppressorWolaMs = usToMs(perf.effectSection.p99Us);
-        snapshot.maxResonanceSuppressorWolaMs = usToMs(perf.effectSection.maxUs);
-    }
-    snapshot.resonanceSuppressorAudioThreadReprepareCount =
-        perf.counters.resonanceSuppressorAudioThreadReprepareCount;
-    snapshot.resonanceSuppressorDeferredReprepareCount =
-        perf.counters.resonanceSuppressorDeferredReprepareCount;
-    snapshot.nanInfBlockCount = perf.counters.nanInfBlockCount;
-
-    if (snapshot.overrunBlockCount > 0 || snapshot.audioCallbackOverrunCount > 0)
-        snapshot.diagnosis = "realtime_cpu_overrun";
-    else if (snapshot.blockCount > 0 && snapshot.pdcRetargetCount > (snapshot.blockCount / 4))
-        snapshot.diagnosis = "pdc_target_churn";
-    else if (snapshot.chainLockMissCount > 0)
-        snapshot.diagnosis = "chain_lock_contention";
-    else if (snapshot.overBudgetBlockCount > 0)
-        snapshot.diagnosis = "realtime_cpu_margin_risk";
-    else
-        snapshot.diagnosis = "no_realtime_instability_observed";
-
-    const double safeWolaMs = snapshot.lastDeadlineMs * 0.70;
-    snapshot.highQualityResonanceSuppressorRealtimeSafe =
-        snapshot.resonanceSuppressorWolaCallCount > 0
-        && snapshot.maxResonanceSuppressorWolaMs <= safeWolaMs
-        && snapshot.resonanceSuppressorAudioThreadReprepareCount == 0
-        && snapshot.overrunBlockCount == 0;
-
-    xleth::audio::RealtimeRsHqRiskInputs rsHqInputs;
-    rsHqInputs.sampleRate = snapshot.lastSampleRate;
-    rsHqInputs.blockSize = static_cast<std::uint32_t>(std::max(0, snapshot.lastBlockSize));
-    rsHqInputs.offlineOrExport = nonRealtime_.load(std::memory_order_relaxed);
-    rsHqInputs.activeHighQualityInstanceCount =
-        static_cast<std::uint32_t>(
-            std::max(0, snapshot.activeResonanceSuppressorHighQualityInstanceCount));
-    rsHqInputs.counters = perf.counters;
-    rsHqInputs.callback = perf.callback;
-    rsHqInputs.mixBlock = perf.mixBlock;
-    rsHqInputs.resonanceSuppressorWola = perf.effectSection;
-    const auto rsHqRisk =
-        xleth::audio::AudioPerformanceTelemetry::classifyRealtimeRsHqRisk(rsHqInputs);
-    snapshot.activeResonanceSuppressorHighQualityInstanceCount =
-        static_cast<int>(rsHqRisk.activeResonanceSuppressorHighQualityInstanceCount);
-    snapshot.realtimeRsHqRiskLevel = rsHqRisk.realtimeRsHqRiskLevel;
-    snapshot.realtimeRsHqRiskReasons = rsHqRisk.realtimeRsHqRiskReasons;
-    snapshot.recommendedAction = rsHqRisk.recommendedAction;
 
     return snapshot;
 }
@@ -944,150 +952,12 @@ MixEngine::finishRealtimeDiagnosticsCaptureAccumulation(
 
     RealtimeDiagnosticsSnapshot snapshot = getRealtimeDiagnosticsSnapshot();
     const auto& perf = capture.snapshot;
-    const auto usToMs = [](double us) noexcept { return us / 1000.0; };
 
     snapshot.timingSequence = perf.counters.lastTimingSequence;
     snapshot.enabled = snapshot.enabled || perf.counters.enabled;
     snapshot.blockCount = perf.mixBlock.count;
     snapshot.audioCallbackCount = perf.callback.count;
-    snapshot.lastBlockSize = perf.counters.lastBlockSize > 0
-        ? static_cast<int>(perf.counters.lastBlockSize)
-        : snapshot.lastBlockSize;
-    snapshot.lastSampleRate = perf.counters.lastSampleRateMilliHz > 0
-        ? static_cast<double>(perf.counters.lastSampleRateMilliHz) / 1000.0
-        : snapshot.lastSampleRate;
-    snapshot.lastDeadlineMs = perf.counters.lastDeadlineUs > 0
-        ? usToMs(static_cast<double>(perf.counters.lastDeadlineUs))
-        : snapshot.lastDeadlineMs;
-
-    if (perf.mixBlock.count > 0)
-    {
-        snapshot.avgProcessBlockMs = usToMs(perf.mixBlock.averageUs);
-        snapshot.p50ProcessBlockMs = usToMs(perf.mixBlock.p50Us);
-        snapshot.p95ProcessBlockMs = usToMs(perf.mixBlock.p95Us);
-        snapshot.p99ProcessBlockMs = usToMs(perf.mixBlock.p99Us);
-        snapshot.maxProcessBlockMs = usToMs(perf.mixBlock.maxUs);
-        snapshot.maxProcessBlockRatio =
-            perf.counters.lastDeadlineUs > 0
-                ? static_cast<double>(perf.mixBlock.maxUs)
-                    / static_cast<double>(perf.counters.lastDeadlineUs)
-                : snapshot.maxProcessBlockRatio;
-    }
-    if (perf.callback.count > 0)
-    {
-        snapshot.avgAudioCallbackMs = usToMs(perf.callback.averageUs);
-        snapshot.p50AudioCallbackMs = usToMs(perf.callback.p50Us);
-        snapshot.p95AudioCallbackMs = usToMs(perf.callback.p95Us);
-        snapshot.p99AudioCallbackMs = usToMs(perf.callback.p99Us);
-        snapshot.maxAudioCallbackMs = usToMs(perf.callback.maxUs);
-        snapshot.maxAudioCallbackRatio =
-            perf.counters.lastDeadlineUs > 0
-                ? static_cast<double>(perf.callback.maxUs)
-                    / static_cast<double>(perf.counters.lastDeadlineUs)
-                : snapshot.maxAudioCallbackRatio;
-    }
-
-    snapshot.overBudgetBlockCount = perf.counters.overBudgetBlockCount;
-    snapshot.overrunBlockCount = perf.counters.mixOverrunCount;
-    snapshot.audioCallbackOverrunCount = perf.counters.callbackOverrunCount;
-    snapshot.droppedTelemetrySamples = perf.counters.droppedTimingSamples;
-    snapshot.chainLockMissCount = perf.counters.chainLockMissCount;
-    snapshot.chainSnapshotMissingCount = perf.counters.chainSnapshotMissingCount;
-    snapshot.masterChainSkippedCount = perf.counters.masterChainSkippedCount;
-    snapshot.trackChainSkippedCount = perf.counters.trackChainSkippedCount;
-    snapshot.staleSnapshotReuseCount = perf.counters.staleSnapshotReuseCount;
-    snapshot.guardedPluginCrashedSkippedCount =
-        perf.counters.guardedPluginCrashedSkippedCount;
-    snapshot.latencyEpochChangeCount = perf.counters.latencyEpochChangeCount;
-    snapshot.pdcRetargetCount = perf.counters.compensationTargetChangeCount;
-    snapshot.pdcDelayProcessCount = perf.counters.pdcDelayProcessCount;
-
-    if (perf.trackChain.count > 0)
-    {
-        snapshot.avgTrackChainMs = usToMs(perf.trackChain.averageUs);
-        snapshot.p95TrackChainMs = usToMs(perf.trackChain.p95Us);
-        snapshot.p99TrackChainMs = usToMs(perf.trackChain.p99Us);
-        snapshot.maxTrackChainMs = usToMs(perf.trackChain.maxUs);
-    }
-    if (perf.masterChain.count > 0)
-    {
-        snapshot.avgMasterChainMs = usToMs(perf.masterChain.averageUs);
-        snapshot.p95MasterChainMs = usToMs(perf.masterChain.p95Us);
-        snapshot.p99MasterChainMs = usToMs(perf.masterChain.p99Us);
-        snapshot.maxMasterChainMs = usToMs(perf.masterChain.maxUs);
-    }
-    if (perf.pdcDelay.count > 0)
-    {
-        snapshot.avgPdcDelayMs = usToMs(perf.pdcDelay.averageUs);
-        snapshot.p95PdcDelayMs = usToMs(perf.pdcDelay.p95Us);
-        snapshot.p99PdcDelayMs = usToMs(perf.pdcDelay.p99Us);
-        snapshot.maxPdcDelayMs = usToMs(perf.pdcDelay.maxUs);
-    }
-    if (perf.effect.count > 0)
-    {
-        snapshot.pluginCallCount = perf.effect.count;
-        snapshot.avgPluginMs = usToMs(perf.effect.averageUs);
-        snapshot.p95PluginMs = usToMs(perf.effect.p95Us);
-        snapshot.p99PluginMs = usToMs(perf.effect.p99Us);
-        snapshot.maxPluginMs = usToMs(perf.effect.maxUs);
-    }
-
-    snapshot.recentAudioCallbackUs = perf.recentCallbackDurationUs;
-    snapshot.worstEffectsByMax = perf.worstEffectsByMax;
-    snapshot.worstEffectsByP99 = perf.worstEffectsByP99;
-    snapshot.worstChainsByMax = perf.worstChainsByMax;
-    snapshot.worstChainsByP99 = perf.worstChainsByP99;
-
-    snapshot.resonanceSuppressorWolaCallCount =
-        perf.counters.resonanceSuppressorWolaCallCount;
-    if (perf.effectSection.count > 0)
-    {
-        snapshot.avgResonanceSuppressorWolaMs = usToMs(perf.effectSection.averageUs);
-        snapshot.p99ResonanceSuppressorWolaMs = usToMs(perf.effectSection.p99Us);
-        snapshot.maxResonanceSuppressorWolaMs = usToMs(perf.effectSection.maxUs);
-    }
-    snapshot.resonanceSuppressorAudioThreadReprepareCount =
-        perf.counters.resonanceSuppressorAudioThreadReprepareCount;
-    snapshot.resonanceSuppressorDeferredReprepareCount =
-        perf.counters.resonanceSuppressorDeferredReprepareCount;
-    snapshot.nanInfBlockCount = perf.counters.nanInfBlockCount;
-
-    if (snapshot.overrunBlockCount > 0 || snapshot.audioCallbackOverrunCount > 0)
-        snapshot.diagnosis = "realtime_cpu_overrun";
-    else if (snapshot.blockCount > 0 && snapshot.pdcRetargetCount > (snapshot.blockCount / 4))
-        snapshot.diagnosis = "pdc_target_churn";
-    else if (snapshot.chainLockMissCount > 0)
-        snapshot.diagnosis = "chain_lock_contention";
-    else if (snapshot.overBudgetBlockCount > 0)
-        snapshot.diagnosis = "realtime_cpu_margin_risk";
-    else
-        snapshot.diagnosis = "no_realtime_instability_observed";
-
-    const double safeWolaMs = snapshot.lastDeadlineMs * 0.70;
-    snapshot.highQualityResonanceSuppressorRealtimeSafe =
-        snapshot.resonanceSuppressorWolaCallCount > 0
-        && snapshot.maxResonanceSuppressorWolaMs <= safeWolaMs
-        && snapshot.resonanceSuppressorAudioThreadReprepareCount == 0
-        && snapshot.overrunBlockCount == 0;
-
-    xleth::audio::RealtimeRsHqRiskInputs rsHqInputs;
-    rsHqInputs.sampleRate = snapshot.lastSampleRate;
-    rsHqInputs.blockSize = static_cast<std::uint32_t>(std::max(0, snapshot.lastBlockSize));
-    rsHqInputs.offlineOrExport = nonRealtime_.load(std::memory_order_relaxed);
-    rsHqInputs.activeHighQualityInstanceCount =
-        static_cast<std::uint32_t>(
-            std::max(0, snapshot.activeResonanceSuppressorHighQualityInstanceCount));
-    rsHqInputs.counters = perf.counters;
-    rsHqInputs.callback = perf.callback;
-    rsHqInputs.mixBlock = perf.mixBlock;
-    rsHqInputs.resonanceSuppressorWola = perf.effectSection;
-    const auto rsHqRisk =
-        xleth::audio::AudioPerformanceTelemetry::classifyRealtimeRsHqRisk(rsHqInputs);
-    snapshot.activeResonanceSuppressorHighQualityInstanceCount =
-        static_cast<int>(rsHqRisk.activeResonanceSuppressorHighQualityInstanceCount);
-    snapshot.realtimeRsHqRiskLevel = rsHqRisk.realtimeRsHqRiskLevel;
-    snapshot.realtimeRsHqRiskReasons = rsHqRisk.realtimeRsHqRiskReasons;
-    snapshot.recommendedAction = rsHqRisk.recommendedAction;
+    fillFromTelemetry(snapshot, perf, nonRealtime_.load(std::memory_order_relaxed));
 
     return snapshot;
 }
@@ -2281,12 +2151,6 @@ int MixEngine::getSampleIdForRegionSlot(int regionId, int slotIndex) const
     return it != slotSampleMap_.end() ? it->second : -1;
 }
 
-void MixEngine::unmapRegionSlot(int regionId, int slotIndex)
-{
-    if (slotIndex <= 0) return;
-    slotSampleMap_.erase(slotMapKey(regionId, slotIndex));
-}
-
 void MixEngine::unmapAllRegionSlots(int regionId)
 {
     for (int i = 1; i < MAX_SAMPLE_SLOTS; ++i)
@@ -2677,11 +2541,6 @@ void MixEngine::loadSamplerForTrackRegion(int trackId, int regionId)
     SamplerSet next = *samplerSet_.load();
     if (buildSamplerInto(next, trackId, regionId))
         samplerSet_.publish(std::make_shared<const SamplerSet>(std::move(next)));
-}
-
-void MixEngine::unloadSamplerForTrackRegion(int trackId, int regionId)
-{
-    editSamplerSet([&](SamplerSet& set) { set.playback.erase({trackId, regionId}); });
 }
 
 void MixEngine::unloadSamplersForTrack(int trackId)
@@ -3452,13 +3311,6 @@ bool MixEngine::hasPreviewSampler(int regionId) const
     return set->preview.find(regionId) != set->preview.end();
 }
 
-void MixEngine::silenceAllPreviewSamplers()
-{
-    const auto set = samplerSet_.load();
-    for (auto& [id, slot] : set->preview)
-        previewAllNotesOff(id);
-}
-
 // ── Preview effect routing (main thread) ─────────────────────────────────────
 
 void MixEngine::setSamplerPreviewRouteMode(xleth::SamplerPreviewRouteMode mode)
@@ -3520,14 +3372,6 @@ int MixEngine::refreshPreviewRoute(int regionId)
         it->second->routeTrackId.store(resolved, std::memory_order_release);
     }
     return resolved;
-}
-
-int MixEngine::getPreviewRouteTrack(int regionId) const
-{
-    const auto set = samplerSet_.load();
-    auto it = set->preview.find(regionId);
-    if (it == set->preview.end() || !it->second) return xleth::kPreviewRouteNone;
-    return it->second->routeTrackId.load(std::memory_order_acquire);
 }
 
 // ── Pattern audition (main thread) ───────────────────────────────────────────
@@ -3877,24 +3721,6 @@ std::string MixEngine::getEffectChainState(int trackId) const
 }
 
 // ── Master effect chain ─────────────────────────────────────────────────────
-
-void MixEngine::initMasterEffectChain()
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    if (masterEffectChain_) return;
-    masterEffectChain_ = std::make_shared<EffectChainManager>();
-    masterEffectChain_->setPluginRegistry(pluginRegistry_.get());
-    masterEffectChain_->init(preparedSampleRate_, preparedBlockSize_);
-}
-
-void MixEngine::destroyMasterEffectChain()
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    masterEffectChain_.reset();
-    pendingLatencyCompensationReset_.store(true, std::memory_order_release);
-}
 
 int MixEngine::addMasterEffect(const std::string& pluginId, int position)
 {
@@ -6577,7 +6403,9 @@ void MixEngine::findActiveClips(int64_t bufferStart, int64_t bufferEnd,
         const int64_t clipStart = clip->position.toSamples(bpm, sampleRate);
         const int64_t clipEnd   = (clip->position + clip->duration).toSamples(bpm, sampleRate);
 
-        if (clipEnd <= bufferStart || clipStart >= bufferEnd)
+        // A clip stays active while it fades out past its end.
+        if (clipEnd + clipBoundaryFadeSamples_.load(std::memory_order_relaxed) <= bufferStart
+            || clipStart >= bufferEnd)
             return;
 
         if (clipStart >= triggerCeiling)
@@ -7447,7 +7275,9 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
     bool receivedRoutedInput[kMaxTracks] = {};
 
     // Precompute clip boundary fade length for this block (0 = disabled, no overhead).
-    const int clipFadeN = clipBoundaryFadeSamples_.load(std::memory_order_relaxed);
+    // The cached renders hold no more than tailSamples past a clip's end.
+    const int clipFadeN = std::min(clipBoundaryFadeSamples_.load(std::memory_order_relaxed),
+                                   ClipRenderCache::tailSamples(preparedSampleRate_));
     const uint64_t sourceRenderStartNs = rtDiagEnabled ? steadyNowNs() : 0;
 
     // ── Pitch Shifter Clip mode (mode 4): per-block transform state ─────────
@@ -7701,20 +7531,26 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             continue;
         }
 
+        // A side without a user fade crossfades with whatever it is butted against:
+        // the clip fades in over clipFadeN from its start, and its audio carries on
+        // for clipFadeN past its end while it fades out. Fading out inside the clip
+        // instead would leave a notch at every cut, which is a click of its own.
+        const int64_t tailN = fadeOutSamples == 0 ? clipFadeN : 0;
+
         // For each sample in this buffer, calculate what to read from the source
         for (int s = 0; s < numSamples; ++s)
         {
             const int64_t absPos = bufStart + s;
 
             // Skip samples outside this clip's range
-            if (absPos < ac.clipStartSample || absPos >= ac.clipEndSample)
+            if (absPos < ac.clipStartSample || absPos >= ac.clipEndSample + tailN)
                 continue;
 
             const int64_t posInClip = absPos - ac.clipStartSample;
             const int64_t fromEnd   = clipLen - 1 - posInClip;
 
             // Velocity × per-side fade. User bezier curve takes priority on each
-            // side independently; global Hann declick fills any side without one.
+            // side independently; the boundary crossfade fills any side without one.
             float gain = ac.clip->velocity;
 
             // IN side
@@ -7734,9 +7570,9 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
                 const float t = static_cast<float>(fromEnd) / static_cast<float>(fadeOutSamples);
                 gain *= fadeOutLUT.sample(t);
             }
-            else if (fadeOutSamples == 0 && clipFadeN > 0)
+            else if (posInClip >= clipLen)
             {
-                gain *= xleth::dsp::DeclickEnvelope::fadeOut(static_cast<int>(fromEnd), clipFadeN);
+                gain *= xleth::dsp::DeclickEnvelope::tail(static_cast<int>(posInClip - clipLen), clipFadeN);
             }
 
             // ── Dry: the clip's original signal, exactly today's three reads ──
@@ -7772,9 +7608,11 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
                 {
                     const int sp = static_cast<int>(samplePos);
                     haveDry = true;
-                    dryL = srcBuf->getSample(0, sp);
+                    // The source may run out before the clip does: fade there too.
+                    const float srcEnd = xleth::dsp::DeclickEnvelope::fadeOut(srcTotal - 1 - sp, clipFadeN);
+                    dryL = srcBuf->getSample(0, sp) * srcEnd;
                     dryR = (srcChannels == 1) ? dryL
-                                              : srcBuf->getSample(std::min(1, srcChannels - 1), sp);
+                                              : srcBuf->getSample(std::min(1, srcChannels - 1), sp) * srcEnd;
                 }
             }
             else
@@ -7791,10 +7629,12 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
                 if (srcPos >= 0.0 && srcPos < static_cast<double>(srcTotal - 1))
                 {
                     haveDry = true;
-                    dryL = xleth::audio::hermiteSample(*srcBuf, 0, srcPos);
+                    const float srcEnd = xleth::dsp::DeclickEnvelope::fadeOut(
+                        static_cast<int>((static_cast<double>(srcTotal - 1) - srcPos) / srFactor), clipFadeN);
+                    dryL = xleth::audio::hermiteSample(*srcBuf, 0, srcPos) * srcEnd;
                     dryR = (srcChannels == 1)
                          ? dryL
-                         : xleth::audio::hermiteSample(*srcBuf, std::min(1, srcChannels - 1), srcPos);
+                         : xleth::audio::hermiteSample(*srcBuf, std::min(1, srcChannels - 1), srcPos) * srcEnd;
                 }
             }
 

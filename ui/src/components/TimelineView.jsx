@@ -46,7 +46,7 @@ import useAutoScrollStore from '../stores/autoScrollStore.js'
 import { playheadClock } from '../services/PlayheadClock.js'
 import { editCursor } from '../services/EditCursor.js'
 import { createXlethStoppedPreviewSeekScheduler } from '../services/stoppedPreviewSeekScheduler.js'
-import { timelineEvents } from '../timelineEvents.js'
+import { coalesce, readClips, readPatterns, readTracks, timelineEvents } from '../timelineEvents.js'
 import { toNewNoteCopy } from './pianoRoll/pianoRollEdits.js'
 import { installNoteLensDevHook } from '../lensRoam/noteLensOverride.js'
 import {
@@ -743,7 +743,7 @@ export default function TimelineView({
       const bodyRect = bodyEl.getBoundingClientRect()
       setHeaderDragLineX(startX - bodyRect.left)
     }
-    document.body.style.cursor = 'col-resize'
+    document.body.style.cursor = 'var(--cursor-col-resize)'
 
     const onMove = (moveE) => {
       if (!bodyEl) return
@@ -957,7 +957,7 @@ export default function TimelineView({
   const loadTracks = useCallback(async () => {
     try {
       const [t, rawLayout] = await Promise.all([
-        window.xleth?.timeline?.getTracks(),
+        readTracks(),
         window.xleth?.timeline?.getTrackLayout?.(),
       ])
       if (t) {
@@ -1002,7 +1002,7 @@ export default function TimelineView({
   const fetchClips = useCallback(async () => {
     const myGeneration = ++fetchClipsGenerationRef.current
     try {
-      const c = await window.xleth?.timeline?.getClips()
+      const c = await readClips()
       if (myGeneration !== fetchClipsGenerationRef.current) return
       if (c) {
         const normalized = c.map(normalizeClipFadeFields)
@@ -1046,6 +1046,7 @@ export default function TimelineView({
     if (next === clipsRef.current) return
     clipsRef.current = next
     setClips(next)
+    timelineEvents.dispatchEvent(new CustomEvent('timeline-clips-list', { detail: { clips: next } }))
     // Same funnel duty fetchClips has: a split/paste/delete can retire the clip
     // a floating clip-FX editor is bound to.
     if (removed?.length) reconcileClipFxEditors(next)
@@ -1085,7 +1086,7 @@ export default function TimelineView({
 
   const fetchPatterns = useCallback(async () => {
     try {
-      const list = await window.xleth?.timeline?.getAllPatterns()
+      const list = await readPatterns()
       if (list) {
         const map = {}
         list.forEach((p) => { map[p.id] = p })
@@ -1242,9 +1243,8 @@ export default function TimelineView({
       if (selfHistoryRef.current) return
       loadTracks(); fetchClips()
     }
-    const onPatternsChanged = () => { fetchPatterns() }
+    const onPatternsChanged = coalesce(fetchPatterns)
     const onPatternBlocksChanged = () => { fetchPatternBlocks() }
-    const onPatternChanged = () => { fetchPatterns() }
     const onAutomationChanged = () => { fetchAutomationAll() }
     // "Create automation clip" on a mixer knob asks the timeline to REVEAL the
     // lane it just wrote to: expand the owning group (or the pinned Master
@@ -1286,7 +1286,7 @@ export default function TimelineView({
     timelineEvents.addEventListener('timeline-region-audio-loaded', onRegionAudioLoaded)
     timelineEvents.addEventListener('timeline-patterns-changed', onPatternsChanged)
     timelineEvents.addEventListener('timeline-pattern-blocks-changed', onPatternBlocksChanged)
-    timelineEvents.addEventListener('timeline-pattern-changed', onPatternChanged)
+    timelineEvents.addEventListener('timeline-pattern-changed', onPatternsChanged)
     timelineEvents.addEventListener('timeline-automation-changed', onAutomationChanged)
     timelineEvents.addEventListener('timeline-automation-reveal', onAutomationReveal)
     const offProjectLoaded = window.xleth?.onProjectLoaded?.(() => {
@@ -1308,7 +1308,7 @@ export default function TimelineView({
       timelineEvents.removeEventListener('timeline-region-audio-loaded', onRegionAudioLoaded)
       timelineEvents.removeEventListener('timeline-patterns-changed', onPatternsChanged)
       timelineEvents.removeEventListener('timeline-pattern-blocks-changed', onPatternBlocksChanged)
-      timelineEvents.removeEventListener('timeline-pattern-changed', onPatternChanged)
+      timelineEvents.removeEventListener('timeline-pattern-changed', onPatternsChanged)
       timelineEvents.removeEventListener('timeline-automation-changed', onAutomationChanged)
       timelineEvents.removeEventListener('timeline-automation-reveal', onAutomationReveal)
       offProjectLoaded?.()
@@ -2240,9 +2240,8 @@ export default function TimelineView({
         await window.xleth?.timeline?.convertToPatternTrack(trackId)
       })
       console.log(`[Timeline] Converted track ${trackId} → Pattern`)
-      // Notify all listeners
+      // Notify all listeners (our own clips listener refetches the clips)
       await fetchTracks()
-      await fetchClips()
       timelineEvents.dispatchEvent(new Event('timeline-clips-changed'))
       timelineEvents.dispatchEvent(new Event('timeline-pattern-blocks-changed'))
       return true
@@ -2250,7 +2249,7 @@ export default function TimelineView({
       console.error('[Timeline] convertToPatternTrack failed:', err)
       return false
     }
-  }, [fetchTracks, fetchClips, withUndoGroup])
+  }, [fetchTracks, withUndoGroup])
 
   const handleAddTrack = useCallback(async (trackType = 'Clip') => {
     const num = nextTrackNum.current++

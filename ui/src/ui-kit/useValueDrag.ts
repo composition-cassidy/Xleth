@@ -179,7 +179,7 @@ export function useValueDrag(options: UseValueDragOptions) {
     } catch { /* jsdom, or the pointer already ended */ }
     const cfg = dragConfig();
     dragRef.current = beginDrag(cfg, o.value, cfg.axis === 'x' ? e.clientX : e.clientY, e.shiftKey);
-    document.body.style.cursor = cfg.axis === 'x' ? 'ew-resize' : 'ns-resize';
+    document.body.style.cursor = cfg.axis === 'x' ? 'var(--cursor-ew-resize)' : 'var(--cursor-ns-resize)';
     // Escape anywhere cancels the drag back to where it started.
     escRef.current = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return;

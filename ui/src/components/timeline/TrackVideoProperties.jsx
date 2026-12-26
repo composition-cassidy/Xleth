@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, NumberBox, SegmentedControl, THIN_SPACE, formatValue, parseValue } from '../../ui-kit'
-import { timelineEvents } from '../../timelineEvents.js'
+import { readTracks, timelineEvents } from '../../timelineEvents.js'
 import VideoFlipSection from '../inspector/VideoFlipSection.jsx'
 import RowToggle from '../inspector/RowToggle.jsx'
 import { videoFxCount } from '../devices/video/videoFxCatalog.js'
@@ -64,7 +64,7 @@ export default function TrackVideoProperties({ trackId }) {
 
   const refresh = useCallback(async () => {
     try {
-      const all = await window.xleth?.timeline?.getTracks()
+      const all = await readTracks()
       if (Array.isArray(all)) setTracks(all)
       const gl = await window.xleth?.timeline?.getGridLayout()
       if (gl) setLayout(gl)
@@ -166,7 +166,7 @@ export default function TrackVideoProperties({ trackId }) {
 
   const applyCornerRadiusToAll = useCallback(async (value) => {
     try {
-      const all = await window.xleth?.timeline?.getTracks()
+      const all = await readTracks()
       if (!Array.isArray(all)) return
       for (const t of all) await window.xleth?.timeline?.setTrackCornerRadius(t.id, value)
       fetchTracks()

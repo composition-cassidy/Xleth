@@ -21,7 +21,7 @@
     font-family: var(--ui-font);
     font-size: var(--type-12);
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .ghost:hover {
@@ -93,7 +93,7 @@
     color: var(--ui-ink-2);
     font-family: var(--ui-font);
     font-size: var(--type-12);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .addTrack:hover {
@@ -119,11 +119,11 @@
     color: var(--ui-ink);
     font-family: var(--ui-font);
     user-select: none;
-    cursor: grab;
+    cursor: var(--cursor-grab);
   }
 
   .folder:active {
-    cursor: grabbing;
+    cursor: var(--cursor-grabbing);
   }
 
   .disclosureBtn {
@@ -138,7 +138,7 @@
     padding: 0;
     border: 0;
     background: transparent;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .disclosureBtn:hover {
@@ -299,7 +299,7 @@
     color: var(--ui-ink-2);
     font-family: var(--ui-font);
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .groupHeader:hover {

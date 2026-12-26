@@ -83,7 +83,7 @@
     height: var(--hit-min);
     padding: 0 var(--space-1) 0 var(--space-2);
     color: var(--ui-ink);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
     user-select: none;
   }
 

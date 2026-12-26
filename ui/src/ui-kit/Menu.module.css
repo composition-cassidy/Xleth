@@ -37,7 +37,7 @@
     color: var(--ui-ink);
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   /* [data-open]: the row whose submenu is showing. */
@@ -56,7 +56,7 @@
 
   .item[aria-disabled="true"] {
     opacity: var(--ui-mute-opacity);
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   .item[aria-disabled="true"]:hover {

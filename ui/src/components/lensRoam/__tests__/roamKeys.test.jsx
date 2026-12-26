@@ -161,7 +161,7 @@ describe('viewer overlay: keys', () => {
     await mountOverlay()
     // Inside the cell but off its centre (the centre carries the key dot at tick 0).
     await fire('pointermove', 540, 270)
-    expect(parent.style.cursor).toBe('not-allowed')
+    expect(parent.style.cursor).toBe('var(--cursor-not-allowed)')
     expect(parent.getAttribute('data-hint')).toMatch(/Auto-key/)
     await fire('pointerdown', 540, 270)
     await fire('pointermove', 636, 270)

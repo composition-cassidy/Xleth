@@ -1,6 +1,8 @@
 #include "SampleRegion.h"
 #include "SamplerLegacyMigration.h"
 
+#include <algorithm>
+
 void to_json(nlohmann::json& j, const SampleRegion::Syllable& s) {
     j = nlohmann::json{
         {"startTime", s.startTime},
@@ -128,9 +130,10 @@ void from_json(const nlohmann::json& j, SampleSlot& s) {
             s.mangleChain.push_back(mi);
         }
     }
+    // The same limits as the sampler's own controls (SampleSlot patch RPC).
     s.prepAlgorithm     = j.value("prepAlgorithm",     s.prepAlgorithm);
-    s.prepStretch       = j.value("prepStretch",       s.prepStretch);
-    s.prepShiftCents    = j.value("prepShiftCents",    s.prepShiftCents);
+    s.prepStretch       = std::clamp(j.value("prepStretch",    s.prepStretch),    0.25f, 4.0f);
+    s.prepShiftCents    = std::clamp(j.value("prepShiftCents", s.prepShiftCents), -2400.0f, 2400.0f);
     s.pitchEngine       = j.value("pitchEngine",       s.pitchEngine);
     if (!isVoiceShiftStretchMethod(s.pitchEngine)) s.pitchEngine = 0;
     s.longNoteMode      = j.value("longNoteMode",      s.longNoteMode) == 1 ? 1 : 0;

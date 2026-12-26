@@ -1,7 +1,7 @@
 {
   "appId": "com.xleth.app",
   "productName": "XLETH",
-  "files": ["dist/**/*", "src/plugin-ui/layouts/*.json", "src/fx-presets/factory/**/*.json", "main.js", "electron-main/**/*", "!electron-main/**/*.test.js", "preload.js", "rpc-manifest.js", "runtimePaths.js", "update-checker.js", "splash.html", "splash-preload.js", "welcome.html", "welcome-preload.js", "xleth.svg", "assets/icon.ico", "assets/fonts/Barlow/*.ttf", "assets/fonts/Barlow/OFL.txt", "!node_modules/bare-*/**"],
+  "files": ["dist/**/*", "src/plugin-ui/layouts/*.json", "src/fx-presets/factory/**/*.json", "main.js", "electron-main/**/*", "!electron-main/**/*.test.js", "preload.js", "rpc-manifest.js", "runtimePaths.js", "update-checker.js", "splash.html", "splash-preload.js", "welcome.html", "welcome-preload.js", "xleth.svg", "assets/icon.ico", "assets/cursors/*.png", "assets/fonts/Barlow/*.ttf", "assets/fonts/Barlow/OFL.txt", "!node_modules/bare-*/**"],
   "directories": {
     "output": "../dist"
   },

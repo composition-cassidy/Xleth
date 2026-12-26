@@ -26,7 +26,6 @@ function createWelcomeWindow({ onReadyToShow, onClosed } = {}) {
   welcomeWin = new BrowserWindow({
     width: 1080,
     height: 700,
-    resizable: false,
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     // Matches welcome.html's own --bg token — avoids a white flash before
     // the page's stylesheet paints (same reasoning as splash.html).
@@ -40,6 +39,9 @@ function createWelcomeWindow({ onReadyToShow, onClosed } = {}) {
       preload: path.join(__dirname, '..', 'welcome-preload.js'),
     },
   });
+  // Locked after creation: Electron 41.10.7 opens a frameless window too small
+  // when it is created with resizable: false.
+  welcomeWin.setResizable(false);
 
   welcomeWin.once('ready-to-show', () => {
     if (onReadyToShow) onReadyToShow(welcomeWin);

@@ -156,7 +156,6 @@ public:
     // untouched: it remaps the region, and slot 0 follows automatically.
     void mapRegionSlotToSample(int regionId, int slotIndex, int sampleBankId);
     int  getSampleIdForRegionSlot(int regionId, int slotIndex) const;
-    void unmapRegionSlot(int regionId, int slotIndex);
     void unmapAllRegionSlots(int regionId);
 
     // ── Sampler lifecycle (main thread) ──────────────────────────────────────
@@ -172,9 +171,6 @@ public:
     // No-op if track missing / not Pattern-type, region missing / not mapped,
     // or SampleBank null.
     void loadSamplerForTrackRegion(int trackId, int regionId);
-
-    // Removes one sampler pair (cuts its voices immediately).
-    void unloadSamplerForTrackRegion(int trackId, int regionId);
 
     // Removes every sampler with this trackId (track deleted / converted to Clip).
     void unloadSamplersForTrack(int trackId);
@@ -319,7 +315,6 @@ public:
     void unloadPreviewSampler(int regionId);
     Sampler* getPreviewSamplerPtr(int regionId);
     bool hasPreviewSampler(int regionId) const;
-    void silenceAllPreviewSamplers();
 
     // ── Preview effect routing (main thread) ────────────────────────────────
     // Which track's effect rack an auditioned note is heard through. See
@@ -334,9 +329,6 @@ public:
     // without needing invalidation hooks on every timeline edit. Returns the
     // resolved track id (kPreviewRouteNone when the preview stays dry).
     int refreshPreviewRoute(int regionId);
-
-    // The route currently published for a region, without re-resolving.
-    int getPreviewRouteTrack(int regionId) const;
 
     // ── Pattern audition (main thread control; piano roll "solo" play) ──────
     // Plays ONE pattern on its own, ignoring the arrangement, from a private
@@ -703,7 +695,8 @@ public:
     // saveProject has to ask MixEngine for it.
     float getMasterVolume() const;
 
-    // Global clip boundary fade. Precomputed from declickMs * sampleRate / 1000.
+    // Global clip boundary crossfade: fade-in from a clip's start, fade-out past its end.
+    // Precomputed from declickMs * sampleRate / 1000.
     // 0 = disabled (zero overhead on audio thread). Call from main thread only.
     // Named distinct from Sampler::setDeclickSamples() (Hann-window trim declick).
     void setClipBoundaryFadeSamples(int n);
@@ -903,8 +896,6 @@ public:
     std::string getEffectChainState(int trackId) const;
 
     // Master effect chain (trackId-less)
-    void initMasterEffectChain();
-    void destroyMasterEffectChain();
     int  addMasterEffect(const std::string& pluginId, int position);
     bool removeMasterEffect(int nodeId);
     bool moveMasterEffect(int nodeId, int newPosition);

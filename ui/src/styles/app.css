@@ -320,7 +320,7 @@ html, body, #root {
   border: 1px solid var(--theme-border-subtle);
   border-radius: var(--radius-sm);
   color: var(--theme-text-muted);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   transition: border-color var(--transition-fast), color var(--transition-fast);
 }
 
@@ -341,7 +341,7 @@ html, body, #root {
   gap: 4px;
   padding: 3px;
   border-radius: var(--radius-md);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   user-select: none;
   transition: background var(--transition-fast);
 }
@@ -524,7 +524,7 @@ html, body, #root {
 .timeline-header-resize-handle {
   width: 4px;
   flex-shrink: 0;
-  cursor: col-resize;
+  cursor: var(--cursor-col-resize);
   background: transparent;
   z-index: 10;
 }
@@ -565,7 +565,7 @@ html, body, #root {
   flex-shrink: 0;
   position: relative;
   overflow: hidden;
-  cursor: crosshair;
+  cursor: var(--cursor-crosshair);
 }
 
 .timeline-ruler-canvas {
@@ -586,7 +586,7 @@ html, body, #root {
   position: relative;
   background: var(--theme-bg-primary);
   border-bottom: 1px solid var(--theme-border-subtle);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .timeline-scrollbar-thumb {
@@ -596,7 +596,7 @@ html, body, #root {
   min-width: 20px;
   background: var(--theme-text-muted);
   border-radius: 6px;
-  cursor: grab;
+  cursor: var(--cursor-grab);
   transition: background var(--transition-fast);
 }
 
@@ -606,7 +606,7 @@ html, body, #root {
 
 .timeline-scrollbar-thumb:active {
   background: var(--theme-accent);
-  cursor: grabbing;
+  cursor: var(--cursor-grabbing);
 }
 
 /* â”€â”€ Canvas scroll container (vertical overflow for many tracks) â”€â”€â”€â”€â”€ */
@@ -640,28 +640,28 @@ html, body, #root {
 }
 
 /* â”€â”€ Tool cursors (CSS-owned; driven by data-tool attribute) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-.timeline-canvas-container[data-tool="select"] { cursor: default; }
-.timeline-canvas-container[data-tool="pencil"] { cursor: crosshair; }
-.timeline-canvas-container[data-tool="split"]  { cursor: col-resize; }
-.timeline-canvas-container[data-tool="delete"] { cursor: crosshair; }
+.timeline-canvas-container[data-tool="select"] { cursor: var(--cursor-default); }
+.timeline-canvas-container[data-tool="pencil"] { cursor: var(--cursor-crosshair); }
+.timeline-canvas-container[data-tool="split"]  { cursor: var(--cursor-col-resize); }
+.timeline-canvas-container[data-tool="delete"] { cursor: var(--cursor-crosshair); }
 
 /* Dynamic overrides (tools toggle via classList) */
 .timeline-canvas-container[data-tool="select"].resizing-right,
 .timeline-canvas-container[data-tool="select"].resizing-left {
-  cursor: ew-resize;
+  cursor: var(--cursor-ew-resize);
 }
 .timeline-canvas-container[data-tool="select"].stretching-right,
 .timeline-canvas-container[data-tool="select"].stretching-left {
-  cursor: col-resize;
+  cursor: var(--cursor-col-resize);
 }
 .timeline-canvas-container[data-tool="select"].dragging {
-  cursor: grabbing;
+  cursor: var(--cursor-grabbing);
 }
 .timeline-canvas-container[data-tool="select"].duplicating {
-  cursor: copy;
+  cursor: var(--cursor-copy);
 }
 .timeline-canvas-container[data-tool="select"].rubber-banding {
-  cursor: crosshair;
+  cursor: var(--cursor-crosshair);
 }
 
 .timeline-canvas-layer {
@@ -896,7 +896,7 @@ html, body, #root {
   color: var(--theme-text);
   font-size: 11px;
   font-weight: 600;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .poster-load-skip:hover {
@@ -928,7 +928,7 @@ html, body, #root {
   align-items: center;
   justify-content: center;
   color: var(--theme-fg-inverse);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   font: 600 13px var(--xleth-global-font-family);
   overflow: visible;
   box-sizing: border-box;
@@ -940,7 +940,7 @@ html, body, #root {
   opacity: 0.55;
   /* Backdrop cells are guidelines only in the free-canvas model — the canvas
      itself is the drop target, so empty cells are non-interactive. */
-  cursor: default;
+  cursor: var(--cursor-default);
   pointer-events: none;
 }
 
@@ -970,7 +970,7 @@ html, body, #root {
   background: rgba(0, 0, 0, 0.7);
   color: var(--theme-fg-inverse);
   border: 0;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1019,13 +1019,13 @@ html, body, #root {
   box-sizing: border-box;
   z-index: 4;
   overflow: visible;
-  cursor: grab;
+  cursor: var(--cursor-grab);
   user-select: none;
   touch-action: none;
 }
 
 .grid-editor-slot.moving {
-  cursor: grabbing;
+  cursor: var(--cursor-grabbing);
   opacity: 0.85;
   outline: 2px dashed var(--theme-accent);
   outline-offset: -2px;
@@ -1046,21 +1046,21 @@ html, body, #root {
   right: -3px;
   width: 6px;
   height: 100%;
-  cursor: ew-resize;
+  cursor: var(--cursor-ew-resize);
 }
 .grid-editor-slot-resize-s {
   left: 0;
   bottom: -3px;
   width: 100%;
   height: 6px;
-  cursor: ns-resize;
+  cursor: var(--cursor-ns-resize);
 }
 .grid-editor-slot-resize-se {
   right: -4px;
   bottom: -4px;
   width: 12px;
   height: 12px;
-  cursor: nwse-resize;
+  cursor: var(--cursor-nwse-resize);
   z-index: 7;  /* above the bottom + right edge handles where they overlap */
 }
 
@@ -1359,13 +1359,13 @@ html, body, #root {
 .xleth-fader--vertical {
   width: var(--fader-thickness, 22px);
   height: var(--fader-length, 160px);
-  cursor: ns-resize;
+  cursor: var(--cursor-ns-resize);
 }
 
 .xleth-fader--horizontal {
   height: var(--fader-thickness, 22px);
   width: var(--fader-length, 160px);
-  cursor: ew-resize;
+  cursor: var(--cursor-ew-resize);
 }
 
 /* fill mode: stretch to the parent flex row/column's cross-axis space (e.g.
@@ -1522,7 +1522,7 @@ html, body, #root {
   font-size: 10px;
   color: var(--theme-text-muted);
   text-align: center;
-  cursor: text;
+  cursor: var(--cursor-text);
   font-variant-numeric: tabular-nums;
   min-height: 12px;
 }
@@ -1662,7 +1662,7 @@ html, body, #root {
   border-radius: 0;
   background: transparent;
   color: var(--mx-t3);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   padding: 0;
   line-height: 1;
   transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast);
@@ -1672,13 +1672,13 @@ html, body, #root {
   background: var(--mx-s1);
   color: var(--mx-t1);
   border: 1px solid var(--mx-bd2);
-  cursor: default;
+  cursor: var(--cursor-default);
   box-shadow: none;
 }
 
 .effect-chain-mode-btn[disabled]:not(.active) {
   opacity: 0.4;
-  cursor: not-allowed;
+  cursor: var(--cursor-not-allowed);
 }
 
 /* Scrollable effect list — flex:1 fills panel, max-height caps at ~4 visible rows */
@@ -1875,7 +1875,7 @@ html, body, #root {
   font-weight: 400;
   letter-spacing: 0.08em;
   line-height: 1;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   text-transform: uppercase;
   transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast);
 }
@@ -1896,7 +1896,7 @@ html, body, #root {
   font-size: 10px;
   font-weight: 400;
   letter-spacing: 0.02em;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   padding: 0 6px;
   transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast);
 }
@@ -1925,7 +1925,7 @@ html, body, #root {
   border-radius: 0;
   background: transparent;
   color: var(--mx-t3);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   padding: 0;
   text-shadow: none;
   box-shadow: none;
@@ -1948,7 +1948,7 @@ html, body, #root {
 
 .effect-chain-add-btn:disabled {
   opacity: 0.3;
-  cursor: not-allowed;
+  cursor: var(--cursor-not-allowed);
   box-shadow: none;
   text-shadow: none;
 }
@@ -1967,7 +1967,7 @@ html, body, #root {
   border-radius: 0;
   padding: 3px 6px;
   box-sizing: border-box;
-  cursor: default;
+  cursor: var(--cursor-default);
   box-shadow: none;
   transition: border-color var(--transition-fast), background var(--transition-fast), opacity var(--transition-fast), box-shadow var(--transition-fast);
   flex-shrink: 0;
@@ -2007,7 +2007,7 @@ html, body, #root {
   align-items: center;
   justify-content: center;
   color: var(--theme-mixer-effect-drag-handle);
-  cursor: grab;
+  cursor: var(--cursor-grab);
   padding: 0 1px;
   border-radius: 2px;
   transition: color var(--transition-fast), background var(--transition-fast);
@@ -2019,7 +2019,7 @@ html, body, #root {
 }
 
 .effect-module-grip:active {
-  cursor: grabbing;
+  cursor: var(--cursor-grabbing);
 }
 
 .effect-module-content {
@@ -2032,7 +2032,7 @@ html, body, #root {
 }
 
 .effect-module-content--editable {
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .effect-module-content--editable:hover .effect-module-name-text {
@@ -2046,7 +2046,7 @@ html, body, #root {
   border: none;
   background: none;
   color: var(--theme-text-subtle);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2136,7 +2136,7 @@ html, body, #root {
   border-radius: 2px;
   background: none;
   color: var(--theme-text-subtle);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   white-space: nowrap;
   transition: color var(--transition-fast), border-color var(--transition-fast);
 }
@@ -2191,11 +2191,11 @@ html, body, #root {
 }
 
 .ne-container .react-flow__pane {
-  cursor: default;
+  cursor: var(--cursor-default);
 }
 
 .ne-container .react-flow__edge-path {
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .ne-container .react-flow__connection-line {
@@ -2274,7 +2274,7 @@ html, body, #root {
   font-size: 7px;
   font-weight: 700;
   padding: 1px 3px;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   line-height: 1;
   transition: color var(--transition-fast), border-color var(--transition-fast);
 }
@@ -2397,7 +2397,7 @@ html, body, #root {
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-sm);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .node-editor-window-close:hover {
@@ -2452,7 +2452,7 @@ html, body, #root {
   font: inherit;
   font-weight: 600;
   line-height: 1;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   -webkit-app-region: no-drag;
   pointer-events: auto;
   box-shadow:
@@ -2499,7 +2499,7 @@ html, body, #root {
 
 .xleth-button:disabled,
 .xleth-icon-button:disabled {
-  cursor: default;
+  cursor: var(--cursor-default);
   opacity: 0.55;
 }
 
@@ -2529,7 +2529,7 @@ html, body, #root {
   border: 1px solid var(--theme-border-subtle);
   border-radius: var(--radius-sm);
   color: var(--theme-text);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   font-family: inherit;
   font-size: var(--theme-control-label-font-compact, var(--theme-control-value-font-compact));
   line-height: 1.25;
@@ -2550,7 +2550,7 @@ html, body, #root {
 }
 
 .xleth-select-trigger:disabled {
-  cursor: default;
+  cursor: var(--cursor-default);
   opacity: 0.55;
 }
 
@@ -2606,7 +2606,7 @@ html, body, #root {
   border: calc(var(--theme-chrome-underline-thickness) / 2) solid transparent;
   border-radius: var(--radius-sm);
   color: var(--theme-text-secondary);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   font-family: inherit;
   font-size: 12px;
   text-align: left;
@@ -2623,7 +2623,7 @@ html, body, #root {
 }
 
 .xleth-select-option:disabled {
-  cursor: default;
+  cursor: var(--cursor-default);
   opacity: 0.55;
 }
 
@@ -2686,7 +2686,7 @@ html, body, #root {
   padding: 6px 10px;
   font-size: 12px;
   font-family: inherit;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 
@@ -2695,7 +2695,7 @@ html, body, #root {
   border-color: var(--theme-border-focus);
 }
 
-.custom-preset-row button:disabled { opacity: 0.4; cursor: not-allowed; }
+.custom-preset-row button:disabled { opacity: 0.4; cursor: var(--cursor-not-allowed); }
 
 /* Custom tab — Video / Audio side-by-side columns, keeps the tab within the
    dialog's height budget instead of stacking every field full-width. */
@@ -2770,7 +2770,7 @@ html, body, #root {
   padding: 6px 4px;
   font-size: 11px;
   font-family: inherit;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
 
@@ -2786,7 +2786,7 @@ html, body, #root {
   color: var(--theme-text-on-accent);
 }
 
-.custom-fit-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.custom-fit-btn:disabled { opacity: 0.4; cursor: var(--cursor-not-allowed); }
 
 .custom-fit-hint {
   font-size: 11px;
@@ -2921,7 +2921,7 @@ html, body, #root {
   border: none;
   background: none;
   color: var(--theme-text-subtle);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   border-bottom: 2px solid transparent;
   transition: color var(--mo-hover-in, 0ms), border-color var(--mo-hover-in, 0ms);
 }
@@ -2973,7 +2973,7 @@ html, body, #root {
    not-allowed cursor says the drag will not do anything. Tokens only. */
 .pluginui-knob--automated {
   position: relative;
-  cursor: not-allowed;
+  cursor: var(--cursor-not-allowed);
 }
 
 .pluginui-knob--automated::after {
@@ -3031,7 +3031,7 @@ html, body, #root {
   border-radius: var(--radius-sm);
   background: var(--theme-bg-secondary);
   color: var(--theme-text-subtle);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   transition: background var(--mo-hover-in, 0ms), color var(--mo-hover-in, 0ms), border-color var(--mo-hover-in, 0ms);
 }
 
@@ -3056,7 +3056,7 @@ html, body, #root {
   border-radius: var(--radius-sm);
   background: var(--theme-bg-secondary);
   color: var(--theme-text-subtle);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   transition: background var(--mo-hover-in, 0ms), color var(--mo-hover-in, 0ms);
 }
 
@@ -3067,7 +3067,7 @@ html, body, #root {
 
 .pluginui-button:disabled {
   opacity: 0.4;
-  cursor: not-allowed;
+  cursor: var(--cursor-not-allowed);
 }
 
 /* ── Meter ─────────────────────────────────────────────────────────────────── */
@@ -3202,7 +3202,7 @@ html, body, #root {
   width: 100%;
   height: 100%;
   min-height: 190px;
-  cursor: crosshair;
+  cursor: var(--cursor-crosshair);
   touch-action: none;
 }
 
@@ -3283,7 +3283,7 @@ html, body, #root {
   align-items: flex-end;
   justify-content: stretch;
   overflow: hidden;
-  cursor: ns-resize;
+  cursor: var(--cursor-ns-resize);
   touch-action: none;
   outline: none;
 }
@@ -3369,7 +3369,7 @@ html, body, #root {
   align-items: stretch;
   justify-content: flex-start;
   overflow: hidden;
-  cursor: ew-resize;
+  cursor: var(--cursor-ew-resize);
   touch-action: none;
   outline: none;
 }
@@ -3436,7 +3436,7 @@ html, body, #root {
   color: var(--theme-text);
   font-size: 9px;
   line-height: 1;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .pluginui-compressor-link-btn.active {
@@ -3461,7 +3461,7 @@ html, body, #root {
   height: 104px;
   border: 3px solid color-mix(in srgb, var(--theme-text) 82%, transparent);
   background: transparent;
-  cursor: ns-resize;
+  cursor: var(--cursor-ns-resize);
   touch-action: none;
   outline: none;
   overflow: hidden;
@@ -3987,9 +3987,9 @@ input[type="radio"] {
   color: var(--xleth-flat-text);
   font-size: 10px;
   padding: 0 4px;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
-.fx-preset-bar__select:disabled { opacity: 0.4; cursor: default; }
+.fx-preset-bar__select:disabled { opacity: 0.4; cursor: var(--cursor-default); }
 .fx-preset-bar__select:focus-visible { outline: 1px solid var(--xleth-flat-accent); outline-offset: -1px; }
 .fx-preset-bar__icon-btn {
   width: 20px;
@@ -3998,7 +3998,7 @@ input[type="radio"] {
   border-radius: 0;
   background: transparent;
   color: var(--xleth-flat-text-muted);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4008,7 +4008,7 @@ input[type="radio"] {
   color: var(--xleth-flat-text);
   background: var(--xleth-flat-section);
 }
-.fx-preset-bar__icon-btn:disabled { opacity: 0.3; cursor: default; }
+.fx-preset-bar__icon-btn:disabled { opacity: 0.3; cursor: var(--cursor-default); }
 .fx-preset-bar__icon-btn--warn { color: var(--xleth-flat-accent); }
 .fx-preset-bar__save-form {
   display: flex;
@@ -4113,7 +4113,7 @@ input[type="radio"] {
   font-family: inherit;
   font-size: 12px;
   text-align: left;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   transition: background var(--transition-fast);
 }
 
@@ -4129,7 +4129,7 @@ input[type="radio"] {
 
 .fxchain-mi:disabled {
   color: var(--theme-text-placeholder);
-  cursor: default;
+  cursor: var(--cursor-default);
 }
 
 .fxchain-mi:disabled:hover { background: none; }
@@ -4174,9 +4174,9 @@ input[type="radio"] {
 
 /* Drag affordance: the Save row is also the drag handle, so it grows a grip on
    hover rather than relying on the user discovering press-and-hold by accident. */
-.fxchain-mi--grab { cursor: grab; }
-.fxchain-mi--grab:active:not(:disabled) { cursor: grabbing; }
-.fxchain-mi--grab:disabled { cursor: default; }
+.fxchain-mi--grab { cursor: var(--cursor-grab); }
+.fxchain-mi--grab:active:not(:disabled) { cursor: var(--cursor-grabbing); }
+.fxchain-mi--grab:disabled { cursor: var(--cursor-default); }
 
 .fxchain-grip {
   flex-shrink: 0;
@@ -4258,7 +4258,7 @@ input[type="radio"] {
   font-family: inherit;
   font-size: 12px;
   text-align: left;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .fxchain-lib-item:hover,
@@ -4417,7 +4417,7 @@ input[type="radio"] {
   letter-spacing: 0;
   text-transform: none;
   color: var(--theme-text-muted);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .fxchain-opt input { accent-color: var(--theme-accent); }
@@ -4437,7 +4437,7 @@ input[type="radio"] {
   color: var(--theme-text);
   font-family: inherit;
   font-size: 12px;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .fxchain-btn:hover { border-color: var(--theme-text-subtle); }

@@ -1,17 +1,13 @@
-// ─── ReverbFilterCurve.jsx ────────────────────────────────────────────────────
-// Interactive wet-path filter display — replaces the old HI CUT / LO CUT knob
-// pair.
+// ─── FilterBandCurve.jsx ──────────────────────────────────────────────────────
+// Interactive low-cut / high-cut display for the Delay's feedback filter and the
+// Reverb's wet filter.
 //
-// The accent curve is the real response of the engine's reverb filter: every
-// backend applies a one-pole low-pass at `hicut` in series with a one-pole
-// high-pass at `locut` (coefficients exp(-2*pi*f/sr) in XlethReverbEffect.h),
-// which is the same first-order LP×HP topology the Delay's feedback filter
-// uses — hence the shared response maths in mixerFilterMath.js.
+// The accent curve is the real response of both engines' filters: a first-order
+// low-pass at the high cut in series with a first-order high-pass at the low cut
+// (XlethDelayEffect.h, XlethReverbEffect.h). Both corner handles are dragged
+// directly on the canvas; the curve redraws from the same maths the audio uses.
 //
-// The RANGES are the reverb's own and differ from the Delay's: locut tops out
-// at 500 Hz, not 2 kHz.
-//
-// Interaction contract (identical to DelayFilterCurve, deliberately):
+// Interaction contract:
 //   pointerdown  grabs the nearer handle and records the grab offset — the
 //                value never jumps to the click point
 //   pointermove  previews locally (onPreview) so the curve tracks the pointer
@@ -30,15 +26,9 @@ import {
   dbToNorm,
   pickFilterHandle,
   formatHz,
+  FILTER_F_MIN,
+  FILTER_F_MAX,
 } from './mixerFilterMath.js'
-import {
-  REVERB_LOCUT_MIN,
-  REVERB_LOCUT_MAX,
-  REVERB_HICUT_MIN,
-  REVERB_HICUT_MAX,
-  REVERB_FILTER_F_MIN,
-  REVERB_FILTER_F_MAX,
-} from './reverbVizMath.js'
 import {
   withAlpha,
   readMixerCanvasTheme,
@@ -53,10 +43,8 @@ const DB_BOTTOM = -33
 const GRID_FREQS = [50, 100, 200, 500, 1000, 2000, 5000, 10000]
 const LABELLED_FREQS = new Set([100, 1000, 10000])
 
-const F_MIN = REVERB_FILTER_F_MIN
-const F_MAX = REVERB_FILTER_F_MAX
-
-export default function ReverbFilterCurve({ loHz, hiHz, onPreview, onCommit }) {
+/** loParam / hiParam: { id, min, max } of the two cuts, the engine's own ranges (module constants). */
+export default function FilterBandCurve({ loHz, hiHz, loParam, hiParam, title, onPreview, onCommit }) {
   const canvasRef = useRef(null)
   const dragRef = useRef(null) // { handle, offsetNorm }
   const liveRef = useRef({ lo: loHz, hi: hiHz })
@@ -70,14 +58,14 @@ export default function ReverbFilterCurve({ loHz, hiHz, onPreview, onCommit }) {
   const paint = useCallback(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const { cssW, cssH, dpr } = syncCanvasSize(canvas, 240, 74)
+    const { cssW, cssH, dpr } = syncCanvasSize(canvas, 260, 68)
     const ctx = canvas.getContext('2d', { alpha: false })
     if (!ctx) return
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
     const th = readMixerCanvasTheme(canvas)
-    const lo = clamp(loHz, REVERB_LOCUT_MIN, REVERB_LOCUT_MAX)
-    const hi = clamp(hiHz, REVERB_HICUT_MIN, REVERB_HICUT_MAX)
+    const lo = clamp(loHz, loParam.min, loParam.max)
+    const hi = clamp(hiHz, hiParam.min, hiParam.max)
 
     const padL = 6
     const padR = cssW - 6
@@ -86,7 +74,7 @@ export default function ReverbFilterCurve({ loHz, hiHz, onPreview, onCommit }) {
     const botY = cssH - 11
     const plotH = Math.max(10, botY - topY)
 
-    const xOf = (f) => padL + freqToNorm(f, F_MIN, F_MAX) * plotW
+    const xOf = (f) => padL + freqToNorm(f, FILTER_F_MIN, FILTER_F_MAX) * plotW
     const yOf = (db) => topY + dbToNorm(db, DB_TOP, DB_BOTTOM) * plotH
 
     ctx.fillStyle = th.well
@@ -123,7 +111,7 @@ export default function ReverbFilterCurve({ loHz, hiHz, onPreview, onCommit }) {
     // Response curve.
     const pts = []
     for (let x = 0; x <= plotW; x += 2) {
-      const f = normToFreq(x / plotW, F_MIN, F_MAX)
+      const f = normToFreq(x / plotW, FILTER_F_MIN, FILTER_F_MAX)
       pts.push([padL + x, yOf(filterMagnitudeDb(f, lo, hi))])
     }
 
@@ -159,15 +147,16 @@ export default function ReverbFilterCurve({ loHz, hiHz, onPreview, onCommit }) {
       ctx.strokeStyle = th.well
       ctx.lineWidth = 1
       ctx.strokeRect(Math.round(hx - s / 2) + 0.5, Math.round(hy - s / 2) + 0.5, s - 1, s - 1)
+      return hx
     }
 
     const activeHandle = active || hover
     drawHandle(lo, activeHandle === 'lo')
     drawHandle(hi, activeHandle === 'hi')
 
-    // Readouts pinned to the plot corners rather than tracking their handles —
-    // the handles converge mid-band and a handle-following label collides with
-    // its partner there.
+    // Readouts are pinned to the plot corners rather than tracking their
+    // handles: the handles converge in the middle of the band, and a
+    // handle-following label collides with its partner there.
     ctx.font = MONO
     ctx.textBaseline = 'top'
     ctx.textAlign = 'left'
@@ -176,7 +165,7 @@ export default function ReverbFilterCurve({ loHz, hiHz, onPreview, onCommit }) {
     ctx.textAlign = 'right'
     ctx.fillStyle = activeHandle === 'hi' ? th.accent : withAlpha(th.textMuted, 1)
     ctx.fillText(`HI ${formatHz(hi)}`, padR - 2, 3)
-  }, [loHz, hiHz, active, hover, themeEpoch])
+  }, [loHz, hiHz, loParam, hiParam, active, hover, themeEpoch])
 
   useEffect(() => { paint() }, [paint])
 
@@ -200,22 +189,22 @@ export default function ReverbFilterCurve({ loHz, hiHz, onPreview, onCommit }) {
   }, [])
 
   const valueFor = useCallback((handle, norm) => {
-    const freq = normToFreq(norm, F_MIN, F_MAX)
+    const freq = normToFreq(norm, FILTER_F_MIN, FILTER_F_MAX)
     return handle === 'lo'
-      ? clamp(freq, REVERB_LOCUT_MIN, REVERB_LOCUT_MAX)
-      : clamp(freq, REVERB_HICUT_MIN, REVERB_HICUT_MAX)
-  }, [])
+      ? clamp(freq, loParam.min, loParam.max)
+      : clamp(freq, hiParam.min, hiParam.max)
+  }, [loParam, hiParam])
 
   const handlePointerDown = useCallback((e) => {
     const norm = normFromEvent(e)
     const { lo, hi } = liveRef.current
     // Always grab the nearer handle, but drag relatively from the grab point so
     // an imprecise click never yanks the value across the spectrum.
-    const handle = pickFilterHandle(norm, lo, hi, 1, F_MIN, F_MAX)
+    const handle = pickFilterHandle(norm, lo, hi, 1)
     if (!handle) return
     e.preventDefault()
     try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* older engines */ }
-    const handleNorm = freqToNorm(handle === 'lo' ? lo : hi, F_MIN, F_MAX)
+    const handleNorm = freqToNorm(handle === 'lo' ? lo : hi, FILTER_F_MIN, FILTER_F_MAX)
     dragRef.current = { handle, offsetNorm: handleNorm - norm }
     setActive(handle)
   }, [normFromEvent])
@@ -225,15 +214,15 @@ export default function ReverbFilterCurve({ loHz, hiHz, onPreview, onCommit }) {
     const norm = normFromEvent(e)
     if (!drag) {
       const { lo, hi } = liveRef.current
-      setHover(pickFilterHandle(norm, lo, hi, 0.05, F_MIN, F_MAX))
+      setHover(pickFilterHandle(norm, lo, hi, 0.05))
       return
     }
     const next = valueFor(drag.handle, clamp(norm + drag.offsetNorm, 0, 1))
     liveRef.current = drag.handle === 'lo'
       ? { ...liveRef.current, lo: next }
       : { ...liveRef.current, hi: next }
-    onPreview?.(drag.handle === 'lo' ? 'locut' : 'hicut', next)
-  }, [normFromEvent, valueFor, onPreview])
+    onPreview?.(drag.handle === 'lo' ? loParam.id : hiParam.id, next)
+  }, [normFromEvent, valueFor, loParam, hiParam, onPreview])
 
   const handlePointerUp = useCallback(() => {
     const drag = dragRef.current
@@ -241,20 +230,20 @@ export default function ReverbFilterCurve({ loHz, hiHz, onPreview, onCommit }) {
     dragRef.current = null
     setActive(null)
     const { lo, hi } = liveRef.current
-    onCommit?.(drag.handle === 'lo' ? 'locut' : 'hicut', drag.handle === 'lo' ? lo : hi)
-  }, [onCommit])
+    onCommit?.(drag.handle === 'lo' ? loParam.id : hiParam.id, drag.handle === 'lo' ? lo : hi)
+  }, [loParam, hiParam, onCommit])
 
   return (
     <canvas
       ref={canvasRef}
-      className="reverb-filter-canvas"
+      className="filter-band-canvas"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onPointerLeave={() => { if (!dragRef.current) setHover(null) }}
-      title="Drag the corner handles to set the reverb's wet filter band"
-      style={{ display: 'block', width: '100%', height: '100%', cursor: 'ew-resize', touchAction: 'none' }}
+      title={title}
+      style={{ display: 'block', width: '100%', height: '100%', cursor: 'var(--cursor-ew-resize)', touchAction: 'none' }}
     />
   )
 }

@@ -14,6 +14,7 @@ const IcCaretDown = iconComponent('caret-down');
 const IcCaretUp = iconComponent('caret-up');
 const IcCornersIn = iconComponent('corners-in');
 const IcCornersOut = iconComponent('corners-out');
+const IcGrip = iconComponent('dots-six-vertical');
 const IcX = iconComponent('x');
 
 export interface TitlebarProps {
@@ -22,6 +23,8 @@ export interface TitlebarProps {
   children?: ReactNode;
   /** The content takes the free width instead of sizing to itself. */
   contentFill?: boolean;
+  /** No bar: only a move grip and the window buttons, laid over the panel's own top row. */
+  bare?: boolean;
 }
 
 /** Keyboard nudge per arrow press; Shift multiplies it. */
@@ -34,7 +37,7 @@ export function isTitlebarControlTarget(target: EventTarget | null): boolean {
     && Boolean(target.closest('button'));
 }
 
-export function Titlebar({ id, focused, children, contentFill = false }: TitlebarProps) {
+export function Titlebar({ id, focused, children, contentFill = false, bare = false }: TitlebarProps) {
   const entry = PANEL_CATALOG[id];
   const mode = usePanelValue(id, (p) => p.mode);
   const collapsed = usePanelValue(id, (p) => p.collapsed);
@@ -131,6 +134,88 @@ export function Titlebar({ id, focused, children, contentFill = false }: Titleba
     dockPanel(id, dockHome, slot);
   };
 
+  const controls = (
+    <div className={`xleth-windowing-controls ${chrome.controls}`} aria-label={`${entry.title} panel controls`}>
+      {canReturnToDock ? (
+        <XlethIconButton
+          type="button"
+          className={`xleth-windowing-control-button ${chrome.control}`}
+          aria-label={returnLabel}
+          title={returnLabel}
+          data-hint={returnLabel}
+          onPointerDown={stopControlPointerDown}
+          onClick={returnToDock}
+        >
+          <IcArrowLineDown aria-hidden="true" />
+        </XlethIconButton>
+      ) : null}
+      <XlethIconButton
+        type="button"
+        className={`xleth-windowing-control-button ${chrome.control}`}
+        aria-label={collapseLabel}
+        aria-expanded={!collapsed}
+        title={collapseLabel}
+        data-hint={collapseLabel}
+        onPointerDown={stopControlPointerDown}
+        onClick={toggleCollapse}
+      >
+        {collapsed
+          ? <IcCaretDown aria-hidden="true" />
+          : <IcCaretUp aria-hidden="true" />}
+      </XlethIconButton>
+      {canMaximize ? (
+        <XlethIconButton
+          type="button"
+          className={`xleth-windowing-control-button ${chrome.control}`}
+          aria-label={mode === 'maximized' ? `Restore ${entry.title}` : `Maximize ${entry.title}`}
+          title={mode === 'maximized' ? `Restore ${entry.title}` : `Maximize ${entry.title}`}
+          data-hint={mode === 'maximized' ? `Restore ${entry.title}` : `Maximize ${entry.title}`}
+          data-hint-mods={mode === 'maximized' ? 'Esc restores' : undefined}
+          onPointerDown={stopControlPointerDown}
+          onClick={toggleMaximize}
+        >
+          {mode === 'maximized'
+            ? <IcCornersIn aria-hidden="true" />
+            : <IcCornersOut aria-hidden="true" />}
+        </XlethIconButton>
+      ) : null}
+      <XlethIconButton
+        type="button"
+        className={`xleth-windowing-control-button ${chrome.control}`}
+        aria-label={`Close ${entry.title}`}
+        title={`Close ${entry.title}`}
+        data-hint={`Close ${entry.title}`}
+        data-hint-mods="Ctrl+Shift+T reopens the last closed panel"
+        onPointerDown={stopControlPointerDown}
+        onClick={hidePanel}
+      >
+        <IcX aria-hidden="true" />
+      </XlethIconButton>
+    </div>
+  );
+
+  if (bare) {
+    const moveLabel = `Move ${entry.title}`;
+    return (
+      <div className={chrome.bare} role="toolbar" aria-label={`${entry.title} window`} onKeyDown={onTitlebarKeyDown}>
+        {mode === 'floating' ? (
+          <button
+            type="button"
+            className={`${chrome.control} ${chrome.grip}`}
+            aria-label={moveLabel}
+            data-hint={`${entry.title}: drag to move, drop on an edge to dock`}
+            data-hint-mods="Arrows move 8 px, Shift+Arrows 48 px; double-click maximizes"
+            onPointerDown={startTitlebarDrag}
+            onDoubleClick={canMaximize ? () => maximizePanel(id) : undefined}
+          >
+            <IcGrip aria-hidden="true" />
+          </button>
+        ) : null}
+        {controls}
+      </div>
+    );
+  }
+
   return (
     <div
       className={`xleth-windowing-titlebar ${chrome.titlebar}`}
@@ -159,63 +244,7 @@ export function Titlebar({ id, focused, children, contentFill = false }: Titleba
       <span className={chrome.title}>{entry.title}</span>
       {children ? <div className={`xleth-windowing-titlebar-content${contentFill ? ' is-fill' : ''}`}>{children}</div> : null}
       <span className="xleth-windowing-drag-zone" aria-hidden="true" />
-      <div className={`xleth-windowing-controls ${chrome.controls}`} aria-label={`${entry.title} panel controls`}>
-        {canReturnToDock ? (
-          <XlethIconButton
-            type="button"
-            className={`xleth-windowing-control-button ${chrome.control}`}
-            aria-label={returnLabel}
-            title={returnLabel}
-            data-hint={returnLabel}
-            onPointerDown={stopControlPointerDown}
-            onClick={returnToDock}
-          >
-            <IcArrowLineDown aria-hidden="true" />
-          </XlethIconButton>
-        ) : null}
-        <XlethIconButton
-          type="button"
-          className={`xleth-windowing-control-button ${chrome.control}`}
-          aria-label={collapseLabel}
-          aria-expanded={!collapsed}
-          title={collapseLabel}
-          data-hint={collapseLabel}
-          onPointerDown={stopControlPointerDown}
-          onClick={toggleCollapse}
-        >
-          {collapsed
-            ? <IcCaretDown aria-hidden="true" />
-            : <IcCaretUp aria-hidden="true" />}
-        </XlethIconButton>
-        {canMaximize ? (
-          <XlethIconButton
-            type="button"
-            className={`xleth-windowing-control-button ${chrome.control}`}
-            aria-label={mode === 'maximized' ? `Restore ${entry.title}` : `Maximize ${entry.title}`}
-            title={mode === 'maximized' ? `Restore ${entry.title}` : `Maximize ${entry.title}`}
-            data-hint={mode === 'maximized' ? `Restore ${entry.title}` : `Maximize ${entry.title}`}
-            data-hint-mods={mode === 'maximized' ? 'Esc restores' : undefined}
-            onPointerDown={stopControlPointerDown}
-            onClick={toggleMaximize}
-          >
-            {mode === 'maximized'
-              ? <IcCornersIn aria-hidden="true" />
-              : <IcCornersOut aria-hidden="true" />}
-          </XlethIconButton>
-        ) : null}
-        <XlethIconButton
-          type="button"
-          className={`xleth-windowing-control-button ${chrome.control}`}
-          aria-label={`Close ${entry.title}`}
-          title={`Close ${entry.title}`}
-          data-hint={`Close ${entry.title}`}
-          data-hint-mods="Ctrl+Shift+T reopens the last closed panel"
-          onPointerDown={stopControlPointerDown}
-          onClick={hidePanel}
-        >
-          <IcX aria-hidden="true" />
-        </XlethIconButton>
-      </div>
+      {controls}
     </div>
   );
 }

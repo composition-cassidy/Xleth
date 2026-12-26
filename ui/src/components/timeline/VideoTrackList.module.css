@@ -62,11 +62,11 @@
     width: var(--hit-min);
     height: var(--row-h);
     color: var(--ui-ink-3);
-    cursor: grab;
+    cursor: var(--cursor-grab);
   }
 
   .handle[data-disabled] {
-    cursor: default;
+    cursor: var(--cursor-default);
     opacity: 0.4;
   }
 

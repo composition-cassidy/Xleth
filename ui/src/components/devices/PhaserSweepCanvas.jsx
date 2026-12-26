@@ -3,7 +3,7 @@
 // with sweeping notch dips (phase-cancellation bands) moving inside the sweep
 // range. The sweep range itself is the control surface for freq_low/freq_high —
 // its edges are draggable directly on the canvas, following the same
-// grab-relative interaction contract as DelayFilterCurve:
+// grab-relative interaction contract as FilterBandCurve:
 //
 //   pointerdown  grabs the nearer edge and records the grab offset — the value
 //                never jumps to the click point
@@ -11,7 +11,7 @@
 //   pointerup    commits the final value (onCommit) — pointer capture means
 //                this still fires if the pointer leaves the window
 //
-// Unlike DelayFilterCurve this canvas also runs a continuous rAF loop (the
+// Unlike FilterBandCurve this canvas also runs a continuous rAF loop (the
 // notch sweep animates), so drag state lives in refs rather than React state —
 // the loop already repaints every frame regardless, and refs give the dragged
 // edge zero-lag feedback without waiting on a React round trip.
@@ -359,7 +359,7 @@ export default function PhaserVisualizerCanvas({ params, onPreview, onCommit }) 
     return startVisibleLoop(canvas, draw)
   }, []) // Empty deps — all per-frame data flows through refs.
 
-  // ── Drag interaction — mirrors DelayFilterCurve's contract exactly ────────
+  // ── Drag interaction — mirrors FilterBandCurve's contract exactly ────────
   const normFromEvent = useCallback((e) => {
     const canvas = canvasRef.current
     if (!canvas) return 0
@@ -425,7 +425,7 @@ export default function PhaserVisualizerCanvas({ params, onPreview, onCommit }) 
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onPointerLeave={() => { if (!dragRef.current) hoverRef.current = null }}
-      style={{ display: 'block', width: '100%', height: '100%', cursor: 'ew-resize', touchAction: 'none' }}
+      style={{ display: 'block', width: '100%', height: '100%', cursor: 'var(--cursor-ew-resize)', touchAction: 'none' }}
     />
   )
 }

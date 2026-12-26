@@ -183,7 +183,7 @@ export function resetPianoRollClipboardForTest() {
 
 export default function PianoRoll({
   patternId, onClose,
-  onDetach, onDock, floating = false,
+  onDetach, floating = false,
   availablePatterns, currentPatternId, onSwitchPattern, onNewPattern,
   // False only when the project is known to hold no pattern at all: the one case the empty
   // state is left to say so. Otherwise the panel that hosts this opens one (PianoRollPanel).
@@ -1236,7 +1236,6 @@ export default function PianoRoll({
         onClose={onClose}
         floating={floating}
         onDetach={onDetach}
-        onDock={onDock}
         availablePatterns={availablePatterns}
         currentPatternId={hasPattern ? currentPatternId : null}
         onSwitchPattern={onSwitchPattern}

@@ -11,7 +11,7 @@ export default function PianoRollPanel() {
   const lastPatternId = usePianoRollStore((s) => s.lastPatternId);
   const hidden = usePanelRegistry((s) => s.panels.pianoRoll.hidden);
   const mode = usePanelRegistry((s) => s.panels.pianoRoll.mode);
-  const isFloating = mode === 'floating';
+  const isWindow = mode !== 'docked';
   const {
     availablePatterns,
     allPatterns,
@@ -68,13 +68,10 @@ export default function PianoRollPanel() {
     store.setActiveCenterTab('timeline');
   }, []);
 
-  const handleDock = useCallback(() => {
-    const reg = usePanelRegistry.getState();
-    const store = usePianoRollStore.getState();
-    reg.dockPanel('pianoRoll', 'bottom');
-    store.setDetached(false);
-    store.setActiveCenterTab('piano-roll');
-  }, []);
+  // In the bottom dock its pop-out button already sits beside this one, so Detach is left out.
+  const inBottomDock = usePanelRegistry((s) => (
+    s.panels.pianoRoll.mode === 'docked' && s.panels.pianoRoll.docked.region === 'bottom'
+  ));
 
   const handleSwitchPattern = useCallback((id) => {
     if (onSwitchPattern) onSwitchPattern(id);
@@ -86,9 +83,8 @@ export default function PianoRollPanel() {
       <PianoRoll
         patternId={patternId}
         onClose={handleClose}
-        onDetach={handleDetach}
-        onDock={handleDock}
-        floating={isFloating}
+        onDetach={inBottomDock ? undefined : handleDetach}
+        floating={isWindow}
         availablePatterns={availablePatterns}
         currentPatternId={patternId}
         onSwitchPattern={handleSwitchPattern}

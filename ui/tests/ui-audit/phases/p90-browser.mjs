@@ -4,7 +4,7 @@ export default async ({ page, sleep }) => {
   const out = [];
   const step = async (label, fn) => { try { await fn(); } catch (e) { out.push(`${label}: FAIL ${String(e.message).split('\n')[0]}`); await page.keyboard.press('Escape'); } };
   await page.keyboard.up('Control'); await page.keyboard.press('Escape'); await sleep(200);
-  const sel = page.locator('[data-detail-tab][aria-selected="true"]').first();
+  const sel = page.locator('[data-detail-tab][aria-pressed="true"]').first();
   if (await sel.count()) { await sel.click(); await sleep(800); }
   await page.evaluate(() => { const t = [...document.querySelectorAll('[role=tab]')].find((x) => /^Media/.test(x.textContent)); let e = t; while (e && e.getBoundingClientRect().height < 500) e = e.parentElement; if (e) e.setAttribute('data-audit-browser', '1'); });
   const BR = '[data-audit-browser]';

@@ -8,7 +8,7 @@ export default async ({ page, sleep }) => {
   try {
     await esc();
     const mt = page.locator('[data-detail-tab="mixer"]').first();
-    if ((await mt.getAttribute('aria-selected')) !== 'true') { await mt.click(); await sleep(900); }
+    if ((await mt.getAttribute('aria-pressed')) !== 'true') { await mt.click(); await sleep(900); }
     await page.locator(`${DOCK} [class*="strip"]`).filter({ hasText: /^2\s*ch1/ }).first().click({ position: { x: 30, y: 14 } }); await sleep(500);
     await page.locator('[data-detail-tab="fxGraph"]').first().click(); await sleep(1500);
     const node = page.locator('input[aria-label^="Rename Macro"]').first();   // the node title is a rename field
@@ -16,7 +16,7 @@ export default async ({ page, sleep }) => {
     const b = await node.boundingBox();
     await page.mouse.click(b.x + 10, b.y + 4, { button: 'right' }); await sleep(600);
     await page.getByRole('menuitem', { name: 'Create Automation Clip' }).click({ timeout: 4000 }); await sleep(900);
-    await page.locator('[data-detail-tab][aria-selected="true"]').first().click(); await sleep(900);
+    await page.locator('[data-detail-tab][aria-pressed="true"]').first().click(); await sleep(900);
     const m = await page.evaluate(auditInPage, { scopeSel: '.macro-automation-lanes-layer', minContrast: 4.5, minFontPx: 10 });
     out.push(m.error ? `macro lane layer: ${m.error}` : `macro lane layer: text ${m.text.total}, <4.5:1 ${m.text.lowContrast}, <10px ${m.text.small}, fs ${m.distinctFontSizes}, caps ${m.letterSpacedUppercaseCount}`);
     out.push(await shot(page, '153-timeline-macro-automation-lanes', { surface: 'timeline-macro-lanes', scope: '[data-testid="xleth-docked-window-layer"]', note: 'Macro 1 on ch1, Create Automation Clip' }));

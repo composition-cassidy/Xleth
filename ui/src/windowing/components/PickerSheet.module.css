@@ -16,4 +16,19 @@
     box-shadow: var(--ui-shadow-float);
     outline: none;
   }
+
+  /* Full screen: the whole app body; top and bottom are measured in the component. */
+  .full {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    height: auto;
+    max-height: none;
+  }
+
+  /* The Browser column sits outside the sheet's stacking context, so its docked
+   * panels would paint over a full-screen sheet; floating windows stay above. */
+  :global(.xleth-windowing-shell):has(.full) :global(.xleth-sample-selector-drawer-host) {
+    visibility: hidden;
+  }
 }

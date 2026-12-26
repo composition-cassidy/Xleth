@@ -11,9 +11,11 @@ import styles from './PickerSheet.module.css';
 export const PICKER_SHEET_MIN_HEIGHT = 280;
 
 const TOP_REGION_SELECTOR = '[data-testid="xleth-dock-region-top"]';
+const FULL_KEY = 'xleth-picker-full';
 
 /**
- * The sample picker as a sheet over the Preview and Inspector row.
+ * The sample picker as a sheet over the Preview and Inspector row, or, with its
+ * full-screen button, over everything between the title bar and the hint bar.
  *
  * It sits at the top of the centre column, as tall as the top dock region (at
  * least PICKER_SHEET_MIN_HEIGHT), so the Browser stays beside it as the source
@@ -29,6 +31,8 @@ export function PickerSheet() {
   const sheetRef = useRef<HTMLElement>(null);
   const originRef = useRef<HTMLElement | null>(null);
   const [topHeight, setTopHeight] = useState(0);
+  const [full, setFull] = useState(() => localStorage.getItem(FULL_KEY) === '1');
+  const [bounds, setBounds] = useState<CSSProperties>({});
   const open = pickerSource != null;
 
   // The sheet covers the top of the centre column; in dock focus mode that is
@@ -54,6 +58,28 @@ export function PickerSheet() {
     return () => observer.disconnect();
   }, [open]);
 
+  // Full screen is position:fixed (the columns above would clip it), so it needs
+  // the app body's edges. Toggling restyles the sheet; the picker stays mounted.
+  useLayoutEffect(() => {
+    if (!open || !full) return undefined;
+    const body = document.querySelector('.app-body');
+    if (!body) return undefined;
+    const measure = () => {
+      const rect = body.getBoundingClientRect();
+      setBounds({ top: rect.top, bottom: window.innerHeight - rect.bottom });
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [open, full]);
+
+  const toggleFull = () => {
+    localStorage.setItem(FULL_KEY, full ? '0' : '1');
+    setFull(!full);
+  };
+
   // Focus: remember where it was when the sheet opens, give it back on close.
   useEffect(() => {
     if (!open) return undefined;
@@ -75,14 +101,16 @@ export function PickerSheet() {
 
   if (!open) return null;
 
-  const style = { '--picker-sheet-h': `${Math.max(topHeight, PICKER_SHEET_MIN_HEIGHT)}px` } as CSSProperties;
+  const style = full
+    ? bounds
+    : ({ '--picker-sheet-h': `${Math.max(topHeight, PICKER_SHEET_MIN_HEIGHT)}px` } as CSSProperties);
   return (
     <MotionDiv
       as="section"
       recipe="sheet"
       exit
       ref={sheetRef}
-      className={styles.sheet}
+      className={full ? `${styles.sheet} ${styles.full}` : styles.sheet}
       style={style}
       tabIndex={-1}
       role="region"
@@ -90,7 +118,14 @@ export function PickerSheet() {
       data-testid="picker-sheet"
     >
       {/* key: a different source remounts the picker, which unloads the old one. */}
-      <SamplePicker key={String(sourceId)} source={pickerSource} onClose={onClosePicker} scopeRef={sheetRef} />
+      <SamplePicker
+        key={String(sourceId)}
+        source={pickerSource}
+        onClose={onClosePicker}
+        scopeRef={sheetRef}
+        full={full}
+        onToggleFull={toggleFull}
+      />
     </MotionDiv>
   );
 }

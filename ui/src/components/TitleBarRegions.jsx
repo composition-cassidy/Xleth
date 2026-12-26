@@ -5,7 +5,7 @@ import { detailDockKey } from '../windowing/components/DetailDock'
 import { toggleDetailDock } from '../windowing/layout/dockFocus'
 import { formatCombo } from '../windowing/managers/shortcutCatalog'
 import { resolveCombo } from '../windowing/managers/shortcutOverrides'
-import { PANEL_CATALOG } from '../windowing/registry/panelCatalog'
+import { DETAIL_DOCK_TAB_IDS, PANEL_CATALOG } from '../windowing/registry/panelCatalog'
 import { useRegistryValue } from '../windowing/registry/usePanelValue'
 import { useQuickLaunchersStore } from '../stores/quickLaunchersStore.js'
 import styles from './TitleBarRegions.module.css'
@@ -34,18 +34,19 @@ const REGION_HINTS = {
   inspector: 'Inspector: show or hide the properties of the selection',
 }
 
-function RegionToggle({ id }) {
+function PanelToggle({ id, size = 'sm', tone, hint, ...rest }) {
   const entry = PANEL_CATALOG[id]
   const Icon = entry.icon
   const hidden = useRegistryValue((state) => state.panels[id].hidden)
   const shortcut = panelShortcut(id)
   return (
     <IconButton
-      size="sm"
-      label={`Toggle ${REGION_NAMES[id]}`}
+      {...rest}
+      size={size}
+      label={`Toggle ${REGION_NAMES[id] ?? entry.title}`}
       pressed={!hidden}
-      tone="quiet"
-      hint={REGION_HINTS[id]}
+      tone={tone}
+      hint={hint}
       hintMods={shortcut || 'No shortcut'}
       onClick={() => usePanelRegistry.getState().togglePanel(id)}
     >
@@ -98,10 +99,30 @@ function LauncherItem({ launcher }) {
 }
 
 /**
- * The top bar's panel controls: four region toggles (Browser, Preview, Inspector,
- * Detail dock) and one Tools menu for the floating tools and the user's own
- * launchers. Everything the detail dock's tabs already open (Piano Roll, Mixer,
- * FX Graph, Sampler) is not repeated here; its F-keys are unchanged.
+ * The station buttons beside the menus (Devices, Mixer, Piano Roll, Sampler, FX
+ * Graph): each shows or hides its panel, like its F-key. The inverted chip marks
+ * the ones that are showing.
+ */
+export function StationToggles() {
+  return (
+    <div className={`${styles.regions} ${styles.stations}`} role="toolbar" aria-label="Stations">
+      {DETAIL_DOCK_TAB_IDS.map((id) => (
+        <PanelToggle
+          key={id}
+          id={id}
+          size="md"
+          hint={`${PANEL_CATALOG[id].title}: show or hide`}
+          data-detail-tab={id}
+        />
+      ))}
+    </div>
+  )
+}
+
+/**
+ * The top bar's right-hand panel controls: four region toggles (Browser, Preview,
+ * Inspector, Detail dock) and one Tools menu for the floating tools and the user's
+ * own launchers.
  */
 export default function TitleBarRegions({ className = '' }) {
   const launchers = useQuickLaunchersStore((state) => state.launchers)
@@ -119,7 +140,7 @@ export default function TitleBarRegions({ className = '' }) {
 
   return (
     <div className={`${styles.regions}${className ? ` ${className}` : ''}`} role="toolbar" aria-label="Panels" data-testid="titlebar-regions">
-      {REGION_TOGGLES.map((id) => <RegionToggle key={id} id={id} />)}
+      {REGION_TOGGLES.map((id) => <PanelToggle key={id} id={id} tone="quiet" hint={REGION_HINTS[id]} />)}
       <DetailDockToggle />
       <span className={styles.divider} aria-hidden="true" />
       <Button

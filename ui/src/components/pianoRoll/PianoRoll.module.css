@@ -29,6 +29,7 @@
 
   .toolbar {
     display: flex;
+    margin-right: var(--window-controls-w, 0px);   /* a floating window's buttons */
     align-items: center;
     gap: var(--space-3);
     min-height: 32px;
@@ -271,7 +272,7 @@
   .keyboard {
     position: absolute;
     inset: 0;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .ruler {
@@ -291,18 +292,18 @@
     position: absolute;
     inset: 0;
     touch-action: none;
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   /* Cursor is predicted per hover by resolvePointerIntent(); written as a data
    * attribute so the grid never carries an inline style. */
-  .gridSurface[data-cursor='crosshair'] { cursor: crosshair; }
-  .gridSurface[data-cursor='grab'] { cursor: grab; }
-  .gridSurface[data-cursor='grabbing'] { cursor: grabbing; }
-  .gridSurface[data-cursor='ew-resize'] { cursor: ew-resize; }
-  .gridSurface[data-cursor='col-resize'] { cursor: col-resize; }
-  .gridSurface[data-cursor='not-allowed'] { cursor: not-allowed; }
-  .gridSurface[data-cursor='move'] { cursor: move; }
+  .gridSurface[data-cursor='crosshair'] { cursor: var(--cursor-crosshair); }
+  .gridSurface[data-cursor='grab'] { cursor: var(--cursor-grab); }
+  .gridSurface[data-cursor='grabbing'] { cursor: var(--cursor-grabbing); }
+  .gridSurface[data-cursor='ew-resize'] { cursor: var(--cursor-ew-resize); }
+  .gridSurface[data-cursor='col-resize'] { cursor: var(--cursor-col-resize); }
+  .gridSurface[data-cursor='not-allowed'] { cursor: var(--cursor-not-allowed); }
+  .gridSurface[data-cursor='move'] { cursor: var(--cursor-move); }
 
   /* ── Scrollbars ───────────────────────────────────────────────────────── */
   .vscroll {
@@ -329,7 +330,7 @@
     position: absolute;
     border-radius: var(--ui-radius-1);
     background: var(--ui-boundary);
-    cursor: grab;
+    cursor: var(--cursor-grab);
   }
 
   .thumb:hover {
@@ -337,7 +338,7 @@
   }
 
   .thumb:active {
-    cursor: grabbing;
+    cursor: var(--cursor-grabbing);
     background: var(--ui-ink-2);
   }
 
@@ -356,7 +357,7 @@
     flex: 1 1 auto;
     background: var(--ui-g2);
     border-top: 1px solid var(--ui-g4);
-    cursor: ns-resize;
+    cursor: var(--cursor-ns-resize);
   }
 
   .zoomStrip:hover {
@@ -370,7 +371,7 @@
     background: var(--ui-g2);
     border-top: 1px solid var(--ui-g4);
     border-bottom: 1px solid var(--ui-g4);
-    cursor: ns-resize;
+    cursor: var(--cursor-ns-resize);
     outline: none;
   }
 
@@ -422,7 +423,7 @@
     font: inherit;
     font-size: var(--type-11);
     color: var(--ui-ink-2);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .laneTarget:is(:hover, :focus-visible) { color: var(--ui-ink); }
@@ -455,6 +456,6 @@
 
   .lane {
     background: var(--ui-g0);
-    cursor: ns-resize;
+    cursor: var(--cursor-ns-resize);
   }
 }

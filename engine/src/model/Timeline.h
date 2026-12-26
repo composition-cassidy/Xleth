@@ -6,6 +6,7 @@
 #include "Pattern.h"
 #include "PatternBlock.h"
 #include "audio/TrackRouting.h"
+#include "dsp/DeclickEnvelope.h"
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -496,7 +497,6 @@ public:
     // thread, which walks this every block and must not allocate.
     const std::map<int, PatternBlock>&   getPatternBlockMap() const { return m_patternBlocks; }
     std::vector<const PatternBlock*>     getPatternBlocksOnTrack(int trackId) const;
-    std::vector<const PatternBlock*>     getPatternBlocksInRange(TickTime start, TickTime end) const;
     bool                                 removePatternBlock(int id);
     bool                                 movePatternBlock(int id, int newTrackId, TickTime newPosition);
     bool                                 resizePatternBlock(int id, TickTime newDuration);
@@ -563,8 +563,6 @@ public:
     bool setTrackFxMode(int trackId, TrackFxMode mode);
     bool setTrackGraphState(int trackId, const nlohmann::json& graphState);
     bool setTrackCornerRadius(int trackId, float radius);
-    bool setTrackGapScaleOverride(int trackId, float gapScale);
-    bool setTrackSubdivisionFactor(int trackId, int factor);
     // Pass 6D + 6F: assign track color metadata. mode is sanitized to Auto on
     // unknown values. When mode == PaletteSlot, slot must be 1..16; when
     // mode == Custom, customColor must be a valid #RRGGBB hex (case-insensitive,
@@ -776,7 +774,7 @@ private:
     std::vector<GridSnapshot>   m_gridSnapshots;
     std::vector<GridCue>        m_gridCues;
     LoopRegion                  m_loopRegion;   // single global loop/render region
-    double m_declickMs = 0.5; // global clip boundary fade duration in ms (0 = disabled)
+    double m_declickMs = xleth::dsp::DeclickEnvelope::kDefaultMs; // clip boundary crossfade in ms (0 = disabled)
     int    m_globalStretchMethod = static_cast<int>(StretchMethod::PSOLA);
     MotionBlurSettings m_motionBlur;   // project-wide Lens/Roam/Sweep motion blur (default off)
     ColorGrade         m_masterColorGrade;   // applied to the final composite (default neutral)

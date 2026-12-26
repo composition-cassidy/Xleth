@@ -54,7 +54,7 @@
     font-weight: var(--weight-medium);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    cursor: default;
+    cursor: var(--cursor-default);
     -webkit-app-region: no-drag;
   }
 }

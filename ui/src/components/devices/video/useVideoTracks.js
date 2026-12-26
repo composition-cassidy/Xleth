@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { timelineEvents } from '../../../timelineEvents.js'
+import { readTracks, timelineEvents } from '../../../timelineEvents.js'
 
 /**
  * The timeline's tracks, refetched whenever any surface reports a change
@@ -13,7 +13,7 @@ export default function useVideoTracks() {
 
   const refresh = useCallback(async () => {
     try {
-      const all = await window.xleth?.timeline?.getTracks?.()
+      const all = await readTracks()
       if (Array.isArray(all)) setTracks(all)
     } catch (e) {
       console.warn('[VideoFx] getTracks failed:', e?.message)

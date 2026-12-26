@@ -111,6 +111,7 @@ nlohmann::json napiToJson(const Napi::Value& value)
             auto keyValue = keys.Get(i);
             if (!keyValue.IsString()) continue;
             const auto key = keyValue.As<Napi::String>().Utf8Value();
+            if (key == kType) continue;   // marks a raw address; only this file writes it
             out[key] = napiToJson(object.Get(key));
         }
         return out;

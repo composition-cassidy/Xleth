@@ -23,7 +23,7 @@ export default async ({ page, sleep }) => {
   };
   await esc();
   // Dock collapsed so the arrangement has the full height: click the selected dock tab.
-  const sel = page.locator('[data-detail-tab][aria-selected="true"]').first();
+  const sel = page.locator('[data-detail-tab][aria-pressed="true"]').first();
   if (await sel.count()) { await sel.click(); await sleep(700); }
   const dockH = await page.evaluate(() => document.querySelector('[data-testid="xleth-detail-dock"]').getBoundingClientRect().height);
   out.push('dock height after toggle: ' + dockH);

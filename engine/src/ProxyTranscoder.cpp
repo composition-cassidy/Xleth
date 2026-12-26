@@ -3,6 +3,7 @@
 #endif
 
 #include "ProxyTranscoder.h"
+#include "util/MediaInput.h"
 #include "project/SourceKey.h"
 
 #include <algorithm>
@@ -244,7 +245,7 @@ struct SrcCtx {
 
 static bool openVideoSource(const std::string& path, SrcCtx& s)
 {
-    int rc = avformat_open_input(&s.fmt, path.c_str(), nullptr, nullptr);
+    int rc = xleth::openMediaFile(&s.fmt, path.c_str());
     if (rc < 0) { logAvErr("avformat_open_input failed", rc); return false; }
 
     rc = avformat_find_stream_info(s.fmt, nullptr);
@@ -453,7 +454,7 @@ int ProxyTranscoder::probeSourceBitDepth(const std::string& sourcePath)
 
     int bits = 8;
     AVFormatContext* fmt = nullptr;
-    if (avformat_open_input(&fmt, sourcePath.c_str(), nullptr, nullptr) >= 0) {
+    if (xleth::openMediaFile(&fmt, sourcePath.c_str()) >= 0) {
         if (avformat_find_stream_info(fmt, nullptr) >= 0) {
             int vi = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
             if (vi >= 0) {

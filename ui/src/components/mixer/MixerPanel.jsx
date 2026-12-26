@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useMixerStore, { peaksSnapshot } from '../../stores/mixerStore.js'
 import useEffectChainStore from '../../stores/effectChainStore.js'
 import useTimelineFocusStore from '../../stores/timelineFocusStore.js'
-import { coalesce, timelineEvents } from '../../timelineEvents.js'
+import { coalesce, readTracks, timelineEvents } from '../../timelineEvents.js'
 import { EmptyState, IconButton, MeterScale } from '../../ui-kit'
 import { clearAllMeterTelemetry, mergeMeterTelemetry } from './meterTelemetry.js'
 import { publishMeters } from './mixerMeterBus.js'
@@ -103,7 +103,7 @@ export default function MixerPanel() {
     const refreshTracks = async () => {
       try {
         const [list, layout] = await Promise.all([
-          window.xleth?.timeline?.getTracks(),
+          readTracks(),
           window.xleth?.timeline?.getTrackLayout?.(),
         ])
         if (Array.isArray(list)) syncFromTimeline(list, layout)
@@ -114,8 +114,6 @@ export default function MixerPanel() {
     timelineEvents.addEventListener('timeline-tracks-changed', onTracksChanged)
     timelineEvents.addEventListener('timeline-track-layout-changed', onTracksChanged)
     timelineEvents.addEventListener('timeline-routing-changed', onTracksChanged)
-    timelineEvents.addEventListener('timeline-clips-changed', onTracksChanged)
-    timelineEvents.addEventListener('timeline-patterns-changed', onTracksChanged)
     const onProjectLoaded = async () => {
       await refreshTracks()
       // Master volume is not part of the track list, so the tracks-changed
@@ -133,8 +131,6 @@ export default function MixerPanel() {
       timelineEvents.removeEventListener('timeline-tracks-changed', onTracksChanged)
       timelineEvents.removeEventListener('timeline-track-layout-changed', onTracksChanged)
       timelineEvents.removeEventListener('timeline-routing-changed', onTracksChanged)
-      timelineEvents.removeEventListener('timeline-clips-changed', onTracksChanged)
-      timelineEvents.removeEventListener('timeline-patterns-changed', onTracksChanged)
       offProjectLoaded?.()
     }
   }, [visible, init, syncFromTimeline, refreshRouting, refreshMasterVolume])
@@ -219,6 +215,7 @@ export default function MixerPanel() {
       ref={panelRef}
       className={styles.panel}
       data-testid="mixer-panel"
+      data-window-drag
       data-strip-width={stripMode}
       style={{ '--mx-bar-h': `${barH}px` }}
     >
@@ -229,7 +226,7 @@ export default function MixerPanel() {
       ) : null}
       <div className={styles.scroll} ref={scrollRef}>
         {mixerLayout.hasFolderHeaders && orderedIds.length > 0 ? (
-          <div className={styles.folderRow} aria-hidden="true">
+          <div className={styles.folderRow} data-window-drag aria-hidden="true">
             {mixerLayout.items.map(item => item.kind === 'folder' ? (
               <div
                 key={`folder-${item.folder.id}`}
@@ -241,7 +238,7 @@ export default function MixerPanel() {
                 <span>{item.trackIds.length}</span>
               </div>
             ) : (
-              <div key={`track-${item.id}`} className={styles.folderSpacer} style={{ width: stripW }} />
+              <div key={`track-${item.id}`} className={styles.folderSpacer} data-window-drag style={{ width: stripW }} />
             ))}
           </div>
         ) : null}
@@ -262,7 +259,7 @@ export default function MixerPanel() {
         </div>
       </div>
 
-      <div className={styles.dock} data-folders={mixerLayout.hasFolderHeaders && orderedIds.length > 0 ? true : undefined}>
+      <div className={styles.dock} data-window-drag data-folders={mixerLayout.hasFolderHeaders && orderedIds.length > 0 ? true : undefined}>
         <MasterStrip stripW={stripW} />
         <MasterLoudnessMeter />
       </div>

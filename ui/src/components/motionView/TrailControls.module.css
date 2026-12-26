@@ -57,7 +57,7 @@
     border: 1px solid var(--ui-boundary);
     border-radius: 2px;
     background: var(--swatch);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .swatch:focus-within {
@@ -66,7 +66,7 @@
   }
 
   .swatch[data-disabled="true"] {
-    cursor: default;
+    cursor: var(--cursor-default);
     opacity: var(--ui-mute-opacity);
   }
 

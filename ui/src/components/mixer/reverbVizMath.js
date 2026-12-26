@@ -553,11 +553,6 @@ export const REVERB_LOCUT_MAX = 500
 export const REVERB_HICUT_MIN = 1000
 export const REVERB_HICUT_MAX = 20000
 
-// The drawn axis is tightened to the span the two handles can actually reach,
-// so both stay comfortably grabbable in a compact strip cell.
-export const REVERB_FILTER_F_MIN = 20
-export const REVERB_FILTER_F_MAX = 20000
-
 // ── Readout formatting ───────────────────────────────────────────────────────
 
 /** "0.85 s" / "12.4 s" — the tail lengths this panel deals in. */

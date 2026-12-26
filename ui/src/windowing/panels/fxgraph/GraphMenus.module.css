@@ -48,13 +48,13 @@
     color: var(--ui-ink);
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .item:hover:not(:disabled),
   .item:focus-visible { background: var(--ui-g3); }
   .item:focus-visible { outline: 1px solid var(--ui-select); outline-offset: -1px; }
-  .item:disabled { opacity: var(--ui-mute-opacity); cursor: default; }
+  .item:disabled { opacity: var(--ui-mute-opacity); cursor: var(--cursor-default); }
 
   /* A parameter already exposed: the check, and the row itself in the select colour. */
   .item[aria-checked="true"] { color: var(--ui-ink); }

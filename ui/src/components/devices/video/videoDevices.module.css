@@ -91,7 +91,7 @@
     min-width: 56px;
     min-height: 24px;
     padding: 2px;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .swatchCell:focus-within {
@@ -117,10 +117,10 @@
     padding: 0;
     border: 0;
     opacity: 0;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .swatchInput:disabled {
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 }

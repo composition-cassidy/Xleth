@@ -959,14 +959,14 @@ export default function SamplerWaveform({
       viewStart, viewLen])
 
   // ── Cursor feedback ─────────────────────────────────────────────────────────
-  const [cursor, setCursor] = useState('default')
+  const [cursor, setCursor] = useState('var(--cursor-default)')
   const handleMouseMove = useCallback((e) => {
     const handle = handleAt(e)
     setHover(handle)
-    if (numSamples <= 0) { setCursor('default'); return }
-    if (isOverOverview(e)) { setCursor('pointer'); return }
-    if (handle) { setCursor('ew-resize'); return }
-    setCursor(zoomed ? 'grab' : 'default')
+    if (numSamples <= 0) { setCursor('var(--cursor-default)'); return }
+    if (isOverOverview(e)) { setCursor('var(--cursor-pointer)'); return }
+    if (handle) { setCursor('var(--cursor-ew-resize)'); return }
+    setCursor(zoomed ? 'var(--cursor-grab)' : 'var(--cursor-default)')
   }, [numSamples, isOverOverview, handleAt, zoomed])
 
   // Expose the zoom actions to the panel's waveform header without making it

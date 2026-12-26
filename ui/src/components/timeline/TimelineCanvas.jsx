@@ -822,7 +822,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
           isDraggingRef.current = true
           setIsDraggingState(true)
           setIsMiddlePanningState(true)
-          document.body.style.cursor = 'grabbing'
+          document.body.style.cursor = 'var(--cursor-grabbing)'
         }
 
         const deltaX = me.clientX - gesture.lastClientX
@@ -1362,7 +1362,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
       ref={containerRef}
       className="timeline-canvas-container"
       data-tool={activeTool}
-      style={{ minHeight: contentH, cursor: isMiddlePanningState ? 'grabbing' : (clipControlCursorState || undefined) }}
+      style={{ minHeight: contentH, cursor: isMiddlePanningState ? 'var(--cursor-grabbing)' : (clipControlCursorState || undefined) }}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
@@ -1419,7 +1419,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
                 borderRadius: 999,
                 background: 'var(--theme-surface-overlay, rgba(0,0,0,0.55))',
                 color: 'var(--theme-semantic-info-text, var(--theme-text-secondary, #ddd))',
-                cursor: 'pointer',
+                cursor: 'var(--cursor-pointer)',
                 pointerEvents: 'auto',
                 display: 'flex',
                 alignItems: 'center',

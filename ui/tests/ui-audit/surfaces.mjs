@@ -30,8 +30,8 @@ export const AUDIO_EFFECTS = [
   ['flanger', 'Flanger', 'Modulation', [M + 'FlangerPanel.jsx', M + 'FlangerVisualizerCanvas.jsx', D + 'FlangerDevice.jsx', D + 'FlangerLfoCanvas.jsx']],
   ['phaser', 'Phaser', 'Modulation', [M + 'PhaserPanel.jsx', D + 'PhaserDevice.jsx', D + 'PhaserSweepCanvas.jsx']],
   ['phanjer', 'Phanjer', 'Modulation', [M + 'PhanjerPanel.jsx', D + 'PhanjerDevice.jsx', D + 'PhanjerResponseCanvas.jsx']],
-  ['delay', 'Delay', 'Time', [M + 'DelayPanel.jsx', M + 'DelayEchoFieldVisualizer.jsx', M + 'DelayFilterCurve.jsx', D + 'DelayDevice.jsx']],
-  ['reverb', 'Reverb', 'Time', [M + 'ReverbPanel.jsx', M + 'ReverbDecayFieldVisualizer.jsx', M + 'ReverbFilterCurve.jsx', D + 'ReverbDevice.jsx']],
+  ['delay', 'Delay', 'Time', [M + 'DelayPanel.jsx', M + 'DelayEchoFieldVisualizer.jsx', M + 'FilterBandCurve.jsx', D + 'DelayDevice.jsx']],
+  ['reverb', 'Reverb', 'Time', [M + 'ReverbPanel.jsx', M + 'ReverbDecayFieldVisualizer.jsx', M + 'FilterBandCurve.jsx', D + 'ReverbDevice.jsx']],
   ['pitchshifter', 'Pitch Shifter', 'Pitch', [M + 'PitchShifterPanel.jsx', D + 'PitchShifterDevice.jsx']],
   ['smartbalance', 'Smart Balance', 'Utility', [M + 'SmartBalancePanel.jsx', D + 'SmartBalanceDevice.jsx', D + 'SmartBalanceCanvas.jsx', D + 'smartBalanceGeometry.js']],
 ];

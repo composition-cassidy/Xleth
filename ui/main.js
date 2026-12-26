@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, protocol, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, protocol, session, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -160,6 +160,7 @@ projectHandlers.init({
   shouldBroadcastTo: (wc) => workspaceTakesBroadcasts(wc),
   onLoadStart: (event) => onIpcProjectLoadStart(event),
   onLoadEnd: (event, _dir, ok) => onIpcProjectLoadEnd(event, ok),
+  askNetworkHosts,
 });
 require('./electron-main/still-media').init({ safeHandler });
 timelineHandlers.init({ safeHandler });
@@ -240,11 +241,13 @@ if (process.env.XLETH_PERF && process.env.XLETH_PERF !== '0') {
 
 // (uncommitted WIP compat) — store internals referenced by the in-progress
 // *FromPath handlers below; goes away when that WIP lands.
-const { pluginIdSafe, validateLayoutStructure, parseImportedPluginUiLayout } = pluginUiLayouts;
+const { parseImportedPluginUiLayout } = pluginUiLayouts;
 const { DECAL_ASSET_MAX_BYTES, _decalMagicCheck, _ensureDecalAssetDir, _readDecalAssetIndex, _writeDecalAssetIndex, _decalAssetFilePath } = decals;
 const _crypto = require('crypto');
 
 const { parseFfmpegDuration } = require('./electron-main/ffmpegDuration');
+const { ffmpegInput, isBundledMedia, lockWindows } = require('./electron-main/security');
+lockWindows({ appDir: runtimeResource('app'), devOrigin: app.isPackaged ? null : 'http://localhost:5173', log });
 
 function ffmpegExecutable() {
   const exe = runtimeResource('ffmpeg', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
@@ -296,6 +299,14 @@ async function applyEngineDefaults() {
     if (!state || state.requested !== saved.proxyCodec) {
       log(`applyEngineDefaults: restore proxy codec '${saved.proxyCodec}' failed: ${JSON.stringify(state)}`);
     }
+  }
+
+  // Proxy size (same place, same reason: project open builds the proxies). The
+  // engine's own default is 720.
+  if (saved.previewProxyHeight === 480) {
+    await callWorker('timeline_setPreviewProxyHeight', [480]).catch((e) => {
+      log(`applyEngineDefaults: restore proxy size failed: ${e?.message}`);
+    });
   }
 
   // "Delete regenerable files when closing a project" (Settings > Project). Pushed
@@ -458,7 +469,6 @@ function showSplashWindow() {
     frame: false,
     transparent: false,
     alwaysOnTop: true,
-    resizable: false,
     skipTaskbar: true,
     center: true,
     show: false,
@@ -469,6 +479,9 @@ function showSplashWindow() {
       preload: path.join(__dirname, 'splash-preload.js'),
     },
   });
+  // Locked after creation: Electron 41.10.7 opens a frameless window too small
+  // when it is created with resizable: false.
+  w.setResizable(false);
   splashWin = w;
   splashShownPromise = new Promise((resolve) => {
     w.once('ready-to-show', () => {
@@ -931,9 +944,24 @@ async function switchProjectWindow(message, work) {
 ipcMain.handle('xleth:project:switchToNew', safeHandler(() =>
   switchProjectWindow('Starting new project…', () => projectHandlers.newBlankProject())));
 
+// The visible window owns the question: the splash is always on top and would cover it.
+async function askNetworkHosts(hosts) {
+  const parent = [splashWin, ...BrowserWindow.getAllWindows()].find((w) => w && !w.isDestroyed() && w.isVisible());
+  const opts = {
+    type: 'warning', title: 'XLETH', noLink: true, defaultId: 1, cancelId: 1,
+    message: `This project uses files on another computer: ${hosts.join(', ')}`,
+    detail: 'Opening it makes Windows sign in there with your account. Continue only if you know this computer.',
+    buttons: ['Open project', 'Cancel'],
+  };
+  const { response } = await (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts));
+  log(`[Security] project uses ${hosts.join(', ')}: ${response === 0 ? 'allowed' : 'declined'}`);
+  return response === 0;
+}
+
 // A project.json path stands for its folder (dropped or picked, issue #26).
-ipcMain.handle('xleth:project:switchToLoad', safeHandler((_event, dir) => {
+ipcMain.handle('xleth:project:switchToLoad', safeHandler(async (_event, dir) => {
   if (typeof dir === 'string' && path.basename(dir).toLowerCase() === 'project.json') dir = path.dirname(dir);
+  if (!(await projectHandlers.confirmProjectPaths(dir))) return false;
   return switchProjectWindow('Loading project…', () => projectHandlers.loadProject(dir));
 }));
 
@@ -1320,7 +1348,7 @@ function probeMediaDuration(filePath) {
     }
     // `ffmpeg -i` with no output always exits 1, so the error is expected; the
     // banner on stderr is the answer. Saves shipping ffprobe.exe (224 MB).
-    execFile(ffmpegExecutable(), ['-hide_banner', '-nostdin', '-i', filePath],
+    execFile(ffmpegExecutable(), ['-hide_banner', '-nostdin', ...ffmpegInput(filePath)],
       { timeout: 6000 }, (_err, _stdout, stderr) => resolve(parseFfmpegDuration(stderr)))
   })
 }
@@ -1374,21 +1402,6 @@ ipcMain.handle('xleth:pluginUi:importFromPath', (_, selectedPath) => {
 
 // ── User-saved knob appearance presets ────────────────────────────────────────
 // Extracted to electron-main/knob-presets.js (S5 Stage 2).
-
-ipcMain.handle('xleth:pluginUi:exportToPath', (_, pluginId, layout, filePath) => {
-  if (!pluginIdSafe(pluginId)) throw new Error('invalid pluginId')
-  const structErr = validateLayoutStructure(layout, pluginId)
-  if (structErr) throw new Error(`Invalid layout: ${structErr}`)
-  if (!filePath || typeof filePath !== 'string') return null
-
-  try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true })
-    fs.writeFileSync(filePath, JSON.stringify(layout, null, 2), 'utf8')
-    return { path: filePath }
-  } catch (err) {
-    throw new Error(`Export failed: ${err?.message || err}`)
-  }
-})
 
 // ── User-imported decal assets ─────────────────────────────────────────────────
 // Extracted to electron-main/decals.js (S5 Stage 2).
@@ -1773,13 +1786,13 @@ function legacyGetFrameAtTime(filePath, timeSeconds) {
   const { execFile } = require('child_process');
   const os = require('os');
   const t  = Math.max(0, timeSeconds || 0);
-  const outFile = path.join(os.tmpdir(), `xleth_frame_${Date.now()}.jpg`);
+  const outFile = path.join(os.tmpdir(), `xleth_frame_${_crypto.randomUUID()}.jpg`);
   log(`[FrameServer] Legacy FFmpeg frame @ ${t.toFixed(3)}s: ${path.basename(filePath)}`);
   return new Promise(resolve => {
     execFile(ffmpegExecutable(), [
       '-y',
       '-ss', String(t),
-      '-i',  filePath,
+      ...ffmpegInput(filePath),
       '-frames:v', '1',
       '-update',   '1',
       '-q:v',      '4',
@@ -2236,7 +2249,7 @@ ipcMain.handle('xleth:loopTelemetry:export', async (event) => {
 ipcMain.handle('xleth:project:getSourceThumbnail', async (_, filePath, duration) => {
   const { execFile } = require('child_process');
   const os = require('os');
-  const base = path.join(os.tmpdir(), `xleth_${Date.now()}`);
+  const base = path.join(os.tmpdir(), `xleth_${_crypto.randomUUID()}`);
   const name = path.basename(filePath);
 
   // Run ffmpeg with given args, return Buffer if output > 1KB, else null
@@ -2253,32 +2266,11 @@ ipcMain.handle('xleth:project:getSourceThumbnail', async (_, filePath, duration)
     });
   }
 
-  // Run a PowerShell .ps1 file, return Buffer from outFile if > 1KB, else null
-  function tryPowershell(script, outFile) {
-    const psFile = base + '.ps1';
-    try { fs.writeFileSync(psFile, script, 'utf8'); } catch { return Promise.resolve(null); }
-    return new Promise(resolve => {
-      execFile('powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', psFile],
-        { timeout: 15000 },
-        err => {
-          try { fs.unlinkSync(psFile); } catch {}
-          if (err) return resolve(null);
-          try {
-            const data = fs.readFileSync(outFile);
-            try { fs.unlinkSync(outFile); } catch {}
-            resolve(data.length > 1024 ? data : null);
-          } catch { resolve(null); }
-        }
-      );
-    });
-  }
-
   // Still images (incl. generated solids/gradients) are one frame, shorter than
   // the seek below, and a flat colour encodes under the 1 KB bar: take frame 0.
   if (/\.(jpe?g|bmp|webp)$/i.test(filePath)) {
     const stillOut = base + '_still.jpg';
-    const stillData = await tryFfmpeg(['-y', '-i', filePath, '-vframes', '1', '-vf', 'scale=320:-2', '-q:v', '4', stillOut], stillOut, 0);
+    const stillData = await tryFfmpeg(['-y', ...ffmpegInput(filePath), '-vframes', '1', '-vf', 'scale=320:-2', '-q:v', '4', stillOut], stillOut, 0);
     if (stillData) return 'data:image/jpeg;base64,' + stillData.toString('base64');
   }
 
@@ -2288,7 +2280,7 @@ ipcMain.handle('xleth:project:getSourceThumbnail', async (_, filePath, duration)
   // Let FFmpeg re-encode to JPEG (output extension drives the codec choice).
   const coverOut = base + '_cover.jpg';
   const coverData = await tryFfmpeg([
-    '-y', '-i', filePath,
+    '-y', ...ffmpegInput(filePath),
     '-map', '0:v', '-map', '-0:v:0',   // all video streams except the main one
     '-vframes', '1', '-update', '1', '-q:v', '4',
     coverOut,
@@ -2299,40 +2291,10 @@ ipcMain.handle('xleth:project:getSourceThumbnail', async (_, filePath, duration)
   }
 
   // ── Strategy 2: Windows Shell thumbnail — same as File Explorer ───────────
-  // Uses IShellItemImageFactory COM interface (exact Windows thumbnail cache)
-  const shellOut = base + '_shell.jpg';
-  const fp = filePath.replace(/'/g, "''");   // escape single quotes for PS
-  const so = shellOut.replace(/'/g, "''");
-  const psScript = `
-$null = [Reflection.Assembly]::LoadWithPartialName('System.Drawing')
-Add-Type @"
-using System; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices;
-public static class WinThumb {
-    [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"),
-     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface ISIIF { [PreserveSig] int GetImage(SIZE sz, int f, out IntPtr h); }
-    [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int cx, cy; }
-    [DllImport("shell32", CharSet=CharSet.Unicode, PreserveSig=false)]
-    static extern void SHCreateItemFromParsingName(string p, IntPtr b, ref Guid g,
-        [MarshalAs(UnmanagedType.IUnknown)] out object o);
-    [DllImport("gdi32")] static extern bool DeleteObject(IntPtr h);
-    public static byte[] Get(string src) {
-        var g = new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b");
-        SHCreateItemFromParsingName(src, IntPtr.Zero, ref g, out var o);
-        if (o == null) return null;
-        var f = o as ISIIF; if (f == null) return null;
-        if (f.GetImage(new SIZE{cx=320,cy=180}, 0, out var h) != 0) return null;
-        using (var bmp = Image.FromHbitmap(h)) { DeleteObject(h);
-            using (var ms = new System.IO.MemoryStream()) {
-                bmp.Save(ms, ImageFormat.Jpeg); return ms.ToArray(); } }
-    }
-}
-"@ -ReferencedAssemblies System.Drawing
-$b = [WinThumb]::Get('${fp}')
-if ($b -and $b.Length -gt 0) { [System.IO.File]::WriteAllBytes('${so}', $b) }
-`;
-  const shellData = await tryPowershell(psScript, shellOut);
-  if (shellData) {
+  const shellThumb = await nativeImage.createThumbnailFromPath(path.resolve(filePath), { width: 320, height: 180 })
+    .catch(() => null);   // no thumbnail, or not a file Windows can open
+  if (shellThumb && !shellThumb.isEmpty()) {
+    const shellData = shellThumb.toJPEG(85);
     log(`[ProjectMedia] Windows Shell thumbnail: ${name} (${shellData.length} bytes)`);
     return 'data:image/jpeg;base64,' + shellData.toString('base64');
   }
@@ -2342,7 +2304,7 @@ if ($b -and $b.Length -gt 0) { [System.IO.File]::WriteAllBytes('${so}', $b) }
   const seekSecs = (typeof duration === 'number' && duration > 1) ? duration * 0.1 : 3;
   const thumbData = await tryFfmpeg([
     '-y', '-ss', seekSecs.toFixed(3),
-    '-i', filePath,
+    ...ffmpegInput(filePath),
     '-vf', 'scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2',
     '-frames:v', '1', '-update', '1', '-q:v', '4',
     thumbOut,
@@ -2582,6 +2544,7 @@ app.whenReady().then(async () => {
   if (bootTarget.mode === 'workspace') {
     try {
       splashStatus(bootTarget.name ? `Opening “${bootTarget.name}”…` : 'Opening project…', 90);
+      if (!(await projectHandlers.confirmProjectPaths(bootTarget.dir))) throw new Error('network paths declined');
       const loaded = await callWorker('project_load', [bootTarget.dir]);
       if (!loaded) throw new Error('project_load returned false');
       recentProjects.touchRecent({ name: bootTarget.name, dir: bootTarget.dir });

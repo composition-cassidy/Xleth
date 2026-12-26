@@ -133,8 +133,8 @@ describe('clipControlSpec tuning state', () => {
     expect(getClipControlVisibility({ selected: false })).toEqual({ gainLine: true, handles: false })
     expect(getClipControlVisibility({ hoveredKind: 'volume' })).toEqual({ gainLine: true, handles: true })
     expect(getClipControlVisibility({ selected: true })).toEqual({ gainLine: true, handles: true })
-    expect(clipControlCursor('volume')).toBe('ns-resize')
-    expect(clipControlCursor('fadeOut')).toBe('ew-resize')
+    expect(clipControlCursor('volume')).toBe('var(--cursor-ns-resize)')
+    expect(clipControlCursor('fadeOut')).toBe('var(--cursor-ew-resize)')
   })
 
   it('exposes each baked leaf as a typed tuning field', () => {

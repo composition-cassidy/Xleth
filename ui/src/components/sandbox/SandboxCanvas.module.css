@@ -14,7 +14,7 @@
     display: block;
     width: 100%;
     /* Clickable: placing the cursor is what a ruler is for. */
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
     border-bottom: 1px solid var(--ui-g4);
   }
 
@@ -45,7 +45,7 @@
   }
 
   /* Swapped to ew-resize by the canvas itself over a draggable selection edge. */
-  .overlay { cursor: text; }
+  .overlay { cursor: var(--cursor-text); }
 
   /* The playhead is the topmost layer and never a pointer target: it moves at rAF rate and must not interrupt
      a drag that happens to pass under it. */
@@ -61,6 +61,6 @@
 
   .inert[data-editing] {
     pointer-events: auto;
-    cursor: crosshair;
+    cursor: var(--cursor-crosshair);
   }
 }

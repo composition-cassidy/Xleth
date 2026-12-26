@@ -7,7 +7,7 @@ export default async ({ page, sleep }) => {
   const step = async (label, fn) => { try { await fn(); } catch (e) { out.push(`${label}: FAIL ${String(e.message).split('\n')[0]}`); await page.keyboard.press('Escape'); } };
   await page.keyboard.up('Control'); await page.keyboard.press('Escape'); await sleep(200);
   const mt = page.locator('[data-detail-tab="mixer"]').first();
-  if ((await mt.getAttribute('aria-selected')) !== 'true') { await mt.click(); await sleep(900); }
+  if ((await mt.getAttribute('aria-pressed')) !== 'true') { await mt.click(); await sleep(900); }
   await page.locator(`${DOCK} [class*="strip"]`).filter({ hasText: /^2\s*ch1/ }).first().click({ position: { x: 30, y: 14 } }); await sleep(500);
   await page.locator('[data-detail-tab="fxGraph"]').first().click(); await sleep(1500);
   await page.mouse.move(1000, 250);

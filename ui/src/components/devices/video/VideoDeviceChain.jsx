@@ -126,7 +126,7 @@ export default function VideoDeviceChain({ orderSlot }) {
     if (!d.active) {
       if (Math.abs(e.clientX - d.startX) < DRAG_THRESHOLD_PX) return
       d.active = true
-      document.body.style.cursor = 'grabbing'
+      document.body.style.cursor = 'var(--cursor-grabbing)'
       // Redraw now, so the dragged device is outlined before it has passed a neighbour.
       setDragOrder((prev) => prev ?? Array.from({ length: d.length }, (_, i) => i))
     }

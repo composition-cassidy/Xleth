@@ -83,7 +83,7 @@ export function useDragLaw({
       initialFine: e.shiftKey,
       activeFine: e.shiftKey,
     }
-    document.body.style.cursor = s.axis === 'x' ? 'ew-resize' : 'ns-resize'
+    document.body.style.cursor = s.axis === 'x' ? 'var(--cursor-ew-resize)' : 'var(--cursor-ns-resize)'
   }, [])
 
   const onPointerMove = useCallback((e) => {

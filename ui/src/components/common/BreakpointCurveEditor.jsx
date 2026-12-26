@@ -412,7 +412,7 @@ export default function BreakpointCurveEditor({
       onPointerDown={onPointerDown}
       onDoubleClick={onDoubleClick}
       onContextMenu={(e) => e.preventDefault()}
-      style={{ display: 'block', cursor: editable ? 'crosshair' : 'default' }}
+      style={{ display: 'block', cursor: editable ? 'var(--cursor-crosshair)' : 'var(--cursor-default)' }}
     />
   )
 }

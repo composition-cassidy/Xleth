@@ -8,6 +8,7 @@
  *   'timeline-regions-changed'  — region added / modified / removed
  *   'timeline-sources-changed'  — source imported / removed
  *   'timeline-clips-changed'    — audio clip added / moved / removed
+ *   'timeline-clips-list'       — the timeline's clip list after its own edit (detail: { clips }); no refetch needed
  *   'timeline-patterns-changed' — pattern added / updated / removed
  *   'timeline-pattern-blocks-changed' — pattern block added / moved / removed
  *   'timeline-pattern-changed'  — individual pattern notes/settings mutated (detail: { patternId })
@@ -36,3 +37,26 @@ export function coalesce(fn) {
     queueMicrotask(() => { queued = false; fn() })
   }
 }
+
+/**
+ * One engine read for a whole burst: callers asking in the same burst share one reply.
+ * It starts two microtasks later, so coalesce()d listeners join too, and a call made
+ * after it has started begins a new read (nobody gets a list older than their event).
+ * The reply is shared: treat it as read-only.
+ */
+export function shareBurst(read) {
+  let pending = null
+  return () => {
+    pending ??= (async () => {
+      await null
+      await null
+      pending = null
+      return read()
+    })()
+    return pending
+  }
+}
+
+export const readTracks = shareBurst(() => window.xleth?.timeline?.getTracks?.())
+export const readPatterns = shareBurst(() => window.xleth?.timeline?.getAllPatterns?.())
+export const readClips = shareBurst(() => window.xleth?.timeline?.getClips?.())

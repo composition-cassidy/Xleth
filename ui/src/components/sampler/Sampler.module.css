@@ -82,7 +82,7 @@
     color: var(--ui-ink-2);
     font-weight: var(--weight-medium);
     white-space: nowrap;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
     user-select: none;
     outline: none;
   }
@@ -189,7 +189,7 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 0 var(--space-2);
+    padding: 0 calc(var(--space-2) + var(--window-controls-w, 0px)) 0 var(--space-2);
     border-left: 1px solid var(--ui-g4);
     border-bottom: 1px solid var(--ui-g4);
     background: var(--ui-g2);
@@ -776,7 +776,7 @@
     color: var(--ui-ink-2);
     font-weight: var(--weight-medium);
     white-space: nowrap;
-    cursor: grab;
+    cursor: var(--cursor-grab);
     user-select: none;
     touch-action: none;
     outline: none;
@@ -938,8 +938,14 @@
         "aud   aud   aud";
     }
 
+    /* The view tabs are the right end of the top row here, so they make room for the window buttons. */
     .views {
       border-left: 1px solid var(--ui-g4);
+      padding-right: var(--window-controls-w, 0px);
+    }
+
+    .patch {
+      padding-right: var(--space-2);
     }
 
     .main {

@@ -99,7 +99,7 @@
   font: inherit;
   font-weight: var(--weight-medium);
   text-align: left;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .navItem:hover {
@@ -263,7 +263,7 @@
   border: 1px solid var(--ui-boundary);
   border-radius: var(--ui-radius-1);
   background: var(--ui-g0);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .color:focus-visible {

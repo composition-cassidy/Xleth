@@ -14,7 +14,7 @@ import { EmptyState, SegmentedControl, Toggle } from '../ui-kit'
 import { moveRowFocus } from './browser/browserFormat.js'
 import { buildSampleMenu } from './browser/sampleMenu.js'
 import ExternalEditReview from './browser/ExternalEditReview.jsx'
-import useExternalEditStore from '../stores/externalEditStore.js'
+import useExternalEditStore, { usedRegionIds } from '../stores/externalEditStore.js'
 import { useToast } from './Toast.jsx'
 import { getMediaPort, startPreview } from './samplePreview.js'
 import styles from './browser/Browser.module.css'
@@ -26,6 +26,7 @@ const IcWaveform = iconComponent('waveform')
 const IcSpeakerSimpleHigh = iconComponent('speaker-simple-high')
 const IcSquaresFour = iconComponent('squares-four')
 const IcX = iconComponent('x')
+const IcCheckCircle = iconComponent('check-circle')
 
 // A sample was renamed, moved, deleted or given other audio: the arrangement, the
 // Piano Roll, the Sampler and the Inspector each hold their own copy of the list.
@@ -56,6 +57,9 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
   const autoPreview    = useBrowserStore(s => s.autoPreview)
   const setAutoPreview = useBrowserStore(s => s.setAutoPreview)
   const setBrowserTab  = useBrowserStore(s => s.setTab)
+  const usedOnly       = useBrowserStore(s => s.usedOnly)
+  const setUsedOnly    = useBrowserStore(s => s.setUsedOnly)
+  const [usedIds, setUsedIds] = useState(null)  // Set of sample ids a clip or pattern plays; null until fetched
   const [rootNotes,       setRootNotes]        = useState({})  // { [sourceId]: midiNote }
   const [renameError,      setRenameError]      = useState(null)
 
@@ -173,6 +177,20 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
     }
   }, [fetchRegions, fetchSources, deduplicateRegions])
 
+  // ── Used-in-project filter ─────────────────────────────────────────────────
+  useEffect(() => {
+    if (!usedOnly) return
+    let live = true
+    const refresh = coalesce(() => usedRegionIds().then(ids => { if (live) setUsedIds(ids) }))
+    refresh()
+    const events = ['timeline-clips-changed', 'timeline-patterns-changed', 'timeline-pattern-blocks-changed']
+    events.forEach(e => timelineEvents.addEventListener(e, refresh))
+    return () => {
+      live = false
+      events.forEach(e => timelineEvents.removeEventListener(e, refresh))
+    }
+  }, [usedOnly])
+
   // ── Grouping by label ──────────────────────────────────────────────────────
   const customLabels = useMemo(() => loadCustomLabels(), [regions]) // re-check when regions change
   const allLabels = useMemo(() => [...DEFAULT_LABELS, ...customLabels], [customLabels])
@@ -185,13 +203,14 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
   )
 
   const grouped = useMemo(() => {
-    // Filter by search
+    // Filter by use, then by search
+    const inUse = usedOnly && usedIds ? sampleRegions.filter(r => usedIds.has(r.id)) : sampleRegions
     const filtered = searchQuery
-      ? sampleRegions.filter(r => {
+      ? inUse.filter(r => {
           const q = searchQuery.toLowerCase()
           return r.name?.toLowerCase().includes(q) || r.label?.toLowerCase().includes(q)
         })
-      : sampleRegions
+      : inUse
 
     const map = new Map()
     // Always show default labels; custom labels only if they have samples
@@ -202,7 +221,7 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
       map.get(key).push(r)
     })
     return map
-  }, [sampleRegions, searchQuery])
+  }, [sampleRegions, searchQuery, usedOnly, usedIds])
 
   // ── Collapse toggle ────────────────────────────────────────────────────────
   const toggleCollapse = useCallback((label) => {
@@ -439,7 +458,7 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
   }, [autoPreview, regions, sources, setActiveSampleId])
 
   // ── Render ─────────────────────────────────────────────────────────────────
-  const noneMatch = !!searchQuery && [...grouped.values()].every(arr => arr.length === 0)
+  const noneMatch = (!!searchQuery || usedOnly) && [...grouped.values()].every(arr => arr.length === 0)
   return (
     <div className={styles.tab}>
       {/* ── List header ────────────────────────────────────────────── */}
@@ -447,6 +466,15 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
         <span className={styles.listTitle}>Samples</span>
         <span className={styles.count}>{sampleRegions.length}</span>
         <span className={styles.spacer} />
+        <Toggle
+          size="sm"
+          on={usedOnly}
+          onChange={setUsedOnly}
+          glyph={<IcCheckCircle size={14} />}
+          hint="In use: hide samples no clip or pattern plays"
+        >
+          In use
+        </Toggle>
         <Toggle
           size="sm"
           on={autoPreview}
@@ -527,7 +555,7 @@ export default function SampleSelectorTab({ onOpenPicker, activeSampleId, setAct
                   onOpenPicker={onOpenPicker}
                 />
               ))}
-            {noneMatch && <EmptyState message={`No samples match "${searchQuery.trim()}".`} />}
+            {noneMatch && <EmptyState message={searchQuery ? `No samples match "${searchQuery.trim()}"${usedOnly ? ' among the ones in use' : ''}.` : 'No sample is used in the project yet.'} />}
           </>
         )}
       </div>

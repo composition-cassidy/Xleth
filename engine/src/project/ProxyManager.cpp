@@ -3,11 +3,8 @@
 #include "ProxyTranscoder.h"
 
 #include <algorithm>
-#include <filesystem>
 #include <iostream>
 #include <utility>
-
-namespace fs = std::filesystem;
 
 // ─── ProxyManager::Job ───────────────────────────────────────────────────────
 // A single transcode running on a juce::ThreadPool worker. Blocks in
@@ -171,7 +168,7 @@ private:
 // ─── ProxyManager ────────────────────────────────────────────────────────────
 
 ProxyManager::ProxyManager()
-    : pool_(std::make_unique<juce::ThreadPool>(kWorkers))
+    : pool_(std::make_unique<xleth::util::JoiningThreadPool>(kWorkers))
 {
     std::cout << "[Proxy] ProxyManager started with " << kWorkers
               << " worker(s)\n";
@@ -191,7 +188,7 @@ void ProxyManager::enqueue(const Request& req)
     // the caller registers the region decoder. `force` opts out: the region's
     // INPUT changed (video swap/revert), so an existing file at outputPath is
     // the PREVIOUS video's pixels, not a reusable result.
-    if (!req.force && !req.outputPath.empty() && fs::exists(req.outputPath))
+    if (!req.force && !req.outputPath.empty() && ProxyTranscoder::fileExistsUtf8(req.outputPath))
     {
         Result r;
         r.regionId   = req.regionId;
@@ -209,6 +206,7 @@ void ProxyManager::enqueue(const Request& req)
         int epoch = 0;
         {
             std::lock_guard<std::mutex> lk(resultMtx_);
+            if (!accepting_) return;
             ++total_;
             if (req.migration) ++migrationTotal_;
             if (req.rebuild && rebuildingRegions_.insert(req.regionId).second) ++rebuildTotal_;
@@ -218,9 +216,9 @@ void ProxyManager::enqueue(const Request& req)
         return;
     }
 
-    int epoch = 0;
     {
         std::lock_guard<std::mutex> lk(resultMtx_);
+        if (!accepting_) return;
         // Tag the region as part of the rebuild batch BEFORE the dedup below: when
         // a job for it is already running (enqueued unflagged by the video
         // thread's lazy path), that job's result then completes the tag.
@@ -239,11 +237,10 @@ void ProxyManager::enqueue(const Request& req)
         // completed_ when the worker finishes (or on early-exit abort).
         ++total_;
         if (req.migration) ++migrationTotal_;
-        epoch = epoch_;
+        // Queued under the same lock that registers it, so cancelAll() either sees
+        // the job or refuses it. takeOwnership=true: the pool deletes it after run.
+        pool_->addJob(new Job(req, this, epoch_), /*takeOwnership=*/true);
     }
-
-    // addJob with takeOwnership=true means the pool deletes the job after run.
-    pool_->addJob(new Job(req, this, epoch), /*takeOwnership=*/true);
 }
 
 void ProxyManager::publishResult(Result&& r, int epoch)
@@ -292,7 +289,7 @@ void ProxyManager::enqueuePoster(const PosterRequest& req)
 
     // Idempotent restart: poster already on disk (this or a prior session) →
     // short-circuit to a synthetic success so the caller marks posterReady.
-    if (!req.outputPath.empty() && fs::exists(req.outputPath))
+    if (!req.outputPath.empty() && ProxyTranscoder::fileExistsUtf8(req.outputPath))
     {
         PosterResult r;
         r.sourceId    = req.sourceId;
@@ -315,17 +312,18 @@ void ProxyManager::enqueuePoster(const PosterRequest& req)
     const long long key = posterKey(req.sourceId, req.frameBucket);
     {
         std::lock_guard<std::mutex> lk(resultMtx_);
+        if (!accepting_) return;
         if (inFlightPosters_.count(key) > 0)
             return;   // extraction already running for this (source, bucket)
         inFlightPosters_.insert(key);
+        pool_->addJob(new PosterJob(req, this), /*takeOwnership=*/true);
     }
-
-    pool_->addJob(new PosterJob(req, this), /*takeOwnership=*/true);
 }
 
 void ProxyManager::publishPosterResult(PosterResult&& r)
 {
     std::lock_guard<std::mutex> lk(resultMtx_);
+    if (!accepting_) return;   // cancelled: stale project
     inFlightPosters_.erase(posterKey(r.sourceId, r.frameBucket));
     finishedPosters_.push_back(std::move(r));
 }
@@ -349,7 +347,7 @@ void ProxyManager::enqueueSourcePreview(const SourcePreviewRequest& req)
     // Idempotent restart: proxy already on disk (this or a prior session) →
     // short-circuit to a synthetic success so the caller engages it without a
     // rebuild.
-    if (!req.outputPath.empty() && fs::exists(req.outputPath))
+    if (!req.outputPath.empty() && ProxyTranscoder::fileExistsUtf8(req.outputPath))
     {
         SourcePreviewResult r;
         r.sourceId    = req.sourceId;
@@ -363,6 +361,7 @@ void ProxyManager::enqueueSourcePreview(const SourcePreviewRequest& req)
         int epoch = 0;
         {
             std::lock_guard<std::mutex> lk(resultMtx_);
+            if (!accepting_) return;
             if (req.migration) { ++migrationTotal_; migratingSources_.insert(req.sourceId); }
             if (req.rebuild && rebuildingSources_.insert(req.sourceId).second) ++rebuildTotal_;
             epoch = epoch_;
@@ -371,9 +370,9 @@ void ProxyManager::enqueueSourcePreview(const SourcePreviewRequest& req)
         return;
     }
 
-    int epoch = 0;
     {
         std::lock_guard<std::mutex> lk(resultMtx_);
+        if (!accepting_) return;
         // Tag before the dedup (see enqueue()): a running unflagged job for this
         // source still completes the tag.
         if (req.rebuild && rebuildingSources_.insert(req.sourceId).second) ++rebuildTotal_;
@@ -382,10 +381,8 @@ void ProxyManager::enqueueSourcePreview(const SourcePreviewRequest& req)
         inFlightSourcePreview_.insert(req.sourceId);
         sourcePreviewProgress_[req.sourceId] = 0.0f;
         if (req.migration) { ++migrationTotal_; migratingSources_.insert(req.sourceId); }
-        epoch = epoch_;
+        pool_->addJob(new SourcePreviewJob(req, this, epoch_), /*takeOwnership=*/true);
     }
-
-    pool_->addJob(new SourcePreviewJob(req, this, epoch), /*takeOwnership=*/true);
 }
 
 void ProxyManager::publishSourcePreviewProgress(int sourceId, float progress, int epoch)
@@ -478,10 +475,12 @@ void ProxyManager::cancelAll()
 
     // Bump the epoch FIRST so anything a job publishes from here on (its
     // cancelled ok=false result, a last progress tick) is dropped instead of
-    // being drained into the next project.
+    // being drained into the next project. And take no new work: the video thread
+    // still sees the old timeline until the caller has swapped it.
     {
         std::lock_guard<std::mutex> lk(resultMtx_);
         ++epoch_;
+        accepting_ = false;
     }
 
     // Removes queued jobs and signals running ones (shouldExit → the transcode's
@@ -513,20 +512,20 @@ void ProxyManager::cancelAll()
     std::cout << "[Proxy] cancelAll: pending proxy work abandoned (project change)\n";
 }
 
+void ProxyManager::resume()
+{
+    std::lock_guard<std::mutex> lk(resultMtx_);
+    accepting_ = true;
+}
+
 void ProxyManager::shutdown()
 {
     if (shutdown_) return;
     shutdown_ = true;
 
-    if (pool_)
-    {
-        // Interrupt running jobs and wait up to 10 s for in-flight in-process
-        // transcodes to finish. ProxyTranscoder's libav decode/encode loop
-        // cannot be preempted mid-frame, so in-flight jobs must be allowed to
-        // complete naturally.
-        pool_->removeAllJobs(true, 10000);
-        pool_.reset();
-    }
+    // Drops queued jobs, tells running transcodes to stop (they check once per
+    // frame) and waits for them. A libav decode/encode call cannot be preempted.
+    pool_.reset();
 
     std::lock_guard<std::mutex> lk(resultMtx_);
     finished_.clear();

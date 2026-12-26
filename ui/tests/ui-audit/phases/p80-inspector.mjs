@@ -5,7 +5,7 @@ export default async ({ page, sleep }) => {
   const step = async (label, fn) => { try { await fn(); } catch (e) { out.push(`${label}: FAIL ${String(e.message).split('\n')[0]}`); await page.keyboard.press('Escape'); } };
   const INS = '[data-testid^="xleth-inspector"]';
   await page.keyboard.up('Control'); await page.keyboard.press('Escape'); await sleep(200);
-  const sel = page.locator('[data-detail-tab][aria-selected="true"]').first();
+  const sel = page.locator('[data-detail-tab][aria-pressed="true"]').first();
   if (await sel.count()) { await sel.click(); await sleep(800); }
   // normalise: playhead and view back to the start (drag the horizontal scrollbar thumb to the far left)
   await page.locator('button[aria-label="Rewind"]').first().click().catch(() => {}); await sleep(500);

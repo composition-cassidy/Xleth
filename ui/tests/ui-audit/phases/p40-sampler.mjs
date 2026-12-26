@@ -6,7 +6,7 @@ export default async ({ page, sleep }) => {
   const DOCK = '[data-testid="xleth-detail-dock"]';
   await page.keyboard.up('Control'); await page.keyboard.press('Escape'); await sleep(200);
   const prTab = page.locator('[data-detail-tab="pianoRoll"]').first();
-  if ((await prTab.getAttribute('aria-selected')) !== 'true') { await prTab.click(); await sleep(800); }
+  if ((await prTab.getAttribute('aria-pressed')) !== 'true') { await prTab.click(); await sleep(800); }
   await page.locator(`${DOCK} button[title^="Sampler settings" i], ${DOCK} button[aria-label^="Sampler settings" i]`).first().click(); await sleep(1200);
   await page.mouse.move(1000, 300);
 

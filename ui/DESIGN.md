@@ -61,6 +61,9 @@ Cascade order, lowest to highest: `@layer reset, legacy, tokens, kit;` (declared
   rejects, in those files: hex/named/`rgb()`/`hsl()` colours (only `tokens.css` may define
   them), `px` font sizes (including in the `font` shorthand), and `transition: all`. Built-in
   stylelint rules only; no plugins. Legacy sheets are not linted.
+- **Cursors come from `ui-kit/cursors.css` only.** Write `var(--cursor-grab)` in CSS and in inline or canvas
+  `style.cursor` alike, never a bare keyword (`ui-kit/__tests__/cursors.test.js` fails on one). Shapes are drawn by
+  `node scripts/gen-cursors.mjs` into `assets/cursors/`; `welcome.html` keeps its own copy of the four it uses.
 - No Tailwind, no CSS-in-JS, no component library.
 - `tokenValue()` must never be called at module scope (it returns `''` before `ThemeProvider`
   mounts). Canvas stays canvas; never replace draw calls with DOM overlays.
@@ -348,8 +351,8 @@ Chromium reports zoom as a `devicePixelRatio` change without resizing the CSS bo
 re-size its backing store: `useThemeEpoch()` also bumps on a DPR change (15 canvases already keyed on it
 follow), `ui-kit/dpr.ts` (`useDprEpoch`, `subscribeDpr`) is the shared signal for the rest, and
 `ui-kit/__tests__/dpr.test.ts` fails for any file that reads `devicePixelRatio` without one of them or a
-per-frame size check. At 200 % a 1366 px window is 683 CSS px: below 1100 CSS px the top bar is two rows
-(`--shell-topbar-h` doubles) and below 800 the detail dock tabs drop their glyphs. A window narrower than
+per-frame size check. At 200 % a 1366 px window is 683 CSS px: below 1240 CSS px the top bar is two rows
+(`--shell-topbar-h` doubles) A window narrower than
 that still scrolls the panel toggles rather than shrinking them under 24 px.
 
 **Workspace backdrop: removed.** The image, video and native-acrylic backdrop modes, Backdrop FX, their
@@ -440,24 +443,24 @@ readout is ink by default for this reason and lets the kit dim it.
 **Compose** is the default since round 3 (`windowing/presets/xleth-compose.json`): the arrangement owns the centre column.
 
 ```
-┌ Menus │ transport · time · BAR.BEAT · BPM │ panel toggles │ win ┐ 36
+┌ Menus │ stations │ transport · time · BPM │ panel toggles │ win ┐ 36
 ├ Preview 304 │ Arrangement: toolbar 32, ruler 26, cue lane 24   ┤
 │ (28 + 16:9) │ then lanes, full width of the column             │ rest
 ├─────────────┤                                    ┌ Inspector  ┤
 │ Browser     │                                    │ 280, only  │
 │ (the rest)  ├────────────────────────────────────┤ when asked │
-│             │ Detail dock: Devices │ Mixer │ Piano Roll │ ... │ 28 collapsed
+│             │ Detail dock: only when a station is open        │ 0 collapsed
 └ Hint bar: hovered control + its modifiers                     ┘ 22
 ```
 
 **Tiled (preview row)** is the round 1 and 2 layout (`xleth-arrange.json`), still in View > Layouts:
 
 ```
-┌ Menus │ transport · time · BAR.BEAT · BPM │ panel toggles │ win ┐ 36
+┌ Menus │ stations │ transport · time · BPM │ panel toggles │ win ┐ 36
 ├ Browser │ Preview (16:9)            │ Inspector              ┤ ~240 @1080p
 │ (full   ├───────────────────────────┴────────────────────────┤
 │ height) │ Arrangement — full width, one ruler, video+audio   │ rest
-├ Detail dock: Devices │ Mixer │ Piano Roll │ Sampler │ FX Graph ┤ 28 collapsed
+├ Detail dock: only when a station is open ──────────────────────┤ 0 collapsed
 └ Hint bar: hovered control + its modifiers                     ┘ 22
 ```
 
@@ -548,12 +551,23 @@ controls are portaled into it (`PreviewPanel` owns a fill slot in the titlebar, 
 taking a second row; the slot's empty space still drags the window. The slot is narrower than a full row, so there the
 same steps come at 460 / 300 / 200px.
 
+**Station buttons** (`StationToggles`, same file). Beside the menus, FL Studio style: Devices, Mixer, Piano Roll,
+Sampler, FX Graph, one icon each, inverted chip while showing. A click is the panel's F-key: show or hide it where the
+user left it, docked or floating. The dock has no tab strip and, for a station, no header: its pop-out and focus buttons sit over the right end of the
+panel's top row, like a floating window's buttons below, and double-click on that row's empty space focuses the dock.
+Any other window dragged into the dock keeps a 28px header (name, pop out, focus).
+The tab strip this replaced read as part of the bottom panel and users asked for the buttons back.
+
+**Station windows have no title bar.** A floating or maximized station draws a move grip and the window buttons over the
+right end of its own top row (`Titlebar bare`, `--window-controls-w` reserved by that row; the Mixer uses its folder row,
+or adds one). Empty space in that row (`data-window-drag`) drags and double-click maximizes. Rolled up, the window is a
+titled bar again. Every other window (Preview, Inspector, the tools) keeps its title bar.
+
 **Top bar panel controls** (`components/TitleBarRegions.jsx`). Four region toggles (Browser, Preview, Inspector, Detail
 dock) and one **Tools** menu (Sample Sandbox F10, Quick Notation, Split Syllables, then the user's own launchers from
 Settings > Launchers), all kit controls with a `data-hint` that names the shortcut. The region toggles and the tempo lock
-use the quiet on-state (3.2), not the inverted chip: they are on nearly all the time. The launchers that duplicated detail
-dock tabs (Piano Roll, Mixer, FX Graph, Sampler) and the Timeline toggle are gone; their F-keys and menu entries are
-unchanged. The dock-magnification plate and its hook were deleted with the legacy launcher CSS.
+use the quiet on-state (3.2), not the inverted chip: they are on nearly all the time. The Timeline toggle is gone; its
+F-key and menu entry are unchanged. The dock-magnification plate and its hook were deleted with the legacy launcher CSS.
 
 ### 8.2 Edit Grid: rails, not rows (round 2)
 
@@ -606,8 +620,8 @@ Every stock effect is a **device**: one frame, one title bar, one height. Kit:
 
 **Size.** `--device-h` **256px** for every device, docked or floating; `--device-title-h` 24px;
 the body is the rest. Only the width varies with complexity. A folded device is a vertical title
-strip `--device-fold-w` 28px wide. The detail dock opens at **304px** (1px border, 28px tab strip,
-4px padding, the 256px device, the chain's 18px horizontal scrollbar, FL-style so it reads as left/right).
+strip `--device-fold-w` 28px wide. The detail dock opens at **304px** (1px border, 28px now free
+above the device, 4px padding, the 256px device, the chain's 18px horizontal scrollbar, FL-style so it reads as left/right).
 
 **Lanes.** The Devices tab stacks two lanes: **Audio** on top, **Video** (the track's picture) under it. Each lane
 has a rail on its top edge, pinned on both axes of the one scroller: the text-only folder tab (neutral `--ui-g3` fill, no
@@ -910,9 +924,8 @@ previews locally and commits once through `updateSamplerSettings` (one `SetSampl
 
 **A window of its own (round 4).** The Sampler is a tall instrument page, and the detail dock's short row squeezed it:
 a 115px waveform over one row of knobs that scrolled sideways, the amp envelope folded to its title. It now **opens
-floating** (`opensFloating` in the catalog): 800x640, resizable down to 560x440, maximizable. Its tab stays in the detail
-dock strip as the launcher: a click opens the window or brings it forward, and the tab's own control (**Dock Sampler
-here**) or the title bar's return control docks it. A docked Sampler stays docked until it is popped out again. A saved
+floating** (`opensFloating` in the catalog): 800x640, resizable down to 560x440, maximizable. Its station button shows
+and hides the window, and the title bar's return control docks it. A docked Sampler stays docked until it is popped out again. A saved
 v4 layout is moved once (`LAYOUT_SCHEMA_VERSION` 5, `StatePersistence`), then where the user puts it is kept.
 
 **Layout** (the views share one body, so switching never resizes the window and nothing animates):

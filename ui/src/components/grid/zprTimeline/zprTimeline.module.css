@@ -44,7 +44,7 @@
     color: inherit;
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .expand:is(:hover, :focus-visible) {

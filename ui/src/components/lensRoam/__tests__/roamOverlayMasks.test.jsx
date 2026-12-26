@@ -215,7 +215,7 @@ describe('mask gestures: one setTrackMasks each, the exact list', () => {
     expect(parent.getAttribute('data-hint')).not.toMatch(/add a point to Mask 1/)
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true })) })
     expect(parent.getAttribute('data-hint')).toMatch(/add a point to Mask 1/)
-    expect(parent.style.cursor).toBe('crosshair')
+    expect(parent.style.cursor).toBe('var(--cursor-crosshair)')
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control' })) })
     expect(parent.getAttribute('data-hint')).not.toMatch(/add a point to Mask 1/)
     expect(timeline.setTrackMasks).not.toHaveBeenCalled()

@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { timelineEvents } from '../timelineEvents.js'
 import {
-  KEY_LIMITS, SWEEP_CHANNELS, applySweepLayer, clampKeyValue, formatRoamValue, laneValueToY, moveKey,
-  roamIdentityOf, roamLaneRange, sortedForDisplay, sweepLayerAt, upsertKey,
+  KEY_LIMITS, SWEEP_CHANNELS, applySweepLayer, clampKeyValue, moveKey,
+  roamIdentityOf, sweepLayerAt, upsertKey,
 } from './roamKeyModel.js'
 import { setTrackSweepKeys } from './lensRoamApi.js'
 
@@ -53,7 +53,7 @@ describe('Sweep layer (LensRoamSnapshot::applySweep)', () => {
   })
 })
 
-describe('the lane over the Sweep channels', () => {
+describe('the Sweep channels', () => {
   it('knows the four Lens channels, with identities x1 / +0', () => {
     expect(SWEEP_CHANNELS).toEqual(['zoom', 'centerX', 'centerY', 'rotationDeg'])
     expect(roamIdentityOf('zoom')).toBe(1)
@@ -66,32 +66,12 @@ describe('the lane over the Sweep channels', () => {
     const [zlo] = KEY_LIMITS.zoom
     expect(zlo).toBeGreaterThan(0)
     expect(clampKeyValue('zoom', -3)).toBe(zlo)
-    // centre and rotation have no ceiling: the lane grows to fit the key
+    // centre and rotation have no ceiling
     expect(clampKeyValue('centerX', 9)).toBe(9)
     expect(clampKeyValue('centerY', -40)).toBe(-40)
     expect(clampKeyValue('rotationDeg', 5000)).toBe(5000)
-    expect(roamLaneRange('centerX', [K('centerX', 0, 9)], {}).max).toBeGreaterThanOrEqual(9)
     expect(clampKeyValue('centerY', Number.NaN)).toBe(0)
     expect(clampKeyValue('zoom', Number.NaN)).toBe(1)
-  })
-
-  it('zoom is a log lane around 1; centre is a symmetric offset lane in small steps', () => {
-    const z = roamLaneRange('zoom', BUMP, {})
-    expect(z.log).toBe(true)
-    expect(z.min).toBeLessThanOrEqual(0.5)
-    expect(z.max).toBeGreaterThanOrEqual(2)
-    expect(laneValueToY(z, { top: 0, height: 100 }, 1)).toBeCloseTo(50, 6)
-    const c = roamLaneRange('centerX', BUMP, {})
-    expect(c).toEqual({ min: -0.25, max: 0.25, log: false })
-    expect(roamLaneRange('centerY', [K('centerY', 0, 0.6)], {})).toEqual({ min: -1, max: 1, log: false })
-  })
-
-  it('values print in their own units', () => {
-    expect(formatRoamValue('zoom', 1.5)).toBe('1.50 ×')
-    expect(formatRoamValue('zoom', 1.5, { short: true })).toBe('×1.50')
-    expect(formatRoamValue('centerX', 0.2)).toBe('+20.0 %')
-    expect(formatRoamValue('centerX', -0.125, { short: true })).toBe('−13%')
-    expect(formatRoamValue('centerY', 0)).toBe('0.0 %')
   })
 
   it('the same key edits work on Sweep channels', () => {
@@ -102,8 +82,6 @@ describe('the lane over the Sweep channels', () => {
     ])
     const moved = moveKey(keys, keys[0], { pos: 5000, value: 9999 })
     expect(moved[0]).toMatchObject({ pos: 5000, value: KEY_LIMITS.zoom[1] })
-    expect(sortedForDisplay([K('centerX', 5, 0.1), K('zoom', 9, 2), K('zoom', 1, 1)]).map((k) => `${k.channel}${k.pos}`))
-      .toEqual(['zoom1', 'zoom9', 'centerX5'])
   })
 })
 

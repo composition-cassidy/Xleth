@@ -478,14 +478,6 @@ private:
     };
     GapInfo gapFor(const std::vector<VideoEvent>& events, int trackId, double beatPos);
 
-    // Compute the source frame index for an event at a given beat position.
-    static int64_t computeSourceFrame(
-        const VideoEvent& ev,
-        double            beatPos,
-        double            bpm,
-        int               sampleRate,
-        AVRational        sourceRate);
-
     static double computeSourceTime(
         const VideoEvent& ev,
         double            beatPos,

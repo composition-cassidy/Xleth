@@ -150,15 +150,13 @@ def create_app(config: SidecarConfig) -> FastAPI:
     @app.get("/health")
     def health() -> Dict[str, Any]:
         """Unauthenticated on purpose — it is how the launcher learns the
-        process is up, and it discloses nothing a caller could not learn by
-        the port being open."""
+        process is up. No paths in here: they contain the Windows user name,
+        and a web page can reach this port through DNS rebinding."""
         info: Dict[str, Any] = {
             "ok": True,
             "version": SIDECAR_VERSION,
             "device": available_device(),
             "pid": os.getpid(),
-            "modelsDir": str(store.root),
-            "workDir": str(config.work_dir),
             "activeJobs": len(registry.active()),
             "authRequired": bool(config.token),
         }

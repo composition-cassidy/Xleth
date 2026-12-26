@@ -7,7 +7,7 @@ export default async ({ page, sleep }) => {
   const esc = async () => { for (let i = 0; i < 3; i++) { await page.keyboard.press('Escape'); await sleep(150); } };
   const step = async (label, fn) => { try { await fn(); } catch (e) { out.push(`${label}: FAIL ${String(e.message).split('\n')[0]}`); await esc(); } };
   await esc();
-  const sel = page.locator('[data-detail-tab][aria-selected="true"]').first();
+  const sel = page.locator('[data-detail-tab][aria-pressed="true"]').first();
   if (await sel.count()) { await sel.click(); await sleep(700); }
   const popRoot = () => page.evaluate(() => {
     document.querySelectorAll('[data-audit-pop]').forEach((e) => e.removeAttribute('data-audit-pop'));

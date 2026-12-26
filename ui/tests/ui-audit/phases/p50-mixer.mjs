@@ -14,7 +14,7 @@ export default async ({ page, sleep }) => {
   await step('sidechain', async () => {
     const mt0 = page.locator('[data-detail-tab="mixer"]').first();
     out.push('sc step 1 ok');
-    if ((await mt0.getAttribute('aria-selected')) !== 'true') { await mt0.click(); await sleep(900); }
+    if ((await mt0.getAttribute('aria-pressed')) !== 'true') { await mt0.click(); await sleep(900); }
     out.push('sc step 2 ok');
     await page.locator(`${DOCK} [class*="strip"]`).filter({ hasText: /^1\s*base/ }).first().click({ position: { x: 30, y: 14 } }); await sleep(500);
     out.push('sc step 3 ok');
@@ -42,7 +42,7 @@ export default async ({ page, sleep }) => {
   });
 
   const mt = page.locator('[data-detail-tab="mixer"]').first();
-  if ((await mt.getAttribute('aria-selected')) !== 'true') { await mt.click(); await sleep(1000); }
+  if ((await mt.getAttribute('aria-pressed')) !== 'true') { await mt.click(); await sleep(1000); }
   await page.mouse.move(1000, 250); await sleep(500);
   await step('50', async () => out.push(await shot(page, '94-mixer-routing-sidechain', { surface: 'dock-mixer', scope: DOCK, note: 'compressor sidechain source set to KICK in base chain' })));
   await step('51', async () => {

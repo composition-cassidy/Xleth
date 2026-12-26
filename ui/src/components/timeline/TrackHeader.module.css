@@ -18,7 +18,7 @@
     color: var(--ui-ink);
     font-family: var(--ui-font);
     user-select: none;
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   .row:hover,
@@ -89,7 +89,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .chip:focus-visible {
@@ -136,7 +136,7 @@
     font-weight: 500;
     line-height: 1.2;
     color: var(--ui-ink);
-    cursor: text;
+    cursor: var(--cursor-text);
   }
 
   .nameInput {
@@ -186,7 +186,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .motion:hover {
@@ -253,7 +253,7 @@
   }
 
   .row[data-clone] .chip {
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   .row[data-clone] .chip:hover .chipFace {

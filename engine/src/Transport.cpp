@@ -176,12 +176,6 @@ void Transport::seekToSample(int64_t sample)
     });
 }
 
-void Transport::seekToBeat(double beat)
-{
-    // Route through seekToSample so the loop arm latch is recomputed.
-    seekToSample(beatsToSamples(beat));
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Loop trap — message-thread setters / reads
 void Transport::setLoopBounds(int64_t startSamples, int64_t endSamples, bool enabled)

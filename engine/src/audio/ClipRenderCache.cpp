@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <thread>
 
 // ─── CacheKey ==  ────────────────────────────────────────────────────────────
@@ -107,8 +108,13 @@ EffectiveRender resolveEffectiveRender(const CacheKey& key) noexcept {
 
 namespace {
 
-// Lookahead for fx renders == the largest lag the alignment pass searches.
+// Largest lag the fx alignment pass searches.
 static constexpr double kFxLookaheadSeconds = 0.1;
+
+// Source the XLETH voice engines read past a clip's end. Their read heads run up
+// to ~50 ms ahead of nominal time, so input cut at the clip's end left holes of
+// pure silence near the end of the clip.
+static constexpr double kVoiceLookaheadSeconds = 0.1;
 
 // Source context WORLD gets on EACH side of a clip, in source seconds.
 // WORLD analyses in overlapping windows: Harvest's F0 tracker drops voiced runs
@@ -137,7 +143,6 @@ SegmentRender renderSegment(const CacheKey&                  key,
     SegmentRender out;
 
     const int  numCh      = srcCopy.getNumChannels();
-    const int64_t regOff  = key.regionOffsetSamples;
     const int64_t durSamp = key.durationSamples;
     const int srcTotal    = srcCopy.getNumSamples();
 
@@ -150,14 +155,16 @@ SegmentRender renderSegment(const CacheKey&                  key,
     const double effRatio   = (willStretch && key.stretchRatio > 0.0)
                             ? key.stretchRatio
                             : 1.0;
-    // An fx render reads kFxLookaheadSeconds of source past the clip end, so
-    // when alignment pulls a late wet earlier its tail is real engine output
-    // rather than padding. Original renders read exactly what they always did.
-    const int64_t fxLookahead = key.hasFx()
-        ? static_cast<int64_t>(std::llround(kFxLookaheadSeconds * sampleRate / effRatio))
-        : 0;
-    const int64_t srcReadNeeded = static_cast<int64_t>(
-        std::llround(static_cast<double>(durSamp) / effRatio)) + fxLookahead;
+    const int64_t srcCore = std::llround(static_cast<double>(durSamp) / effRatio);
+    // Past the clip's end: the tail the mixer fades out over, plus, for an fx
+    // render, enough that when alignment pulls a late wet earlier its tail is real
+    // engine output rather than padding.
+    const double outLookahead = ClipRenderCache::tailSamples(sampleRate)
+                              + (key.hasFx() ? kFxLookaheadSeconds * sampleRate : 0.0);
+    const int64_t lookahead = std::max<int64_t>(
+        static_cast<int64_t>(std::ceil(outLookahead / effRatio)),
+        isVoiceShiftStretchMethod(eff.method) ? std::llround(kVoiceLookaheadSeconds * sampleRate) : 0);
+    const int64_t srcReadNeeded = srcCore + lookahead;
 
     // ── Stretch-engine input floor (short-clip pitch-drop guard) ─────────
     // PSOLA/WSOLA/PhaseVocoder varispeed anything shorter than one analysis
@@ -174,6 +181,13 @@ SegmentRender renderSegment(const CacheKey&                  key,
               eff.pitchSemis + eff.pitchCents / 100.0))
         : 0;
     const int64_t srcReadDesired = std::max(srcReadNeeded, srcReadFloor);
+
+    // A reversed clip plays towards the start of the source, so the audio past
+    // its end sits BEFORE its region offset.
+    const int64_t behind = key.reversed
+        ? std::clamp<int64_t>(key.regionOffsetSamples, 0, srcReadDesired - srcCore) : 0;
+    const int64_t regOff = key.regionOffsetSamples - behind;
+    const int64_t srcReadMax = key.reversed ? srcCore + behind : srcReadDesired;
 
     // Bake-rate → prepared-rate correction. srcCopy is stored at the bake
     // rate; the cache output and the pitch/stretch engines run at the
@@ -195,13 +209,13 @@ SegmentRender renderSegment(const CacheKey&                  key,
     // readLen = number of PREPARED-rate samples `working` holds (post-resample).
     int64_t readLen = 0;
     if (matchedRate) {
-        readLen = std::min(srcReadDesired, std::max(int64_t(0), readAvail));
+        readLen = std::min(srcReadMax, std::max(int64_t(0), readAvail));
     } else if (readAvail > 1) {
         // Prepared samples producible from the available bake source, with
         // one sample of Lagrange interpolation headroom.
         const int64_t maxProducible = static_cast<int64_t>(
             std::floor(static_cast<double>(readAvail - 1) / srFactor));
-        readLen = std::min(srcReadDesired, std::max(int64_t(0), maxProducible));
+        readLen = std::min(srcReadMax, std::max(int64_t(0), maxProducible));
     }
 
     if (!(numCh > 0 && readLen > 0 && readStart >= 0 && readStart < srcTotal))
@@ -211,8 +225,17 @@ SegmentRender renderSegment(const CacheKey&                  key,
     const bool needsStretch = (std::abs(key.stretchRatio - 1.0) > 1e-4);
     const bool runEngine    = needsPitch || needsStretch || eff.forceEngine;
 
-    auto take = [&out](juce::AudioBuffer<float>&& processed) {
-        out.valid     = processed.getNumSamples();
+    auto take = [&](juce::AudioBuffer<float>&& processed) {
+        out.valid = processed.getNumSamples();
+        if (readLen < srcReadDesired) {
+            // The source ran out: fade to silence where it does instead of stopping dead.
+            out.valid = std::min<int64_t>(out.valid, std::llround(static_cast<double>(readLen) * effRatio));
+            const int n = static_cast<int>(std::min<int64_t>(
+                xleth::dsp::DeclickEnvelope::msToSamples(xleth::dsp::DeclickEnvelope::kDefaultMs, sampleRate), out.valid));
+            for (int i = 0; i < n; ++i)
+                for (int ch = 0; ch < processed.getNumChannels(); ++ch)
+                    processed.getWritePointer(ch)[out.valid - 1 - i] *= xleth::dsp::DeclickEnvelope::fadeIn(i, n);
+        }
         out.processed = std::make_shared<juce::AudioBuffer<float>>(std::move(processed));
     };
 
@@ -222,13 +245,16 @@ SegmentRender renderSegment(const CacheKey&                  key,
 
         // Forward source window (prepared-rate) = core [regOff, regOff+readLen)
         // plus up to ctx of real audio either side.
-        const int64_t before = std::min(ctx, std::max<int64_t>(0, regOff));
+        // The audio read past the clip's end comes out of that side's context, so
+        // WORLD analyses the same window whether or not a tail is kept.
+        const int64_t endCtx = ctx - std::clamp<int64_t>(readLen - srcCore, 0, ctx);
+        const int64_t before = std::min(key.reversed ? endCtx : ctx, std::max<int64_t>(0, regOff));
         int64_t after = 0;
         {
             const int64_t preparedTotal = matchedRate
                 ? static_cast<int64_t>(srcTotal)
                 : static_cast<int64_t>(std::floor(static_cast<double>(srcTotal - 1) / srFactor));
-            after = std::clamp<int64_t>(preparedTotal - (regOff + readLen), 0, ctx);
+            after = std::clamp<int64_t>(preparedTotal - (regOff + readLen), 0, key.reversed ? ctx : endCtx);
         }
         const int64_t winStart = regOff - before;
         int64_t winLen = before + readLen + after;
@@ -246,7 +272,7 @@ SegmentRender renderSegment(const CacheKey&                  key,
         // Playback order: a reversed clip plays its window backwards, so the
         // audio AFTER it in the source is what leads into it.
         const int64_t lead = key.reversed ? after  : before;
-        const int64_t extLen = ctx + readLen + ctx;
+        const int64_t extLen = ctx + readLen + endCtx;
         const int64_t winAt  = ctx - lead;      // silence fills the rest of the lead
 
         juce::AudioBuffer<float> ext(numCh, static_cast<int>(extLen));
@@ -311,12 +337,12 @@ SegmentRender renderSegment(const CacheKey&                  key,
     // clip would have played anyway, and it lands after the real audio,
     // so the kept output (first durSamp) still starts at readStart.
     const int64_t workLen = std::max(readLen, srcReadFloor);
-    auto working = std::make_shared<juce::AudioBuffer<float>>(numCh, static_cast<int>(workLen));
-    if (workLen > readLen) working->clear();
+    juce::AudioBuffer<float> working(numCh, static_cast<int>(workLen));
+    if (workLen > readLen) working.clear();
     if (matchedRate) {
         for (int ch = 0; ch < numCh; ++ch) {
             const float* src = srcCopy.getReadPointer(ch);
-            float*       dst = working->getWritePointer(ch);
+            float*       dst = working.getWritePointer(ch);
             if (key.reversed) {
                 for (int64_t i = 0; i < readLen; ++i)
                     dst[i] = src[readStart + (readLen - 1 - i)];
@@ -331,12 +357,12 @@ SegmentRender renderSegment(const CacheKey&                  key,
             interp.reset();
             interp.process(srFactor,
                            srcCopy.getReadPointer(ch) + readStart,
-                           working->getWritePointer(ch),
+                           working.getWritePointer(ch),
                            static_cast<int>(readLen),
                            static_cast<int>(readAvail),
                            0);
             if (key.reversed) {
-                float* dst = working->getWritePointer(ch);
+                float* dst = working.getWritePointer(ch);
                 std::reverse(dst, dst + static_cast<int>(readLen));
             }
         }
@@ -350,28 +376,28 @@ SegmentRender renderSegment(const CacheKey&                  key,
         p.pitchOffsetCents = eff.pitchCents;
         p.stretchRatio     = key.stretchRatio;
         p.formantPreserve  = eff.formantPreserve;
-        take(xleth::dsp::processTDPSOLA(*working, p));
+        take(xleth::dsp::processTDPSOLA(working, p));
     } else if (runEngine && eff.method == 2 /*Rubber*/) {
         xleth::dsp::RubberBandParams p;
         p.sampleRate          = sampleRate;
         p.pitchShiftSemitones = eff.pitchSemis + eff.pitchCents / 100.0;
         p.stretchRatio        = key.stretchRatio;
         p.formantPreserve     = eff.formantPreserve;
-        take(xleth::dsp::processRubberBand(*working, p));
+        take(xleth::dsp::processRubberBand(working, p));
     } else if (runEngine && eff.method == 3 /*WSOLA*/) {
         xleth::dsp::WSOLAParams p;
         p.sampleRate          = sampleRate;
         p.pitchShiftSemitones = eff.pitchSemis + eff.pitchCents / 100.0;
         p.stretchRatio        = key.stretchRatio;
         p.formantPreserve     = eff.formantPreserve;
-        take(xleth::dsp::processWSOLA(*working, p));
+        take(xleth::dsp::processWSOLA(working, p));
     } else if (runEngine && eff.method == 4 /*PhaseVocoder*/) {
         xleth::dsp::PhaseVocoderParams p;
         p.sampleRate          = sampleRate;
         p.pitchShiftSemitones = eff.pitchSemis + eff.pitchCents / 100.0;
         p.stretchRatio        = key.stretchRatio;
         p.formantPreserve     = eff.formantPreserve;
-        take(xleth::dsp::processPhaseVocoder(*working, p));
+        take(xleth::dsp::processPhaseVocoder(working, p));
     } else if (runEngine && isVoiceShiftStretchMethod(eff.method)) {
         xleth::dsp::VoiceShiftParams p;
         p.sampleRate          = sampleRate;
@@ -379,28 +405,28 @@ SegmentRender renderSegment(const CacheKey&                  key,
         p.stretchRatio        = key.stretchRatio;
         p.formantPreserve     = eff.formantPreserve;
         p.engine = static_cast<xleth::dsp::VoiceShiftEngine>(eff.method - static_cast<int>(StretchMethod::XlethMono));
-        take(xleth::dsp::processVoiceShift(*working, p));
+        take(xleth::dsp::processVoiceShift(working, p));
     } else {
         // Raw copy — Global stub or no processing needed. The caller clamps
         // to durSamp: with ratio < 1 (or a padded `working`) the segment can
         // be longer than the clip's own output buffer.
-        out.valid     = readLen;
-        out.processed = std::move(working);
+        take(std::move(working));
+        out.valid = std::min(out.valid, readLen);
     }
     return out;
 }
 
-// Copy [srcOffset, srcOffset + durSamp) of `seg` into outBuf (pre-cleared,
-// durSamp long). Source samples outside [0, seg.valid) stay silent. With
+// Copy [srcOffset, srcOffset + len) of `seg` into outBuf (pre-cleared, len
+// long). Source samples outside [0, seg.valid) stay silent. With
 // srcOffset == 0 this is exactly the pre-alignment copy.
 void copySegment(const SegmentRender& seg, int64_t srcOffset,
-                 juce::AudioBuffer<float>& outBuf, int64_t durSamp)
+                 juce::AudioBuffer<float>& outBuf, int64_t len)
 {
     if (!seg.processed) return;
     const int64_t valid = std::min<int64_t>(seg.valid, seg.processed->getNumSamples());
     const int64_t dstStart = std::max<int64_t>(0, -srcOffset);
     const int64_t srcStart = srcOffset + dstStart;
-    const int64_t n = std::min(durSamp - dstStart, valid - srcStart);
+    const int64_t n = std::min(len - dstStart, valid - srcStart);
     if (n <= 0) return;
     const int copyCh = std::min(seg.processed->getNumChannels(), outBuf.getNumChannels());
     for (int ch = 0; ch < copyCh; ++ch)
@@ -431,6 +457,19 @@ public:
     {}
 
     JobStatus runJob() override {
+        // Nothing above this catches. A failed render leaves the clip on its raw audio.
+        try {
+            render();
+        } catch (const std::exception& e) {
+            fprintf(stderr, "[ClipCache] render failed: clip=%d (%s)\n", clipId_, e.what());
+            std::lock_guard<std::mutex> lk(owner_->cacheMutex_);
+            owner_->worldActiveEntries_.erase(entry_.get());
+        }
+        return JobStatus::jobHasFinished;
+    }
+
+private:
+    void render() {
         juce::ScopedNoDenormals noDenormals;
 #ifdef XLETH_DEBUG
         const auto jobStart = std::chrono::steady_clock::now();
@@ -470,17 +509,18 @@ public:
 
         // outBuf is clip-local post-processing output: CacheKey::regionOffsetSamples
         // is consumed while building the segment, and processed samples are
-        // copied back starting at sample 0 for exactly durationSamples. Its
-        // length never depends on what an engine produced.
+        // copied back starting at sample 0 for exactly durationSamples plus the
+        // fade-out tail. Its length never depends on what an engine produced.
+        const int64_t outLen = durSamp + ClipRenderCache::tailSamples(sampleRate_);
         auto outBuf = std::make_shared<juce::AudioBuffer<float>>(
-            std::max(1, numCh), static_cast<int>(durSamp));
+            std::max(1, numCh), static_cast<int>(outLen));
         outBuf->clear();
 
         const SegmentRender wet = renderSegment(key, eff, srcCopy_, sampleRate_,
                                                 bufferSampleRate_, owner_->worldCache());
 
         if (!key.hasFx()) {
-            copySegment(wet, 0, *outBuf, durSamp);
+            copySegment(wet, 0, *outBuf, outLen);
         } else {
             alignAndCopy(key, wet, *outBuf);
         }
@@ -509,11 +549,8 @@ public:
             fflush(stderr);
         }
 #endif
-
-        return JobStatus::jobHasFinished;
     }
 
-private:
     // ── Dry/wet alignment (fx renders only) ─────────────────────────────────
     // The wet is blended against the clip's ORIGINAL render (or its raw PCM,
     // which is what the original render is for an identity clip). Measure the
@@ -570,7 +607,7 @@ private:
         rep.confident   = est.confident;
         rep.appliedLag  = est.confident ? est.lagSamples : 0;
 
-        copySegment(wet, rep.appliedLag, outBuf, durSamp);
+        copySegment(wet, rep.appliedLag, outBuf, outBuf.getNumSamples());
 
         // Trailing samples the dry has content for but the shifted wet cannot
         // fill: the engine undershot (or the compensation consumed the tail).
@@ -628,7 +665,7 @@ ClipRenderCache::ClipRenderCache()
     : fxSlots_(std::make_unique<Slot[]>(kMaxClipId))
     , missRing_(std::make_unique<std::atomic<int>[]>(kMissRingCapacity))
     , missPending_(std::make_unique<std::atomic<uint8_t>[]>(kMaxClipId))
-    , threadPool_(std::make_unique<juce::ThreadPool>(
+    , threadPool_(std::make_unique<xleth::util::JoiningThreadPool>(
           juce::ThreadPool::Options{}
               .withNumberOfThreads(clipCacheWorkerCount())
               .withDesiredThreadPriority(juce::Thread::Priority::low)))
@@ -644,10 +681,7 @@ int64_t ClipRenderCache::nowMs() noexcept {
 }
 
 void ClipRenderCache::shutdown() {
-    if (threadPool_) {
-        threadPool_->removeAllJobs(true, 5000);
-        threadPool_.reset();
-    }
+    threadPool_.reset();   // drops queued renders, waits for running ones
     for (int i = 0; i < kMaxClipId; ++i) {
         slots_[i].store(nullptr, std::memory_order_seq_cst);
         if (fxSlots_) fxSlots_[i].store(nullptr, std::memory_order_seq_cst);
@@ -915,6 +949,9 @@ void ClipRenderCache::submitJob(int clipId, const CacheKey& key,
 {
     if (!threadPool_) return;
     if (clipId < 0 || clipId >= kMaxClipId) return;
+    // Render buffers are int-indexed and the length comes from the project.
+    if (key.durationSamples < 0
+        || key.durationSamples > std::numeric_limits<int>::max() - tailSamples(sampleRate)) return;
 #ifndef XLETH_DEBUG
     (void) quiet;
 #endif

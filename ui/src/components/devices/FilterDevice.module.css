@@ -95,7 +95,7 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .slotSelect[aria-pressed="true"] {
@@ -151,7 +151,7 @@
     color: var(--ui-ink);
     font-family: var(--ui-font);
     font-size: var(--type-12);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .laneSelect[aria-pressed="true"] {

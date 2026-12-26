@@ -44,7 +44,7 @@
     border: 1px solid var(--ui-boundary);
     border-radius: var(--ui-radius-1);
     background: var(--ui-g0);
-    cursor: text;
+    cursor: var(--cursor-text);
   }
 
   .searchBox:focus-within {
@@ -108,7 +108,7 @@
     padding: 0 var(--space-2) 0 var(--space-2);
     border: 1px solid transparent;
     color: var(--ui-ink-2);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
     user-select: none;
   }
 
@@ -133,7 +133,7 @@
 
   .railRow[aria-disabled="true"] {
     opacity: var(--ui-mute-opacity);
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   .railGlyph {
@@ -221,7 +221,7 @@
     overflow: hidden;
     border: 1px solid transparent;
     color: var(--ui-ink);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
     user-select: none;
   }
 
@@ -271,7 +271,7 @@
     border-radius: var(--ui-radius-1);
     background: transparent;
     color: var(--ui-ink-3);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .star > svg {
@@ -359,7 +359,7 @@
     font: inherit;
     text-decoration: underline;
     text-underline-offset: 2px;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .problems {

@@ -176,12 +176,10 @@ public:
     // setEvents / addEvent / clearEvents — i.e. only while the caller holds the
     // model lock. Take a snapshot instead when the lock will be released.
     const EventList&      getEvents()      const { return *events_; }
-    const SlideEventList& getSlideEvents() const { return *slideEvents_; }
 
     // Append one event / drop everything. Each publishes a new snapshot, so a
     // reader still holding the previous one is unaffected.
     void addEvent(const VideoEvent& event);
-    void addSlideEvent(const SlideAnimationEvent& e);
     void clearEvents();
 
     // Beat position of the audio currently being heard, or -1.0 when the

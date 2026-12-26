@@ -216,6 +216,39 @@ describe('SettingsPanel consolidated shell', () => {
     }
   })
 
+  it('shows the proxy size in force, then stores a change and sends it to the engine', async () => {
+    const settingsSet = vi.fn().mockResolvedValue(undefined)
+    const setPreviewProxyHeight = vi.fn().mockResolvedValue(undefined)
+    window.xleth.settings = { get: vi.fn().mockResolvedValue(null), set: settingsSet }
+    window.xleth.timeline = { getPreviewProxyHeight: vi.fn().mockResolvedValue(480), setPreviewProxyHeight }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    try {
+      await act(async () => {
+        root.render(<SettingsPanel initialCategory="graphics" onClose={() => {}} />)
+      })
+      const trigger = container.querySelector('[aria-label="Proxy size"]')
+      expect(trigger.textContent).toContain('480p')
+
+      await act(async () => {
+        trigger.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      const full = Array.from(document.body.querySelectorAll('[role="option"]'))
+        .find((option) => option.textContent.includes('720p'))
+      await act(async () => {
+        full.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+
+      expect(settingsSet).toHaveBeenCalledWith('previewProxyHeight', 720)
+      expect(setPreviewProxyHeight).toHaveBeenCalledWith(720)
+    } finally {
+      await act(async () => root.unmount())
+      container.remove()
+    }
+  })
+
   it('shows the project motion blur and writes it to the engine, keeping the shutter', async () => {
     const setMotionBlur = vi.fn().mockImplementation(async (m) => m)
     window.xleth.settings = { get: vi.fn().mockResolvedValue(null), set: vi.fn() }

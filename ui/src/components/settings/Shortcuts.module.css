@@ -78,7 +78,7 @@
     background: transparent;
     color: var(--ui-ink);
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .keyButton:hover:not(:disabled) {
@@ -92,7 +92,7 @@
     outline-offset: 0;
   }
 
-  .keyButton:disabled { cursor: default; }
+  .keyButton:disabled { cursor: var(--cursor-default); }
 
   .caps {
     display: inline-flex;

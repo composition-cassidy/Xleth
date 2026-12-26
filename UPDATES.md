@@ -21,8 +21,32 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+---
+
+## 1.3.2-beta
+
+Built 2026-12-26. Everything since 1.3.1-beta. Thanks to ctgsr for finding
+several of the security problems; the ones reported in pull request #30 are
+marked (#30). No code from that pull request is included.
+
+### Security
+
+- **Projects can no longer load DLLs**: a project could make XLETH load any DLL it named. Only plugins scanned on this PC load now.
+- **Projects can no longer delete your files**: a project could name any file, and trimming a clip would delete it.
+- **Crafted projects and waveform files** could crash XLETH or read and overwrite its memory.
+- **No PowerShell through filenames**: a video's filename could run commands when its thumbnail was made. (#30)
+- **FFmpeg only opens files**: a media path could make it connect to a server. (#30)
+- **Windows stay inside the app**: an outside web page could load in one. Links open in your browser. (#30)
+- **Network paths ask first**: a project pointing at another computer made Windows try to sign in there.
+- **Export as ZIP packs media only.**
+- **Stem separator**: model configs cannot run code, its token is off the command line, and the local server no longer reports folder paths.
+- **Electron 41.1.1 to 41.10.7**, for its security fixes.
+
 ### Added
 
+- **Sample Picker full screen**: a button next to Close, with a large video picture above the waveform.
+- **In use filter** in the Samples tab: only the samples a clip or pattern plays.
+- **Proxy size** in Settings, Graphics: 720p or 480p preview proxies, for slower computers. Exports are unaffected.
 - **Performance report (developers)**: starting XLETH with `XLETH_PERF=1` and a project plays, seeks, scrolls and exports it by itself, writes one timing report to the Desktop and quits. Off by default; without the flag nothing is measured.
 - **Clip mark in the transport bar**: after the master goes over 0 dBFS it says "Clip +10.6 dB", with the Mixer closed too, and its hint gives how many samples were cut flat. Click to reset; the loudness reset clears it as well. Nothing is limited.
 - **Max sample peak** in the loudness dock, under Max true peak: dBFS and dBTP are now read apart.
@@ -48,9 +72,11 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **Devices, Mixer, Piano Roll, Sampler and FX Graph are back in the top bar**: one button each beside the menus, like FL Studio. Their floating windows have no title bar: the window buttons sit in the panel's top row, with a grip to move it. The tab strip and header under the arrangement are gone; a closed dock now takes no room, and an open one shows pop out and full height in the panel's top row.
 - **Faster video export, mostly on laptops**: on integrated graphics the export keeps more decoded frames in memory (a third of the free RAM, 512 MB to 2 GB) instead of decoding the same syllables again. Seeking skips H.264 frames that are never shown, in the preview too, and the export no longer waits for the GPU after every frame. The picture is unchanged.
 - **The Master meter shows how far over**: it reads the level before the output's safety clip, so its max peak can say +10.6 dB instead of stopping at 0. The sound is unchanged.
-- **PanCrop headings say what they change**: "for this clip", "for every note" or "for the selected notes", with a scope label; the selected-notes block has a cyan edge. Clip, Color and PanCrop sections fold and stay folded. In Simple mode the Inspector says when notes are picked in the Piano Roll.
+- **PanCrop headings say what they change**: "for this clip", "for every note" or "for the selected notes", with a scope label; the selected-notes block has a cyan edge. Clip, Color and PanCrop sections fold and stay folded.
+- **PanCrop note panel rebuilt**: a This note / Every note switch at the top, and the picture shows that note's result. Simple mode, "Edit hit curve" and "Revert to Follow" are gone.
 - **Arrangement edits say what they did**: copy, cut, paste, duplicate and delete show a short message. Sample tiles badge swapped audio and video, and sample lengths read as time.
 - **Devices rack**: each lane keeps its track, domain and a chip per device on screen while you scroll. Fold all, and new devices scroll into view.
 - **Sample menu**: categories are one Move to submenu, and actions are grouped by audio and picture.
@@ -62,11 +88,26 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 - **Mixer strips show the track name instead of the FX list**: the insert list (and the gutter FX toggle) is gone; each strip prints its name on one line under its number, replacing the name written sideways along the meter. The chain is still in the Devices tab for the selected strip.
 - **Old projects are converted when opened**: cells and fullscreen layers become layers at the same place, snapshots and cues become Hold keys, Landings become eased keys, and cue transitions become master-effect Intensity keys (or layer fades for crossfade, sweep, push and slide). Snapshots, the cue lane and automatic gap sizing are gone. Save the converted project under a new name if you want to keep the old file for an older version.
 
+- **Xleth has its own cursors**: arrow, hand, crosshair, grab, resize and the rest are now a hard-edged set with an orange mark, drawn for 100, 150 and 200% Windows scaling. They stay sharp over remote desktop (Parsec), where the Windows cursors arrived as low-res bitmaps. Plain text in the interface now shows the arrow instead of the text beam; fields you can type in still show the beam.
 - **Waveform list view in the Samples panel**: a third view-mode button shows each sample's waveform under its row, FL-browser style, in the label colour. Peaks load as rows scroll into view and share the grid tiles' cache.
+- **Timeline waveforms redrawn**: one solid shape with full detail at every zoom, down to single samples.
+- **Sampler note behaviour in one place**: Past the end (Stop, Loop, Stretch) and Key up replace the Loop toggle, Mode and Long notes. Auditions use the Piano Roll's note length.
+- **One Tune box** in the Sampler for octave, semi, coarse and fine. Env 1 is drawn on the waveform and the Envelope tab is gone; the loop crossfade is drawn as audio and follows the knob.
+- **Double-clicking a track header** with Devices open stays there and shows that track.
+- **Unscanned plugins show as missing** until you scan them; a project can no longer point XLETH at the file itself.
 
 ### Fixed
 
 - **Export as ZIP no longer zips itself**: saving into the project's `exports` folder (the default) grew the file until the disk filled. Older ZIPs are left out, the bar reaches 100% only when the file is finished, and a failed export keeps your previous ZIP.
+- **Clicks at clip cuts**: each clip now crossfades 3 ms under the next. Projects with declick off or below 3 ms load at 3 ms.
+- **XLETH Speech and Speech+** dropped to silence near the end of stretched clips.
+- **Export waits for time stretching and voice analysis**: an export right after opening a project could miss them.
+- **Normalize and Remove DC** now show on the Sampler waveform.
+- **Blank or blocky waveforms**: some clips stayed blank until stretched, and zooming in showed coarse data.
+- **Imported MIDI tracks** did not appear until something else refreshed the screen.
+- **Third-party plugin windows showed wrong graphs**: they were fed audio the plugin had already processed. Sound and exports were not affected.
+- **Rare engine freeze** when the CPU was very busy.
+- **Preview videos encoded twice** when a project loaded.
 - **No save question after mixer or effect changes**: closing a project could silently drop them. They now count as unsaved work.
 - **Panels kept old track names and colours** after a rename, colour change or undo in the arrangement.
 - **Devices edited the wrong track** when the mixer had not been opened: they now follow the selected track.
@@ -145,7 +186,7 @@ Released 2026-12-16. Everything since 1.3.0-beta: this section and the
 ## Earlier in 1.3.1-beta
 
 The 2026-12-04 test builds (commit `4dbc14c`). One of them was misnamed
-1.3.2-beta; there is no 1.3.2-beta.
+1.3.2-beta; it is part of 1.3.1-beta and is not the 1.3.2-beta above.
 
 ### Added
 

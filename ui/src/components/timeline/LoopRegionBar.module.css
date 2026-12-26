@@ -33,17 +33,17 @@
 
   .edge {
     flex: 0 0 auto;
-    cursor: ew-resize;
+    cursor: var(--cursor-ew-resize);
   }
 
   .body {
     flex: 1 1 auto;
     min-width: 0;
-    cursor: grab;
+    cursor: var(--cursor-grab);
   }
 
   .body:active {
-    cursor: grabbing;
+    cursor: var(--cursor-grabbing);
   }
 
   /* Disarmed: neutral, but still fully draggable and resizable. */
@@ -70,7 +70,7 @@
     border-radius: var(--ui-radius-1);
     background: var(--ui-g2);
     color: var(--ui-ink);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .toggle::after {

@@ -227,7 +227,7 @@ function useEqCanvasController(store) {
       bandIndex, startClientX: e.clientX, startClientY: e.clientY,
       startFreq: band.freq, startGain: band.gain, hasMoved: false,
     }
-    document.body.style.cursor = 'grabbing'
+    document.body.style.cursor = 'var(--cursor-grabbing)'
   }, [store])
 
   useEffect(() => {

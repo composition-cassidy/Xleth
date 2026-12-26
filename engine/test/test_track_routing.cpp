@@ -422,6 +422,18 @@ static void test_planMute() {
         CHECK(p.audible[0], "source itself audible (it still sums into the bus)");
         CHECK(!p.audible[1], "muted bus not audible → subtree silenced downstream");
     }
+    {
+        // Sound off, picture on (visualOnly): silent like a mute, with or without a solo.
+        xleth::RoutePlanSlotInput in[2] = { slot(10, -1), slot(20, -1) };
+        in[0].visualOnly = true;
+        xleth::RoutePlan p;
+        xleth::buildRoutePlan(in, 2, p);
+        CHECK(!p.audible[0], "visual-only track not audible");
+        CHECK(p.audible[1], "the other track still audible");
+        in[0].solo = true;
+        xleth::buildRoutePlan(in, 2, p);
+        CHECK(!p.audible[0], "a soloed visual-only track stays silent");
+    }
 }
 
 // ─── R6: Solo source keeps its downstream bus path audible ───────────────────

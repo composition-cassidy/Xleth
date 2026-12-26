@@ -116,7 +116,7 @@ export default function ClipInspector({ context, actions }) {
           <LensPanel
             target={{ kind: 'clip', clipId }}
             cellTrackId={clip.trackId}
-            context={`${clipName} · this event only`}
+            name={clipName}
             frameRef={lensFrame}
             clipTiming={{ startTick: clip.positionTicks ?? 0, lengthTicks: clip.durationTicks ?? 0 }}
           />

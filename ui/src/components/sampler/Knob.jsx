@@ -254,7 +254,7 @@ export default function Knob({
       try { e.currentTarget.setPointerCapture(e.pointerId) } catch (_) {}
       const startAmount = Number(m.amount) || 0
       ringDragRef.current = { startX: e.clientX, startY: e.clientY, startAmount, latest: startAmount }
-      document.body.style.cursor = 'nwse-resize'
+      document.body.style.cursor = 'var(--cursor-nwse-resize)'
       return
     }
     drag.onPointerDown(e)
@@ -365,7 +365,7 @@ export default function Knob({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onContextMenu={mod ? handleContextMenu : undefined}
-        style={{ cursor: 'ns-resize', display: 'block', touchAction: 'none' }}
+        style={{ cursor: 'var(--cursor-ns-resize)', display: 'block', touchAction: 'none' }}
         title={canvasTitle}
       />
       {centerReadout && !editing && (
@@ -437,7 +437,7 @@ export default function Knob({
               fontWeight: isRing ? 600 : 400,
               letterSpacing: isRing ? '0.01em' : undefined,
               color: valueColor, minHeight: 12,
-              fontVariantNumeric: 'tabular-nums', cursor: 'text',
+              fontVariantNumeric: 'tabular-nums', cursor: 'var(--cursor-text)',
             }}
           >
             {display}

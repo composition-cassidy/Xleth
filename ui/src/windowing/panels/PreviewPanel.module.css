@@ -24,7 +24,7 @@
     border-radius: var(--ui-radius-1);
     background: transparent;
     color: var(--ui-ink-2);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .popOut svg {

@@ -149,6 +149,27 @@ describe('PickerSheet', () => {
     expect(isSamplePickerKeyTarget({ target: sheet })).toBe(true);
   });
 
+  it('the full-screen button toggles without remounting the picker, and is remembered', async () => {
+    const audio = stubBridge();
+    await render(SOURCE);
+    const sheet = () => container.querySelector<HTMLElement>('[data-testid="picker-sheet"]')!;
+    const button = () => container.querySelector<HTMLButtonElement>('[data-testid="picker-full"]')!;
+    const plain = sheet().className;
+
+    await act(async () => { button().click(); });
+    expect(sheet().className).not.toBe(plain);
+    expect(button().getAttribute('aria-pressed')).toBe('true');
+    expect(audio.loadSource).toHaveBeenCalledTimes(1);
+
+    await render(null);
+    await render(SOURCE);
+    expect(button().getAttribute('aria-pressed')).toBe('true');
+
+    await act(async () => { button().click(); });
+    expect(sheet().className).toBe(plain);
+    localStorage.clear();
+  });
+
   it('a different source remounts the picker (the old one is unloaded)', async () => {
     const audio = stubBridge();
     await render(SOURCE);

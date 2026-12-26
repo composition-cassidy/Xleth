@@ -1,10 +1,11 @@
 /* Top bar (ui/DESIGN.md section 8):
- *   Menus | transport cluster (centred) | panel toggles + window controls
+ *   Menus + station buttons | transport cluster (centred) | status, panel toggles, window controls
  * The bar itself is the window drag region; every control opts out. */
 @layer kit {
   .bar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    /* The menus and station buttons never give way: short of room, the transport sits right of centre. */
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(0, 1fr);
     align-items: center;
     column-gap: var(--space-3);
     height: var(--shell-topbar-h);
@@ -15,15 +16,12 @@
   }
 
   .left {
-    justify-self: start;
     min-width: 0;
-    max-width: 100%;   /* its own column: the status text never reaches the transport */
     /* Not hidden: File / Edit / View / Settings open their dropdowns inside this
      * box, and overflow: hidden clipped each one to the 30px menu row. */
     overflow: visible;
   }
 
-  /* The menus keep their width; the status text beside them is what gives way. */
   .left > nav {
     flex: none;
   }
@@ -35,10 +33,21 @@
 
   .right {
     justify-self: end;
+    max-width: 100%;   /* so the status message ellipsizes instead of running under the transport */
     display: flex;
     align-items: center;
     height: 100%;
     min-width: 0;
+  }
+
+  /* The status message is the one thing on the right that gives way. */
+  .status {
+    display: flex;
+    min-width: 0;
+  }
+
+  .dock {
+    flex: none;
   }
 
   /* Menu triggers are kit Buttons (ghost). Open or active = the hover look, so
@@ -67,7 +76,7 @@
    * Row 1: menus, panel toggles, window controls. Row 2: the transport cluster, whole. The
    * `.right` wrapper dissolves so its two children join the grid. Panel toggles keep their
    * 24 px hit area and scroll, rather than shrink, if the row is narrower still. */
-  @media (max-width: 1100px) {
+  @media (max-width: 1240px) {
     .bar {
       grid-template-columns: auto minmax(0, 1fr) auto;
       grid-template-rows: repeat(2, calc(var(--shell-topbar-h) / 2));
@@ -78,7 +87,7 @@
       padding-right: 0;
     }
 
-    .left { grid-area: left; }
+    .left { grid-area: left; justify-self: start; }
 
     .center {
       grid-area: center;
@@ -87,6 +96,12 @@
     }
 
     .right { display: contents; }
+
+    .status {
+      grid-column: 2 / -1;
+      grid-row: 2;
+      justify-self: end;
+    }
 
     .controls {
       grid-area: controls;
@@ -146,7 +161,7 @@
     font: inherit;
     text-align: left;
     white-space: nowrap;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
     -webkit-app-region: no-drag;
   }
 
@@ -196,5 +211,13 @@
   button.close:hover:not(:disabled) {
     background: var(--ui-clip);
     color: var(--ui-g0);
+  }
+
+  /* Smaller window: close up the menus so the status message keeps room. */
+  @media (max-width: 1440px) {
+    .left,
+    .left > nav {
+      gap: var(--space-1);
+    }
   }
 }

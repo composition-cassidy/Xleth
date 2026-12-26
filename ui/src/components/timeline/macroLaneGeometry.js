@@ -143,7 +143,7 @@ function automationPointToPixel(point, pixelsPerBeat, contentTop, contentHeight)
 }
 
 function emptyAutomationTarget(laneId = null) {
-  return { kind: 'none', laneId, cursor: 'default' }
+  return { kind: 'none', laneId, cursor: 'var(--cursor-default)' }
 }
 
 function distanceSq(a, b) {
@@ -195,7 +195,7 @@ export function findAutomationPointHit({
     clipId: clip.clipId,
     laneId,
     pointIndex: best.pointIndex,
-    cursor: 'move',
+    cursor: 'var(--cursor-move)',
   }
 }
 
@@ -241,7 +241,7 @@ export function findAutomationSegmentHit({
     clipId: clip.clipId,
     laneId,
     segmentIndex: best.segmentIndex,
-    cursor: 'crosshair',
+    cursor: 'var(--cursor-crosshair)',
   }
 }
 
@@ -296,12 +296,12 @@ export function hitTestMacroAutomationClip({
   if (!insideClipBody) return emptyAutomationTarget(laneId)
 
   if (pointX <= resizeHitWidth) {
-    return { kind: 'resize-start', clipId: clip.clipId, laneId, cursor: 'ew-resize' }
+    return { kind: 'resize-start', clipId: clip.clipId, laneId, cursor: 'var(--cursor-ew-resize)' }
   }
   if (pointX >= clipWidth - resizeHitWidth) {
-    return { kind: 'resize-end', clipId: clip.clipId, laneId, cursor: 'ew-resize' }
+    return { kind: 'resize-end', clipId: clip.clipId, laneId, cursor: 'var(--cursor-ew-resize)' }
   }
-  return { kind: 'clip-body', clipId: clip.clipId, laneId, cursor: 'grab' }
+  return { kind: 'clip-body', clipId: clip.clipId, laneId, cursor: 'var(--cursor-grab)' }
 }
 
 // Map a clip-local tick to a viewport X.

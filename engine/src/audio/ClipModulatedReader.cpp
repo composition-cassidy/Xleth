@@ -84,6 +84,8 @@ void ClipModulatedReader::renderBlock(const BlockParams& p,
     State& st = states_[slotFor(clipId)];
 
     const int64_t clipLen = p.clipEndSample - p.clipStartSample;
+    // Same boundary crossfade as the plain clip loop in MixEngine.
+    const int64_t tailN   = p.fadeOutSamples == 0 ? p.clipBoundaryFadeN : 0;
     const double  invSampleRate = (p.sampleRate > 0.0) ? 1.0 / p.sampleRate : 0.0;
     const double  beatsPerSecond = p.bpm / 60.0;
     const double  clipDurationSeconds = static_cast<double>(clipLen) * invSampleRate;
@@ -98,7 +100,7 @@ void ClipModulatedReader::renderBlock(const BlockParams& p,
     for (int s = 0; s < p.numOutputSamples; ++s)
     {
         const int64_t absPos = p.bufStart + s;
-        if (absPos < p.clipStartSample || absPos >= p.clipEndSample) continue;
+        if (absPos < p.clipStartSample || absPos >= p.clipEndSample + tailN) continue;
 
         const int64_t posInClip = absPos - p.clipStartSample;
         const int64_t fromEnd   = clipLen - 1 - posInClip;
@@ -183,9 +185,9 @@ void ClipModulatedReader::renderBlock(const BlockParams& p,
             const float t = static_cast<float>(fromEnd) / static_cast<float>(p.fadeOutSamples);
             gain *= p.fadeOutLUT->sample(t);
         }
-        else if (p.fadeOutSamples == 0 && p.clipBoundaryFadeN > 0)
+        else if (posInClip >= clipLen)
         {
-            gain *= xleth::dsp::DeclickEnvelope::fadeOut(static_cast<int>(fromEnd), p.clipBoundaryFadeN);
+            gain *= xleth::dsp::DeclickEnvelope::tail(static_cast<int>(posInClip - clipLen), p.clipBoundaryFadeN);
         }
 
         // ── Per-sample modulation evaluation ──────────────────────────────
@@ -289,6 +291,14 @@ void ClipModulatedReader::renderBlock(const BlockParams& p,
             const double instantRatio = staticRatio * vEval.pitchRatio * srFactor;
             st.sourcePosD += instantRatio;
         }
+
+        // The source may run out before the clip does: fade there too. A clamped
+        // scratch head holds the last sample instead, so it has nothing to fade.
+        if (!scratchActive)
+            gain *= xleth::dsp::DeclickEnvelope::fadeOut(
+                static_cast<int>(std::clamp(static_cast<double>(srcTotal - 1) - readPos,
+                                            0.0, static_cast<double>(srcTotal))),
+                p.clipBoundaryFadeN);
 
         // ── Hermite read with bounds guard ────────────────────────────────
         float sampleL = 0.0f;

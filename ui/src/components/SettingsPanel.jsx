@@ -136,6 +136,12 @@ const PROXY_CODEC_OPTIONS = [
   { value: 'intra', label: 'All-intra (DNxHR / MJPEG): high quality' },
 ]
 
+// Preview-proxy height. Persisted as 'previewProxyHeight', pushed the same way.
+const PROXY_SIZE_OPTIONS = [
+  { value: 720, label: '720p (recommended)' },
+  { value: 480, label: '480p: lighter, for slow computers' },
+]
+
 const NAMING_FORMAT_OPTIONS = [
   { value: 'sampleNameOnly', label: 'Sample name only' },
   { value: 'categoryAndName', label: 'Category + sample name' },
@@ -274,6 +280,7 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
   // "Delete regenerable files when closing a project" — default off. `error` is set
   // when the engine did not confirm the value (the bridge call is optional-chained
   // everywhere, so a missing call would otherwise leave UI and engine disagreeing).
+  const [proxySize, setProxySize] = useState(720)
   const [purgeOnClose, setPurgeOnClose] = useState(false)
   const [purgeOnCloseError, setPurgeOnCloseError] = useState('')
   const [diagState, setDiagState] = useState({ status: 'idle', message: '', path: '' })
@@ -400,6 +407,10 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
         if (v === 'h264' || v === 'intra') setProxyCodec(v)
       }).catch(() => {})
     })
+
+    xl?.timeline?.getPreviewProxyHeight?.()?.then(h => {
+      if (h === 480 || h === 720) setProxySize(h)
+    }).catch(() => {})
 
     xl?.settings?.get?.('purgeRegenerableOnClose')?.then(v => {
       setPurgeOnClose(v === true)
@@ -602,6 +613,17 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
       if (state) setProxyCodecState(state)
     } catch (e) {
       console.error('[SettingsPanel] proxy.setCodec failed:', e)
+    }
+  }
+
+  async function applyProxySize(height) {
+    setProxySize(height)
+    const xl = getXleth()
+    await xl?.settings?.set?.('previewProxyHeight', height)
+    try {
+      await xl?.timeline?.setPreviewProxyHeight?.(height)
+    } catch (e) {
+      console.error('[SettingsPanel] setPreviewProxyHeight failed:', e)
     }
   }
 
@@ -1357,6 +1379,22 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
             No H.264 encoder is available on this system (Windows N editions need the Media Feature Pack), so new proxies use all-intra.
           </SettingsHint>
         )}
+        <SettingsRow
+          label="Proxy size"
+          htmlFor="settings-proxy-size"
+          description="Height of the small preview copies. Exports are not affected."
+        >
+          <Select
+            id="settings-proxy-size"
+            value={proxySize}
+            options={PROXY_SIZE_OPTIONS}
+            onChange={applyProxySize}
+            ariaLabel="Proxy size"
+          />
+        </SettingsRow>
+        <SettingsHint>
+          480p proxies are smaller and quicker to play, but the preview looks softer. After a change, Xleth makes copies in the new size in the background and keeps using the old ones until they are ready.
+        </SettingsHint>
       </SettingsSection>
 
       <SettingsSection title="Regenerable files">

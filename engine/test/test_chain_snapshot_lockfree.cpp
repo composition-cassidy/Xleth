@@ -56,6 +56,12 @@
 //       microseconds (an unprimed one for the whole ~15 ms inline prime).
 //   T10 Paced like a real device, seeks in every Pitch Shifter mode cost ZERO
 //       silent blocks - each used to cost ~3 (~30 ms).
+//
+// Engine teardown:
+//
+//   T13 Destroying a worker pool waits for a slow worker. JUCE's own pool kills
+//       it after 500 ms, which on a busy PC left the DLL loader locked and hung
+//       this whole test (and could hang XLETH on quit).
 
 #include "audio/EffectChainManager.h"
 #include "audio/MixEngine.h"
@@ -64,6 +70,7 @@
 #include "model/Timeline.h"
 #include "SampleBank.h"
 #include "Transport.h"
+#include "util/JoiningThreadPool.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -1055,6 +1062,28 @@ static void testLoopLapsAreIdentical(Fixture& fx)
     }
 }
 
+// ─── T13: a pool never kills a worker that is slow to leave ─────────────────
+
+static void testPoolWaitsForSlowWorker()
+{
+    std::cout << "[T13] worker pool: teardown waits for a slow worker, never kills it\n";
+
+    // The worker is slow AFTER its job counts as finished (it is still deleting
+    // the job), which is where JUCE's 500 ms limit applies.
+    std::atomic<bool> started{false}, workerFinished{false};
+    {
+        xleth::util::JoiningThreadPool pool(2);
+        std::shared_ptr<void> slowToDelete(nullptr, [&](void*) {
+            started.store(true);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+            workerFinished.store(true);
+        });
+        pool.addJob([held = std::move(slowToDelete)] {});
+        CHECK(waitFor([&] { return started.load(); }), "the slow worker is running");
+    }
+    CHECK(workerFinished.load(), "the worker ran to its end before the pool was gone");
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -1080,6 +1109,7 @@ int main()
     testPacedSeeksCostNoSilentBlocks(fx);
     testJumpResetsInTheJumpBlock(fx);
     testLoopLapsAreIdentical(fx);
+    testPoolWaitsForSlowWorker();
 
     std::cout << "\n" << g_passed << " passed, " << g_failed << " failed\n";
     if (g_failed > 0)

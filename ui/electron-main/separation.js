@@ -251,13 +251,13 @@ function startSidecar() {
     const args = [...py.args, '-m', 'xleth_separation',
       '--host', '127.0.0.1', '--port', '0',
       '--models-dir', modelsDir,
-      '--work-dir', workDir,
-      '--token', token];
+      '--work-dir', workDir];
 
     log(`[Separation] starting sidecar: ${py.exe} ${args.join(' ')}`);
     const proc = spawn(py.exe, args, {
       cwd: root,
-      env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONPATH: root },
+      // The token goes in the environment: the command line is logged, and visible in Task Manager.
+      env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONPATH: root, XLETH_SIDECAR_TOKEN: token },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });

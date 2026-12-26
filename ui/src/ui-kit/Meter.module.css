@@ -32,7 +32,7 @@
     border: 1px solid var(--ui-boundary);
     border-radius: 0;
     background: transparent;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   /* The visual is 6px tall; the hit area is at least 24x24. */

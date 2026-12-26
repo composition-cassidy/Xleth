@@ -1,8 +1,7 @@
 // The Advanced Lens editor lanes' right-click menu: set the interpolation of every
 // selected own key (Hold, Linear, Ease out, or Bezier from a preset shape) or delete
-// them. The twin of components/timeline/roamKeyMenu.js for a lane that edits through
-// onOp: the whole menu action is ONE batch op (lensKeyModel.applyKeyOp), so it is one
-// commit and one undo step, and a multi-note edit applies it to each note's own keys.
+// them. The lane edits through onOp: the whole menu action is ONE batch op
+// (lensKeyModel.applyKeyOp), so it is one commit and one undo step, and a multi-note edit applies it to each note's own keys.
 
 import { BEZIER_PRESETS, interpOp, sanitizeBez } from '../../lensRoam/lensKeyModel.js'
 

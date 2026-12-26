@@ -10,7 +10,7 @@ export default async ({ page, sleep, projectDir }) => {
   out.push(await shot(page, '19-timeline-empty-project', { surface: 'panel-timeline', scope: '[data-testid="xleth-docked-window-layer"]', note: 'File > New Project result: no tracks, no media, no patterns' }));
   const ok = await page.evaluate(async (d) => window.xleth.project.load(d), dir);
   out.push('project.load -> ' + ok);
-  await page.reload(); await page.waitForSelector('[data-testid="xleth-detail-dock"]', { timeout: 60000 }); await sleep(3500);
+  await page.reload(); await page.waitForSelector('[data-testid="xleth-detail-dock"]', { state: 'attached', timeout: 60000 }); await sleep(3500);
   out.push('tracks after reload: ' + await page.locator('.track-header').count());
   return out.join('\n');
 };

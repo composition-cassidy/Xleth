@@ -368,8 +368,10 @@ void buildRoutePlan(const RoutePlanSlotInput* slots, int count, RoutePlan& out)
         // No solo: a track is audible unless muted. A muted bus silences its
         // whole subtree implicitly — its sources still sum into the bus buffer,
         // but the muted bus never forwards it (audible[bus] == false).
+        // Visual-only (the speaker off, the picture on) is silent too: a pattern
+        // track's sampler zeroes itself, but a clip track's audio is gated here.
         for (int s = 0; s < count; ++s)
-            out.audible[s] = !slots[s].muted;
+            out.audible[s] = !slots[s].muted && !slots[s].visualOnly;
     } else {
         // Solo closure: audible = ⋃ over soloed s of
         //   upstream(s) ∪ {s} ∪ downstream(s), over every audible edge.
@@ -397,7 +399,7 @@ void buildRoutePlan(const RoutePlanSlotInput* slots, int count, RoutePlan& out)
                 downstream[out.sendTargetSlot[s][k]] = true;
         }
         for (int s = 0; s < count; ++s)
-            out.audible[s] = reachesSolo[s] || downstream[s];
+            out.audible[s] = (reachesSolo[s] || downstream[s]) && !slots[s].visualOnly;
     }
 }
 

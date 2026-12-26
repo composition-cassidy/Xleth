@@ -271,7 +271,7 @@ export default function OverdoneCrossoverCanvas({
       return
     }
     hoverRef.current = hitTest(x, rect.width)
-    canvas.style.cursor = hoverRef.current ? 'ew-resize' : 'default'
+    canvas.style.cursor = hoverRef.current ? 'var(--cursor-ew-resize)' : 'var(--cursor-default)'
   }
 
   const endDrag = (e) => {

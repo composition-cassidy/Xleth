@@ -770,17 +770,17 @@ const PickerWaveform = forwardRef(function PickerWaveform({
     const { rect, d, v } = geometry()
     if (!rect) return
     const zone = zoneAt(e.clientY)
-    let cursor = 'crosshair'
+    let cursor = 'var(--cursor-crosshair)'
     if (dragRef.current) {
       const kind = dragRef.current.kind
-      cursor = kind === 'pan' ? 'grabbing' : kind === 'seek' ? 'crosshair' : 'ew-resize'
+      cursor = kind === 'pan' ? 'var(--cursor-grabbing)' : kind === 'seek' ? 'var(--cursor-crosshair)' : 'var(--cursor-ew-resize)'
     } else if (zone === 'overview') {
       const t = d > 0 ? ((e.clientX - rect.left) / rect.width) * d : 0
-      cursor = v.zoomed && t >= v.start && t <= v.end ? 'grab' : 'pointer'
+      cursor = v.zoomed && t >= v.start && t <= v.end ? 'var(--cursor-grab)' : 'var(--cursor-pointer)'
     } else if (zone === 'lane') {
-      cursor = sampleAt(e.clientX) ? 'pointer' : 'crosshair'
+      cursor = sampleAt(e.clientX) ? 'var(--cursor-pointer)' : 'var(--cursor-crosshair)'
     } else if (zone === 'body') {
-      cursor = handleAt(e.clientX, e.clientY) ? 'ew-resize' : 'crosshair'
+      cursor = handleAt(e.clientX, e.clientY) ? 'var(--cursor-ew-resize)' : 'var(--cursor-crosshair)'
     }
     if (root.style.cursor !== cursor) root.style.cursor = cursor
     hoverRef.current = zone === 'overview' ? null : { x: e.clientX - rect.left }

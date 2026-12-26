@@ -91,7 +91,7 @@ public:
         int64_t   fadeOutSamples;
         const ClipFadeLUT* fadeInLUT;        // nullable iff fadeInSamples == 0
         const ClipFadeLUT* fadeOutLUT;       // nullable iff fadeOutSamples == 0
-        int       clipBoundaryFadeN;         // global Hann declick width (0 = disabled)
+        int       clipBoundaryFadeN;         // boundary crossfade width (0 = disabled)
 
         float     velocity;
         const ClipModulation* modulation;    // not null

@@ -10,7 +10,8 @@
 const { ipcMain, webContents } = require('electron');
 const { callWorker } = require('./worker');
 const { restartAutosaveTimer } = require('./autosave');
-const { getNewProjectGlobalStretchMethodDefault } = require('./settings');
+const { getNewProjectGlobalStretchMethodDefault, loadSettings, saveSettings } = require('./settings');
+const { confirmNetworkPaths } = require('./security');
 
 // Pure engine pass-throughs (create / save / saveAs / hasProjectDir /
 // importSource / removeSource / validateMedia / relinkSource /
@@ -31,6 +32,11 @@ const { getNewProjectGlobalStretchMethodDefault } = require('./settings');
 let shouldBroadcastTo = () => true;
 let onLoadStart = null;
 let onLoadEnd = null;
+let askNetworkHosts = async () => false;
+
+// Call before a load, and before any splash covers the question.
+const confirmProjectPaths = (dir) =>
+  confirmNetworkPaths(dir, { ask: (hosts) => askNetworkHosts(hosts), loadSettings, saveSettings });
 
 function broadcastProjectLoaded() {
   for (const wc of webContents.getAllWebContents()) {
@@ -64,12 +70,14 @@ function init(deps) {
   if (typeof deps.shouldBroadcastTo === 'function') shouldBroadcastTo = deps.shouldBroadcastTo;
   if (typeof deps.onLoadStart === 'function') onLoadStart = deps.onLoadStart;
   if (typeof deps.onLoadEnd === 'function') onLoadEnd = deps.onLoadEnd;
+  if (typeof deps.askNetworkHosts === 'function') askNetworkHosts = deps.askNetworkHosts;
 
   // onLoadStart / onLoadEnd bracket a load requested over IPC, so main.js can
   // start booting the workspace window while the engine is still loading (the
   // Welcome → workspace hand-off). onLoadEnd always fires, with ok=false when
   // the load returned false or threw.
   ipcMain.handle('xleth:project:load', safeHandler(async (event, dir) => {
+    if (!(await confirmProjectPaths(dir))) return false;
     if (onLoadStart) onLoadStart(event, dir);
     let ok = false;
     try {
@@ -83,4 +91,4 @@ function init(deps) {
   ipcMain.handle('xleth:project:newBlank', safeHandler(() => newBlankProject()));
 }
 
-module.exports = { init, loadProject, newBlankProject };
+module.exports = { init, loadProject, newBlankProject, confirmProjectPaths };

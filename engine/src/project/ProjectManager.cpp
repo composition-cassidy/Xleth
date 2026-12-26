@@ -413,9 +413,10 @@ std::optional<Timeline> ProjectManager::loadProject(const std::string& projectDi
 
     projectName_ = j.value("project_name", "Untitled");
     createdAt_   = j.value("created_at", "");
-    videoWidth_  = j.value("video_width", 1920);
-    videoHeight_ = j.value("video_height", 1080);
-    videoFps_    = j.value("video_fps", 30.0);
+    // Frame buffers are width * height * 4 bytes in int arithmetic.
+    videoWidth_  = std::clamp(j.value("video_width", 1920), 2, 16384);
+    videoHeight_ = std::clamp(j.value("video_height", 1080), 2, 16384);
+    videoFps_    = std::clamp(j.value("video_fps", 30.0), 1.0, 1000.0);
     aspectRatio_ = j.value("aspect_ratio", std::string("16:9"));
 
     // Schema version. Absent ⇒ 1 (pre-slot, single-sample sampler): every
@@ -735,6 +736,19 @@ void ProjectManager::resolveMediaPaths(Timeline& timeline) {
             reg->audioFilePath = *r;
             ++relinked;
         }
+#ifdef XLETH_HAS_DECODER
+        // Like the sources' proxies above: only a file this region generates, in
+        // this project's proxies folder, never the path the JSON gives.
+        if (!reg->proxyPath.empty()) {
+            const std::string name = filenameFromUtf8Path(reg->proxyPath);
+            reg->proxyPath.clear();
+            for (ProxyCodec c : { ProxyCodec::H264, ProxyCodec::Intra }) {
+                const std::string own = ProxyTranscoder::getRegionProxyPath(getProxiesDir(), reg->id, c);
+                if (filenameFromUtf8Path(own) == name && fileExistsUtf8(own)) reg->proxyPath = own;
+            }
+            if (reg->proxyPath.empty()) reg->proxyReady = false;
+        }
+#endif
     }
 
     if (relinked > 0)

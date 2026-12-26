@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { timelineEvents } from '../../timelineEvents.js'
+import { readTracks, timelineEvents } from '../../timelineEvents.js'
 import useTimelineFocusStore from '../../stores/timelineFocusStore.js'
 import { Select } from '../../ui-kit'
 import styles from './Sampler.module.css'
@@ -67,7 +67,7 @@ export default function PreviewRoutingControl({ regionId }) {
     try {
       const [id, list] = await Promise.all([
         window.xleth?.sampler?.getPreviewRouteTrack?.(regionId),
-        window.xleth?.timeline?.getTracks?.(),
+        readTracks(),
       ])
       if (typeof id === 'number') setRouteTrackId(id)
       if (Array.isArray(list)) setTracks(list)

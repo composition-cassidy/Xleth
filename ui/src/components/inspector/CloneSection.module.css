@@ -21,7 +21,7 @@
     color: var(--ui-ink-2);
     font: inherit;
     font-size: var(--type-11);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .howToggle:hover { color: var(--ui-ink); }

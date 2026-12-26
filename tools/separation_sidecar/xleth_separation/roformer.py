@@ -77,16 +77,21 @@ class ConfigError(RuntimeError):
 def load_config(path: Path | str) -> Dict[str, Any]:
     """Read the model's YAML.
 
-    `yaml.unsafe_load`, not `safe_load`, and that is not laziness: these
-    configs use `!!python/tuple` for the multi-STFT window sizes, which the
-    safe loader refuses outright. The file is not untrusted input — it is
-    pinned to a commit and checksummed against models.json before it ever
-    reaches here, so by this point its bytes are known exactly.
+    The safe loader plus `!!python/tuple`, which these configs use for the
+    multi-STFT window sizes. `yaml.unsafe_load` would also run any other
+    `!!python/...` tag, i.e. code from a downloaded file.
     """
     import yaml
 
+    class ConfigLoader(yaml.SafeLoader):
+        pass
+
+    ConfigLoader.add_constructor(
+        "tag:yaml.org,2002:python/tuple",
+        lambda loader, node: tuple(loader.construct_sequence(node)))
+
     text = Path(path).read_text(encoding="utf-8")
-    cfg = yaml.unsafe_load(text)
+    cfg = yaml.load(text, Loader=ConfigLoader)
     if not isinstance(cfg, dict):
         raise ConfigError(f"{path}: expected a mapping at the top level")
     for section in ("audio", "model", "training", "inference"):

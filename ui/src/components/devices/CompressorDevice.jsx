@@ -116,7 +116,7 @@ export default function CompressorDevice({ target, registerApplied, deviceKey, e
     }
     const rect = e.currentTarget.getBoundingClientRect()
     const near = Math.abs(e.clientY - rect.top - compressorLevelToY(params.threshold, rect.height)) <= THRESHOLD_GRAB_PX
-    e.currentTarget.style.cursor = near ? 'ns-resize' : ''
+    e.currentTarget.style.cursor = near ? 'var(--cursor-ns-resize)' : ''
   }
   const onWellPointerUp = (e) => {
     if (!dragRef.current) return

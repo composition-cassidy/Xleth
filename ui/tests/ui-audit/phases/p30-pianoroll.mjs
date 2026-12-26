@@ -8,7 +8,7 @@ export default async ({ page, sleep }) => {
   await page.keyboard.up('Control');
   await page.keyboard.press('Escape'); await sleep(200);
   const tab = page.locator('[data-detail-tab="pianoRoll"]').first();
-  for (let i = 0; i < 3 && (await tab.getAttribute('aria-selected')) !== 'true'; i++) { await tab.click(); await sleep(900); }
+  for (let i = 0; i < 3 && (await tab.getAttribute('aria-pressed')) !== 'true'; i++) { await tab.click(); await sleep(900); }
   const h = await page.evaluate((s) => document.querySelector(s).getBoundingClientRect().height, DOCK);
   out.push('dock height ' + h);
   if (h < 450) {

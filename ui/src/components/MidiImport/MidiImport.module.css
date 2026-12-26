@@ -236,14 +236,14 @@
     color: var(--ui-ink);
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .rail[data-compact] .tile { flex-basis: 100px; }
 
   .tile:hover:not(:disabled) { background: var(--ui-g3); }
   .tile[aria-selected="true"] { border-color: var(--ui-select); outline: 1px solid var(--ui-select); outline-offset: -2px; background: var(--ui-g3); }
-  .tile:disabled { cursor: default; opacity: 0.6; }
+  .tile:disabled { cursor: var(--cursor-default); opacity: 0.6; }
 
   .tile:focus-visible {
     outline: 1px solid var(--ui-select);

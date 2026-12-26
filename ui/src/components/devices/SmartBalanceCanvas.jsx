@@ -357,7 +357,7 @@ export default function SmartBalanceCanvas({
     const startValue = paramsRef.current[id]
     dragRef.current = { band, id, startValue, lastValue: startValue }
     onSelectBand?.(band)
-    canvasRef.current.style.cursor = 'ns-resize'
+    canvasRef.current.style.cursor = 'var(--cursor-ns-resize)'
     canvasRef.current.focus({ preventScroll: true }) // so Escape reaches the drag
   }
 
@@ -368,7 +368,7 @@ export default function SmartBalanceCanvas({
     const my = e.clientY - rect.top
     const drag = dragRef.current
     if (!drag) {
-      canvasRef.current.style.cursor = hitTarget(e.clientX - rect.left, my) >= 0 ? 'ns-resize' : ''
+      canvasRef.current.style.cursor = hitTarget(e.clientX - rect.left, my) >= 0 ? 'var(--cursor-ns-resize)' : ''
       return
     }
     const next = targetParamFromVisual(paramsRef.current.mode, vizRef.current.ref[drag.band], yToDb(my, g.plotTop, g.plotH))

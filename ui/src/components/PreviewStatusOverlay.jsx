@@ -1,25 +1,12 @@
 import { Button } from '../ui-kit'
 import { autoArrange } from './timeline/trackPlacement.js'
-import { getTransportState } from '../transportStore.js'
-import { playheadClock } from '../services/PlayheadClock.js'
-import { editCursor } from '../services/EditCursor.js'
-import { ticksToBeats } from '../constants/timeline.js'
+import { seekTo } from '../services/seekTo.js'
 import styles from './VideoPreview.module.css'
 
 // A square-ish collage for n layers: 1 fills the canvas, 2 sit side by side, 4 is 2x2.
 export function collageFor(n) {
   const columns = Math.max(1, Math.ceil(Math.sqrt(n)))
   return { columns, rows: Math.max(1, Math.ceil(n / columns)), gap: 0 }
-}
-
-function seekTo(tick) {
-  const beats = ticksToBeats(tick)
-  const bpm = getTransportState()?.bpm ?? 120
-  playheadClock.seekLocally(beats * 60000 / bpm, bpm, false, beats)
-  editCursor.setPosition(beats)
-  // Stopped, a seek alone does not redraw the preview: ask for the frame, as the ruler does.
-  window.xleth?.video?.requestPreviewFrameAtTimelinePosition?.({ beat: beats })
-  window.xleth?.transport?.seek?.(beats)
 }
 
 /**

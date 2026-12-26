@@ -88,7 +88,7 @@ export function ModDragGhost() {
   useEffect(() => {
     if (source == null) return undefined
     const prev = document.body.style.cursor
-    document.body.style.cursor = 'grabbing'
+    document.body.style.cursor = 'var(--cursor-grabbing)'
     return () => { document.body.style.cursor = prev }
   }, [source])
 

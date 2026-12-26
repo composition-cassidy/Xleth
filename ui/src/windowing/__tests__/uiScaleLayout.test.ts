@@ -10,14 +10,14 @@ const SRC = path.resolve(__dirname, '..', '..');
 const read = (rel: string) => fs.readFileSync(path.join(SRC, rel), 'utf8');
 
 describe('layout at a narrow CSS viewport (high UI scale)', () => {
-  it('doubles the top chrome height below 1100 CSS px, so the legacy grid reserves two rows', () => {
+  it('doubles the top chrome height below 1240 CSS px, so the legacy grid reserves two rows', () => {
     const css = read('ui-kit/tokens.css');
-    expect(css).toMatch(/@media \(max-width: 1100px\)\s*\{\s*:root\s*\{\s*--shell-topbar-h:\s*72px;/);
+    expect(css).toMatch(/@media \(max-width: 1240px\)\s*\{\s*:root\s*\{\s*--shell-topbar-h:\s*72px;/);
   });
 
   it('lays the top bar out as two rows: menus, panel toggles and window controls over the whole transport', () => {
     const css = read('components/TitleBar.module.css');
-    const block = css.slice(css.indexOf('@media (max-width: 1100px)'));
+    const block = css.slice(css.indexOf('@media (max-width: 1240px)'));
     expect(block).toMatch(/"left dock controls"\s*"center center center"/);
     expect(block).toMatch(/\.right\s*\{\s*display:\s*contents;/);
     // Panel toggles scroll rather than shrink under the 24 px hit-area floor.
@@ -28,8 +28,8 @@ describe('layout at a narrow CSS viewport (high UI scale)', () => {
     expect(read('components/TitleBar.jsx')).toMatch(/<TitleBarRegions className=\{styles\.dock\}/);
   });
 
-  it('detail dock tabs are the panel name alone: no glyph beside it, at any width', () => {
+  it('the detail dock header is the panel name alone: no glyph beside it, at any width', () => {
     expect(read('windowing/components/DetailDock.tsx')).not.toContain('entry.icon');
-    expect(read('windowing/components/DetailDock.module.css')).not.toMatch(/\.tabButton\s*>\s*svg/);
+    expect(read('windowing/components/DetailDock.module.css')).not.toMatch(/\.title\s*>\s*svg/);
   });
 });

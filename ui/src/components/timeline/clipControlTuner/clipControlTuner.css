@@ -59,7 +59,7 @@
   color: inherit;
   background: transparent;
   font-size: 20px;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .clip-control-tuner-header > button:hover {
@@ -82,12 +82,12 @@
   background: var(--theme-surface-control, #2a303c);
   border: 1px solid var(--theme-border-default, #444d5c);
   border-radius: 4px;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .clip-control-tuner-actions button:disabled {
   opacity: .4;
-  cursor: default;
+  cursor: var(--cursor-default);
 }
 
 .clip-control-tuner-actions .primary {
@@ -130,7 +130,7 @@
   padding: 8px 4px;
   background: var(--theme-surface-raised, #171a23);
   font-weight: 700;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .clip-control-tuner-preview-state {
@@ -274,6 +274,6 @@
   border: 1px solid var(--theme-border-default, #414958);
   border-radius: 5px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, .3);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 }

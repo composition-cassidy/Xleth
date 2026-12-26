@@ -217,8 +217,8 @@ export default function SandboxOverviewStrip() {
     const x0 = (v.startSample / numSamples) * w
     const x1 = (v.endSample / numSamples) * w
     canvas.style.cursor = (Math.abs(x - x0) <= EDGE_PX || Math.abs(x - x1) <= EDGE_PX)
-      ? 'ew-resize'
-      : (x > x0 && x < x1) ? 'grab' : 'pointer'
+      ? 'var(--cursor-ew-resize)'
+      : (x > x0 && x < x1) ? 'var(--cursor-grab)' : 'var(--cursor-pointer)'
   }, [view, numSamples])
 
   if (hidden) return null

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { timelineEvents } from '../../timelineEvents.js'
+import useTrackList from '../../useTrackList.js'
 import useTrackIdentityColors from '../inspector/useTrackIdentityColors.js'
 import { buildGhostNotes } from './pianoRollNotes.js'
 import { isClone, voiceClonesOf } from '../../clones/cloneModel.js'
@@ -51,25 +52,10 @@ function overlappingPatternIds(blocks, patternId) {
 }
 
 export default function usePatternContext(patternId, pattern, { ghostsEnabled = true, blockId = null } = {}) {
-  const [tracks, setTracks] = useState([])
+  const tracks = useTrackList()
   const [blocks, setBlocks] = useState([])
   const [others, setOthers] = useState({})
   const valid = Number.isInteger(patternId) && patternId >= 0
-
-  useEffect(() => {
-    let alive = true
-    const load = async () => {
-      try {
-        const t = await window.xleth?.timeline?.getTracks?.()
-        if (alive && Array.isArray(t)) setTracks(t)
-      } catch (e) {
-        console.warn('[PianoRoll] getTracks failed:', e?.message)
-      }
-    }
-    load()
-    timelineEvents.addEventListener('timeline-tracks-changed', load)
-    return () => { alive = false; timelineEvents.removeEventListener('timeline-tracks-changed', load) }
-  }, [])
 
   useEffect(() => {
     let alive = true

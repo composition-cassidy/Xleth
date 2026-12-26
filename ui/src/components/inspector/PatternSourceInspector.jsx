@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { timelineEvents } from '../../timelineEvents.js'
+import { readTracks, timelineEvents } from '../../timelineEvents.js'
 import LensPanel from '../lensRoam/LensPanel.jsx'
 import GradeSection from '../colorGrade/GradeSection.jsx'
 import useTrackIdentityColors from './useTrackIdentityColors.js'
@@ -23,7 +23,7 @@ export default function PatternSourceInspector({ selection }) {
       try {
         const tl = window.xleth?.timeline
         const [tracks, regions, sources] = await Promise.all([
-          tl?.getTracks?.(), tl?.getRegions?.(), tl?.getSources?.(),
+          readTracks(), tl?.getRegions?.(), tl?.getSources?.(),
         ])
         if (!alive) return
         const region = Array.isArray(regions) ? regions.find((r) => r.id === regionId) ?? null : null
@@ -64,7 +64,7 @@ export default function PatternSourceInspector({ selection }) {
           <LensPanel
             target={{ kind: 'source', trackId, regionId }}
             cellTrackId={trackId}
-            context={`${name} · applies to all notes`}
+            name={name}
             frameRef={{
               sourceId: region.sourceId,
               seconds: region.startTime ?? 0,

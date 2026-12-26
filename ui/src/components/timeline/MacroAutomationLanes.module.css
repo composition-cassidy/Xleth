@@ -34,7 +34,7 @@
     border: 1px solid var(--ui-g4);
     border-radius: var(--ui-radius-1);
     background: color-mix(in srgb, var(--ui-g0) 72%, transparent);
-    cursor: grab;
+    cursor: var(--cursor-grab);
     overflow: visible;
   }
 
@@ -96,7 +96,7 @@
     padding: 0;
     border: 0;
     background: transparent;
-    cursor: move;
+    cursor: var(--cursor-move);
     pointer-events: auto;
   }
 
@@ -128,7 +128,7 @@
     top: 0;
     bottom: 0;
     width: 6px;
-    cursor: ew-resize;
+    cursor: var(--cursor-ew-resize);
     background: transparent;
     pointer-events: none;
   }

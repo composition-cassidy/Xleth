@@ -23,6 +23,7 @@
 
 #include "audio/AudioGraph.h"
 #include "audio/GuardedPluginWrapper.h"
+#include "audio/NamedAudioRing.h"
 #include "audio/MixEngine.h"
 #include "model/Timeline.h"
 #include "SampleBank.h"
@@ -953,6 +954,39 @@ static void testProductionRouteSync()
 
 // ─── Main ──────────────────────────────────────────────────────────────────────
 
+// ─── Editor audio stream ────────────────────────────────────────────────────────
+
+class FakeHalfGain : public FakeStereoOnly
+{
+public:
+    void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override { buffer.applyGain(0.5f); }
+};
+
+static void testEditorStreamCarriesPluginInput()
+{
+    std::cout << "[Editor] The editor's copy hears the plugin's input, not its output\n";
+
+    GuardedPluginWrapper w(std::make_unique<FakeHalfGain>());
+    w.prepareToPlay(kSR, kBS);
+    const std::string name = "XlethTest_EditorStream_" + std::to_string(::GetCurrentProcessId());
+    w.enableAudioStream(name, (int)kSR, kBS);
+    auto ring = NamedAudioRing::openExisting(name);
+    CHECK(ring != nullptr, "editor side opens the ring");
+    if (!ring) return;
+
+    juce::AudioBuffer<float> buffer(2, kBS), heard(2, kBS);
+    juce::MidiBuffer midi;
+    for (int ch = 0; ch < 2; ++ch)
+        juce::FloatVectorOperations::fill(buffer.getWritePointer(ch), 0.8f, kBS);
+    w.processBlock(buffer, midi);
+
+    CHECK(ring->tryRead(heard.getArrayOfWritePointers(), kBS, 10), "one block arrives");
+    CHECK(std::abs(buffer.getSample(0, 0) - 0.4f) < 1e-6f, "the track gets the processed audio");
+    CHECK(std::abs(heard.getSample(0, 0) - 0.8f) < 1e-6f && std::abs(heard.getSample(1, kBS - 1) - 0.8f) < 1e-6f,
+          "the editor's copy gets the unprocessed audio, so it does not process twice");
+    w.disableAudioStream();
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -969,6 +1003,7 @@ int main()
     testMonoKeyDelivery();
     testIdempotencyAndLatency();
     testProductionRouteSync();
+    testEditorStreamCarriesPluginInput();
 
     std::cout << "\n=== Results: " << g_passed << " passed, " << g_failed << " failed ===\n";
     if (g_failed > 0) { std::cerr << "FAILED: " << g_failed << " test(s) failed\n"; return 1; }

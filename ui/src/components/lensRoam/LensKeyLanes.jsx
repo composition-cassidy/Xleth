@@ -16,6 +16,7 @@ import styles from './lensRoam.module.css'
 // no zones). Everything is drawn on canvas; the playhead lives on a second canvas
 // so it never repaints the lanes.
 //
+//   click / drag the ruler  move the playhead inside the note or event
 //   click empty lane       add a key there (own key, filled)
 //   drag a filled key      move it: time along x, value along y
 //   Alt-drag across a zone edge   changes the key's anchor to the zone under the pointer
@@ -50,10 +51,10 @@ const LANE_LABELS = { zoom: 'Zoom', centerX: 'Center X', centerY: 'Center Y', ro
 const ink = (name) => tokenValue(name)
 
 function fmtValue(channel, v, absolute) {
-  if (channel === 'zoom') return `${v.toFixed(2)} ×`
-  if (channel === 'rotationDeg') return `${v > 0 && !absolute ? '+' : ''}${v.toFixed(1)} °`
+  if (channel === 'zoom') return absolute ? `${v.toFixed(2)} ×` : `× ${v.toFixed(2)}`
+  if (channel === 'rotationDeg') return `${v >= 0 && !absolute ? '+' : ''}${v.toFixed(1)} °`
   const pct = v * 100
-  return `${pct > 0 && !absolute ? '+' : ''}${pct.toFixed(1)} %`
+  return `${pct >= 0 && !absolute ? '+' : ''}${pct.toFixed(1)} %`
 }
 
 const roundTo = (v, step) => Math.round(v / step) * step
@@ -101,6 +102,7 @@ export const LANES_HEIGHT = RULER_H + LENS_CHANNELS.length * LANE_H
  * @param {boolean} [props.readOnly]
  * @param {() => ({t:number, inside:boolean}|null)} [props.getPlayhead]
  * @param {(cb: () => void) => (() => void)} [props.subscribePlayhead]
+ * @param {(t: number) => void} [props.onSeek]  the ruler was clicked or dragged at `t` ticks in
  * @param {string} props.label            accessible name
  */
 export default function LensKeyLanes({
@@ -116,6 +118,7 @@ export default function LensKeyLanes({
   readOnly = false,
   getPlayhead,
   subscribePlayhead,
+  onSeek,
   label,
 }) {
   const epoch = useThemeEpoch()
@@ -130,6 +133,7 @@ export default function LensKeyLanes({
   const handleDragRef = useRef(null)
   // A marquee being dragged: { x0, y0, x1, y1, additive, base }.
   const marqueeRef = useRef(null)
+  const seekingRef = useRef(false)
   const [menu, setMenu] = useState(null)
   const [width, setWidth] = useState(300)
   const absolute = kind === 'event'
@@ -305,7 +309,7 @@ export default function LensKeyLanes({
       ctx.fillText(LANE_LABELS[ch], 6, top + 12)
       ctx.fillStyle = ink3
       ctx.font = `10px ${font}`
-      ctx.fillText(fmtValue(ch, refValue, true), 6, top + 25)
+      ctx.fillText(fmtValue(ch, refValue, L.absolute), 6, top + 25)
 
       const curve = (keys, color, width, dash) => {
         if (!note && keys.length === 0 && !L.absolute) return
@@ -596,6 +600,13 @@ export default function LensKeyLanes({
     if (e.button !== 0) return
     const { px, py } = local(e)
     canvasRef.current.focus({ preventScroll: true })
+    if (onSeek && py < RULER_H) {
+      seekingRef.current = true
+      capture(e)
+      e.preventDefault()
+      onSeek(xToTime(px))
+      return
+    }
     const L0 = live.current
     // A selected Bezier key's handle, when it is nearer than any key.
     const handle = hitHandle(px, py)
@@ -659,6 +670,7 @@ export default function LensKeyLanes({
 
   const onPointerMove = (e) => {
     const { px, py } = local(e)
+    if (seekingRef.current) { onSeek(xToTime(px)); return }
     const hd = handleDragRef.current
     if (hd) {
       const fromY = (y) => unitToValue(hd.range, yToUnit(hd.laneIndex, y))
@@ -679,11 +691,13 @@ export default function LensKeyLanes({
       const hit = hitKey(px, py)
       const h = hitHandle(px, py)
       const next = h && (!hit || h.dist < hit.dist) ? 'handle'
-        : hit ? (hit.own ? 'own' : 'inherited') : laneOf(py) >= 0 && !live.current.readOnly ? 'add' : null
+        : hit ? (hit.own ? 'own' : 'inherited') : laneOf(py) >= 0 && !live.current.readOnly ? 'add'
+          : onSeek && py < RULER_H ? 'seek' : null
       if (hoverRef.current !== next) {
         hoverRef.current = next
-        e.currentTarget.style.cursor = next === 'handle' ? 'move' : next === 'own' ? 'grab'
-          : next === 'inherited' ? 'not-allowed' : next === 'add' ? 'crosshair' : 'default'
+        e.currentTarget.style.cursor = next === 'handle' ? 'var(--cursor-move)' : next === 'own' ? 'var(--cursor-grab)'
+          : next === 'inherited' ? 'var(--cursor-not-allowed)' : next === 'add' ? 'var(--cursor-crosshair)'
+            : next === 'seek' ? 'var(--cursor-ew-resize)' : 'var(--cursor-default)'
       }
       return
     }
@@ -696,6 +710,11 @@ export default function LensKeyLanes({
   }
 
   const end = (e, commit) => {
+    if (seekingRef.current) {
+      seekingRef.current = false
+      try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* jsdom */ }
+      return
+    }
     const hd = handleDragRef.current
     if (hd) {
       handleDragRef.current = null
@@ -858,8 +877,8 @@ export default function LensKeyLanes({
           ? 'PanCrop keys over one note. Filled keys are this curve\'s own; hollow keys are inherited from the hit curve. Click a lane to add a key.'
           : 'PanCrop keys over one event, in ticks from its start. A keyed channel follows its keys; an unkeyed one holds the static value.'}
         data-hint-mods={kind === 'note'
-          ? 'Drag: move · Alt-drag across a band edge: change anchor · Shift: fine · Ctrl/Shift-click or drag: select several · Right-click: interp, Bezier, delete · Esc: cancel'
-          : 'Drag: move · Shift: fine · Ctrl/Shift-click or drag: select several · Right-click: interp, Bezier, delete · Esc: cancel'}
+          ? 'Ruler: move the playhead · Drag: move · Alt-drag across a band edge: change anchor · Shift: fine · Ctrl/Shift-click or drag: select several · Right-click: interp, Bezier, delete · Esc: cancel'
+          : 'Ruler: move the playhead · Drag: move · Shift: fine · Ctrl/Shift-click or drag: select several · Right-click: interp, Bezier, delete · Esc: cancel'}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={(e) => end(e, true)}

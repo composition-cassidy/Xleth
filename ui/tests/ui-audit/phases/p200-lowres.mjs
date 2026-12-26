@@ -7,7 +7,7 @@ export default async ({ page, sleep }) => {
   out.push('viewport: ' + JSON.stringify(await page.evaluate(() => ({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio }))));
   await page.mouse.move(700, 600); await sleep(800);
   await step('default', async () => out.push(await shot(page, '200-lowres-default-layout', { surface: 'shell' })));
-  const openTab = async (id) => { const t = page.locator(`[data-detail-tab="${id}"]`).first(); if ((await t.getAttribute('aria-selected')) !== 'true') { await t.click(); await sleep(1000); } };
+  const openTab = async (id) => { const t = page.locator(`[data-detail-tab="${id}"]`).first(); if ((await t.getAttribute('aria-pressed')) !== 'true') { await t.click(); await sleep(1000); } };
   await step('pianoroll', async () => {
     await openTab('pianoRoll');
     await page.getByText('Pattern 8', { exact: false }).first().dblclick(); await sleep(1300); await page.mouse.move(700, 300); await sleep(400);

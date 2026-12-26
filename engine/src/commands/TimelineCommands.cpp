@@ -2784,52 +2784,6 @@ std::string SetTrackCornerRadiusCommand::describe() const {
          + ") → " + std::to_string(newRadius_);
 }
 
-// ─── SetTrackGapScaleOverrideCommand ─────────────────────────────────────────
-
-SetTrackGapScaleOverrideCommand::SetTrackGapScaleOverrideCommand(
-    int trackId, float newGapScale, const Timeline& timeline)
-    : trackId_(trackId), newGapScale_(newGapScale)
-{
-    const TrackInfo* t = timeline.getTrack(trackId);
-    oldGapScale_ = t ? t->gapScaleOverride : -1.0f;
-}
-
-void SetTrackGapScaleOverrideCommand::execute(Timeline& timeline) {
-    timeline.setTrackGapScaleOverride(trackId_, newGapScale_);
-}
-
-void SetTrackGapScaleOverrideCommand::undo(Timeline& timeline) {
-    timeline.setTrackGapScaleOverride(trackId_, oldGapScale_);
-}
-
-std::string SetTrackGapScaleOverrideCommand::describe() const {
-    return "Set Gap Scale Override (track=" + std::to_string(trackId_)
-         + ") → " + std::to_string(newGapScale_);
-}
-
-// ─── SetTrackSubdivisionFactorCommand ────────────────────────────────────────
-
-SetTrackSubdivisionFactorCommand::SetTrackSubdivisionFactorCommand(
-    int trackId, int newFactor, const Timeline& timeline)
-    : trackId_(trackId), newFactor_(newFactor)
-{
-    const TrackInfo* t = timeline.getTrack(trackId);
-    oldFactor_ = t ? t->subdivisionFactor : 1;
-}
-
-void SetTrackSubdivisionFactorCommand::execute(Timeline& timeline) {
-    timeline.setTrackSubdivisionFactor(trackId_, newFactor_);
-}
-
-void SetTrackSubdivisionFactorCommand::undo(Timeline& timeline) {
-    timeline.setTrackSubdivisionFactor(trackId_, oldFactor_);
-}
-
-std::string SetTrackSubdivisionFactorCommand::describe() const {
-    return "Set Subdivision Factor (track=" + std::to_string(trackId_)
-         + ") → " + std::to_string(newFactor_) + "x";
-}
-
 // ─── SetTrackColorCommand (Pass 6D + 6F) ─────────────────────────────────────
 
 SetTrackColorCommand::SetTrackColorCommand(

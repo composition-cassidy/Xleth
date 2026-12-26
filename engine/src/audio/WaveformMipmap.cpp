@@ -1,10 +1,12 @@
 #include "WaveformMipmap.h"
+#include "../util/MediaInput.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <thread>
 
 extern "C" {
@@ -72,7 +74,7 @@ bool decodeAudioWithFFmpeg(const std::string& filePath,
 {
     // ── 1. Open container ───────────────────────────────────────────────────
     AVFormatContext* fmtCtx = nullptr;
-    if (avformat_open_input(&fmtCtx, filePath.c_str(), nullptr, nullptr) < 0) {
+    if (xleth::openMediaFile(&fmtCtx, filePath.c_str()) < 0) {
         WFM_LOG("FFmpeg: cannot open %s", filePath.c_str());
         return false;
     }
@@ -666,19 +668,20 @@ bool WaveformMipmap::loadFromFile(const juce::File& peakFile, uint64_t expectedH
     fileSize = peakFile.getSize();
 
     for (int i = 0; i < kNumLevels; ++i) {
-        levels_[i].samplesPerPoint = static_cast<int>(descs[i].spp);
-        levels_[i].numPoints       = static_cast<int>(descs[i].np);
-
         const size_t count =
-            static_cast<size_t>(numChannels_) * levels_[i].numPoints * kValuesPerPoint;
+            static_cast<size_t>(numChannels_) * descs[i].np * kValuesPerPoint;
         const size_t byteCount = count * valueBytes;
 
-        // Basic bounds check to reject corrupt files
-        if (static_cast<int64_t>(descs[i].off) + static_cast<int64_t>(byteCount) > fileSize) {
+        // Basic bounds check to reject corrupt files (everything below indexes by int)
+        if (static_cast<int>(descs[i].spp) != kReductionFactors[i]
+            || count > static_cast<size_t>(std::numeric_limits<int>::max())
+            || static_cast<int64_t>(descs[i].off) + static_cast<int64_t>(byteCount) > fileSize) {
             WFM_LOG("loadFromFile: data overflow at level %d — corrupt file", i);
             return false;
         }
 
+        levels_[i].samplesPerPoint = static_cast<int>(descs[i].spp);
+        levels_[i].numPoints       = static_cast<int>(descs[i].np);
         levels_[i].data.resize(count);
         in.setPosition(static_cast<int64_t>(descs[i].off));
         if (version == 1) {
@@ -825,10 +828,11 @@ int WaveformMipmap::getRawSamples(int channel, int64_t startSample, int64_t endS
                                    float* outBuffer, int outBufferSize) const
 {
     if (!sourceBuffer_ || !ready_.load(std::memory_order_acquire)) return 0;
-    if (channel < 0 || channel >= numChannels_) return 0;
+    // numChannels_ and totalSamples_ can come from a peak file; the buffer is the truth.
+    if (channel < 0 || channel >= std::min(numChannels_, sourceBuffer_->getNumChannels())) return 0;
 
     startSample = std::max(startSample, int64_t(0));
-    endSample   = std::min(endSample, totalSamples_);
+    endSample   = std::min({ endSample, totalSamples_, int64_t(sourceBuffer_->getNumSamples()) });
     if (startSample >= endSample) return 0;
 
     const int count = std::min(static_cast<int>(endSample - startSample), outBufferSize);

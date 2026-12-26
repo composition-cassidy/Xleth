@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { create } from 'zustand'
-import { timelineEvents } from '../timelineEvents.js'
+import { readTracks, timelineEvents } from '../timelineEvents.js'
 import { playheadClock } from '../services/PlayheadClock.js'
 import useRoamKeysStore from '../stores/useRoamKeysStore.js'
 import {
@@ -502,7 +502,7 @@ export function useTrackGeometry(trackId) {
     try {
       const [layout, tracks] = await Promise.all([
         window.xleth?.timeline?.getGridLayout?.(),
-        window.xleth?.timeline?.getTracks?.(),
+        readTracks(),
       ])
       if (mine !== token.current) return
       const list = Array.isArray(tracks) ? tracks : []
@@ -528,7 +528,7 @@ export function useLayerRects() {
   const [tracks, setTracks] = useState(NO_KEYS)
   const refresh = useCallback(async () => {
     try {
-      const list = await window.xleth?.timeline?.getTracks?.()
+      const list = await readTracks()
       setTracks(Array.isArray(list) ? list : NO_KEYS)
     } catch (err) {
       console.error('[LensBridge] layer rects refresh failed:', err?.message ?? err)

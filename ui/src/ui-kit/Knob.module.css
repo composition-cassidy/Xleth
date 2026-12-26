@@ -15,7 +15,7 @@
     font-family: var(--ui-font);
     font-variant-numeric: tabular-nums;
     color: var(--ui-ink);
-    cursor: ns-resize;
+    cursor: var(--cursor-ns-resize);
     -webkit-app-region: no-drag;
     touch-action: none;
     user-select: none;
@@ -143,7 +143,7 @@
 
   .cell[data-disabled] {
     opacity: var(--ui-mute-opacity);
-    cursor: default;
+    cursor: var(--cursor-default);
     pointer-events: none;
   }
 

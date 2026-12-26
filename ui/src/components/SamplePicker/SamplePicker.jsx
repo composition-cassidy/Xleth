@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { timelineEvents } from '../../timelineEvents.js'
-import { SourceAudioIcon, SourceVideoIcon } from '../../ui-kit'
+import { IconButton, SourceAudioIcon, SourceVideoIcon } from '../../ui-kit'
 import PickerVideoPreview from './PickerVideoPreview.jsx'
 import PickerWaveform from './PickerWaveform.jsx'
 import PickerToolbar from './PickerToolbar.jsx'
@@ -21,6 +21,8 @@ import { iconComponent } from '../../ui-kit/icons'
 import { logicalKey } from '../timeline/timelineKeymap.js'
 
 const IcX = iconComponent('x')
+const IcCornersIn = iconComponent('corners-in')
+const IcCornersOut = iconComponent('corners-out')
 
 const BASE_WAVEFORM_COLS = 4000   // whole-file peaks; zoomed detail is fetched per view
 const POLL_MS = 50                // engine position poll while playing
@@ -105,7 +107,7 @@ function nameCollides(allRegions, label, name, excludeId = null) {
  *   1 to 9         pick the label                   Enter   add the sample
  *   Esc            close
  */
-export default function SamplePicker({ source, onClose, scopeRef }) {
+export default function SamplePicker({ source, onClose, scopeRef, full = false, onToggleFull }) {
   const rootRef = useRef(null)
   const waveRef = useRef(null)
   const scopeElement = useCallback(() => scopeRef?.current || rootRef.current, [scopeRef])
@@ -513,22 +515,23 @@ export default function SamplePicker({ source, onClose, scopeRef }) {
       let regionId = null
       try {
         regionId = await window.xleth?.timeline?.addRegion(regionDef)
-        timelineEvents.dispatchEvent(new Event('timeline-regions-changed'))
+        // keepAudio: every other sample's audio is still the one that is loaded.
+        timelineEvents.dispatchEvent(new CustomEvent('timeline-regions-changed', { detail: { keepAudio: true } }))
       } catch (e) {
         console.warn('[SamplePicker] addRegion failed (addon may not support it yet):', e.message)
       }
 
-      // Load region audio into SampleBank and map it for MixEngine playback
+      // Load and map the region's audio. TimelineView asks for it too; the engine
+      // decodes it once and answers the second caller from what is loaded.
       if (regionId != null && source.filePath) {
         try {
-          const sampleId = await window.xleth?.audio?.loadSourceRegion(source.filePath, start, end)
+          const sampleId = await window.xleth?.audio?.loadRegionAudio(regionId)
           if (sampleId != null && sampleId >= 0) {
-            await window.xleth?.audio?.mapRegionToSample(regionId, sampleId)
             // Notify TimelineView so it doesn't re-load this region's audio
             timelineEvents.dispatchEvent(new CustomEvent('timeline-region-audio-loaded', { detail: { regionId } }))
             console.log(`[SamplePicker] Audio loaded: region=${regionId} → sample=${sampleId}`)
           } else {
-            console.warn(`[SamplePicker] loadSourceRegion returned ${sampleId}`)
+            console.warn(`[SamplePicker] loadRegionAudio returned ${sampleId}`)
           }
         } catch (e) {
           console.warn('[SamplePicker] Audio load/map failed:', e.message)
@@ -816,6 +819,7 @@ export default function SamplePicker({ source, onClose, scopeRef }) {
       ref={rootRef}
       data-testid="sample-picker"
       data-active={active ? 'true' : 'false'}
+      data-full={full && hasVideo ? 'true' : undefined}
       onKeyDown={containKeys}
     >
       {/* ── Header ─────────────────────────────────────────────────────── */}
@@ -841,6 +845,18 @@ export default function SamplePicker({ source, onClose, scopeRef }) {
         >
           {active ? 'Space previews this source' : 'Space plays the timeline'}
         </span>
+        {onToggleFull ? (
+          <IconButton
+            size="sm"
+            label="Full screen"
+            pressed={full}
+            onClick={onToggleFull}
+            hint={full ? 'Return the sample editor to the top of the window' : 'Give the sample editor the whole window'}
+            data-testid="picker-full"
+          >
+            {full ? <IcCornersIn aria-hidden="true" /> : <IcCornersOut aria-hidden="true" />}
+          </IconButton>
+        ) : null}
         <button
           type="button"
           className={`sample-picker-back ${styles.close}`}

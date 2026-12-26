@@ -15,11 +15,12 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from xleth_separation.manifest import load_manifest  # noqa: E402
-from xleth_separation.roformer import chunk_plan, windowing_array  # noqa: E402
+from xleth_separation.roformer import chunk_plan, load_config, windowing_array  # noqa: E402
 
 SR = 44100
 HOP = 441
@@ -31,6 +32,19 @@ NUM_OVERLAP = 2
 def geometry(chunk_size=CHUNK, num_overlap=NUM_OVERLAP):
     step = chunk_size // num_overlap
     return chunk_size, step, chunk_size - step
+
+
+def test_config_loader_reads_tuples_and_refuses_code(tmp_path):
+    path = tmp_path / "config.yaml"
+    head = "audio: {}\ntraining: {}\ninference: {}\n"
+    path.write_text(head + "model:\n  sizes: !!python/tuple\n  - 4096\n  - 2048\n")
+    assert load_config(path)["model"]["sizes"] == (4096, 2048)
+
+    ran = tmp_path / "ran"
+    path.write_text(head + f"model: !!python/object/apply:os.mkdir ['{ran.as_posix()}']\n")
+    with pytest.raises(yaml.YAMLError):
+        load_config(path)
+    assert not ran.exists()
 
 
 # ── The pitfalls, asserted ───────────────────────────────────────────────

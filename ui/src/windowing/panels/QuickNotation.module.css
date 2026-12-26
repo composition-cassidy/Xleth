@@ -110,7 +110,7 @@
     color: var(--ui-ink-2);
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .legendItem:hover { background: var(--ui-g3); color: var(--ui-ink); }

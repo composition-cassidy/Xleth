@@ -6,9 +6,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { timelineEvents } from '../../../timelineEvents.js'
 import { resetHitPresetsCache } from '../../../lensRoam/lensRoamApi.js'
-import useLensPanelMode, { LENS_PANEL_MODE_KEY } from '../../../lensRoam/lensPanelMode.js'
 import useNoteSelectionStore from '../../../stores/useNoteSelectionStore.js'
-import useSweepKeysStore from '../../../stores/useSweepKeysStore.js'
 import LensPanel from '../LensPanel.jsx'
 
 // The panel's logic, with the lanes canvas replaced by a recorder of its props: what
@@ -128,9 +126,7 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  useLensPanelMode.setState({ mode: 'simple' })
   useNoteSelectionStore.getState().clear()
-  useSweepKeysStore.setState({ laneOpen: new Set() })
   try { window.localStorage.clear() } catch { /* */ }
 })
 
@@ -143,7 +139,7 @@ afterEach(() => {
 
 const mountSource = async () => {
   await act(async () => {
-    root.render(<LensPanel target={{ kind: 'source', trackId: 7, regionId: 3 }} cellTrackId={7} context="Chorus · applies to all notes" frameRef={null} />)
+    root.render(<LensPanel target={{ kind: 'source', trackId: 7, regionId: 3 }} cellTrackId={7} name="Chorus" frameRef={null} />)
   })
   await flush()
 }
@@ -151,45 +147,106 @@ const mountClip = async () => {
   await act(async () => {
     root.render(
       <LensPanel
-        target={{ kind: 'clip', clipId: 5 }} cellTrackId={7} context="Take 1 · this event only" frameRef={null}
+        target={{ kind: 'clip', clipId: 5 }} cellTrackId={7} name="Take 1" frameRef={null}
         clipTiming={{ startTick: 1920, lengthTicks: 1920 }}
       />,
     )
   })
   await flush()
 }
+const foldButton = (name) => [...container.querySelectorAll('button[aria-expanded]')].find((b) => b.textContent.startsWith(name))
+const openFold = async (name) => { const b = foldButton(name); if (b.getAttribute('aria-expanded') === 'false') await click(b) }
+const keyframesKind = () => container.querySelector('[data-testid="lens-keyframes"]')?.getAttribute('data-kind') ?? null
+const mountHitKeyframes = async () => { await mountSource(); await openFold('Keyframes') }
+const mountClipKeyframes = async () => { await mountClip(); await openFold('Keyframes') }
 const select = async (byPattern) => { await act(async () => { useNoteSelectionStore.setState({ byPattern }) }); await flush() }
 
-describe('Simple | Advanced', () => {
-  it('Advanced only reveals more: every Simple control is still there, and the choice is remembered', async () => {
-    await mountSource()
-    const simpleControls = ['Zoom', 'Center X', 'Center Y', 'Rotate', 'PanCrop fit', 'PanCrop flip', 'Hit curve preset', 'Hit curve strength', 'Short notes']
-    for (const l of simpleControls) expect(container.querySelector(`[aria-label="${l}"]`), `${l} in Simple`).not.toBeNull()
-    expect(container.querySelector('[data-testid="lens-advanced"]')).toBeNull()
+describe('one scope at a time: the picked notes, or every note', () => {
+  const notePanel = () => container.querySelector('[data-testid="lens-note-panel"]')
+  const every = () => container.querySelector('[data-testid="lens-hit-controls"]')
 
-    await click(radio('PanCrop panel mode', 'Advanced'))
-    expect(container.querySelector('[data-testid="lens-advanced"]')).not.toBeNull()
-    for (const l of simpleControls) expect(container.querySelector(`[aria-label="${l}"]`), `${l} in Advanced`).not.toBeNull()
-    expect(window.localStorage.getItem(LENS_PANEL_MODE_KEY)).toBe('advanced')
-
-    // A fresh panel (a new session) reads the remembered choice.
-    act(() => root.unmount())
-    root = createRoot(container)
-    useLensPanelMode.setState({ mode: window.localStorage.getItem(LENS_PANEL_MODE_KEY) })
+  it('with no note picked it edits every note, and says how to reach one', async () => {
     await mountSource()
-    expect(radio('PanCrop panel mode', 'Advanced').getAttribute('aria-checked')).toBe('true')
+    expect(every()).not.toBeNull()
+    expect(notePanel()).toBeNull()
+    expect(radio('PanCrop scope', 'This note').disabled).toBe(true)
+    expect(radio('PanCrop scope', 'This note').getAttribute('data-hint')).toMatch(/Piano Roll/)
   })
 
-  it('works when storage is blocked: the choice still applies, it just is not remembered', async () => {
-    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+  it('picking a note opens it alone; Every note keeps the pick; a new pick opens that one', async () => {
     await mountSource()
-    await click(radio('PanCrop panel mode', 'Advanced'))
-    expect(container.querySelector('[data-testid="lens-advanced"]')).not.toBeNull()
-    spy.mockRestore()
+    await select({ 1: new Set([1]) })
+    expect(notePanel()).not.toBeNull()
+    expect(every()).toBeNull()                                   // nothing here reaches the other notes
+    expect(container.querySelector('[aria-label="PanCrop fit"]')).toBeNull()
+    await click(radio('PanCrop scope', 'Every note'))
+    expect(every()).not.toBeNull()
+    expect(notePanel()).toBeNull()
+    expect(useNoteSelectionStore.getState().byPattern).toEqual({ 1: new Set([1]) })
+    await select({ 1: new Set([1, 2]) })
+    expect(notePanel()).not.toBeNull()
+    expect(radio('PanCrop scope', '2 notes').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('a clip has one scope, so no switch', async () => {
+    await mountClip()
+    expect(container.querySelector('[aria-label="PanCrop scope"]')).toBeNull()
+  })
+
+  it('Keyframes are folded until asked for, with their count, and the choice is remembered', async () => {
+    await mountSource()
+    expect(foldButton('Keyframes').textContent).toBe('Keyframes (2)')
+    expect(keyframesKind()).toBeNull()
+    await click(foldButton('Keyframes'))
+    expect(keyframesKind()).toBe('hit')
+    act(() => root.unmount())
+    root = createRoot(container)
+    await mountSource()
+    expect(keyframesKind()).toBe('hit')
   })
 })
 
-describe('Simple: presets, Strength, Short notes', () => {
+describe('the picked note: a framing edit is a key at that moment', () => {
+  const typeValue = async (label, text) => {
+    const box = container.querySelector(`[aria-label="${label}"]`)
+    await act(async () => { box.focus(); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    const input = container.querySelector(`input[aria-label="${label}"], [aria-label="${label}"] input`) ?? document.activeElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, text)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    await flush()
+  }
+  const shown = (label) => container.querySelector(`[aria-label="${label}"]`).getAttribute('aria-valuetext')
+
+  it('shows the result with the hit curve in it, and writes only what the note adds', async () => {
+    await mountSource()
+    await select({ 1: new Set([1]) })
+    expect(shown('Zoom')).toContain('1.35')                      // Punch's first tick
+    await typeValue('Zoom', '2.7')
+    expect(timeline.setNotesLensKeys).toHaveBeenCalledTimes(1)
+    const [{ noteId, keys }] = timeline.setNotesLensKeys.mock.calls[0][0]
+    expect(noteId).toBe(1)
+    expect(keys).toHaveLength(1)
+    expect(keys[0]).toMatchObject({ channel: 'zoom', anchor: 'Head', pos: 0 })
+    expect(keys[0].value).toBeCloseTo(2, 5)                      // 1.35 x 2 = 2.7
+    expect(shown('Zoom')).toContain('2.70')
+    expect(timeline.setTrackLens).not.toHaveBeenCalled()         // no other note moved
+  })
+
+  it('a second edit at the same moment changes that key instead of adding one', async () => {
+    await mountSource()
+    await select({ 1: new Set([1]) })
+    await typeValue('Center X', '60')
+    await typeValue('Center X', '70')
+    const keys = timeline.setNotesLensKeys.mock.lastCall[0][0].keys
+    expect(keys).toHaveLength(1)
+    expect(keys[0].value).toBeCloseTo(0.2, 5)
+  })
+})
+
+describe('Every note: presets, Strength, Short notes', () => {
   it('lists the engine\'s four presets in the spec order and marks the one the curve is', async () => {
     await mountSource()
     const group = container.querySelector('[aria-label="Hit curve preset"]')
@@ -222,7 +279,7 @@ describe('Simple: presets, Strength, Short notes', () => {
   })
 
   it('Short notes writes the zone rule and keeps the keys', async () => {
-    await mountSource()
+    await mountHitKeyframes()
     await click(radio('Short notes', 'Cut'))
     expect(timeline.setHitCurve).toHaveBeenCalledTimes(1)
     expect(timeline.setHitCurve).toHaveBeenCalledWith(7, 3, { keys: PUNCH, zones: { shortNote: 'Cut' } })
@@ -235,12 +292,10 @@ describe('Simple: presets, Strength, Short notes', () => {
   })
 })
 
-describe('Advanced, no note selected: the hit curve', () => {
-  beforeEach(() => { useLensPanelMode.setState({ mode: 'advanced' }) })
-
+describe('Every note: the hit curve\'s keyframes', () => {
   it('edits the hit curve over a reference note: own keys, nothing inherited, the source\'s zones', async () => {
-    await mountSource()
-    expect(container.querySelector('[data-advanced-kind="hit"]')).not.toBeNull()
+    await mountHitKeyframes()
+    expect(keyframesKind()).toBe('hit')
     const p = lastLanes()
     expect(p.kind).toBe('note')
     expect(p.ownKeys).toEqual(PUNCH)
@@ -251,7 +306,7 @@ describe('Advanced, no note selected: the hit curve', () => {
   })
 
   it('a lane edit is ONE setHitCurve with the edit applied to the curve', async () => {
-    await mountSource()
+    await mountHitKeyframes()
     const added = key('centerX', 'Body', 0.4, 0.05)
     await act(async () => { lastLanes().onOp({ type: 'add', key: added }) })
     await flush()
@@ -266,14 +321,14 @@ describe('Advanced, no note selected: the hit curve', () => {
   })
 
   it('an edit that changes nothing sends nothing', async () => {
-    await mountSource()
+    await mountHitKeyframes()
     await act(async () => { lastLanes().onOp({ type: 'remove', match: key('zoom', 'Head', 55, 9) }) })
     await flush()
     expect(timeline.setHitCurve).not.toHaveBeenCalled()
   })
 
   it('shows what the engine has after an undo (the arrangement refresh events)', async () => {
-    await mountSource()
+    await mountHitKeyframes()
     store.hit = PULSE                                            // the engine undid or redid something
     await act(async () => { timelineEvents.dispatchEvent(new Event('timeline-clips-changed')) })
     await flush()
@@ -281,31 +336,11 @@ describe('Advanced, no note selected: the hit curve', () => {
   })
 })
 
-describe('Advanced, notes selected', () => {
-  beforeEach(() => { useLensPanelMode.setState({ mode: 'advanced' }) })
-
-  it('the source-wide PanCrop and the picked notes\' PanCrop carry different headings and scope chips', async () => {
-    await mountSource()
-    const headings = () => [...container.querySelectorAll('[role="heading"]')].map((h) => h.textContent)
-    expect(headings()).toContain('PanCrop for every noteAll notes')
-    expect(headings()).toContain('Hit curve for every noteAll notes')
-    await select({ 1: new Set([1]) })
-    expect(headings()).toContain('PanCrop for every noteAll notes')
-    expect(headings()).toContain('PanCrop for the selected note1 note')
-    const block = container.querySelector('[data-advanced-kind="note"]')
-    expect(block.getAttribute('data-scope')).toBe('picked')
-    expect(block.querySelector('[data-tone="picked"]').textContent).toBe('1 note')
-  })
-
-  it('a clip\'s PanCrop says it changes this clip only', async () => {
-    await mountClip()
-    expect([...container.querySelectorAll('[role="heading"]')].map((h) => h.textContent)).toContain('PanCrop for this clipThis clip')
-  })
-
+describe('the picked note', () => {
   it('a Follow note: the hit curve is inherited (hollow), nothing is its own (filled), the stack names every layer', async () => {
     await mountSource()
     await select({ 1: new Set([1]) })
-    expect(container.querySelector('[data-advanced-kind="note"]')).not.toBeNull()
+    await openFold('Layer values')
     const p = lastLanes()
     expect(p.inheritedKeys).toEqual(PUNCH)
     expect(p.ownKeys).toEqual([])
@@ -313,37 +348,37 @@ describe('Advanced, notes selected', () => {
     const rows = [...container.querySelectorAll('[data-testid="lens-layer-stack"] [data-row]')].map((r) => r.getAttribute('data-row'))
     expect(rows).toEqual(['base', 'hit', 'note', 'sweep', 'resolved'])
     expect(container.querySelector('[data-testid="lens-layer-status-sweep"]').textContent).toBe('none')
-    expect(container.querySelector('[data-testid="lens-layer-status-note"]').textContent).toBe('Follow: none')
+    expect(container.querySelector('[data-testid="lens-layer-status-note"]').textContent).toBe('no keys')
   })
 
-  it('a Nudge note: hit curve hollow, its own keys filled; Revert to Follow is enabled', async () => {
+  it('a Nudge note: hit curve hollow, its own keys filled; Follow drops them', async () => {
     await mountSource()
     await select({ 1: new Set([2]) })
     const p = lastLanes()
     expect(p.inheritedKeys).toEqual(PUNCH)
     expect(p.ownKeys).toEqual(store.notes[1].lensOverride.keys)
-    const revert = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Revert to Follow')
-    expect(revert.disabled).toBe(false)
-    await click(revert)
-    expect(timeline.revertNotesToFollow).toHaveBeenCalledTimes(1)
-    expect(timeline.revertNotesToFollow).toHaveBeenCalledWith(refsOf(2))
+    await click(radio('Note PanCrop state', 'Follow'))
+    expect(timeline.setNoteLensMode).toHaveBeenCalledWith(refsOf(2), 'Follow')
     expect(lastLanes().ownKeys).toEqual([])
   })
 
   it('an Own note: the hit curve does not reach it, so nothing is hollow; the stack says so', async () => {
     await mountSource()
     await select({ 1: new Set([3]) })
+    await openFold('Layer values')
     expect(lastLanes().inheritedKeys).toEqual([])
     expect(lastLanes().zones).toEqual({ headTicks: 120, tailTicks: 240, shortNote: 'Squash' })
-    expect(container.querySelector('[data-testid="lens-layer-status-hit"]').textContent).toBe('not applied')
+    expect(container.querySelector('[data-testid="lens-layer-status-hit"]').textContent).toBe('off')
   })
 
   it('hollow vs filled stay correct after the hit curve is edited, and after a state switch', async () => {
     await mountSource()
     await select({ 1: new Set([2]) })
     const own = lastLanes().ownKeys
-    // Edit the hit curve (a preset from the Simple controls, one engine command).
+    // Edit the hit curve in the other scope, then come back.
+    await click(radio('PanCrop scope', 'Every note'))
     await click(radio('Hit curve preset', 'Zoom pulse'))
+    await click(radio('PanCrop scope', 'This note'))
     expect(lastLanes().inheritedKeys).toEqual(PULSE)         // the new curve, hollow
     expect(lastLanes().ownKeys).toEqual(own)                 // the note's own keys untouched, filled
     // Nudge -> Own: the (new) hit curve stops being inherited; the keys carry over.
@@ -377,28 +412,18 @@ describe('Advanced, notes selected', () => {
     expect(lastLanes().ownKeys).toEqual([added])
   })
 
-  it('Edit hit curve deselects the notes', async () => {
-    await mountSource()
-    await select({ 1: new Set([1]) })
-    await click([...container.querySelectorAll('button')].find((b) => b.textContent === 'Edit hit curve'))
-    expect(container.querySelector('[data-advanced-kind="hit"]')).not.toBeNull()
-    expect(useNoteSelectionStore.getState().byPattern).toEqual({})
-  })
-
   it('notes of another source are not this panel\'s notes', async () => {
     await mountSource()
     await select({ 2: new Set([1]) })      // pattern 2 does not exist / plays another region
-    expect(container.querySelector('[data-advanced-kind="hit"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="lens-note-panel"]')).toBeNull()
   })
 })
 
-describe('Advanced, multi-select (piano roll or Reel lane)', () => {
-  beforeEach(() => { useLensPanelMode.setState({ mode: 'advanced' }) })
-
+describe('several picked notes (piano roll or Reel lane)', () => {
   it('one edit applies to every selected note\'s OWN keys, in ONE call (one undo step)', async () => {
     await mountSource()
     await select({ 1: new Set([1, 2]) })
-    expect(container.textContent).toContain('2 selected notes')
+    expect(container.textContent).toContain('2 notes')
     const added = key('zoom', 'Head', 30, 1.4)
     await act(async () => { lastLanes().onOp({ type: 'add', key: added }) })
     await flush()
@@ -419,20 +444,17 @@ describe('Advanced, multi-select (piano roll or Reel lane)', () => {
     expect(timeline.setNotesLensKeys).toHaveBeenCalledWith([{ patternId: 1, noteId: 2, keys: [] }])
   })
 
-  it('the mode switch and Revert address all of them; mixed modes say so', async () => {
+  it('the mode switch addresses all of them; mixed modes say so', async () => {
     await mountSource()
     await select({ 1: new Set([1, 2, 3]) })
-    expect(container.querySelector('[data-testid="lens-mode-mixed"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="lens-mode-line"]').textContent).toMatch(/differ/)
     expect([...container.querySelector('[aria-label="Note PanCrop state"]').querySelectorAll('[aria-checked="true"]')]).toHaveLength(0)
     await click(radio('Note PanCrop state', 'Own'))
     expect(timeline.setNoteLensMode).toHaveBeenCalledWith(refsOf(1, 2, 3), 'Own')
-    await click([...container.querySelectorAll('button')].find((b) => b.textContent === 'Revert to Follow'))
-    expect(timeline.revertNotesToFollow).toHaveBeenCalledWith(refsOf(1, 2, 3))
   })
 })
 
-describe('Advanced: the Sweep layer (P11)', () => {
-  beforeEach(() => { useLensPanelMode.setState({ mode: 'advanced' }) })
+describe('Layer values: the Sweep layer (P11)', () => {
   const cell = (row, col) => container.querySelector(`[data-testid="lens-layer-stack"] [data-row="${row}"] [data-col="${col}"]`).textContent
   // zoom 1 at tick 0 -> 2 at tick 1920; centre X 0 -> +0.2 over the same ticks
   const SWEEP = [
@@ -445,6 +467,7 @@ describe('Advanced: the Sweep layer (P11)', () => {
   it('no Sweep keys: the row says none and adds nothing to the resolved value', async () => {
     await mountSource()
     await select({ 1: new Set([1]) })
+    await openFold('Layer values')
     expect(container.querySelector('[data-testid="lens-layer-status-sweep"]').textContent).toBe('none')
     expect(cell('sweep', 'zoom')).toBe('\u2014')
     expect(cell('sweep', 'centerX')).toBe('\u2014')
@@ -456,6 +479,7 @@ describe('Advanced: the Sweep layer (P11)', () => {
     await mountSource()
     // Note 1 plays [960, 1920); the playhead is before it, so the readout is its first frame: tick 960.
     await select({ 1: new Set([1]) })
+    await openFold('Layer values')
     expect(container.querySelector('[data-testid="lens-layer-status-sweep"]')).toBeNull()   // not inert
     expect(cell('sweep', 'zoom')).toContain('1.50')            // 1 + (2 - 1) x 960 / 1920
     expect(cell('sweep', 'centerX')).toContain('+10.0')        // 0.1 as a signed percent
@@ -472,20 +496,19 @@ describe('Advanced: the Sweep layer (P11)', () => {
     const onReveal = (e) => seen.push(e.detail)
     window.addEventListener('xleth-motion-reveal', onReveal)
     try {
-      await mountSource()
+      await mountHitKeyframes()
       expect(container.querySelector('[data-testid="lens-sweep-lane-toggle"]')).toBeNull()
       const btn = () => container.querySelector('[data-testid="lens-sweep-show-in-motion"]')
       expect(btn().textContent).toBe('Edit Sweep in Motion view')
       expect(btn().hasAttribute('aria-pressed')).toBe(false)          // an action, not a switch
       expect(btn().getAttribute('data-hint')).toMatch(/Motion view \(`\)/)
-      const laneOpen = useSweepKeysStore.getState().laneOpen
       await click(btn())
       expect(seen).toEqual([{ trackId: 7, path: ['sweep'] }])
       expect(btn().textContent).toBe('Edit Sweep in Motion view')    // it does not flip
-      expect(useSweepKeysStore.getState().laneOpen).toBe(laneOpen)   // no lane state is touched
       expect(timeline.setHitCurve).not.toHaveBeenCalled()
       // The same button in note mode (notes selected).
       await select({ 1: new Set([1]) })
+      await openFold('Layer values')
       await click(btn())
       expect(seen).toEqual([{ trackId: 7, path: ['sweep'] }, { trackId: 7, path: ['sweep'] }])
     } finally {
@@ -495,20 +518,19 @@ describe('Advanced: the Sweep layer (P11)', () => {
 
   it('a Clip Track event reads the same layer at its own tick (clip start + t)', async () => {
     store.sweep = SWEEP
-    await mountClip()
+    await mountClipKeyframes()
+    await openFold('Layer values')
     // The clip starts at tick 1920 and the playhead is at 0: the readout is its first frame, tick 1920.
     expect(cell('sweep', 'zoom')).toContain('2.00')
     expect(cell('resolved', 'zoom')).toContain('2.00')
   })
 })
 
-describe('Advanced, Clip Track event', () => {
-  beforeEach(() => { useLensPanelMode.setState({ mode: 'advanced' }) })
-
+describe('Clip Track event: keyframes', () => {
   it('the same lanes in event ticks: no zones, no hit curve, the static value as the base line', async () => {
     store.clipKeys = [{ channel: 'zoom', anchor: 'Origin', pos: 0, value: 1, interp: 'Linear' }]
-    await mountClip()
-    expect(container.querySelector('[data-advanced-kind="event"]')).not.toBeNull()
+    await mountClipKeyframes()
+    expect(keyframesKind()).toBe('event')
     const p = lastLanes()
     expect(p.kind).toBe('event')
     expect(p.lengthTicks).toBe(1920)
@@ -517,12 +539,13 @@ describe('Advanced, Clip Track event', () => {
     expect(p.base).toMatchObject({ zoom: 1, centerX: 0.5 })
     expect(p.ownKeys).toEqual(store.clipKeys)
     expect(container.querySelector('[aria-label="Key anchor"]')).toBeNull()
+    await openFold('Layer values')
     const rows = [...container.querySelectorAll('[data-testid="lens-layer-stack"] [data-row]')].map((r) => r.getAttribute('data-row'))
     expect(rows).toEqual(['base', 'event', 'sweep', 'resolved'])
   })
 
   it('a lane edit is one setClipLensKeys with Origin keys', async () => {
-    await mountClip()
+    await mountClipKeyframes()
     const added = { channel: 'zoom', anchor: 'Origin', pos: 480, value: 1.8, interp: 'Linear' }
     await act(async () => { lastLanes().onOp({ type: 'add', key: added }) })
     await flush()
@@ -535,7 +558,7 @@ describe('Advanced, Clip Track event', () => {
   })
 
   it('follows an undo', async () => {
-    await mountClip()
+    await mountClipKeyframes()
     store.clipKeys = [{ channel: 'rotationDeg', anchor: 'Origin', pos: 0, value: 30, interp: 'Hold' }]
     await act(async () => { timelineEvents.dispatchEvent(new Event('timeline-clips-changed')) })
     await flush()

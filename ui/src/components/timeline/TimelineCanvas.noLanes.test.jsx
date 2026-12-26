@@ -11,7 +11,6 @@ import TimelineCanvas from './TimelineCanvas.jsx'
 import { buildTrackLayout } from './timelineRowLayout.js'
 import { TRACK_HEIGHT } from '../../constants/timeline.js'
 import useRoamKeysStore from '../../stores/useRoamKeysStore.js'
-import useSweepKeysStore from '../../stores/useSweepKeysStore.js'
 import useInspectorStore from '../../stores/useInspectorStore.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -73,7 +72,6 @@ beforeEach(() => {
   }
   onFocusTrack = vi.fn()
   useRoamKeysStore.setState({ laneOpen: new Set([1]), selected: null, multi: [], draft: null })
-  useSweepKeysStore.setState({ laneOpen: new Set([1]), selected: null, multi: [], draft: null })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -83,7 +81,6 @@ afterEach(() => {
   act(() => root.unmount())
   container.remove()
   useRoamKeysStore.setState({ laneOpen: new Set(), selected: null, multi: [], draft: null })
-  useSweepKeysStore.setState({ laneOpen: new Set(), selected: null, multi: [], draft: null })
   vi.restoreAllMocks()
 })
 
@@ -108,8 +105,6 @@ describe('TimelineCanvas without key lanes (R17)', () => {
     expect(sweep.commitKeys).not.toHaveBeenCalled()
     expect(useRoamKeysStore.getState().selected).toBeNull()
     expect(useRoamKeysStore.getState().draft).toBeNull()
-    expect(useSweepKeysStore.getState().selected).toBeNull()
-    expect(useSweepKeysStore.getState().draft).toBeNull()
     expect(requestTrackSelection).not.toHaveBeenCalled()
   })
 
@@ -128,7 +123,6 @@ describe('TimelineCanvas without key lanes (R17)', () => {
     mount()
     expect(() => act(() => {
       useRoamKeysStore.setState({ draft: { trackId: 1, keys: [] }, selected: { trackId: 1, channel: 'offsetX', pos: 0 } })
-      useSweepKeysStore.setState({ draft: { trackId: 1, keys: [] } })
     })).not.toThrow()
   })
 })

@@ -240,6 +240,16 @@ int main() {
         CHECK(j["globalStretchMethod"].get<int>() == static_cast<int>(StretchMethod::WORLD),
               "globalStretchMethod == WORLD");
 
+        // Another tool's project file has no declickMs; older ones can hold 0.
+        // Either would click at every cut, and no control exists to raise it.
+        Timeline declick;
+        auto tl = declick.toJSON();
+        for (const auto& [saved, want] : { std::pair{ -1.0, 3.0 }, { 0.0, 3.0 }, { 0.5, 3.0 }, { 4.5, 4.5 }, { 99.0, 5.0 } }) {
+            if (saved < 0) tl.erase("declickMs"); else tl["declickMs"] = saved;
+            declick.fromJSON(tl);
+            CHECK(declick.getDeclickMs() == want, "declickMs: too small or missing loads as the default");
+        }
+
         bool wroteUnassignedPattern = false;
         bool wroteAssignedPattern = false;
         for (const auto& patternJson : j["patterns"]) {

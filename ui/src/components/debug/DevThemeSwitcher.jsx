@@ -49,7 +49,7 @@ export default function DevThemeSwitcher() {
           padding: '2px 4px',
           fontSize: 11,
           fontFamily: 'inherit',
-          cursor: 'pointer',
+          cursor: 'var(--cursor-pointer)',
         }}
       >
         {THEMES.map(t => (

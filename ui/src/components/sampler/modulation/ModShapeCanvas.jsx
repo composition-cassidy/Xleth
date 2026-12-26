@@ -259,7 +259,7 @@ export default function ModShapeCanvas({
       onMouseDown={onMouseDown}
       onDoubleClick={onDoubleClick}
       onContextMenu={(e) => e.preventDefault()}
-      style={{ display: 'block', cursor: 'crosshair', width, height }}
+      style={{ display: 'block', cursor: 'var(--cursor-crosshair)', width, height }}
     />
   )
 }

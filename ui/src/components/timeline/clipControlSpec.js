@@ -605,8 +605,8 @@ export function formatClipControlValue(kind, value, spec = CLIP_CONTROL_DEFAULTS
 }
 
 export function clipControlCursor(kind) {
-  if (kind === 'volume') return 'ns-resize'
-  if (kind === 'fadeIn' || kind === 'fadeOut') return 'ew-resize'
+  if (kind === 'volume') return 'var(--cursor-ns-resize)'
+  if (kind === 'fadeIn' || kind === 'fadeOut') return 'var(--cursor-ew-resize)'
   return null
 }
 

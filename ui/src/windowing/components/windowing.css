@@ -170,10 +170,10 @@
   transition: background var(--mo-hover-in, 0ms) var(--mo-ease-out, ease);
 }
 
-.xleth-dock-region-resizer--left   { top: 0; bottom: 0; right: 0; width:  8px; cursor: ew-resize; }
-.xleth-dock-region-resizer--right  { top: 0; bottom: 0; left:  0; width:  8px; cursor: ew-resize; }
-.xleth-dock-region-resizer--top    { left: 0; right: 0; bottom: 0; height: 8px; cursor: ns-resize; }
-.xleth-dock-region-resizer--bottom { left: 0; right: 0; top:    0; height: 8px; cursor: ns-resize; }
+.xleth-dock-region-resizer--left   { top: 0; bottom: 0; right: 0; width:  8px; cursor: var(--cursor-ew-resize); }
+.xleth-dock-region-resizer--right  { top: 0; bottom: 0; left:  0; width:  8px; cursor: var(--cursor-ew-resize); }
+.xleth-dock-region-resizer--top    { left: 0; right: 0; bottom: 0; height: 8px; cursor: var(--cursor-ns-resize); }
+.xleth-dock-region-resizer--bottom { left: 0; right: 0; top:    0; height: 8px; cursor: var(--cursor-ns-resize); }
 
 .xleth-dock-region-resizer:hover,
 .xleth-dock-region-resizer[data-active="true"] {
@@ -221,11 +221,11 @@
 }
 
 .xleth-dock-splitter--horizontal {
-  cursor: col-resize;
+  cursor: var(--cursor-col-resize);
 }
 
 .xleth-dock-splitter--vertical {
-  cursor: row-resize;
+  cursor: var(--cursor-row-resize);
 }
 
 .xleth-dock-splitter--horizontal::before {
@@ -327,13 +327,13 @@
   overflow: hidden;
   background: var(--theme-chrome-titlebar-bg);
   color: var(--theme-text-muted);
-  cursor: grab;
+  cursor: var(--cursor-grab);
   user-select: none;
   box-shadow: var(--theme-depth-elevation-1-top-highlight);
 }
 
 .xleth-windowing-titlebar:active {
-  cursor: grabbing;
+  cursor: var(--cursor-grabbing);
 }
 
 .xleth-windowing-drag-zone {
@@ -380,7 +380,7 @@
   border-radius: var(--theme-chrome-radius-sm);
   background: transparent;
   color: var(--theme-text-muted);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   transition: background var(--theme-transition-fast, 0.1s ease),
               color var(--theme-transition-fast, 0.1s ease),
               box-shadow var(--theme-transition-fast, 0.1s ease);
@@ -498,7 +498,7 @@
   left: 8px;
   right: 8px;
   height: 8px;
-  cursor: ns-resize;
+  cursor: var(--cursor-ns-resize);
 }
 
 .xleth-resize-handle-s {
@@ -506,7 +506,7 @@
   left: 8px;
   right: 8px;
   height: 8px;
-  cursor: ns-resize;
+  cursor: var(--cursor-ns-resize);
 }
 
 .xleth-resize-handle-e {
@@ -514,7 +514,7 @@
   right: -2px;
   bottom: 8px;
   width: 8px;
-  cursor: ew-resize;
+  cursor: var(--cursor-ew-resize);
 }
 
 .xleth-resize-handle-w {
@@ -522,21 +522,21 @@
   left: -2px;
   bottom: 8px;
   width: 8px;
-  cursor: ew-resize;
+  cursor: var(--cursor-ew-resize);
 }
 
 .xleth-resize-handle-ne,
 .xleth-resize-handle-sw {
   width: 8px;
   height: 8px;
-  cursor: nesw-resize;
+  cursor: var(--cursor-nesw-resize);
 }
 
 .xleth-resize-handle-nw,
 .xleth-resize-handle-se {
   width: 8px;
   height: 8px;
-  cursor: nwse-resize;
+  cursor: var(--cursor-nwse-resize);
 }
 
 .xleth-resize-handle-ne {
@@ -654,7 +654,7 @@
   border-bottom: var(--theme-chrome-underline-thickness) solid transparent;
   border-radius: var(--theme-chrome-radius-sm);
   background: none;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   color: var(--theme-text-muted);
   transition: background var(--theme-transition-fast, 0.1s ease),
               color var(--theme-transition-fast, 0.1s ease),
@@ -702,7 +702,7 @@
   border-radius: var(--theme-chrome-radius-sm);
   background: none;
   color: var(--theme-text-muted);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   box-shadow: none;
   -webkit-app-region: no-drag;
   pointer-events: auto;
@@ -733,7 +733,7 @@
 }
 
 .xleth-top-bar-dock-btn:disabled {
-  cursor: default;
+  cursor: var(--cursor-default);
   opacity: 0.38;
 }
 
@@ -847,7 +847,7 @@
   max-width: 200px;
   padding: 0 6px 0 8px;
   height: 24px;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   user-select: none;
   /* The strip is a drag target and a drag source; let the pointer gesture own
      the pointer rather than the browser's own text/scroll gestures. */
@@ -911,7 +911,7 @@
   background: transparent;
   color: inherit;
   opacity: 0;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 
 .xleth-panel-tab-close svg {

@@ -109,7 +109,7 @@
     font-family: inherit;
     font-size: var(--type-12);
     text-align: left;
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   .menuItem:hover,

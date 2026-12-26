@@ -146,7 +146,7 @@ static std::shared_ptr<const CacheEntry> fxEntryFor(Rig& r)
 
 static void testDurationPreserved()
 {
-    std::cout << "\n[1] shifted buffer length == durationSamples (5 methods x 0/+-7/+-12 st)\n";
+    std::cout << "\n[1] shifted buffer length == durationSamples + declick tail (5 methods x 0/+-7/+-12 st)\n";
     std::cout << "    method    fx    length   duration  engineOut  undershoot  tailRMS\n";
 
     struct Case { int semis; bool formant; double stretch; };
@@ -189,8 +189,10 @@ static void testDurationPreserved()
                       << "  " << std::fixed << std::setprecision(4) << tailRms << "\n"
                       << std::defaultfloat;
 
-            CHECK(len == dur, kMethodNames[m] << " fx " << c.semis << ": outBuf " << len
-                  << " == durationSamples " << dur);
+            // The buffer runs past the clip's end by the declick crossfade tail.
+            const int64_t want = dur + ClipRenderCache::tailSamples(44100.0);
+            CHECK(len == want, kMethodNames[m] << " fx " << c.semis << ": outBuf " << len
+                  << " == durationSamples + declick tail " << want);
             CHECK(dur == clipLenSamples(s), "durationSamples is the clip's own length");
 
             // The transform was actually applied: strongest partial near the
@@ -256,13 +258,15 @@ static void testMixZeroGolden()
     Scenario g7 = g2; g7.shifter = true; g7.fxSemis = 12; g7.mix = 0.0f; g7.warm = true;
 
     struct G { const char* name; Scenario s; std::uint64_t golden; };
+    // g3, g4, g6 re-captured for the declick tail: Rubber now reads 5 ms past the
+    // clip, and g4 (reversed, ending at the source's first sample) fades out there.
     const G all[] = {
         { "g1 identity+fades",          g1, 0x6f288f9daa053fb1ULL },
         { "g2 identity cross-rate",     g2, 0xdac6329f8418cf63ULL },
-        { "g3 pitched cache hit",       g3, 0x976d82cc09a8e09cULL },
-        { "g4 reversed cache hit",      g4, 0x08a218c6dd3ec5bdULL },
+        { "g3 pitched cache hit",       g3, 0x17ea6c76a23efcacULL },
+        { "g4 reversed cache hit",      g4, 0xa5842814e3b68587ULL },
         { "g5 = g1 + Clip +7 mix 0",    g5, 0x6f288f9daa053fb1ULL },
-        { "g6 = g3 + Clip -3 PSOLA m0", g6, 0x976d82cc09a8e09cULL },
+        { "g6 = g3 + Clip -3 PSOLA m0", g6, 0x17ea6c76a23efcacULL },
         { "g7 = g2 + Clip +12 mix 0",   g7, 0xdac6329f8418cf63ULL },
     };
     for (const auto& g : all)

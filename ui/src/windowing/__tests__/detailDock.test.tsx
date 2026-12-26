@@ -2,11 +2,10 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  activateDetailTab,
   DetailDock,
   detailDockKey,
   parseDetailDockKey,
-  togglePopOutDetailTab,
+  popOutDetailTab,
 } from '../components/DetailDock';
 import { PanelFrame } from '../components/PanelFrame';
 import { usePanelRegistry } from '../registry/PanelRegistry';
@@ -20,6 +19,11 @@ const tabs = () => parseDetailDockKey(detailDockKey(usePanelRegistry.getState().
 const stateOf = (id: PanelId) => tabs().find((tab) => tab.id === id)?.state;
 const openTabs = () => tabs().filter((tab) => tab.state === 'open').map((tab) => tab.id);
 
+// A station button in the top bar, an F-key: both call this.
+const toggle = (id: PanelId) => usePanelRegistry.getState().togglePanel(id);
+// A floating window's "Return to dock" control.
+const returnToDock = (id: PanelId) => usePanelRegistry.getState().dockPanel(id, 'bottom');
+
 function renderDock() {
   return renderToStaticMarkup(
     <DetailDock renderPanel={(id) => <PanelFrame id={id}><div>{`${id} body`}</div></PanelFrame>} />,
@@ -29,47 +33,36 @@ function renderDock() {
 describe('detail dock', () => {
   beforeEach(reset);
 
-  it('lists Devices, Mixer, Piano Roll, Sampler, FX Graph and starts collapsed', () => {
+  it('knows Devices, Mixer, Piano Roll, Sampler, FX Graph and takes no room while collapsed', () => {
     expect(DETAIL_DOCK_TAB_IDS).toEqual(['devices', 'mixer', 'pianoRoll', 'sampler', 'fxGraph']);
     expect(tabs().map((tab) => tab.id)).toEqual(DETAIL_DOCK_TAB_IDS);
     expect(openTabs()).toEqual([]);
 
     const html = renderDock();
     expect(html).toContain('data-dock-state="collapsed"');
-    expect(html).toContain('role="tablist"');
-    for (const id of DETAIL_DOCK_TAB_IDS) expect(html).toContain(`data-detail-tab="${id}"`);
+    expect(html).not.toContain('<button');
     expect(html).not.toContain('xleth-detail-dock-body');
   });
 
-  it('a tab click opens it; clicking the open tab collapses the dock', () => {
-    activateDetailTab('mixer');
+  it('a station toggle opens its panel; toggling it again collapses the dock', () => {
+    toggle('mixer');
     expect(openTabs()).toEqual(['mixer']);
 
-    activateDetailTab('mixer');
+    toggle('mixer');
     expect(openTabs()).toEqual([]);
     expect(stateOf('mixer')).toBe('docked');
   });
 
   it('shows one panel at a time', () => {
-    activateDetailTab('mixer');
-    activateDetailTab('fxGraph');
+    toggle('mixer');
+    toggle('fxGraph');
     expect(openTabs()).toEqual(['fxGraph']);
     expect(stateOf('mixer')).toBe('docked');
   });
 
-  it('the F-key toggle opens and collapses its own tab', () => {
-    const registry = usePanelRegistry.getState();
-    registry.togglePanel('mixer');
-    expect(openTabs()).toEqual(['mixer']);
-    registry.togglePanel('pianoRoll');
-    expect(openTabs()).toEqual(['pianoRoll']);
-    registry.togglePanel('pianoRoll');
-    expect(openTabs()).toEqual([]);
-  });
-
-  it('pops a tab out into a window and brings it back', () => {
-    activateDetailTab('mixer');
-    togglePopOutDetailTab('mixer');
+  it('pops the open panel out into a window and takes it back', () => {
+    toggle('mixer');
+    popOutDetailTab('mixer');
 
     const panels = usePanelRegistry.getState().panels;
     expect(panels.mixer.mode).toBe('floating');
@@ -77,66 +70,57 @@ describe('detail dock', () => {
     expect(stateOf('mixer')).toBe('popped');
     expect(openTabs()).toEqual([]);
 
-    // While popped out the tab brings the window forward rather than docking it.
-    activateDetailTab('mixer');
-    expect(stateOf('mixer')).toBe('popped');
-
-    togglePopOutDetailTab('mixer');
-    expect(usePanelRegistry.getState().panels.mixer.mode).toBe('docked');
+    returnToDock('mixer');
     expect(openTabs()).toEqual(['mixer']);
   });
 
-  it('a closed pop-out window comes home through its tab', () => {
-    togglePopOutDetailTab('pianoRoll');
-    usePanelRegistry.getState().closePanel('pianoRoll');
+  it('a popped-out window that was closed reopens as a window', () => {
+    popOutDetailTab('pianoRoll');
+    toggle('pianoRoll');
     expect(stateOf('pianoRoll')).toBe('stowed');
 
-    activateDetailTab('pianoRoll');
-    expect(openTabs()).toEqual(['pianoRoll']);
+    toggle('pianoRoll');
+    expect(stateOf('pianoRoll')).toBe('popped');
   });
 
-  it('the Sampler tab opens the Sampler in its own window, not in the dock', () => {
+  it('the Sampler toggle opens the Sampler in its own window, not in the dock', () => {
     expect(PANEL_CATALOG.sampler.opensFloating).toBe(true);
     expect(stateOf('sampler')).toBe('stowed');
 
-    activateDetailTab('sampler');
+    toggle('sampler');
     const { sampler } = usePanelRegistry.getState().panels;
     expect(sampler.mode).toBe('floating');
     expect(sampler.hidden).toBe(false);
     expect(stateOf('sampler')).toBe('popped');
     // The dock itself stays as it was: opening the window does not expand it.
     expect(openTabs()).toEqual([]);
-    expect(renderDock()).toContain('aria-label="Dock Sampler here"');
 
     // Closed, it comes back as a window again.
-    usePanelRegistry.getState().closePanel('sampler');
-    activateDetailTab('sampler');
+    toggle('sampler');
+    expect(stateOf('sampler')).toBe('stowed');
+    toggle('sampler');
     expect(usePanelRegistry.getState().panels.sampler.mode).toBe('floating');
     expect(stateOf('sampler')).toBe('popped');
   });
 
-  it('the F-key and an opener that hands over a region open the Sampler window too', () => {
-    usePanelRegistry.getState().togglePanel('sampler');
-    expect(stateOf('sampler')).toBe('popped');
-    usePanelRegistry.getState().togglePanel('sampler');
-    expect(stateOf('sampler')).toBe('stowed');
+  it('an opener that hands over a region still opens the Sampler window', () => {
     usePanelRegistry.getState().openPanel('sampler', { regionId: 3 });
     expect(usePanelRegistry.getState().panels.sampler.mode).toBe('floating');
   });
 
-  it('a Sampler the user docks stays a dock tab until they pop it out again', () => {
-    activateDetailTab('sampler');
-    togglePopOutDetailTab('sampler');
+  it('a Sampler the user docks stays docked until they pop it out again', () => {
+    toggle('sampler');
+    returnToDock('sampler');
     expect(usePanelRegistry.getState().panels.sampler.mode).toBe('docked');
     expect(openTabs()).toEqual(['sampler']);
 
-    // Collapsed and reopened from its tab, it opens in the dock: the choice is kept.
-    activateDetailTab('sampler');
+    // Collapsed and reopened, it opens in the dock: the choice is kept.
+    toggle('sampler');
     expect(stateOf('sampler')).toBe('docked');
-    activateDetailTab('sampler');
+    toggle('sampler');
     expect(openTabs()).toEqual(['sampler']);
 
-    togglePopOutDetailTab('sampler');
+    popOutDetailTab('sampler');
     expect(usePanelRegistry.getState().panels.sampler.mode).toBe('floating');
   });
 
@@ -144,25 +128,27 @@ describe('detail dock', () => {
     const entry = PANEL_CATALOG.sampler as { resizable?: boolean; minWidth: number; minHeight: number };
     expect(entry.resizable).not.toBe(false);
     expect(entry.minWidth).toBeGreaterThanOrEqual(560);
-    activateDetailTab('sampler');
+    toggle('sampler');
     usePanelRegistry.getState().maximizePanel('sampler');
     expect(usePanelRegistry.getState().panels.sampler.mode).toBe('maximized');
     const html = renderToStaticMarkup(<PanelFrame id="sampler"><div /></PanelFrame>);
     expect(html).toContain('aria-label="Restore Sampler"');
   });
 
-  it('renders the open panel without its own titlebar: the tab is the title', () => {
-    activateDetailTab('mixer');
+  it('renders an open station with no titlebar and no header, only pop out and focus', () => {
+    toggle('mixer');
     const html = renderDock();
     expect(html).toContain('data-dock-state="open"');
     expect(html).toContain('id="xleth-detail-dock-body"');
     expect(html).toContain('mixer body');
-    expect(html).toContain('aria-selected="true"');
+    expect(html).not.toContain(`>${PANEL_CATALOG.mixer.title}</span>`);
+    expect(html).toContain('data-bare="true"');
+    expect(html).toContain('aria-label="Focus the dock"');
     expect(html).not.toContain('xleth-windowing-titlebar');
     expect(html).toContain(`aria-label="Pop out ${PANEL_CATALOG.mixer.title}"`);
   });
 
-  it('a panel dragged to the bottom edge joins the strip while it is open', () => {
+  it('a panel dragged to the bottom edge is listed while it is open', () => {
     usePanelRegistry.getState().dockPanel('preview', 'bottom');
     expect(tabs().map((tab) => tab.id)).toEqual([...DETAIL_DOCK_TAB_IDS, 'preview']);
     expect(openTabs()).toEqual(['preview']);
@@ -182,6 +168,23 @@ describe('docked chrome and pop-outs', () => {
     const floating = renderToStaticMarkup(<PanelFrame id="inspector"><div /></PanelFrame>);
     expect(floating).toContain('xleth-windowing-titlebar');
     expect(floating).toContain('aria-label="Return Inspector to the dock"');
+  });
+
+  it('a station window has no title bar, only its buttons; rolled up, it is a title bar again', () => {
+    const render = () => renderToStaticMarkup(<PanelFrame id="mixer"><div /></PanelFrame>);
+    toggle('mixer');
+    popOutDetailTab('mixer');
+    let html = render();
+    expect(html).toContain('data-bare="true"');
+    expect(html).not.toContain('xleth-windowing-titlebar');
+    for (const label of ['Move Mixer', 'Return Mixer to the dock', 'Collapse Mixer', 'Maximize Mixer', 'Close Mixer']) {
+      expect(html).toContain(`aria-label="${label}"`);
+    }
+
+    usePanelRegistry.getState().toggleCollapsePanel('mixer');
+    html = render();
+    expect(html).toContain('xleth-windowing-titlebar');
+    expect(html).not.toContain('data-bare');
   });
 
   it('the popped-out Preview returns to its own slot, left of the Inspector', async () => {

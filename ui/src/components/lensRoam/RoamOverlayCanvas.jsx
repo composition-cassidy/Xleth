@@ -507,17 +507,17 @@ export default function RoamOverlayCanvas({ aspect }) {
     }
 
     const CURSOR_OF = {
-      maskPoint: 'move', maskTangent: 'pointer', maskEdge: 'crosshair', maskInside: 'move', maskSelect: 'pointer',
-      pen: 'crosshair', penClose: 'pointer',
+      maskPoint: 'var(--cursor-move)', maskTangent: 'var(--cursor-pointer)', maskEdge: 'var(--cursor-crosshair)', maskInside: 'var(--cursor-move)', maskSelect: 'var(--cursor-pointer)',
+      pen: 'var(--cursor-crosshair)', penClose: 'var(--cursor-pointer)',
     }
     const setCursor = (kind, blocked) => {
       if (kind) {
         if (savedCursor === null) savedCursor = parent.style.cursor
         let cur
-        if (blocked) cur = 'not-allowed'
+        if (blocked) cur = 'var(--cursor-not-allowed)'
         else if (isMaskHit(kind)) {
-          cur = kind.kind === 'maskBox' ? (kind.corner % 2 === 0 ? 'nwse-resize' : 'nesw-resize') : CURSOR_OF[kind.kind] ?? 'default'
-        } else cur = kind === 'move' ? 'move' : kind === 'rotate' ? 'grab' : kind.startsWith('dot') ? 'pointer' : 'nwse-resize'
+          cur = kind.kind === 'maskBox' ? (kind.corner % 2 === 0 ? 'var(--cursor-nwse-resize)' : 'var(--cursor-nesw-resize)') : CURSOR_OF[kind.kind] ?? 'var(--cursor-default)'
+        } else cur = kind === 'move' ? 'var(--cursor-move)' : kind === 'rotate' ? 'var(--cursor-grab)' : kind.startsWith('dot') ? 'var(--cursor-pointer)' : 'var(--cursor-nwse-resize)'
         parent.style.cursor = cur
       } else if (savedCursor !== null) {
         parent.style.cursor = savedCursor

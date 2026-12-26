@@ -851,14 +851,6 @@ std::vector<const PatternBlock*> Timeline::getPatternBlocksOnTrack(int trackId) 
     return out;
 }
 
-std::vector<const PatternBlock*> Timeline::getPatternBlocksInRange(TickTime start, TickTime end) const {
-    std::vector<const PatternBlock*> out;
-    for (const auto& [id, b] : m_patternBlocks)
-        if (!(b.position < start) && b.position < end)  // position in [start, end)
-            out.push_back(&b);
-    return out;
-}
-
 bool Timeline::removePatternBlock(int id) {
     auto it = m_patternBlocks.find(id);
     if (it == m_patternBlocks.end()) {
@@ -1329,33 +1321,6 @@ bool Timeline::setTrackCornerRadius(int trackId, float radius) {
     return true;
 }
 
-bool Timeline::setTrackGapScaleOverride(int trackId, float gapScale) {
-    auto it = m_tracks.find(trackId);
-    if (it == m_tracks.end()) {
-        std::cout << "[Timeline] ERROR setTrackGapScaleOverride: trackId=" << trackId << " not found\n";
-        return false;
-    }
-    it->second.gapScaleOverride = gapScale;
-    std::cout << "[Timeline] Set track id=" << trackId << " gapScaleOverride=" << gapScale << "\n";
-    return true;
-}
-
-bool Timeline::setTrackSubdivisionFactor(int trackId, int factor) {
-    auto it = m_tracks.find(trackId);
-    if (it == m_tracks.end()) {
-        std::cout << "[Timeline] ERROR setTrackSubdivisionFactor: trackId=" << trackId << " not found\n";
-        return false;
-    }
-    if (factor != 1 && factor != 2 && factor != 4 && factor != 8) {
-        std::cout << "[Timeline] ERROR setTrackSubdivisionFactor: invalid factor=" << factor
-                  << " (must be 1, 2, 4, or 8)\n";
-        return false;
-    }
-    it->second.subdivisionFactor = factor;
-    std::cout << "[Timeline] Set track id=" << trackId << " subdivisionFactor=" << factor << "\n";
-    return true;
-}
-
 bool Timeline::setTrackColor(int trackId,
                              TrackColorMode mode,
                              int slot,
@@ -1760,7 +1725,7 @@ void Timeline::setTimeSignature(int numerator, int denominator) {
 }
 
 void Timeline::setDeclickMs(double ms) {
-    m_declickMs = (ms < 0.0) ? 0.0 : (ms > 5.0) ? 5.0 : ms;
+    m_declickMs = std::clamp(ms, 0.0, xleth::dsp::DeclickEnvelope::kMaxMs);
 }
 
 // ─── Grid Layout ──────────────────────────────────────────────────────────────
@@ -3701,10 +3666,15 @@ bool Timeline::fromJSON(const nlohmann::json& j) {
         j.at("timeSigNum").get_to(m_timeSigNum);
         j.at("timeSigDen").get_to(m_timeSigDen);
         j.at("nextId").get_to(m_nextId);
-        if (j.contains("declickMs"))
-            j.at("declickMs").get_to(m_declickMs);
-        else
-            m_declickMs = 0.0; // old project: default disabled (backward-compat)
+        // These are divisors all over the engine.
+        m_bpm        = std::clamp(m_bpm, 1.0, 10000.0);
+        m_sampleRate = std::clamp(m_sampleRate, 8000.0, 768000.0);
+        m_timeSigNum = std::max(1, m_timeSigNum);
+        m_timeSigDen = std::max(1, m_timeSigDen);
+        // Nothing in the app can set this any more, so a project saved with less
+        // (or written without it by another tool, which used to mean 0 = every cut
+        // clicks) gets the default.
+        setDeclickMs(std::max(j.value("declickMs", 0.0), xleth::dsp::DeclickEnvelope::kDefaultMs));
         if (j.contains("tempoLocked"))
             j.at("tempoLocked").get_to(m_tempoLocked);
         else
@@ -3854,6 +3824,13 @@ bool Timeline::fromJSON(const nlohmann::json& j) {
         if (j.contains("patternBlocks")) {
             for (const auto& bj : j.at("patternBlocks")) {
                 PatternBlock b = bj.get<PatternBlock>();  // ADL from_json
+                // The event builders walk every repeat of the pattern: a 1-tick pattern
+                // in an endless block would never finish.
+                constexpr int64_t kMaxRepeats = 1'000'000;
+                if (const auto p = m_patterns.find(b.patternId); p != m_patterns.end()) {
+                    const int64_t len = p->second.length.ticks;
+                    if (len > 0 && b.duration.ticks / len > kMaxRepeats) b.duration.ticks = len * kMaxRepeats;
+                }
                 m_patternBlocks[b.id] = b;
             }
         }
@@ -4373,7 +4350,7 @@ void Timeline::clear() {
     m_sampleRate = 44100.0;
     m_timeSigNum = 4;
     m_timeSigDen = 4;
-    m_declickMs  = 0.5;
+    m_declickMs  = xleth::dsp::DeclickEnvelope::kDefaultMs;
     m_globalStretchMethod = static_cast<int>(StretchMethod::PSOLA);
     m_motionBlur = MotionBlurSettings{};
     m_masterColorGrade = ColorGrade{};

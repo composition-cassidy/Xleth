@@ -55,6 +55,7 @@ thumbs.db
 *.svg
 *.png
 !ui/tests/clip-controls/snapshots/*.png
+!ui/assets/cursors/*.png
 *.lnk
 *.skill
 *.mp3

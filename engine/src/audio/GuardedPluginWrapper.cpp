@@ -392,9 +392,10 @@ void GuardedPluginWrapper::processBlock(juce::AudioBuffer<float>& buffer,
     auto* innerPtr = inner_.get();
     const bool ok = xleth::pluginGuardCall([&]
     {
-        innerPtr->processBlock(buffer, midi);
-
-        // ── Audio-stream tap (post-plugin output) ───────────────────────────
+        // ── Audio-stream tap (plugin input) ─────────────────────────────────
+        // The editor process runs its own copy of the plugin on this audio, so it
+        // needs the input: the output would be processed twice and meters lie.
+        //
         // Acquire-load pairs with the release-store in enableAudioStream,
         // guaranteeing a fully-constructed ring when we observe `true`. The
         // raw pointer stays valid until disableAudioStream clears the flag
@@ -416,6 +417,8 @@ void GuardedPluginWrapper::processBlock(juce::AudioBuffer<float>& buffer,
                     ring->tryWrite(chans, numSamples);
             }
         }
+
+        innerPtr->processBlock(buffer, midi);
     });
 
     if (!ok)

@@ -1302,37 +1302,6 @@ private:
     float newRadius_;
 };
 
-// ─── SetTrackGapScaleOverrideCommand ─────────────────────────────────────────
-
-class SetTrackGapScaleOverrideCommand : public Command {
-public:
-    SetTrackGapScaleOverrideCommand(int trackId, float newGapScale, const Timeline& timeline);
-    void execute(Timeline& timeline) override;
-    void undo(Timeline& timeline) override;
-    std::string describe() const override;
-private:
-    int   trackId_;
-    float oldGapScale_;
-    float newGapScale_;
-};
-
-// ─── SetTrackSubdivisionFactorCommand ────────────────────────────────────────
-// Sets the per-track subdivisionFactor (1, 2, 4, or 8). Existing GridSlots are
-// untouched — only future placements use the new factor. Snapshots the prior
-// value so undo restores it.
-
-class SetTrackSubdivisionFactorCommand : public Command {
-public:
-    SetTrackSubdivisionFactorCommand(int trackId, int newFactor, const Timeline& timeline);
-    void execute(Timeline& timeline) override;
-    void undo(Timeline& timeline) override;
-    std::string describe() const override;
-private:
-    int trackId_;
-    int oldFactor_;
-    int newFactor_;
-};
-
 // ─── SetTrackColorCommand (Pass 6D + 6F) ─────────────────────────────────────
 // Assigns track color metadata. Snapshots the prior mode/slot/custom so undo
 // restores the exact previous state. Invalid mode/slot/custom combos are

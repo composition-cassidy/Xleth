@@ -2,6 +2,7 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
+#include "util/JoiningThreadPool.h"
 
 #include <atomic>
 #include <cstddef>
@@ -172,7 +173,7 @@ private:
     std::unordered_set<BakeKey, BakeKeyHash>            pending_;
     std::string                                         cacheDir_;
 
-    std::unique_ptr<juce::ThreadPool> pool_;
+    std::unique_ptr<xleth::util::JoiningThreadPool> pool_;
 
     std::atomic<size_t>   maxBytes_;
     std::atomic<size_t>   bytesNow_{0};

@@ -187,7 +187,7 @@ public:
                 xml->addChildElement(legacyEngine.release());
             }
 
-            apvts_.replaceState(juce::ValueTree::fromXml(*xml));
+            apvts_.replaceState(stateFromXml(*xml));
             // No DSP state is touched here (this may run while the audio thread
             // processes): every engine is already built; the audio thread clears
             // them and adopts the restored structure at its next block, without
@@ -1752,8 +1752,8 @@ private:
 #endif
 
         // The focus (weighting) curve at one frequency: the single definition
-        // both High Quality engines use (Classic per bin, New per core band
-        // and per viz bucket). Pure; any thread.
+        // every engine uses (Classic per bin, New per core band and per viz
+        // bucket, Low Latency per band). Pure; any thread.
         static float weightingForFrequencyImpl(const ProcessorSettings& settings,
                                                double sampleRate,
                                                float freq) noexcept
@@ -2220,97 +2220,11 @@ private:
             return x * x * (3.0f - 2.0f * x);
         }
 
-        static float boundedExp(float x) noexcept
-        {
-            return std::exp(std::clamp(x, -60.0f, 60.0f));
-        }
-
-        static float logRamp(float freq, float lo, float hi) noexcept
-        {
-            const float safeFreq = std::max(freq, 1.0f);
-            const float safeLo = std::max(lo, 1.0f);
-            const float safeHi = std::max(hi, safeLo * 1.001f);
-            const float denom = std::log2(safeHi) - std::log2(safeLo);
-            if (denom <= 1.0e-6f)
-                return safeFreq >= safeHi ? 1.0f : 0.0f;
-            return smoothStep((std::log2(safeFreq) - std::log2(safeLo)) / denom);
-        }
-
         float computeWeightingForFrequency(float freq) const noexcept
         {
-            if (sampleRate_ <= 0.0)
-                return 0.0f;
-
-            const float nyquist = static_cast<float>(sampleRate_ * 0.5);
-            const float clampedFreq = std::clamp(freq, 1.0f, nyquist);
-            const float hp = std::clamp(settings_.wcHp, 20.0f, std::max(20.0f, nyquist * 0.98f));
-            const float lp = std::clamp(settings_.wcLp, hp * 1.01f, std::max(hp * 1.01f, nyquist));
-
-            const float hpGate = logRamp(clampedFreq, hp * 0.5f, hp);
-            const float lpUpper = std::max(lp * 1.001f, std::min(nyquist, lp * 2.0f));
-            const float lpGate = lpUpper >= nyquist && lp >= nyquist * 0.999f
-                ? 1.0f
-                : (1.0f - logRamp(clampedFreq, lp, lpUpper));
-
-            float nodeOffset = 0.0f;
-            for (std::size_t i = 0; i < settings_.wcFreqs.size(); ++i)
-            {
-                if (!settings_.wcActive[i])
-                    continue;
-
-                const float bandFreq = std::clamp(settings_.wcFreqs[i], 20.0f, nyquist);
-                const float gain = std::clamp(settings_.wcGainsDb[i], -12.0f, 12.0f);
-                const float qSafe = std::clamp(settings_.wcQs[i], 0.25f, 4.0f);
-                const float offsetOct = std::log2(std::max(clampedFreq, 1.0f) / std::max(bandFreq, 1.0f));
-                float contribution = 0.0f;
-
-                switch (settings_.wcTypes[i])
-                {
-                    case 1:
-                    {
-                        const float transitionK = 4.0f * qSafe;
-                        const float shelf = 1.0f / (1.0f + boundedExp(transitionK * offsetOct));
-                        contribution = (gain / 12.0f) * shelf;
-                        break;
-                    }
-                    case 2:
-                    {
-                        const float transitionK = 4.0f * qSafe;
-                        const float shelf = 1.0f / (1.0f + boundedExp(-transitionK * offsetOct));
-                        contribution = (gain / 12.0f) * shelf;
-                        break;
-                    }
-                    case 3:
-                    {
-                        const float effectiveGain = std::min(gain, 0.0f);
-                        const float qReject = std::max(qSafe, 0.5f);
-                        const float sigmaOct = 0.5f / qReject;
-                        const float bell = boundedExp(-(offsetOct * offsetOct) / (2.0f * sigmaOct * sigmaOct));
-                        contribution = (effectiveGain / 12.0f) * bell;
-                        break;
-                    }
-                    case 4:
-                    {
-                        const float tilt = std::clamp(offsetOct / 5.0f, -1.0f, 1.0f);
-                        contribution = (gain / 12.0f) * tilt;
-                        break;
-                    }
-                    case 0:
-                    default:
-                    {
-                        const float sigmaOct = 0.5f / qSafe;
-                        const float bell = boundedExp(-(offsetOct * offsetOct) / (2.0f * sigmaOct * sigmaOct));
-                        contribution = (gain / 12.0f) * bell;
-                        break;
-                    }
-                }
-
-                nodeOffset += std::isfinite(contribution) ? contribution : 0.0f;
-            }
-
-            const float nodeWeight = std::clamp(1.0f + nodeOffset, 0.0f, 2.5f);
-            const float weight = nodeWeight * hpGate * lpGate;
-            return std::isfinite(weight) ? std::clamp(weight, 0.0f, 2.5f) : 0.0f;
+            return sampleRate_ > 0.0
+                ? WolaProcessor::weightingForFrequencyImpl(settings_, sampleRate_, freq)
+                : 0.0f;
         }
 
         float maxReductionDb() const noexcept

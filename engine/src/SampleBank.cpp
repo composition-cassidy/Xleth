@@ -1,4 +1,5 @@
 #include "SampleBank.h"
+#include "util/MediaInput.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
@@ -146,7 +147,7 @@ SampleBank::decodeFromSource(const std::string& filePath,
 
     // ── 1. Open container ────────────────────────────────────────────────────
     AVFormatContext* fmtCtx = nullptr;
-    if (avformat_open_input(&fmtCtx, filePath.c_str(), nullptr, nullptr) < 0)
+    if (xleth::openMediaFile(&fmtCtx, filePath.c_str()) < 0)
     {
         log << "[SampleBank] WARNING: could not open: " << filePath << "\n";
         return nullptr;

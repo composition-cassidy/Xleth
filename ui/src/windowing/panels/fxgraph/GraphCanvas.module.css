@@ -45,8 +45,8 @@
     background-size: calc(var(--grid-step) * 5) calc(var(--grid-step) * 5);
   }
 
-  .viewport[data-pannable="true"] { cursor: grab; }
-  .viewport[data-panning="true"] { cursor: grabbing; user-select: none; }
+  .viewport[data-pannable="true"] { cursor: var(--cursor-grab); }
+  .viewport[data-panning="true"] { cursor: var(--cursor-grabbing); user-select: none; }
 
   /* ── Cables ────────────────────────────────────────────────────────────── */
 
@@ -107,7 +107,7 @@
     stroke-width: 14;
     vector-effect: non-scaling-stroke;
     pointer-events: stroke;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   /* The cable being dragged out. Its hue follows what it carries. */
@@ -157,7 +157,7 @@
   .cableButton:focus-visible {
     opacity: 1;
     pointer-events: auto;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .cableButton:hover { border-color: var(--ui-value); }
@@ -210,7 +210,7 @@
     border: 1px solid var(--ui-boundary);
     border-radius: var(--ui-radius-1);
     background: var(--ui-g1);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
     touch-action: none;
   }
 

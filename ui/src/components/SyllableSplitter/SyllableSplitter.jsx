@@ -570,7 +570,7 @@ export default function SyllableSplitter({
     e.preventDefault()
     e.stopPropagation()
     scrollDrag.current = { startX: e.clientX, startScrollSec: startSec }
-    document.body.style.cursor = 'grabbing'
+    document.body.style.cursor = 'var(--cursor-grabbing)'
     document.body.style.userSelect = 'none'
   }, [startSec])
 
@@ -745,7 +745,7 @@ export default function SyllableSplitter({
         <canvas
           ref={canvasRef}
           className={styles.canvas}
-          style={{ height: canvasStyleH, cursor: drag ? 'grabbing' : 'crosshair' }}
+          style={{ height: canvasStyleH, cursor: drag ? 'var(--cursor-grabbing)' : 'var(--cursor-crosshair)' }}
           onMouseDown={onCanvasMouseDown}
           onContextMenu={(e) => e.preventDefault()}
         />

@@ -205,7 +205,7 @@ export default function ModCurveCanvas({
       onMouseDown={onMouseDown}
       onDoubleClick={onDoubleClick}
       onContextMenu={(e) => e.preventDefault()}
-      style={{ display: 'block', cursor: 'crosshair', width: '100%', height }}
+      style={{ display: 'block', cursor: 'var(--cursor-crosshair)', width: '100%', height }}
     />
   )
 }

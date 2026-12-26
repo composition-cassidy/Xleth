@@ -6,6 +6,7 @@ import { create } from 'zustand'
 // localStorage and the Browser works without it.
 
 const AUTO_PREVIEW_KEY = 'xleth-browser-auto-preview'
+const USED_ONLY_KEY = 'xleth-browser-samples-used-only'
 const HISTORY_KEY = 'xleth-browser-search-history'
 export const HISTORY_LIMIT = 8
 
@@ -41,6 +42,13 @@ const useBrowserStore = create((set, get) => ({
   setAutoPreview: (value) => {
     set({ autoPreview: !!value })
     writeJson(AUTO_PREVIEW_KEY, !!value)
+  },
+
+  // Samples tab: list only the samples a clip or pattern plays.
+  usedOnly: readJson(USED_ONLY_KEY, false) === true,
+  setUsedOnly: (value) => {
+    set({ usedOnly: !!value })
+    writeJson(USED_ONLY_KEY, !!value)
   },
 
   /** Remember a committed search, most recent first, no duplicates. */

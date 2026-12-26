@@ -68,7 +68,7 @@
     border: 1px solid var(--ui-boundary);
     border-radius: var(--ui-radius-1);
     background: var(--ui-g3);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .footer {

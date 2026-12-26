@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <variant>
 #include <vector>
@@ -45,6 +46,12 @@
 // the rate into its cache key instead of letting the params drift.
 
 namespace xleth::sandbox {
+
+// Audio buffers are indexed by int. An op that would grow one past that passes the
+// audio through unchanged: in outputLength() and in the renderer alike.
+inline bool fitsInBuffer(int64_t length, int64_t added) noexcept {
+    return added <= std::numeric_limits<int>::max() - length;
+}
 
 // Bumped when the serialized shape of a stack changes incompatibly. Written on
 // every stack, read back with a default of 1 so a pre-versioning file (there

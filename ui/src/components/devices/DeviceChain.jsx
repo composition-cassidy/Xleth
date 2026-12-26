@@ -4,7 +4,7 @@ import { EmptyState, MotionDiv } from '../../ui-kit'
 import useEffectChainStore, { resolveFxMode } from '../../stores/effectChainStore.js'
 import useMixerStore from '../../stores/mixerStore.js'
 import useVstStore from '../../stores/vstStore.js'
-import { timelineEvents } from '../../timelineEvents.js'
+import useTrackList from '../../useTrackList.js'
 import { getEffectChainRowKey, openFxGraphWorkspace } from '../mixer/EffectChainPanel.jsx'
 import PluginBrowser from '../plugins/PluginBrowser.jsx'
 import { pluginIdForPick } from '../../plugins/pickInsert.js'
@@ -72,21 +72,7 @@ export default function DeviceChain({ orderSlot }) {
   }, [key, fetchChain, fetchVst])
 
   // Track identity colours, resolved the way the arrangement resolves them.
-  const [timelineTracks, setTimelineTracks] = useState([])
-  useEffect(() => {
-    let alive = true
-    const load = async () => {
-      try {
-        const t = await window.xleth?.timeline?.getTracks?.()
-        if (alive && Array.isArray(t)) setTimelineTracks(t)
-      } catch (e) {
-        console.warn('[Device] getTracks failed:', e?.message)
-      }
-    }
-    load()
-    timelineEvents.addEventListener('timeline-tracks-changed', load)
-    return () => { alive = false; timelineEvents.removeEventListener('timeline-tracks-changed', load) }
-  }, [])
+  const timelineTracks = useTrackList()
   const identity = useTrackIdentityColors(timelineTracks)
   const identityColor = master ? undefined : identity[Number(key)]
   // The timeline's own name first: it is refetched on every 'timeline-tracks-changed', so a
@@ -135,7 +121,7 @@ export default function DeviceChain({ orderSlot }) {
     if (!d.active) {
       if (Math.abs(e.clientX - d.startX) < DRAG_THRESHOLD_PX) return
       d.active = true
-      document.body.style.cursor = 'grabbing'
+      document.body.style.cursor = 'var(--cursor-grabbing)'
       // Redraw now, so the dragged device is outlined before it has passed a neighbour.
       setDragOrder((prev) => prev ?? d.base)
     }

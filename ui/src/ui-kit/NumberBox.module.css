@@ -18,7 +18,7 @@
     font-size: var(--type-12);
     font-variant-numeric: tabular-nums;
     color: var(--ui-ink);
-    cursor: ew-resize;
+    cursor: var(--cursor-ew-resize);
     -webkit-app-region: no-drag;
     touch-action: none;
     user-select: none;
@@ -110,7 +110,7 @@
 
   .box[data-disabled] {
     opacity: var(--ui-mute-opacity);
-    cursor: default;
+    cursor: var(--cursor-default);
     pointer-events: none;
   }
 

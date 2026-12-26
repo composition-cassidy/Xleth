@@ -9,7 +9,7 @@ import { LAYOUT_PRESETS } from '../windowing/managers/PresetManager'
 import { Button, IconButton, motionMs, useMotionEnter } from '../ui-kit'
 import { CLEANUP_PROJECT_LABEL } from './projectCleanup.js'
 import TransportBar from './TransportBar.jsx'
-import TitleBarRegions from './TitleBarRegions.jsx'
+import TitleBarRegions, { StationToggles } from './TitleBarRegions.jsx'
 import styles from './TitleBar.module.css'
 import { iconComponent } from '../ui-kit/icons'
 
@@ -351,7 +351,7 @@ export default function TitleBar({ projectName = 'Untitled Project', onAction, a
             )
           })}
         </nav>
-        <ToastStatusText />
+        <StationToggles />
       </div>
 
       <div className={styles.center}>
@@ -359,6 +359,8 @@ export default function TitleBar({ projectName = 'Untitled Project', onAction, a
       </div>
 
       <div className={styles.right}>
+        {/* Right of the transport: the station buttons leave no room for it beside the menus. */}
+        <div className={styles.status}><ToastStatusText /></div>
         <TitleBarRegions className={styles.dock} />
 
         <div className={styles.controls}>

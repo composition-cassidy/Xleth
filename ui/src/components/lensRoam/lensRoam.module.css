@@ -1,18 +1,8 @@
 /* Lens and Roam inspector sections. Rows, labels and sections come from
- * Inspector.module.css; this file only adds the source-frame well and the
- * one-line context under a section header. No transitions: every edit here is
+ * Inspector.module.css; this file only adds the source-frame well, the scope
+ * switch and the keyframe lanes. No transitions: every edit here is
  * in the edit loop (ui/DESIGN.md, motion gate). */
 @layer kit {
-  .context {
-    margin: 0;
-    padding: 2px var(--space-2);
-    overflow: hidden;
-    color: var(--ui-ink-2);
-    font-size: var(--type-11);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   /* The source-frame well: a recessed display, ground colour. */
   .well {
     box-sizing: border-box;
@@ -41,6 +31,10 @@
     font-size: var(--type-11);
   }
 
+  .note:empty {
+    display: none;
+  }
+
   .actions {
     display: flex;
     gap: var(--space-1);
@@ -67,48 +61,19 @@
     height: 100%;
     pointer-events: none;
   }
-  /* Simple | Advanced: the context line and the toggle share a row. */
-  .modeRow {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    padding-right: var(--space-2);
+  /* This note | Every note: who an edit below reaches. The first thing in the section, full width. */
+  .scope {
+    padding: var(--space-2) var(--space-2) var(--space-1);
   }
 
-  .modeRow .context {
-    flex: 1 1 auto;
-    min-width: 0;
+  .scope > div[role='radiogroup'] {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
   }
 
-  /* The Advanced block: revealed below the Simple controls, never in place of them. */
-  .advanced {
-    display: flex;
-    flex-direction: column;
-    margin-top: var(--space-1);
-    border-top: 1px solid var(--ui-g4);
-  }
-
-  /* The picked notes' block: an edge in the selection colour down its whole length, so the
-     controls inside it never read as the source-wide ones above. */
-  .advanced[data-scope="picked"] {
-    box-shadow: inset 2px 0 0 var(--ui-select);
-  }
-
-  .scopeLine {
-    color: var(--ui-ink-3);
-    font-weight: var(--weight-regular);
-  }
-
-  .subhead {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    padding: var(--space-1) var(--space-2);
-    color: var(--ui-ink-2);
-    font-size: var(--type-11);
-    font-weight: var(--weight-semibold);
+  .fields {
+    padding: 0 var(--space-2);
   }
 
   /* The keyframe lanes: a recessed display, ground colour, two stacked canvases. */

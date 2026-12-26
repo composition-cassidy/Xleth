@@ -48,7 +48,7 @@
   .node[data-audio-drop-node="true"]::after,
   .node[data-parameter-drop-node="true"]::after { border-color: var(--ui-select); border-style: solid; }
   .node[data-node-dragging="true"],
-  .node[data-dragging="true"] { cursor: grabbing; user-select: none; }
+  .node[data-dragging="true"] { cursor: var(--cursor-grabbing); user-select: none; }
 
   /* A bypassed effect: the activator shows off, "Off" follows the name, and everything under
    * the title bar dims. Controls stay editable. */
@@ -196,7 +196,7 @@
     background: var(--ui-g2);
   }
 
-  .handle[data-connect-source="true"] { cursor: crosshair; pointer-events: auto; }
+  .handle[data-connect-source="true"] { cursor: var(--cursor-crosshair); pointer-events: auto; }
   .handle[data-connect-source="true"]:hover { outline: 1px solid var(--ui-select); outline-offset: 2px; }
 
   /* ── Parameter and sidechain port rows ──────────────────────────────── */
@@ -247,7 +247,7 @@
   [data-connecting-kind="macro"] .port,
   [data-connecting-kind="envelope"] .port,
   [data-connecting-kind="lfo"] .port,
-  [data-connecting-kind="sidechain"] .port { cursor: copy; }
+  [data-connecting-kind="sidechain"] .port { cursor: var(--cursor-copy); }
 
   /* The mark sits on the node's left edge, where the cable lands. */
   .portMark {

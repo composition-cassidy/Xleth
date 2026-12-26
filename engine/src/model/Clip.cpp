@@ -192,7 +192,7 @@ void from_json(const nlohmann::json& j, Clip& c) {
     c.pitchOffsetCents = std::max(-99, std::min(99, cents));
     c.reversed         = j.value("reversed",       false);
     double ratio       = j.value("stretchRatio",   1.0);
-    c.stretchRatio     = (ratio <= 0.0) ? 1.0 : ratio;
+    c.stretchRatio     = (ratio <= 0.0) ? 1.0 : std::clamp(ratio, 0.001, 1000.0);   // sizes buffers
     c.stretchMethod    = static_cast<StretchMethod>(j.value("stretchMethod", 0));
     c.formantPreserve  = j.value("formantPreserve", false);
 

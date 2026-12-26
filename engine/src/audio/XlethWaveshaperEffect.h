@@ -364,7 +364,7 @@ public:
         if (!xml || !xml->hasTagName(apvts_.state.getType()))
             return;
 
-        auto tree = juce::ValueTree::fromXml(*xml);
+        auto tree = stateFromXml(*xml);
 
         // Extract control points before replacing state
         auto cpTree = tree.getChildWithName("ControlPoints");
@@ -449,6 +449,7 @@ private:
     // ── LUT lookup (audio thread, lock-free) ─────────────────────────────────
     float lookupLUT(float input) const
     {
+        if (!std::isfinite(input)) return 0.0f;   // a float WAV can hold NaN; it would index the table
         const auto& table = lut_[activeLut_.load(std::memory_order_acquire)];
         float norm = juce::jlimit(0.0f, 1.0f, (input + 1.0f) * 0.5f);
         float index = norm * 1023.0f;

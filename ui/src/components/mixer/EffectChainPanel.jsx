@@ -244,7 +244,7 @@ export default function EffectChainPanel({ trackId, master, mode = 'editable' })
     event.preventDefault()
     dragRef.current = { nodeId, fromIndex: index, currentIndex: index }
     setDragOrder([...chain])
-    document.body.style.cursor = 'grabbing'
+    document.body.style.cursor = 'var(--cursor-grabbing)'
   }, [chain, editable])
 
   const handleDragOver = useCallback((toIndex) => {

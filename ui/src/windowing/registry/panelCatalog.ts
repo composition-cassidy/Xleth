@@ -88,14 +88,13 @@ export interface PanelCatalogEntry {
   // dockFill panel in a region, its last open slot fills. Media views set it so
   // the arrangement and the picture get the room, not the side panels.
   dockFill?: boolean;
-  // Position in the detail dock's tab strip (Devices, Mixer, Piano Roll,
-  // Sampler, FX Graph). Present = this panel is a detail-dock tab: it opens
-  // docked at the bottom, its tab is always shown, and it pops out on demand.
+  // Order of the station buttons in the top bar (Devices, Mixer, Piano Roll,
+  // Sampler, FX Graph). Present = this panel is a station: it opens docked in the
+  // detail dock at the bottom and pops out on demand.
   dockTabOrder?: number;
-  // A detail-dock tab that opens in its own window until the user docks it. Its
-  // tab stays in the strip (it launches the window and brings it forward, and its
-  // return control docks it), but the panel's content is taller than the dock's
-  // short row and would be squeezed there by default.
+  // A station that opens in its own window until the user docks it (the window's
+  // "Return to dock" control): its content is taller than the dock's short row and
+  // would be squeezed there by default.
   opensFloating?: boolean;
   // The region a popped-out window returns to from its "Return to dock"
   // control. Detail-dock tabs return to the dock without declaring it.
@@ -313,8 +312,7 @@ export const PANEL_CATALOG = {
     title: 'Devices',
     typeColorToken: '--theme-text-muted',
     icon: DevicesIcon,
-    // A dock tab only: Phase 4a builds the device view, so nothing launches it
-    // from the top bar yet.
+    // Launched by its station button, not by the floating-panel toggles.
     showInToolbar: false,
     defaultFloating: { x: 260, y: 360, width: 960, height: 300 },
     keepAliveWhenHidden: false,

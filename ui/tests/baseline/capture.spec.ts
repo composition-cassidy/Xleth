@@ -66,7 +66,7 @@ async function freezeAnimations(p: Page): Promise<void> {
 
 async function waitForShell(): Promise<void> {
   await page.waitForSelector('[data-testid="xleth-windowing-shell"]', { timeout: 30_000 });
-  await page.waitForSelector('[data-testid="xleth-detail-dock"]', { timeout: 30_000 });
+  await page.waitForSelector('[data-testid="xleth-detail-dock"]', { state: 'attached', timeout: 30_000 });
   await freezeAnimations(page);
   await page.waitForTimeout(1500);
 }
@@ -151,14 +151,14 @@ async function useTheme(slug: string): Promise<void> {
   await waitForShell();
 }
 
-/** Open a detail-dock tab; returns false when the tab is missing. */
+/** Open a station in the detail dock; false when it has no button or opens in its own window. */
 async function openDockTab(id: string): Promise<boolean> {
   const tab = page.locator(`[data-detail-tab="${id}"]`).first();
   if (!(await tab.isVisible().catch(() => false))) return false;
-  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
   await page.waitForTimeout(500);
   await waitForCanvasStable();
-  return true;
+  return page.locator('[data-testid="xleth-detail-dock"][data-dock-state="open"]').isVisible();
 }
 
 async function shoot(locator: Locator, name: string): Promise<void> {

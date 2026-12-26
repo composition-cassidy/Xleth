@@ -842,8 +842,16 @@ export default function SamplerPanelContent({ regionId, onClose }) {
   const [prepBusy, setPrepBusy] = useState(false)
   const [prepWatch, setPrepWatch] = useState(0)
 
+  // An XLETH engine also analyses the slot's sample once, in the background; until
+  // that lands the slot plays as Resample and Stretch does not apply (export waits
+  // for it). Same status call, so the same watch covers it.
+  const [analysing, setAnalysing] = useState(false)
+  const watchEngine = settings.pitchEngine ?? 0
+  const watchAudio = audioInfo?.audioFilePath ?? ''
+  useEffect(() => { setAnalysing(false) }, [regionId, selectedSlot, watchEngine, watchAudio])
+
   useEffect(() => {
-    if (regionId == null || prepWatch === 0) return
+    if (regionId == null || (prepWatch === 0 && !watchEngine)) return undefined
     let cancelled = false
     let idleRounds = 0
     const timer = setInterval(async () => {
@@ -851,22 +859,25 @@ export default function SamplerPanelContent({ regionId, onClose }) {
       try {
         const st = await window.xleth?.timeline?.getSlotBakeStatus?.(regionId)
         if (cancelled) return
-        const pending = Array.isArray(st?.pending) ? st.pending.length : 0
-        setPrepBusy(pending > 0)
+        const preparing = Array.isArray(st?.pending) && st.pending.length > 0
+        const busy = !!watchEngine && Array.isArray(st?.analysing) && st.analysing.includes(selectedSlot)
+        setPrepBusy(preparing)
+        setAnalysing(busy)
         if (st?.changed) fetchAll()
         // Two consecutive empty polls means the queue really is drained, not
         // that we looked before the job registered.
-        idleRounds = pending > 0 ? 0 : idleRounds + 1
-        if (idleRounds >= 2) { cancelled = true; clearInterval(timer); setPrepBusy(false) }
+        idleRounds = preparing || busy ? 0 : idleRounds + 1
+        if (idleRounds >= 2) { cancelled = true; clearInterval(timer) }
       } catch (e) {
         cancelled = true
         clearInterval(timer)
         setPrepBusy(false)
+        setAnalysing(false)
         console.warn('[SamplerPanelContent] getSlotBakeStatus failed:', e?.message)
       }
     }, 250)
     return () => { cancelled = true; clearInterval(timer) }
-  }, [regionId, prepWatch, fetchAll])
+  }, [regionId, prepWatch, selectedSlot, watchEngine, watchAudio, fetchAll])
 
   // Commit a PREP parameter and arm the bake watch. Separate from commitField
   // so only the three parameters that trigger a bake pay for the polling.
@@ -894,38 +905,6 @@ export default function SamplerPanelContent({ regionId, onClose }) {
     setPrepBusy(true)
     setPrepWatch((n) => n + 1)
   }, [commit, setFields, audioInfo])
-
-  // ── Voice-analysis watch ──────────────────────────────────────────────────
-  // An XLETH engine analyses the slot's sample once, in the background; until it
-  // lands the slot plays as Resample and Stretch does not apply (export waits for
-  // it). Same status call as the bake watch, polled only while the selected slot
-  // has an engine and the analysis has not yet been seen to land.
-  const [analysing, setAnalysing] = useState(false)
-  const watchEngine = settings.pitchEngine ?? 0
-  const watchAudio = audioInfo?.audioFilePath ?? ''
-  useEffect(() => {
-    setAnalysing(false)
-    if (regionId == null || !watchEngine) return undefined
-    let cancelled = false
-    let idleRounds = 0
-    const timer = setInterval(async () => {
-      if (cancelled) return
-      try {
-        const st = await window.xleth?.timeline?.getSlotBakeStatus?.(regionId)
-        if (cancelled) return
-        if (st?.changed) fetchAll()
-        const busy = Array.isArray(st?.analysing) && st.analysing.includes(selectedSlot)
-        setAnalysing(busy)
-        idleRounds = busy ? 0 : idleRounds + 1
-        if (idleRounds >= 2) { cancelled = true; clearInterval(timer) }
-      } catch {
-        cancelled = true
-        clearInterval(timer)
-        setAnalysing(false)
-      }
-    }, 250)
-    return () => { cancelled = true; clearInterval(timer) }
-  }, [regionId, selectedSlot, watchEngine, watchAudio, fetchAll])
 
   const [autoBusy, setAutoBusy] = useState(false)
   const [autoResult, setAutoResult] = useState(null)

@@ -1,0 +1,55 @@
+/* The cursor set: the ONLY place a cursor is defined. Everywhere else, CSS and inline styles alike,
+ * writes var(--cursor-<name>); `ui-kit/__tests__/cursors.test.js` rejects a bare keyword.
+ *
+ * The images come from scripts/gen-cursors.mjs. They are real OS cursors, so they never lag behind
+ * the pointer. The three sizes are Windows scaling 100 / 150 / 200 %, where they map 1:1 to pixels.
+ * The images must stay under Vite's 4 KB inline limit: a url() in a custom property resolves against
+ * the sheet that USES it, so only a data: URI works from every sheet. welcome.html, which is not
+ * bundled, holds its own copy of the ones it needs.
+ */
+@layer tokens {
+  :root {
+    /* Hotspot 2 2: the arrow tip. */
+    --cursor-default: image-set(url("../../assets/cursors/default@1x.png") 1x, url("../../assets/cursors/default@1.5x.png") 1.5x, url("../../assets/cursors/default@2x.png") 2x) 2 2, default;
+    /* Hotspot 10 2: the fingertip. */
+    --cursor-pointer: image-set(url("../../assets/cursors/pointer@1x.png") 1x, url("../../assets/cursors/pointer@1.5x.png") 1.5x, url("../../assets/cursors/pointer@2x.png") 2x) 10 2, pointer;
+    /* Hotspot 16 16: the centre pixel. */
+    --cursor-crosshair: image-set(url("../../assets/cursors/crosshair@1x.png") 1x, url("../../assets/cursors/crosshair@1.5x.png") 1.5x, url("../../assets/cursors/crosshair@2x.png") 2x) 16 16, crosshair;
+    /* Hotspot 16 16: the middle of the beam. */
+    --cursor-text: image-set(url("../../assets/cursors/text@1x.png") 1x, url("../../assets/cursors/text@1.5x.png") 1.5x, url("../../assets/cursors/text@2x.png") 2x) 16 16, text;
+    /* Hotspot 15 15: the palm. */
+    --cursor-grab: image-set(url("../../assets/cursors/grab@1x.png") 1x, url("../../assets/cursors/grab@1.5x.png") 1.5x, url("../../assets/cursors/grab@2x.png") 2x) 15 15, grab;
+    /* Hotspot 15 15: the palm. */
+    --cursor-grabbing: image-set(url("../../assets/cursors/grabbing@1x.png") 1x, url("../../assets/cursors/grabbing@1.5x.png") 1.5x, url("../../assets/cursors/grabbing@2x.png") 2x) 15 15, grabbing;
+    /* Hotspot 16 16: the centre. */
+    --cursor-move: image-set(url("../../assets/cursors/move@1x.png") 1x, url("../../assets/cursors/move@1.5x.png") 1.5x, url("../../assets/cursors/move@2x.png") 2x) 16 16, move;
+    /* Hotspot 2 2: the arrow tip. */
+    --cursor-copy: image-set(url("../../assets/cursors/copy@1x.png") 1x, url("../../assets/cursors/copy@1.5x.png") 1.5x, url("../../assets/cursors/copy@2x.png") 2x) 2 2, copy;
+    /* Hotspot 2 2: the arrow tip. */
+    --cursor-help: image-set(url("../../assets/cursors/help@1x.png") 1x, url("../../assets/cursors/help@1.5x.png") 1.5x, url("../../assets/cursors/help@2x.png") 2x) 2 2, help;
+    /* Hotspot 16 16: the centre. */
+    --cursor-not-allowed: image-set(url("../../assets/cursors/not-allowed@1x.png") 1x, url("../../assets/cursors/not-allowed@1.5x.png") 1.5x, url("../../assets/cursors/not-allowed@2x.png") 2x) 16 16, not-allowed;
+    /* Hotspot 16 16: the centre. */
+    --cursor-ew-resize: image-set(url("../../assets/cursors/ew-resize@1x.png") 1x, url("../../assets/cursors/ew-resize@1.5x.png") 1.5x, url("../../assets/cursors/ew-resize@2x.png") 2x) 16 16, ew-resize;
+    /* Hotspot 16 16: the centre. */
+    --cursor-ns-resize: image-set(url("../../assets/cursors/ns-resize@1x.png") 1x, url("../../assets/cursors/ns-resize@1.5x.png") 1.5x, url("../../assets/cursors/ns-resize@2x.png") 2x) 16 16, ns-resize;
+    /* Hotspot 16 16: the centre. */
+    --cursor-nwse-resize: image-set(url("../../assets/cursors/nwse-resize@1x.png") 1x, url("../../assets/cursors/nwse-resize@1.5x.png") 1.5x, url("../../assets/cursors/nwse-resize@2x.png") 2x) 16 16, nwse-resize;
+    /* Hotspot 16 16: the centre. */
+    --cursor-nesw-resize: image-set(url("../../assets/cursors/nesw-resize@1x.png") 1x, url("../../assets/cursors/nesw-resize@1.5x.png") 1.5x, url("../../assets/cursors/nesw-resize@2x.png") 2x) 16 16, nesw-resize;
+    /* Hotspot 16 16: the centre of the bar. */
+    --cursor-col-resize: image-set(url("../../assets/cursors/col-resize@1x.png") 1x, url("../../assets/cursors/col-resize@1.5x.png") 1.5x, url("../../assets/cursors/col-resize@2x.png") 2x) 16 16, col-resize;
+    /* Hotspot 16 16: the centre of the bar. */
+    --cursor-row-resize: image-set(url("../../assets/cursors/row-resize@1x.png") 1x, url("../../assets/cursors/row-resize@1.5x.png") 1.5x, url("../../assets/cursors/row-resize@2x.png") 2x) 16 16, row-resize;
+  }
+}
+
+/* What the browser's own sheet decides, restated with the set. Anything that sets a cursor wins. */
+@layer reset {
+  :root { cursor: var(--cursor-default); }
+  :where(a[href]) { cursor: var(--cursor-pointer); }
+  :where(input, textarea, [contenteditable]:not([contenteditable="false"])) { cursor: var(--cursor-text); }
+  :where(button, select, label, input:is([type="button"], [type="submit"], [type="reset"], [type="file"], [type="checkbox"], [type="radio"], [type="range"], [type="color"]), :disabled) {
+    cursor: var(--cursor-default);
+  }
+}

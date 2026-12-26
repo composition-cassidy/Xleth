@@ -87,6 +87,20 @@ describe('LensKeyLanes: gestures are local, one commit on mouseup', () => {
     expect(op.key.value).toBeGreaterThan(0)                 // dragged up = a positive offset
   })
 
+  it('the ruler moves the playhead, clicked or dragged, and adds no key', async () => {
+    const onSeek = vi.fn()
+    const { onOp } = await mount({ onSeek })
+    const c = canvas()
+    await fire(c, ptr('pointerdown', xOf(480, 960), 8))
+    expect(onSeek.mock.lastCall[0]).toBeCloseTo(480, 5)
+    await fire(c, ptr('pointermove', xOf(720, 960), 60))         // still seeking off the ruler
+    expect(onSeek.mock.lastCall[0]).toBeCloseTo(720, 5)
+    await fire(c, ptr('pointerup', xOf(720, 960), 60))
+    await fire(c, ptr('pointermove', xOf(100, 960), 8))
+    expect(onSeek).toHaveBeenCalledTimes(2)
+    expect(onOp).not.toHaveBeenCalled()
+  })
+
   it('a click that adds a key in the Head band anchors it to Head, in ticks', async () => {
     const { onOp } = await mount()
     await fire(canvas(), ptr('pointerdown', xOf(60, 960), laneMidY('rotationDeg')))
@@ -320,7 +334,7 @@ describe('LensKeyInspector: the key, typed', () => {
 
   it('asks for a selection when there is none', async () => {
     await renderInspector(null)
-    expect(container.querySelector('[data-testid="lens-key-empty"]')).not.toBeNull()
+    expect(container.innerHTML).toBe('')
   })
 
   it('an anchor change is one update that keeps the key where it is in time', async () => {

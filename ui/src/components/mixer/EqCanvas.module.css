@@ -146,7 +146,7 @@
   }
 
   .node {
-    cursor: grab;
+    cursor: var(--cursor-grab);
   }
 
   .hoverLabel {

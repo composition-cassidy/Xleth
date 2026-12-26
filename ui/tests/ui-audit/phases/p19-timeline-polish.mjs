@@ -22,7 +22,7 @@ export default async ({ page, sleep }) => {
   const laneH = () => page.evaluate(() => [...document.querySelectorAll('.track-header')].map((e) => Math.round(e.getBoundingClientRect().height)).filter((h) => h > 0).sort((a, b) => a - b)[0]);
 
   await esc();
-  const sel = page.locator('[data-detail-tab][aria-selected="true"]').first();
+  const sel = page.locator('[data-detail-tab][aria-pressed="true"]').first();
   if (await sel.count()) { await sel.click(); await sleep(700); }
   await page.mouse.move(1000, 560);
   const baseLane = await laneH();

@@ -1,4 +1,5 @@
 #include "render/OfflineRenderer.h"
+#include "../util/MediaInput.h"
 
 #include "model/Timeline.h"
 #include "model/TimelineTypes.h"
@@ -1797,7 +1798,7 @@ bool OfflineRenderer::remuxToFaststart(const std::string& fragPath,
     };
 
     // Open input
-    int ret = avformat_open_input(&inCtx, fragPath.c_str(), nullptr, nullptr);
+    int ret = xleth::openMediaFile(&inCtx, fragPath.c_str());
     if (ret < 0) { cleanup(); return false; }
 
     ret = avformat_find_stream_info(inCtx, nullptr);

@@ -43,9 +43,7 @@ function Row({ label, children }) {
  * @param {(key: object|null) => void} props.onSelect
  */
 export default function LensKeyInspector({ keyObj, kind, zones, lengthTicks, onOp, onSelect }) {
-  if (!keyObj) {
-    return <p className={lens.note} data-testid="lens-key-empty">Select a key to edit its value, anchor and position.</p>
-  }
+  if (!keyObj) return null
   const absolute = kind === 'event'
   const span = kind === 'note' ? noteSpan(lengthTicks, zones) : null
   const update = (patch) => {

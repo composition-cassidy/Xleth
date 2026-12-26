@@ -40,12 +40,6 @@
     "date": "2026-11-20"
   },
   {
-    "test": "test_regenerable_lifecycle_contract",
-    "reason": "intermittent: failed in one local run and passed in the next on 2026-11-20 with no change in between; cause not diagnosed",
-    "date": "2026-11-20",
-    "flaky": true
-  },
-  {
     "test": "test_varimu_bridge",
     "reason": "intermittent: listed flaky by the owner; passed in the 2026-11-20 local run; cause not diagnosed",
     "date": "2026-11-20",
