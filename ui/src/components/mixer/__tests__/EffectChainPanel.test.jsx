@@ -29,9 +29,6 @@ describe('EffectChainPanel compact rack rendering', () => {
           getEffectChain: vi.fn(async () => '[]'),
           getMasterEffectChain: vi.fn(async () => '[]'),
         },
-        window: {
-          openNodeEditor: vi.fn(),
-        },
         onGraphChanged: vi.fn(() => () => {}),
         onProjectLoaded: vi.fn(() => () => {}),
       },
@@ -215,7 +212,7 @@ describe('EffectChainPanel compact rack rendering', () => {
     expect(html).not.toContain('effect-chain-graph-connector')
   })
 
-  it('routes NODE through the fxGraph windowing panel instead of openNodeEditor', async () => {
+  it('routes NODE through the fxGraph windowing panel', async () => {
     const { panelModule, useEffectChainStore } = await loadEffectChainPanelFixture()
     const setFxPanelView = vi.fn()
     const panelRegistry = { openPanel: vi.fn() }
@@ -226,7 +223,6 @@ describe('EffectChainPanel compact rack rendering', () => {
     expect(panelRegistry.openPanel).toHaveBeenCalledWith('fxGraph')
     expect(setFxPanelView).not.toHaveBeenCalled()
     expect(useEffectChainStore.getState().fxModes['7']).toBe('chain')
-    expect(window.xleth.window.openNodeEditor).not.toHaveBeenCalled()
     expect(panelModule.FX_GRAPH_SHELL_BUTTON_TITLE).not.toContain('Node Editor')
   })
 
@@ -274,7 +270,6 @@ describe('EffectChainPanel compact rack rendering', () => {
     expect(html).not.toContain('effect-module-grip')
     expect(html).not.toContain('effect-module-bypass')
     expect(html).not.toContain('Open plugin editor')
-    expect(window.xleth.window.openNodeEditor).not.toHaveBeenCalled()
   })
 
   it('resolves fxMode graph to locked status instead of editable chain state', async () => {
@@ -335,7 +330,6 @@ describe('EffectChainPanel compact rack rendering', () => {
     expect(html).not.toContain('effect-module')
     expect(html).not.toContain('effect-chain-graph-preview')
     expect(useEffectChainStore.getState().chains['7']).toBe(originalChain)
-    expect(window.xleth.window.openNodeEditor).not.toHaveBeenCalled()
   })
 
   it('renders locked status-only mixer chain after successful chain-to-graph conversion', async () => {
@@ -367,7 +361,6 @@ describe('EffectChainPanel compact rack rendering', () => {
     expect(html).not.toContain('Chain Locked')
     expect(html).not.toContain('+ Add effect')
     expect(html).not.toContain('effect-chain-add-btn')
-    expect(window.xleth.window.openNodeEditor).not.toHaveBeenCalled()
   })
 
   it('keeps the compact Open control wired to the FX Graph workspace callback', async () => {
@@ -396,6 +389,5 @@ describe('EffectChainPanel compact rack rendering', () => {
     panelModule.showEffectChainGraphShell({ panelRegistry })
 
     expect(panelRegistry.openPanel).toHaveBeenCalledWith('fxGraph')
-    expect(window.xleth.window.openNodeEditor).not.toHaveBeenCalled()
   })
 })

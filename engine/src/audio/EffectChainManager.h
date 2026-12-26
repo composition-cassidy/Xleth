@@ -22,11 +22,8 @@ namespace xleth::audio { struct GraphRealtimeView; }
 // Thin wrapper around AudioGraph.  Preserves the original linear-chain API
 // (addEffect/removeEffect/moveEffect) so MixEngine requires zero changes.
 //
-// New graph-mode methods (addConnection, setWireGain, etc.) are also
-// exposed here for MixEngine to forward to.
-//
 // The underlying AudioGraph owns the juce::AudioProcessorGraph and handles
-// topological sort, cycle rejection, PDC, wire gain/mute, and debounce.
+// topological sort, cycle rejection, PDC and wire gain/mute.
 
 class EffectChainManager
 {
@@ -100,24 +97,8 @@ public:
     nlohmann::json getChainState() const;
     int countActiveResonanceSuppressorHighQualityInstances() const;
 
-    // ── Graph-mode APIs (main thread) ───────────────────────────────────
-
-    // Add / remove arbitrary connections (with cycle rejection & debounce).
-    bool addConnection(int sourceNodeId, int destNodeId);
-    bool removeConnection(int sourceNodeId, int destNodeId);
-
-    // Per-wire gain (0–2.0, SmoothedValue 20 ms ramp) and mute.
-    bool setWireGain(int sourceNodeId, int destNodeId, float gain);
-    bool setWireMute(int sourceNodeId, int destNodeId, bool muted);
-
-    // Store UI position for a node (persisted, not used by engine).
-    void setNodePosition(int nodeId, float x, float y);
-
     // Full graph topology JSON (nodes with levels/latencies, connections).
     nlohmann::json getGraphTopology() const;
-
-    // True iff graph is a single linear path (chain mode).
-    bool isGraphLinear() const;
 
     // ── Graph-owned effect instance lifecycle (FXG.3-b, main thread) ─────
     //

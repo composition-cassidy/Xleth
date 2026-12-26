@@ -6,7 +6,6 @@ import {
   FxGraphIcon,
   InspectorIcon,
   MixerIcon,
-  NodeEditorIcon,
   PianoRollIcon,
   PreviewIcon,
   QuickNotationIcon,
@@ -24,7 +23,6 @@ export const PANEL_IDS = [
   'preview',
   'mixer',
   'fxGraph',
-  'nodeEditor',
   'sampler',
   'quickNotation',
   'splitSyllables',
@@ -200,22 +198,6 @@ export const PANEL_CATALOG = {
     presentation: 'window',
     dockTabOrder: 4,
   },
-  nodeEditor: {
-    id: 'nodeEditor',
-    title: 'Node Editor',
-    typeColorToken: '--theme-panel-node',
-    icon: NodeEditorIcon,
-    // No fKey: quarantined panels get no shortcut, and F11 belongs to fxGraph.
-    defaultFloating: { x: 400, y: 160, width: 900, height: 600 },
-    keepAliveWhenHidden: false,
-    minWidth: 280,
-    minHeight: 120,
-    minDockedSize: 200,
-    presentation: 'window',
-    // NodeEditor.jsx can mutate live graph topology and must not return before
-    // graphState and the FXG.2C gates.
-    quarantined: true,
-  },
   sampler: {
     id: 'sampler',
     title: 'Sampler',
@@ -324,12 +306,8 @@ export const PANEL_CATALOG = {
   },
 } satisfies Record<PanelId, PanelCatalogEntry>;
 
-export const QUARANTINED_PANEL_IDS: PanelId[] = PANEL_IDS.filter(
-  (id) => PANEL_CATALOG[id].quarantined === true,
-);
-
 // Every panel the shell is allowed to render, toggle, or bind a key to.
-export const ACTIVE_PANEL_IDS: PanelId[] = PANEL_IDS.filter((id) => !PANEL_CATALOG[id].quarantined);
+export const ACTIVE_PANEL_IDS: PanelId[] = PANEL_IDS.filter((id) => !(PANEL_CATALOG[id] as PanelCatalogEntry).quarantined);
 
 // Panels that live in a dock region or float. Drawer panels are hosted by their
 // own component and are excluded from both layers.

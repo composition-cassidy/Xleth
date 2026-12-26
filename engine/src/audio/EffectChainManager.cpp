@@ -180,41 +180,9 @@ int EffectChainManager::countActiveResonanceSuppressorHighQualityInstances() con
     return graph_ ? graph_->countActiveResonanceSuppressorHighQualityInstances() : 0;
 }
 
-// ─── Graph-mode APIs ────────────────────────────────────────────────────────
-
-bool EffectChainManager::addConnection(int sourceNodeId, int destNodeId)
-{
-    return graph_->addConnection(sourceNodeId, destNodeId);
-}
-
-bool EffectChainManager::removeConnection(int sourceNodeId, int destNodeId)
-{
-    return graph_->removeConnection(sourceNodeId, destNodeId);
-}
-
-bool EffectChainManager::setWireGain(int sourceNodeId, int destNodeId, float gain)
-{
-    return graph_->setWireGain(sourceNodeId, destNodeId, gain);
-}
-
-bool EffectChainManager::setWireMute(int sourceNodeId, int destNodeId, bool muted)
-{
-    return graph_->setWireMute(sourceNodeId, destNodeId, muted);
-}
-
-void EffectChainManager::setNodePosition(int nodeId, float x, float y)
-{
-    graph_->setNodePosition(nodeId, x, y);
-}
-
 nlohmann::json EffectChainManager::getGraphTopology() const
 {
     return graph_->getGraphTopology();
-}
-
-bool EffectChainManager::isGraphLinear() const
-{
-    return graph_->isGraphLinear();
 }
 
 // ─── Graph-owned effect instance lifecycle (FXG.3-b) ──────────────────────────

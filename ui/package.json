@@ -39,7 +39,6 @@
     "@phosphor-icons/core": "2.1.1",
     "@playwright/test": "^1.59.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "@xyflow/react": "^12.10.2",
     "concurrently": "^9.0.0",
     "electron": "^41.10.7",
     "electron-builder": "^26.8.1",

@@ -4,7 +4,6 @@ import './styles/layers.css'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import XlethRoot from './XlethRoot.jsx'
-import NodeEditorWindow from './NodeEditorWindow.jsx'
 import { ThemeProvider } from './theming/runtime/ThemeProvider'
 import { installWheelToHorizontalScroll } from './hooks/wheelToHorizontalScroll'
 import { installUndoGestures } from './utils/historyStep.js'
@@ -32,15 +31,13 @@ import { useMotionStore } from './stores/motionStore.js'
 
 const params = new URLSearchParams(window.location.search)
 const view = params.get('view')
-const storeKey = params.get('key')
-const trackPos = params.get('pos')
 // Dev-only UI kit gallery (ui/src/ui-kit/Gallery.jsx): compiled in only when built
 // with VITE_XLETH_UI_KIT_GALLERY=1 (`npm run dev:ui-kit`, `npm run shots:gallery`),
 // and shown at `?view=ui-kit`. The normal build never contains it.
 const UI_KIT_GALLERY = import.meta.env.VITE_XLETH_UI_KIT_GALLERY === '1' || import.meta.env.VITE_XLETH_UI_KIT_GALLERY === 'true'
 const Gallery = UI_KIT_GALLERY ? React.lazy(() => import('./ui-kit/Gallery.jsx')) : null
 
-console.log('[UI] App mounting', view ? `(view=${view}, key=${storeKey})` : '')
+console.log('[UI] App mounting', view ? `(view=${view})` : '')
 
 // How much the interface moves (Settings > Appearance > Motion). Until this resolves, and in
 // every window that never calls it, nothing animates (ui-kit/motion.css: no attribute is flat).
@@ -83,9 +80,7 @@ function mount() {
         <BootSignal />
         {Gallery && view === 'ui-kit'
           ? <React.Suspense fallback={null}><Gallery /></React.Suspense>
-          : view === 'node-editor' && storeKey
-            ? <NodeEditorWindow storeKey={storeKey} trackPos={trackPos ? Number(trackPos) : null} />
-            : <XlethRoot />}
+          : <XlethRoot />}
       </ThemeProvider>
     </React.StrictMode>
   )

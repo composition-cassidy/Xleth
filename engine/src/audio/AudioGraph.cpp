@@ -122,7 +122,6 @@ AudioGraph::AudioGraph()  = default;
 
 AudioGraph::~AudioGraph()
 {
-    stopTimer();
     destroy();
 }
 
@@ -154,9 +153,6 @@ void AudioGraph::init(double sampleRate, int blockSize)
 
 void AudioGraph::destroy()
 {
-    stopTimer();
-    pendingRebuild_.store(false);
-
     // [PDCNotify] Unsubscribe every node before the graph lets go of them: a
     // processor kept alive by a retired realtime view must not keep raising a
     // signal for a graph that no longer accounts for it. (The signal is shared,
@@ -451,61 +447,6 @@ bool AudioGraph::setBypass(int nodeId, bool bypassed)
 
 // ─── Connection management ──────────────────────────────────────────────────
 
-bool AudioGraph::addConnection(int sourceNodeId, int destNodeId)
-{
-    if (!graph_) return false;
-
-    // Validate nodes exist (I/O nodes or effect nodes)
-    const int inUid  = static_cast<int>(inputNode_.uid);
-    const int outUid = static_cast<int>(outputNode_.uid);
-    const bool srcValid = (sourceNodeId == inUid) || nodes_.count(sourceNodeId);
-    const bool dstValid = (destNodeId == outUid)  || nodes_.count(destNodeId);
-    if (!srcValid || !dstValid) return false;
-
-    // No self-loops
-    if (sourceNodeId == destNodeId) return false;
-
-    // No duplicates
-    WireId wid{sourceNodeId, destNodeId};
-    if (connections_.count(wid)) return false;
-
-    // Cycle check
-    if (wouldCreateCycle(sourceNodeId, destNodeId)) return false;
-
-    // Add to topology
-    GraphConnection gc;
-    gc.sourceNodeId = sourceNodeId;
-    gc.destNodeId   = destNodeId;
-    connections_[wid] = gc;
-    addAdj(sourceNodeId, destNodeId);
-
-    updateLinearOrder();
-    markDirty();
-    return true;
-}
-
-bool AudioGraph::removeConnection(int sourceNodeId, int destNodeId)
-{
-    WireId wid{sourceNodeId, destNodeId};
-    auto it = connections_.find(wid);
-    if (it == connections_.end()) return false;
-
-    // Remove helper nodes from APG
-    if (it->second.wire.gainNodeId.uid != 0)
-        graph_->removeNode(it->second.wire.gainNodeId);
-    if (it->second.wire.delayNodeId.uid != 0)
-        graph_->removeNode(it->second.wire.delayNodeId);
-
-    connections_.erase(it);
-    removeAdj(sourceNodeId, destNodeId);
-
-    updateLinearOrder();
-    markDirty();
-    return true;
-}
-
-// ─── Wire properties ────────────────────────────────────────────────────────
-
 bool AudioGraph::replaceConnectionsWithGraph(const std::vector<std::pair<int, int>>& edges)
 {
     if (!graph_) return false;
@@ -555,69 +496,6 @@ bool AudioGraph::clearConnectionsToSilence()
     clearAllConnections();      // resets muteOutput_ to false
     muteOutput_ = true;         // suppress the empty-graph passthrough
     rebuildImmediate();
-    return true;
-}
-
-bool AudioGraph::setWireGain(int sourceNodeId, int destNodeId, float gain)
-{
-    WireId wid{sourceNodeId, destNodeId};
-    auto it = connections_.find(wid);
-    if (it == connections_.end()) return false;
-
-    gain = std::clamp(gain, 0.0f, 2.0f);
-    it->second.wire.gain = gain;
-
-    // If a WireGainProcessor exists, update it directly (no rebuild needed)
-    if (it->second.wire.gainNodeId.uid != 0)
-    {
-        auto* node = graph_->getNodeForId(it->second.wire.gainNodeId);
-        if (node)
-        {
-            auto* proc = dynamic_cast<WireGainProcessor*>(node->getProcessor());
-            if (proc)
-                proc->setTargetGain(gain);
-        }
-        // If gain returned to unity and not muted, schedule rebuild to remove node
-        if (gain == 1.0f && !it->second.wire.muted)
-            markDirty();
-        return true;
-    }
-
-    // No gain node exists — need one if gain != 1.0
-    if (gain != 1.0f)
-        markDirty();
-
-    return true;
-}
-
-bool AudioGraph::setWireMute(int sourceNodeId, int destNodeId, bool muted)
-{
-    WireId wid{sourceNodeId, destNodeId};
-    auto it = connections_.find(wid);
-    if (it == connections_.end()) return false;
-
-    it->second.wire.muted = muted;
-
-    // If a WireGainProcessor exists, update it directly
-    if (it->second.wire.gainNodeId.uid != 0)
-    {
-        auto* node = graph_->getNodeForId(it->second.wire.gainNodeId);
-        if (node)
-        {
-            auto* proc = dynamic_cast<WireGainProcessor*>(node->getProcessor());
-            if (proc)
-                proc->setMuted(muted);
-        }
-        // If unmuted and at unity, schedule rebuild to remove node
-        if (!muted && it->second.wire.gain == 1.0f)
-            markDirty();
-        return true;
-    }
-
-    // No gain node — need one if muting
-    if (muted)
-        markDirty();
-
     return true;
 }
 
@@ -1596,7 +1474,7 @@ bool AudioGraph::fromJSON(const nlohmann::json& j,
 
             if (mappedSrc < 0 || mappedDst < 0) continue;
 
-            // Use the internal path (bypass debounce for bulk load)
+            // Use the internal path for bulk load
             WireId wid{mappedSrc, mappedDst};
             if (connections_.count(wid)) continue;
             if (wouldCreateCycle(mappedSrc, mappedDst)) continue;
@@ -2008,26 +1886,10 @@ double AudioGraph::getMaxTailLengthSeconds() const
     return maxTail;
 }
 
-// ─── Debounce ───────────────────────────────────────────────────────────────
-
-void AudioGraph::timerCallback()
-{
-    stopTimer();
-    if (!pendingRebuild_.exchange(false)) return;
-    rebuildAPGConnections();
-    computePDC();
-}
-
-void AudioGraph::markDirty()
-{
-    pendingRebuild_.store(true);
-    startTimer(kDebounceMs);
-}
+// ─── Rebuild ────────────────────────────────────────────────────────────────
 
 void AudioGraph::rebuildImmediate()
 {
-    pendingRebuild_.store(false);
-    stopTimer();
     rebuildAPGConnections();
     computePDC();
 }
@@ -2258,7 +2120,7 @@ void AudioGraph::computePDC()
             // else: delay node will be created in rebuildAPGConnections
             // (computePDC is called after rebuild, so we store the needed delay
             //  and the next rebuild will pick it up. Since we call computePDC
-            //  from rebuildImmediate/timerCallback AFTER rebuildAPGConnections,
+            //  from rebuildImmediate AFTER rebuildAPGConnections,
             //  we need to handle this: update the delay node if it exists,
             //  or mark that a rebuild is needed if it doesn't.)
             else

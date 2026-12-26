@@ -76,15 +76,13 @@ describe('KeyboardManager', () => {
     expect(usePanelRegistry.getState().panels.timeline.focused).toBe(true);
   });
 
-  it('F11 opens the safe fxGraph shell without opening quarantined nodeEditor', () => {
+  it('F11 opens the safe fxGraph shell', () => {
     expect(usePanelRegistry.getState().panels.fxGraph.hidden).toBe(true);
-    expect(usePanelRegistry.getState().panels.nodeEditor.hidden).toBe(true);
 
     handleKeyEvent(keyEvent('F11'));
 
     expect(usePanelRegistry.getState().panels.fxGraph.hidden).toBe(false);
     expect(usePanelRegistry.getState().panels.fxGraph.focused).toBe(true);
-    expect(usePanelRegistry.getState().panels.nodeEditor.hidden).toBe(true);
   });
 
   it('Escape restores focused maximized panel', () => {
@@ -515,10 +513,6 @@ describe('KeyboardManager', () => {
         if (pinned) expect(after.focused).toBe(true);
         else expect(after.hidden).toBe(!before[panelId].hidden);
       }
-    });
-
-    it('gives the quarantined panel no shortcut', () => {
-      expect([...PANEL_FKEY_BINDINGS.values()]).not.toContain('nodeEditor');
     });
   });
 

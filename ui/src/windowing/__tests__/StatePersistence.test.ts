@@ -8,7 +8,7 @@ import {
   MIN_DOCK_REGION_SIZES,
   usePanelRegistry,
 } from '../registry/PanelRegistry';
-import { PANEL_CATALOG } from '../registry/panelCatalog';
+import { PANEL_CATALOG, PANEL_IDS } from '../registry/panelCatalog';
 
 function makeAdapter(): SP.MemoryAdapter {
   return new SP.MemoryAdapter();
@@ -108,6 +108,30 @@ describe('StatePersistence', () => {
     SP.setPersistenceAdapter(adapter);
     await expect(SP.loadPersistedState()).resolves.toBe(true);
     expect(usePanelRegistry.getState().panels).not.toHaveProperty('someRetiredPanel');
+  });
+
+  it('loads a layout saved while the Node Editor panel still existed', async () => {
+    // Every panel used to be written, so real layout.json files hold a nodeEditor
+    // entry, and another panel may name it as its tab group.
+    const panels = createInitialPanelStates();
+    panels.mixer.hidden = false;
+    const adapter = makeAdapter();
+    await adapter.write(JSON.stringify({
+      version: SP.LAYOUT_SCHEMA_VERSION,
+      panels: {
+        ...panels,
+        mixer: { ...panels.mixer, docked: { ...panels.mixer.docked, tabGroupId: 'nodeEditor' } },
+        nodeEditor: { ...panels.fxGraph, id: 'nodeEditor', hidden: false, focused: true, mode: 'floating' },
+      },
+      dockRegionSizes: createInitialDockRegionSizes(),
+    }));
+    SP.setPersistenceAdapter(adapter);
+
+    await expect(SP.loadPersistedState()).resolves.toBe(true);
+    const loaded = usePanelRegistry.getState().panels;
+    expect(Object.keys(loaded).sort()).toEqual([...PANEL_IDS].sort());
+    expect(loaded.mixer.hidden).toBe(false);
+    expect(loaded.mixer.docked.tabGroupId).not.toBe('nodeEditor');
   });
 
   it('loadPersistedState fills dock region sizes the envelope omits', async () => {

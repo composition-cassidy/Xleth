@@ -57,13 +57,11 @@ describe('AppShell boot', () => {
     expect(html).not.toContain('data-backdrop-empty-surface');
   });
 
-  it('never renders a quarantined panel or a drawer panel in the floating layer', () => {
+  it('never renders a drawer panel in the floating layer', () => {
     const registry = usePanelRegistry.getState();
     for (const id of PANEL_IDS) registry.openPanel(id);
 
     const rendered = floatingPanelKey(usePanelRegistry.getState().panels).split('|');
-    expect(rendered).not.toContain('nodeEditor');
     expect(rendered).not.toContain('sampleSelector');
-    expect(ACTIVE_PANEL_IDS).not.toContain('nodeEditor');
   });
 });

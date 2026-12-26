@@ -16,7 +16,7 @@ const ICONS = [
   'caret-up', 'check', 'check-circle', 'check-square', 'clipboard', 'columns', 'copy', 'corners-in',
   'corners-out', 'crosshair', 'cursor', 'desktop', 'discord-logo', 'dots-six-vertical', 'dots-three',
   'eraser', 'export', 'eye', 'eye-slash', 'eyedropper', 'faders', 'file', 'file-audio', 'file-video',
-  'film-strip', 'floppy-disk', 'flow-arrow', 'folder', 'folder-open', 'folder-plus', 'folder-simple',
+  'film-strip', 'floppy-disk', 'folder', 'folder-open', 'folder-plus', 'folder-simple',
   'frame-corners', 'gear', 'graph', 'grid-nine', 'hard-drive', 'headphones', 'images-square', 'info', 'keyboard',
   'lasso', 'lightning', 'link', 'link-break', 'list', 'lock-simple', 'lock-simple-open', 'magnet',
   'magnifying-glass', 'magnifying-glass-minus', 'magnifying-glass-plus', 'metronome', 'microphone', 'minus',

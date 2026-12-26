@@ -109,7 +109,6 @@ export const SUBSYSTEMS: ReadonlyArray<SubsystemMeta> = [
   { key: 'sample-selector',  section: '3.4.18', displayName: 'Sample selector',  category: 'Workspace panels' },
   { key: 'project-media',    section: '3.4.23', displayName: 'Project media / sources', category: 'Workspace panels' },
   { key: 'pattern-list',     section: '3.4.24', displayName: 'Pattern list',     category: 'Workspace panels' },
-  { key: 'node-editor',      section: '3.4.19', displayName: 'Node editor',      category: 'Workspace panels' },
 
   // Stock effects
   { key: 'stock-effects.shared',    section: '3.4.7',  displayName: 'Shared primitives', category: 'Stock effects' },
@@ -702,27 +701,6 @@ export const TOKENS: ReadonlyArray<TokenDef> = [
   ref('--theme-sampleselector-search-fg',       '--theme-text',         'solid', 'Workspace panels', 'sample-selector'),
   ref('--theme-sampleselector-search-placeholder','--theme-text-placeholder','solid','Workspace panels','sample-selector'),
   ref('--theme-sampleselector-search-border',   '--theme-border-subtle','solid', 'Workspace panels', 'sample-selector'),
-
-  // ─── Workspace: Node editor (§3.4.19) ─────────────────────────────────
-  ref('--theme-nodeeditor-canvas-bg',  '--theme-bg-primary',   'any',   'Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-grid',       '--theme-border-subtle','solid', 'Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-node-bg',    '--theme-bg-surface',   'any',   'Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-node-border','--theme-border-subtle','solid', 'Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-node-selected','--theme-accent',     'solid', 'Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-node-titlebar-bg','--theme-bg-elevated','any','Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-node-titlebar-fg','--theme-text',    'solid', 'Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-port-default', '--theme-ui-boundary', 'solid', 'Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-port-hover',        '--theme-accent-hover','solid','Workspace panels','node-editor'),
-  explicit('--theme-nodeeditor-port-connected','#FFAA33', 'solid', 'Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-connection',        '--theme-text-muted',   'solid', 'Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-connection-selected','--theme-accent',      'solid', 'Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-connection-hover',  '--theme-accent-hover', 'solid', 'Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-connection-audio',  '--theme-accent',       'solid', 'Workspace panels', 'node-editor'),
-  explicit('--theme-nodeeditor-connection-cv',   '#FFAA33', 'solid', 'Workspace panels', 'node-editor'),
-  explicit('--theme-nodeeditor-connection-event','#B197FC', 'solid', 'Workspace panels', 'node-editor'),
-  derivedFormula('--theme-nodeeditor-selection-rect', 'any', 'Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-zoom-bg', '--theme-bg-surface', 'any',   'Workspace panels', 'node-editor'),
-  ref('--theme-nodeeditor-zoom-fg', '--theme-text',       'solid', 'Workspace panels', 'node-editor'),
 
   // ─── Workspace: Preview player (§3.4.22) ──────────────────────────────
   ref('--theme-preview-loaded-bg', '--theme-ui-g0', 'any', 'Workspace panels', 'preview-player'),

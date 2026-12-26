@@ -175,15 +175,14 @@ welcomeHandlers.init({
 // per-family parameter access (generic, EQ, SmartBalance, Waveshaper, dynamics
 // visualization) and graph-mode routing incl. graph-owned effect instances
 // (FXG.3-b) moved verbatim to ui/electron-main/. Channel names and behavior
-// unchanged. Wire mutations broadcast xleth:graph:changed, so effects-graph.js
-// takes graphHandler alongside safeHandler; effects.js's chain mutations now
-// broadcast via their manifest `graph:` entries (AUDIT.md S1 slice 6).
+// unchanged. effects.js's chain mutations broadcast xleth:graph:changed via
+// their manifest `graph:` entries (AUDIT.md S1 slice 6).
 const audioHandlers = require('./electron-main/audio');
 const effectsHandlers = require('./electron-main/effects');
 const effectsGraphHandlers = require('./electron-main/effects-graph');
 audioHandlers.init({ safeHandler });
 effectsHandlers.init({ safeHandler });
-effectsGraphHandlers.init({ safeHandler, graphHandler });
+effectsGraphHandlers.init({ safeHandler });
 
 // ── Extracted handler domains: Phase 0 compat / launchers / preview / patterns /
 //    VST3 / export / diagnostics (S5 Stage 5) ──────────────────────────────────
@@ -393,7 +392,6 @@ function nudgeWindowZoom(targetWindow, direction) {
 
   return setWindowZoom(targetWindow, wc.getZoomFactor() + (direction * ZOOM_STEP));
 }
-const nodeEditorWindows = new Map(); // key → BrowserWindow
 
 // The splash is never waited FOR: whatever it is covering (engine boot, a
 // project load, the workspace window's own boot) starts at once and runs
@@ -778,12 +776,8 @@ function createWindow(bootState) {
     if (boot.fallbackTimer) { clearTimeout(boot.fallbackTimer); boot.fallbackTimer = null; }
     // A discarded pre-warmed window closes after `win` has already moved on
     // (to null, or to its replacement) — only the current window's closing
-    // tears the session's child windows down.
+    // ends the session.
     if (win !== thisWin && win !== null) return;
-    for (const [, child] of nodeEditorWindows) {
-      if (!child.isDestroyed()) child.close();
-    }
-    nodeEditorWindows.clear();
     if (workspaceBoot === boot) workspaceBoot = null;
     win = null;
   });
@@ -962,7 +956,7 @@ function safeHandler(fn) {
   };
 }
 
-// Broadcast graph-changed event to all windows (main + node editor children)
+// Broadcast graph-changed event to all windows
 function broadcastGraphChanged(key) {
   const { webContents } = require('electron');
   for (const wc of webContents.getAllWebContents()) {
@@ -2288,62 +2282,6 @@ ipcMain.on('xleth:window:setZoom', (event, factor) => {
 ipcMain.handle('xleth:window:getZoom', (event) => {
   const wc = getTargetWindow(event)?.webContents;
   return wc && !wc.isDestroyed() ? wc.getZoomFactor() : DEFAULT_ZOOM_FACTOR;
-});
-
-// ── Node Editor child windows ─────────────────────────────────────────────────
-
-ipcMain.on('xleth:window:openNodeEditor', (event, key, pos) => {
-  log(`[IPC] openNodeEditor key=${key} pos=${pos}`);
-
-  const existing = nodeEditorWindows.get(key);
-  if (existing && !existing.isDestroyed()) {
-    existing.focus();
-    return;
-  }
-
-  const child = new BrowserWindow({
-    width: 800,
-    height: 500,
-    minWidth: 500,
-    minHeight: 350,
-    icon: path.join(__dirname, 'assets', 'icon.ico'),
-    backgroundColor: '#0A0A0F',
-    frame: false,
-    parent: win,
-    webPreferences: {
-      contextIsolation: false,
-      nodeIntegration: false,
-      sandbox: false,
-      preload: runtimeResource('app', 'preload.js'),
-    },
-  });
-
-  const posParam = pos != null ? `&pos=${pos}` : '';
-  const query = `?view=node-editor&key=${encodeURIComponent(key)}${posParam}`;
-  if (!app.isPackaged) {
-    child.loadURL(`http://localhost:5173${query}`);
-  } else {
-    child.loadFile(runtimeResource('app', 'dist', 'index.html'), { search: query });
-  }
-
-  child.webContents.on('console-message', (_e, level, message, line, source) => {
-    const prefix = level === 3 ? '[NE ERROR]' : level === 2 ? '[NE WARN]' : '[NE]';
-    log(`${prefix} ${message}  (${source}:${line})`);
-  });
-
-  child.on('closed', () => {
-    nodeEditorWindows.delete(key);
-    log(`[IPC] nodeEditor closed key=${key}`);
-  });
-
-  nodeEditorWindows.set(key, child);
-});
-
-ipcMain.on('xleth:window:closeNodeEditor', (event) => {
-  const senderWindow = BrowserWindow.fromWebContents(event.sender);
-  if (senderWindow && senderWindow !== win) {
-    senderWindow.close();
-  }
 });
 
 // ── App lifecycle ──────────────────────────────────────────────────────────────

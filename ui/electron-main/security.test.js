@@ -14,7 +14,7 @@ const fileUrl = (...p) => pathToFileURL(path.join(...p)).href;
 
 describe('window lock', () => {
   it('accepts only pages inside the app folder', () => {
-    expect(own(`${fileUrl(appDir, 'dist', 'index.html')}?view=node-editor`)).toBe(true);
+    expect(own(`${fileUrl(appDir, 'dist', 'index.html')}?view=ui-kit`)).toBe(true);
     expect(own(fileUrl(appDir, '..', 'evil.html'))).toBe(false);
     expect(own(fileUrl(`${appDir} evil`, 'index.html'))).toBe(false);
     expect(own(`${fileUrl(appDir)}/..%5C..%5Cevil.html`)).toBe(false);

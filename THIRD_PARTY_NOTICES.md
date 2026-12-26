@@ -99,14 +99,13 @@ License texts of the packages Vite compiles into the UI bundle ship in `resource
 dependencies ship as packages in `app.asar` with their own license files.
 
 Direct dependencies: `react` 18.3.1 (MIT), `react-dom` 18.3.1 (MIT), `zustand` 5.0.12 (MIT),
-`@xyflow/react` 12.10.2 (MIT), `archiver` 7.0.1 (MIT), and the three font packages in section 4. They and
+`archiver` 7.0.1 (MIT), and the three font packages in section 4. They and
 their dependencies are under these licenses:
 
 | License | Examples |
 |---|---|
-| MIT | @xyflow/system, archiver-utils, compress-commons, crc32-stream, zip-stream, tar-stream, readable-stream, streamx, async, lodash, classcat, use-sync-external-store, zustand 4.5.7, string-width, wrap-ansi, strip-ansi, cross-spawn |
-| ISC | d3-color, d3-dispatch, d3-drag, d3-interpolate, d3-selection, d3-timer, d3-transition, d3-zoom, glob, graceful-fs, inherits, lru-cache, signal-exit, which |
-| BSD-3-Clause | d3-ease |
+| MIT | archiver-utils, compress-commons, crc32-stream, zip-stream, tar-stream, readable-stream, streamx, async, lodash, use-sync-external-store, string-width, wrap-ansi, strip-ansi, cross-spawn |
+| ISC | glob, graceful-fs, inherits, lru-cache, signal-exit, which |
 | Apache-2.0 | crc-32, readdir-glob |
 | BlueOak-1.0.0 | isexe, jackspeak, minimatch, minipass, package-json-from-dist, path-scurry |
 

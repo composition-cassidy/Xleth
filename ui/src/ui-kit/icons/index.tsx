@@ -21,7 +21,7 @@ export type IconWeight = 'regular' | 'fill';
 const LEGACY = {
   timeline: 'xleth-timeline', browser: 'xleth-browser', preview: 'monitor-play', inspector: 'xleth-inspector',
   devices: 'xleth-devices', mixer: 'faders', pianoRoll: 'piano-keys', sampler: 'xleth-sampler', fxGraph: 'graph',
-  nodeEditor: 'flow-arrow', quickNotation: 'xleth-quick-notation', splitSyllables: 'xleth-split-syllables',
+  quickNotation: 'xleth-quick-notation', splitSyllables: 'xleth-split-syllables',
   sandbox: 'xleth-sandbox', select: 'cursor', draw: 'pencil-simple', paint: 'paint-brush', slice: 'scissors',
   delete: 'eraser', sourceVideo: 'film-strip', sourceAudio: 'waveform', media: 'images-square',
   nodeInput: 'sign-in', nodeOutput: 'sign-out', nodeEffect: 'xleth-node-effect', nodeMacro: 'xleth-node-macro',
@@ -117,7 +117,6 @@ export const MixerIcon = make('faders', 'MixerIcon');
 export const PianoRollIcon = make('piano-keys', 'PianoRollIcon');
 export const SamplerIcon = make('xleth-sampler', 'SamplerIcon');
 export const FxGraphIcon = make('graph', 'FxGraphIcon');
-export const NodeEditorIcon = make('flow-arrow', 'NodeEditorIcon');
 export const QuickNotationIcon = make('xleth-quick-notation', 'QuickNotationIcon');
 export const SplitSyllablesIcon = make('xleth-split-syllables', 'SplitSyllablesIcon');
 export const SandboxIcon = make('xleth-sandbox', 'SandboxIcon');

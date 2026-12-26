@@ -230,7 +230,6 @@ describe('deriveTheme — structural contracts', () => {
       '--theme-sampler-mod-color-volume',
       '--theme-timeline-selection-rect',
       '--theme-grid-chorus-overlay',
-      '--theme-nodeeditor-selection-rect',
       '--theme-projectmedia-dropzone',
       '--theme-eq-band-1',
       '--theme-eq-response-fill',

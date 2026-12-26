@@ -303,10 +303,9 @@ window.xleth = ({
       invoke('xleth:audio:drainEffectVizFrames', trackId, nodeId, maxBuckets),
     // ── Graph-mode routing + graph-owned instances + topology ──────────
     // Migrated to ui/rpc-manifest.js (AUDIT.md S1 slice 7) — attachRpcWrappers
-    // adds all 24 to this namespace. The 8 wire mutations broadcast
-    // xleth:graph:changed via their manifest `graph:` entries; the FXG.3-b
-    // graph-owned instances, FXG.4-a parameter descriptors and FXG.3-d
-    // hydrate/sync/adopt topology ops are plain safeHandler pass-throughs.
+    // adds all 10 to this namespace: the FXG.3-b graph-owned instances, FXG.4-a
+    // parameter descriptors and FXG.3-d hydrate/sync/adopt topology ops, all
+    // plain safeHandler pass-throughs.
     onExportProgress:  (cb) => {
       const h = (_e, data) => cb(data);
       ipcRenderer.on('export:progress', h);
@@ -648,8 +647,6 @@ window.xleth = ({
       ipcRenderer.on('xleth:window:zoomChanged', h);
       return () => ipcRenderer.removeListener('xleth:window:zoomChanged', h);
     },
-    openNodeEditor:  (key, pos) => ipcRenderer.send('xleth:window:openNodeEditor', key, pos),
-    closeNodeEditor: () => ipcRenderer.send('xleth:window:closeNodeEditor'),
   },
 
   // ── Cross-window graph change notifications ──────────────────────────────

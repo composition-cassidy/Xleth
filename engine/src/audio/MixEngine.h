@@ -1008,15 +1008,8 @@ public:
     // trackId == -1 selects the master chain.  Returns true on success.
     bool resetCrashedPlugin(int trackId, int nodeId);
 
-    // ── Graph-mode routing (main thread only) ───────────────────────
-    // Per-track graph APIs (keyed by trackId, same mutex as effect chains)
-    bool addConnection(int trackId, int sourceNodeId, int destNodeId);
-    bool removeConnection(int trackId, int sourceNodeId, int destNodeId);
-    bool setWireGain(int trackId, int srcId, int dstId, float gain);
-    bool setWireMute(int trackId, int srcId, int dstId, bool muted);
-    void setNodePosition(int trackId, int nodeId, float x, float y);
+    // Track chain's full graph topology as JSON (xleth_pdc_audible_diagnostic).
     std::string getGraphTopology(int trackId) const;
-    bool isGraphLinear(int trackId) const;
 
     // ── Graph-owned effect instance lifecycle (FXG.3-b, main thread) ────
     // FX Graph mode owns effect instances keyed by a stable effectInstanceId.
@@ -1289,15 +1282,6 @@ public:
     // convention. Returns a snapshot with .valid == false when the node does not
     // exist, is not a Delay, or has not processed a block yet.
     xleth::echo::DelaySnapshot resolveDelaySnapshot(int trackId, int nodeId) const;
-
-    // Master graph APIs (trackId-less)
-    bool addMasterConnection(int sourceNodeId, int destNodeId);
-    bool removeMasterConnection(int sourceNodeId, int destNodeId);
-    bool setMasterWireGain(int srcId, int dstId, float gain);
-    bool setMasterWireMute(int srcId, int dstId, bool muted);
-    void setMasterNodePosition(int nodeId, float x, float y);
-    std::string getMasterGraphTopology() const;
-    bool isMasterGraphLinear() const;
 
 private:
     const Timeline*   timeline_   = nullptr;
@@ -1952,8 +1936,8 @@ private:
         std::shared_ptr<EffectChainManager> master;
 
         // Deliberately NOT cached here: AudioGraph republishes its own node
-        // view on its debounce timer, so a view captured at snapshot time can
-        // go stale between chain mutations. The audio thread loads the current
+        // view, so a view captured at snapshot time can go stale between
+        // chain mutations. The audio thread loads the current
         // one per block through chain->realtimeView() — one atomic load, and
         // the copy it holds pins every processor it names for the block.
 

@@ -46,9 +46,7 @@
       "from": "node_modules",
       "to": "licenses",
       "filter": [
-        "{react,react-dom,scheduler,zustand,classcat,use-sync-external-store,loose-envify,js-tokens}/LICENSE*",
-        "d3-*/LICENSE",
-        "@xyflow/{react,system}/LICENSE",
+        "{react,react-dom,scheduler,zustand,use-sync-external-store,loose-envify,js-tokens}/LICENSE*",
         "@fontsource/*/LICENSE",
         "@phosphor-icons/core/LICENSE"
       ]

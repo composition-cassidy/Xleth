@@ -35,9 +35,8 @@ const prefixes = new Set();
 for (const m of corpus.matchAll(/([A-Za-z][\w-]*-)(?=\$\{|['"`]\s*\+)/g)) if (m[1].length >= 4) prefixes.add(m[1]);
 const esc = (c) => c.replace(/[.*+?^${}()|[\]\\-]/g, (m) => '\\' + m);
 const tokenCache = new Map();
-// whole-token match (so `eq-band` is not kept alive by `eq-band-popup`); xyflow's own classes are generated in node_modules
+// whole-token match (so `eq-band` is not kept alive by `eq-band-popup`)
 const classLive = (c) => {
-  if (/^(react-flow|xy-)/.test(c)) return true;
   if (!tokenCache.has(c)) tokenCache.set(c, new RegExp('(^|[^\\w-])' + esc(c) + '(?![\\w-])').test(corpus) || [...prefixes].some((p) => c.startsWith(p)));
   return tokenCache.get(c);
 };
