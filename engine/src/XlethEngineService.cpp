@@ -5540,6 +5540,9 @@ static void purgeClosingProject(const std::string& closingDir, const char* why)
     g_lastPurge.result     = res;
 }
 
+// Defined with the rest of the performance capture code below.
+namespace { void stopAudioPerformanceCaptureDrainThread(); }
+
 void Shutdown(const JsonApi::CallbackInfo& info)
 {
     BridgeCallLog log("shutdown");
@@ -5554,6 +5557,22 @@ void Shutdown(const JsonApi::CallbackInfo& info)
     videoRunning = false;
     if (videoThread.joinable())
         videoThread.join();
+
+    // A video export renders through the audio engine and the GPU device, so it
+    // stops before either is touched. The destructor cancels and joins, which
+    // leaves the same files as Cancel. The flags are what the last progress poll
+    // of an export clears; no poll follows this one.
+    g_videoRenderer.reset();
+    g_mixOnExportTimeline = false;
+    g_audioSuspendedForExport.store(false);
+    std::fprintf(stderr, "[BridgeShutdown] video export stopped\n");
+
+    // The capture's drain thread reads audioEngine. Join before taking the lock.
+    stopAudioPerformanceCaptureDrainThread();
+    {
+        std::lock_guard<std::mutex> lock(g_audioPerformanceCaptureMutex);
+        g_audioPerformanceCapture.active = false;
+    }
 
     // [PreviewUnify] Destroy GPU preview pipeline (after thread join, before g_gpuDevice).
     // Shut down the initialized compositor explicitly so a short
