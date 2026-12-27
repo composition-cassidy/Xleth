@@ -32,6 +32,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **`build.bat bridge-clean` keeps the engine loadable.** It deleted the FFmpeg DLLs
+  next to `xleth_native.node` and did not put them back, so 25 bridge tests could
+  not load the addon until the DLLs were copied by hand.
 - **Quick play / stop presses are no longer ignored.** A second press of Space or a
   transport button within a quarter of a second repeated the first command instead
   of reversing it.
