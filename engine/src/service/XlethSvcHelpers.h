@@ -1,0 +1,21 @@
+// XlethSvcHelpers.h — helpers that more than one feature file calls.
+//
+// INTERNAL header (engine/src/service/, not engine/include/). The definitions stay
+// in XlethEngineService.cpp; they are declared here so a feature file can call
+// them. Add an entry when a feature that moves out needs it.
+
+#pragma once
+
+#include <string>
+
+namespace xleth::svc {
+
+struct ProbedAudioInfo { int sampleRate; double duration; };
+
+} // namespace xleth::svc
+
+xleth::svc::ProbedAudioInfo probeAudioInfo(const std::string& filePath);
+
+void refreshSamplerForRegion(int regionId);
+
+void triggerMipmapGeneration(int sampleBankId, const std::string& sourcePath, bool saveXlpeak);
