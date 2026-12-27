@@ -29,6 +29,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **The XLETH logo is in the repository.** `ui/xleth.svg` was ignored by git, so
+  a build from a fresh clone had no logo on the splash and Welcome screens.
 - **The Resonance Suppressor's display works in Low latency.** It stayed on "No
   signal yet" in that mode, the default one; only High quality drew. It now shows
   the input spectrum, the focus curve and the cuts being made.
