@@ -1382,12 +1382,16 @@ static void testDistortionModesDiffer()
 
 // ─── Distortion legacy-render regression guard ───────────────────────────────
 // Renders the four PRE-EXISTING distortion modes (0–3) with every other
-// parameter left at its APVTS default and fingerprints the result. The golden
-// numbers below were captured from the build immediately BEFORE the 7-mode
-// expansion landed, so any change to the legacy shaping path — including a
-// non-transparent default for the new symmetry / bits / downsample params —
-// breaks this test. Exact float equality is intentional: "bit-identical" is the
-// contract, not "close enough".
+// parameter left at its APVTS default and fingerprints the result, so any change
+// to the legacy shaping path — including a non-transparent default for the new
+// symmetry / bits / downsample params — breaks this test. The golden numbers
+// were captured before the 7-mode expansion and recaptured once, when the DC
+// blocker moved from 32-bit to 64-bit.
+//
+// Not exact equality: the C runtime's tanh rounds differently on a CPU without
+// FMA3 (_set_FMA3_enable(0) reproduces it). Measured on / off, worst mode: peak 0
+// (single samples 5.4e-7), sumAbs 1.7e-6, weighted 1.8e-4. The tolerances are
+// about 10x that, and a 0.1 % drive change must still miss them in every mode.
 // APVTS is protected on XlethEffectBase, so reach parameters the way the engine
 // itself does for stock effects — through the AudioProcessor parameter list.
 static juce::RangedAudioParameter* findRangedParam(juce::AudioProcessor& proc,
@@ -1407,7 +1411,7 @@ struct DistortionFingerprint
     double weighted = 0.0;
 };
 
-static DistortionFingerprint renderDistortionDefaults(int mode)
+static DistortionFingerprint renderDistortionDefaults(int mode, float driveDb = -1.0f)
 {
     constexpr double kSR = 44100.0;
     constexpr int    kBS = 2048;
@@ -1418,6 +1422,8 @@ static DistortionFingerprint renderDistortionDefaults(int mode)
     // this doubles as a default-value guard for the newly added params.
     CHECK(fx.setParameterValue("mode", static_cast<float>(mode)),
           "regression render: mode param should be settable");
+    if (driveDb >= 0.0f)   // the negative control only
+        CHECK(fx.setParameterValue("drive", driveDb), "regression render: drive param should be settable");
 
     fx.prepareToPlay(kSR, kBS);
 
@@ -1450,14 +1456,18 @@ static void testDistortionDefaultRenderUnchanged()
 {
     std::cout << "  [distortion default-render regression]\n";
 
-    // Golden fingerprints captured pre-expansion (see comment above).
+    // See the comment above for where these and the tolerances come from.
     struct Golden { float peak; double sumAbs; double weighted; };
     static const Golden kGolden[4] = {
-        { 0.9928135871887207f, 1260.4362006411293, 2713.0245958208216 }, // Tube
-        { 1.1929118633270264f, 1722.3966890491010, 3797.8096109480311 }, // Soft Clip
-        { 1.0747795104980469f, 1612.4634629828097, 4000.2805844426439 }, // Hard Clip
-        { 1.0915191173553467f, 1517.3326005375500, 3806.9994734264010 }, // Analog
+        { 0.99206691980361938f, 1260.2655059124641, 2702.6476664235961 }, // Tube
+        { 1.1920024156570435f,  1722.1878476913591, 3808.6862590680430 }, // Soft Clip
+        { 1.0745714902877808f,  1612.2515709538334, 3978.6918732146041 }, // Hard Clip
+        { 1.0910381078720093f,  1517.1474375771841, 3825.8927145070566 }, // Analog
     };
+
+    const auto peakOk = [](const auto& f, const Golden& g) { return std::abs(f.peak     - g.peak)     < 5.0e-6f; };
+    const auto sumOk  = [](const auto& f, const Golden& g) { return std::abs(f.sumAbs   - g.sumAbs)   < 2.0e-5; };
+    const auto weiOk  = [](const auto& f, const Golden& g) { return std::abs(f.weighted - g.weighted) < 2.0e-3; };
 
     for (int mode = 0; mode < 4; ++mode)
     {
@@ -1470,12 +1480,16 @@ static void testDistortionDefaultRenderUnchanged()
         std::cout.precision(6);
 
         const auto& g = kGolden[mode];
-        CHECK(fp.peak == g.peak,
-              "legacy distortion mode peak must be bit-identical to the pre-expansion build");
-        CHECK(fp.sumAbs == g.sumAbs,
-              "legacy distortion mode sumAbs must be bit-identical to the pre-expansion build");
-        CHECK(fp.weighted == g.weighted,
-              "legacy distortion mode weighted sum must be bit-identical to the pre-expansion build");
+        CHECK(peakOk(fp, g), "legacy distortion mode peak must match the golden render");
+        CHECK(sumOk(fp, g),  "legacy distortion mode sumAbs must match the golden render");
+        CHECK(weiOk(fp, g),  "legacy distortion mode weighted sum must match the golden render");
+
+        for (const float drive : { 12.0f * 0.999f, 12.0f * 1.001f })
+        {
+            const auto off = renderDistortionDefaults(mode, drive);
+            CHECK(!peakOk(off, g) && !sumOk(off, g) && !weiOk(off, g),
+                  "NEGATIVE CONTROL: a 0.1 % drive change must fail every fingerprint check");
+        }
     }
 
     // The guard above only means anything while the new params really do default

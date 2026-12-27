@@ -32,6 +32,15 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **No more silent gap when you jump around quickly.** Two quick seeks or loop wraps
+  could make a track with a Pitch Shifter go silent for up to 27 ms, because the
+  effect was reset a second time without its prepared spare. Clearing effects after
+  a jump now also waits for the gap between two audio blocks, so it no longer
+  silences a block by chance.
+- **Distortion and Waveshaper sound the same on every PC.** Their 10 Hz DC filter ran
+  in 32-bit, which put its cutoff slightly off and added a slow drift that changed
+  with the processor. It now runs in 64-bit. Existing projects change only in the
+  deep bass, by about 1 % of full scale at most.
 - **`build.bat bridge-clean` keeps the engine loadable.** It deleted the FFmpeg DLLs
   next to `xleth_native.node` and did not put them back, so 25 bridge tests could
   not load the addon until the DLLs were copied by hand.

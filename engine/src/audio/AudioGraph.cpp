@@ -1790,6 +1790,8 @@ bool AudioGraph::resetProcessorsOnAudioThread(const RealtimeView& view) noexcept
             rn.effect->markDeferredReset();
             complete = false;
         }
+        else
+            rn.effect->takeDeferredReset();      // covers one an older jump left
     }
 
     for (const auto& rn : view.helpers)

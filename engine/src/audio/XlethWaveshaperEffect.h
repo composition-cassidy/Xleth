@@ -165,8 +165,8 @@ public:
         dcBlockerL_.reset();
         dcBlockerR_.reset();
 
-        auto dcCoeffs = juce::dsp::IIR::Coefficients<float>::makeHighPass(
-            sampleRate_, 10.0f);
+        auto dcCoeffs = juce::dsp::IIR::Coefficients<double>::makeHighPass(
+            sampleRate_, 10.0);
         dcBlockerL_.coefficients = dcCoeffs;
         dcBlockerR_.coefficients = dcCoeffs;
 
@@ -277,13 +277,13 @@ public:
         {
             float* pL = buffer.getWritePointer(0);
             for (int s = 0; s < numSamples; ++s)
-                pL[s] = dcBlockerL_.processSample(pL[s]);
+                pL[s] = static_cast<float>(dcBlockerL_.processSample(pL[s]));
 
             if (numCh > 1)
             {
                 float* pR = buffer.getWritePointer(1);
                 for (int s = 0; s < numSamples; ++s)
-                    pR[s] = dcBlockerR_.processSample(pR[s]);
+                    pR[s] = static_cast<float>(dcBlockerR_.processSample(pR[s]));
             }
         }
 
@@ -679,8 +679,10 @@ private:
     juce::dsp::Oversampling<float> oversampling_;
 
     // ── DC blockers: 2nd-order HP @ 10 Hz ────────────────────────────────────
-    juce::dsp::IIR::Filter<float> dcBlockerL_;
-    juce::dsp::IIR::Filter<float> dcBlockerR_;
+    // Double: at 10 Hz the poles sit so close to 1 that a float biquad amplifies
+    // its own rounding into a slow drift that differs from CPU to CPU.
+    juce::dsp::IIR::Filter<double> dcBlockerL_;
+    juce::dsp::IIR::Filter<double> dcBlockerR_;
 
     // ── Dry copy buffer ──────────────────────────────────────────────────────
     juce::AudioBuffer<float> wsDryBuf_;

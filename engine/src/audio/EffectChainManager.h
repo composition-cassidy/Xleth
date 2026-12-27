@@ -369,6 +369,7 @@ public:
     //                 here instead. Same claim contract and return value as
     //                 tryResetProcessorsOffThread; true when nothing is pending.
     bool resetOnAudioThread() noexcept;
+    bool hasDeferredReset() const noexcept;
     bool tryResetDeferredOffThread();
 
     // The expensive half of a reset, run by the worker BEFORE claiming, while

@@ -1092,17 +1092,24 @@ bool EffectChainManager::resetOnAudioThread() noexcept
     bool complete = true;
     if (const auto view = realtimeView())
         complete = AudioGraph::resetProcessorsOnAudioThread(*view);
-    if (! complete)
-        deferredResetPending_.store(true, std::memory_order_release);
+    // This jump's result replaces whatever an older one left for the worker.
+    // Owed twice, a node would be reset again after its spare was used.
+    deferredResetPending_.store(! complete, std::memory_order_release);
+    fullResetPending_.store(false, std::memory_order_relaxed);
 
     endRealtimeUse();
     return complete;
 }
 
+bool EffectChainManager::hasDeferredReset() const noexcept
+{
+    return deferredResetPending_.load(std::memory_order_acquire)
+        || fullResetPending_.load(std::memory_order_acquire);
+}
+
 bool EffectChainManager::tryResetDeferredOffThread()
 {
-    if (! deferredResetPending_.load(std::memory_order_acquire)
-        && ! fullResetPending_.load(std::memory_order_acquire))
+    if (! hasDeferredReset())
         return true;
 
     resetInProgress_.store(true, std::memory_order_seq_cst);

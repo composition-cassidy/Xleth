@@ -57,6 +57,9 @@
 //   T10 Paced like a real device, seeks in every Pitch Shifter mode cost ZERO
 //       silent blocks - each used to cost ~3 (~30 ms).
 //
+//   T14 Jumps that use up the spare after the worker primed it do not make the
+//       worker reset the shifter without one.
+//
 // Engine teardown:
 //
 //   T13 Destroying a worker pool waits for a slow worker. JUCE's own pool kills
@@ -258,6 +261,9 @@ struct Contender
                 ops.fetch_add(1, std::memory_order_relaxed);
             }
         });
+        // On a busy PC the thread can start after the render is already over.
+        while (ops.load(std::memory_order_relaxed) == 0)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
     void join()
@@ -723,6 +729,8 @@ static void testRegionMapRepublishDuringRender(Fixture& fx)
             publishes.fetch_add(3, std::memory_order_relaxed);
         }
     });
+    while (publishes.load() == 0)      // started, as in Contender::start
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
     Transport transport;
     transport.setSampleRate(kSampleRate);
@@ -1084,6 +1092,81 @@ static void testPoolWaitsForSlowWorker()
     CHECK(workerFinished.load(), "the worker ran to its end before the pool was gone");
 }
 
+// ─── T14: jumps between the worker's prime and its claim ────────────────────
+
+namespace {
+// Never resets on the audio thread, so the worker always owes it a reset.
+class WorkerHookEffect : public TestGainEffect
+{
+public:
+    std::function<void()> onPrime, onReset;
+    WorkerHookEffect() { setParameterValue("gain", 1.0f); }
+    bool resetOnAudioThread() noexcept override { return false; }
+    void primeDeferredReset() override { if (onPrime) onPrime(); }
+    void resetEffect() override        { if (onReset) onReset(); }
+};
+} // namespace
+
+static void testJumpsAfterPrimeKeepTheClaimPrimed(Fixture& fx)
+{
+    std::cout << "[T14] jumps between the worker's prime and its claim: the claim is still primed\n";
+
+    // Before the engine: its worker runs the hooks below until it is destroyed.
+    std::atomic<bool> armed{false}, primedAtFirst{false}, usedUp{false}, claimed{false}, primedAtClaim{false};
+
+    // Heap-allocated: sizeof(MixEngine) overflows the stack (see T1).
+    auto enginePtr = std::make_unique<MixEngine>();
+    MixEngine& engine = *enginePtr;
+    CHECK(wireEngine(engine, fx), "engine wired");
+
+    // Chain order is prime and reset order: `before` sees the shifter's spare
+    // just ahead of the worker's reset, `after` runs once the shifter is primed.
+    auto beforeOwned = std::make_unique<WorkerHookEffect>();
+    auto shifterOwned = std::make_unique<XlethPitchShifterEffect>();
+    auto afterOwned = std::make_unique<WorkerHookEffect>();
+    auto* before = beforeOwned.get();
+    auto* shifter = shifterOwned.get();
+    auto* after = afterOwned.get();
+    const auto& live = shifter->getSmartShifter();
+    shifter->setParameterValue("mode", static_cast<float>(static_cast<int>(XlethPitchShifterEffect::Mode::Smart)));
+
+    Transport transport;
+    transport.setSampleRate(kSampleRate);
+    transport.setBPM(kBPM);
+    const auto jumpTo = [&](int block) { transport.seekToSample(block * kBlockSize); renderOne(engine, transport); };
+
+    // The hooks run on the engine's worker while this thread waits, so set them
+    // before the engine can see the effects.
+    after->onPrime = [&] {
+        if (!armed.exchange(false)) return;
+        primedAtFirst.store(live.isSpareReady());
+        jumpTo(16);                              // uses the spare
+        usedUp.store(!live.isSpareReady());
+        jumpTo(32);                              // declines: the worker owes it a reset
+    };
+    before->onReset = [&] {
+        if (usedUp.load() && !claimed.load())
+        {
+            primedAtClaim.store(live.isSpareReady());
+            claimed.store(true);
+        }
+    };
+    engine.addProcessorForTesting(fx.trackId, "before", std::move(beforeOwned), 1);
+    engine.addProcessorForTesting(fx.trackId, "pitchshifter", std::move(shifterOwned), 2);
+    engine.addProcessorForTesting(fx.trackId, "after", std::move(afterOwned), 3);
+
+    transport.seekToSample(0);
+    transport.play();
+    for (int b = 0; b < 4; ++b) renderOne(engine, transport);
+    armed.store(true);
+    jumpTo(8);
+
+    CHECK(waitFor([&] { return claimed.load(); }), "the worker's claimed reset ran");
+    CHECK(primedAtFirst.load() && usedUp.load(), "the jumps landed after the prime and used the spare");
+    CHECK(primedAtClaim.load(), "the worker claimed the chain with no spare: a silent gap of up to 27 ms");
+    transport.pause();
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -1110,6 +1193,7 @@ int main()
     testJumpResetsInTheJumpBlock(fx);
     testLoopLapsAreIdentical(fx);
     testPoolWaitsForSlowWorker();
+    testJumpsAfterPrimeKeepTheClaimPrimed(fx);
 
     std::cout << "\n" << g_passed << " passed, " << g_failed << " failed\n";
     if (g_failed > 0)

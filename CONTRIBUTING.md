@@ -62,7 +62,7 @@ Notes:
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-`build.bat tests` (menu option 6) does exactly this. Tests execute with the repo root as working directory, matching how they were historically run.
+`build.bat tests` (menu option 6) does exactly this. Tests execute with the repo root as working directory, matching how they were historically run. `test_varimu_compressor` always prints its CPU use, but only fails on the 5 % limit when `XLETH_ENFORCE_PERF=1` is set; run it alone for that.
 
 **Bridge (contract scripts):** `npm test` in `bridge/` runs every `test_*.js` script in the directory sequentially (each in its own node process) plus the compiled `test_export_naming.exe` (a C++ unit test built by the bridge's cmake-js build — it is *not* one of the engine CTest targets). Individual scripts are still available via `npm run test:phase1`, `npm run test:transport`, etc.
 
