@@ -41,6 +41,7 @@
 #include <new>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 // ─── Counting allocator ──────────────────────────────────────────────────────
@@ -313,6 +314,72 @@ static void testWorkerFinishesOnlyWhatWasLeft()
           "that pass reset the whole chain (gain reset " << gainResets.load() - before << "x, want 2)");
 }
 
+// ─── [4] a later successful reset cancels an earlier one still owed ──────────
+//
+// The worker primes, then claims. A jump that lands in between resets the
+// shifter with the spare just primed. If the shifter is still marked from an
+// older jump, the worker then resets it again with no spare: up to 27 ms under
+// the claim, during which the track is silent.
+
+static void testSuccessfulResetCancelsOwedOne()
+{
+    std::cout << "\n[4] chain: a successful jump reset cancels an older owed one\n";
+
+    // How the first jump was missed: the shifter declined it, or the worker was
+    // inside the chain (which owes the whole chain a reset).
+    for (const bool chainWasBusy : { false, true })
+    {
+        const char* name = chainWasBusy ? "chain busy" : "declined";
+        EffectChainManager chain;
+        chain.init(kSR, kBlock);
+        auto* fx = dynamic_cast<XlethPitchShifterEffect*>(chain.getEffect(chain.addEffect("pitchshifter", 0)));
+        CHECK(fx != nullptr, name << ": shifter added");
+        if (fx == nullptr) return;
+        fx->setParameterValue("mode", 1.0f);
+        const auto& live = fx->getSmartShifter();
+
+        std::function<void()> duringReset;
+        struct HookGain final : public TestGainEffect
+        {
+            std::function<void()>* hook;
+            explicit HookGain(std::function<void()>* h) : hook(h) {}
+            void resetEffect() override { if (*hook) std::exchange(*hook, nullptr)(); }
+        };
+        chain.addProcessorForTesting("testgain", std::make_unique<HookGain>(&duringReset), 1);
+        chain.refreshRealtimeView();
+
+        // Jump 1 is missed.
+        processNoise(chain, 4);
+        if (chainWasBusy)
+        {
+            bool missed = false;
+            duringReset = [&] { missed = ! chain.resetOnAudioThread(); };
+            CHECK(chain.tryResetProcessorsOffThread() && missed, name << ": jump 1 could not claim the chain");
+        }
+        else
+        {
+            CHECK(chain.resetOnAudioThread(), name << ": a jump consumes the spare");
+            processNoise(chain, 4);
+            CHECK(!chain.resetOnAudioThread(), name << ": jump 1 declined");
+        }
+
+        chain.primeDeferredReset();                 // worker: prime ...
+        CHECK(live.isSpareReady(), name << ": the worker primed the spare");
+        processNoise(chain, 4);
+        CHECK(chain.resetOnAudioThread(), name << ": jump 2 resets on the audio thread");
+        CHECK(!live.isSpareReady(), name << ": jump 2 consumed the spare");
+
+        g_allocCount.store(0);                      // worker: ... then claim
+        t_allocArmed = true;
+        const bool ran = chain.tryResetDeferredOffThread();
+        t_allocArmed = false;
+        std::printf("    %-10s worker's pass after jump 2: %lld allocs\n", name, g_allocCount.load());
+        CHECK(ran, name << ": worker's pass ran");
+        CHECK(g_allocCount.load() == 0,
+              name << ": the worker reset the shifter again without a spare (" << g_allocCount.load() << " allocs)");
+    }
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -321,6 +388,7 @@ int main()
     testEveryStockEffect();
     testPitchShifterDeclinesUnprimed();
     testWorkerFinishesOnlyWhatWasLeft();
+    testSuccessfulResetCancelsOwedOne();
 
     std::cout << "\n--- " << g_passed << " passed, " << g_failed << " failed ---\n";
     if (g_failed == 0) { std::cout << "ALL TESTS PASSED\n"; return 0; }

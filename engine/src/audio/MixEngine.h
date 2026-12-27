@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <limits>
 #include <array>
 #include <condition_variable>
@@ -1139,6 +1140,11 @@ public:
     // tests can service deterministically; the applier thread calls exactly this.
     int serviceEffectChainResets();
 
+    // Worker only: returns while the last audio block has only just ended, when
+    // the callback is furthest from needing a chain, or at once when no audio is
+    // running or `deadline` has passed.
+    void waitForAudioBlockEnd(std::chrono::steady_clock::time_point deadline) const;
+
     // Test/diagnostic read of the live snapshot. Never call from the audio thread.
     std::shared_ptr<const xleth::lfomod::LfoModulationSnapshot>
     getLfoModulationSnapshotForTesting() const;
@@ -2234,6 +2240,10 @@ private:
     bool pendingEffectChainReset_ = false;              // audio thread only
     std::atomic<uint64_t> effectResetRequestGen_ { 0 }; // audio thread -> worker
     uint64_t effectResetServicedGen_ = 0;               // worker only (under chainsMutex_)
+    // audio thread -> waitForAudioBlockEnd(): when the last block ended, and how
+    // long after the one before it.
+    std::atomic<uint64_t> audioBlockEndNs_ { 0 };
+    std::atomic<uint64_t> audioBlockIntervalNs_ { 0 };
 
     // Transport JUMP while playing (seek, loop wrap, play after an audition).
     // The PDC compensation delay lines reset inline in the jump block, so the

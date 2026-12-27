@@ -4668,6 +4668,20 @@ void MixEngine::requestJumpChainReset() noexcept
         jumpChainResetPending_ = true;
 }
 
+void MixEngine::waitForAudioBlockEnd(std::chrono::steady_clock::time_point deadline) const
+{
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        const uint64_t endNs = audioBlockEndNs_.load(std::memory_order_acquire);
+        const uint64_t interval = audioBlockIntervalNs_.load(std::memory_order_relaxed);
+        const uint64_t sinceEnd = steadyNowNs() - endNs;
+        // The first quarter of the gap leaves the claim the most room before the
+        // next block. Four blocks without one: nothing is running to collide with.
+        if (sinceEnd < interval / 4 || sinceEnd / 4 > interval) return;
+        std::this_thread::yield();
+    }
+}
+
 int MixEngine::serviceEffectChainResets()
 {
     const uint64_t requested = effectResetRequestGen_.load(std::memory_order_acquire);
@@ -4683,21 +4697,30 @@ int MixEngine::serviceEffectChainResets()
     const std::shared_ptr<const ChainSnapshot> chains =
         chainSnapshot_.load(std::memory_order_acquire);
 
-    // A failed claim means the audio thread is inside that chain for the rest
-    // of its block, so a short yield-retry succeeds within a fraction of a
-    // block. Bounded so a stalled device can never wedge this thread (or the
-    // chains lock it holds); anything left over is retried on the next poll.
-    const auto resetOne = [full](EffectChainManager* chain) -> bool
+    // A block that needs a chain while it is claimed here renders it silent, so
+    // the claims start just after a block ends. A failed claim means the audio
+    // thread is inside that chain: wait for that block to end too. Bounded so a
+    // stalled device can never wedge this thread (or the chains lock it holds);
+    // anything left over is retried on the next poll.
+    bool waitedForBlockEnd = false;
+    const auto resetOne = [&](EffectChainManager* chain) -> bool
     {
         if (chain == nullptr || !chain->isInitialized()) return true;
+        if (!full && !chain->hasDeferredReset()) return true;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
-        while (full ? !chain->tryResetProcessorsOffThread()
-                    : !chain->tryResetDeferredOffThread())
+        for (bool wait = !std::exchange(waitedForBlockEnd, true);; wait = true)
         {
+            if (wait) waitForAudioBlockEnd(deadline);
+            // A jump since primeAll() may have used the spare; free otherwise.
+            chain->primeDeferredReset();
+            if (wait) waitForAudioBlockEnd(deadline);    // at once unless that primed
+
+            if (full ? chain->tryResetProcessorsOffThread()
+                     : chain->tryResetDeferredOffThread())
+                return true;
             if (std::chrono::steady_clock::now() >= deadline) return false;
             std::this_thread::yield();
         }
-        return true;
     };
 
     // Two-phase: the expensive part of a reset (the Pitch Shifter's spare
@@ -6827,6 +6850,10 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         {
             if (enabled && engine != nullptr)
                 engine->recordProcessBlockTiming(samples, sampleRate, steadyNowNs() - startNs);
+            const uint64_t endNs = steadyNowNs();
+            engine->audioBlockIntervalNs_.store(
+                endNs - engine->audioBlockEndNs_.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            engine->audioBlockEndNs_.store(endNs, std::memory_order_release);
         }
     };
 
