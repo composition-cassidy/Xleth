@@ -150,7 +150,7 @@ int main() {
     GpuDeviceManager gpu;
     if (!gpu.detectAdapters() || !gpu.createDevice()) {
         std::fprintf(stderr, "[TEST:FlipOrientationGolden] SKIP: no GPU available\n");
-        return 0;
+        return 77;  // ctest: Skipped
     }
     g_device    = gpu.getDevice();
     g_deviceCtx = gpu.getContext();

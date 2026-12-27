@@ -1114,12 +1114,12 @@ int main()
 
     GpuDeviceManager gpu;
     if (!gpu.detectAdapters()) {
-        note("UNAVAILABLE: no DXGI adapter");
-        return EXIT_FAILURE;
+        note("SKIP: no DXGI adapter");
+        return 77;  // ctest: Skipped
     }
     if (!gpu.createDevice()) {
-        note("UNAVAILABLE: D3D11 device creation failed");
-        return EXIT_FAILURE;
+        note("SKIP: D3D11 device creation failed");
+        return 77;  // ctest: Skipped
     }
     ID3D11Device* device = gpu.getDevice();
     ID3D11DeviceContext* context = gpu.getContext();

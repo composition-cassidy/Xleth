@@ -167,11 +167,11 @@ int main()
     GpuDeviceManager gpu;
     if (!gpu.detectAdapters()) {
         std::fprintf(stderr, "[TEST:RenderDecoder] SKIP: no DXGI adapters\n");
-        return 0;
+        return 77;  // ctest: Skipped
     }
     if (!gpu.createDevice()) {
         std::fprintf(stderr, "[TEST:RenderDecoder] SKIP: D3D11 device creation failed\n");
-        return 0;
+        return 77;  // ctest: Skipped
     }
     ID3D11Device*        device    = gpu.getDevice();
     ID3D11DeviceContext* deviceCtx = gpu.getContext();
@@ -181,11 +181,11 @@ int main()
     // ── Find test proxy file ─────────────────────────────────────────────────
     std::string proxyPath = findTestProxy();
     if (proxyPath.empty()) {
-        std::fprintf(stderr, "[TEST:RenderDecoder] SKIP: test_proxy.mov not found\n");
+        std::fprintf(stderr, "[TEST:RenderDecoder] FAILED: test_proxy.mov not found (it is in the repo)\n");
         std::fprintf(stderr, "[TEST:RenderDecoder] Generate with:\n");
         std::fprintf(stderr, "  ffmpeg -f lavfi -i testsrc=duration=2:size=320x240:rate=30 "
                      "-c:v dnxhd -profile:v dnxhr_sq -pix_fmt yuv422p -y test_proxy.mov\n");
-        return 0;
+        return 1;
     }
     std::fprintf(stderr, "[TEST:RenderDecoder] Using proxy: %s\n", proxyPath.c_str());
 

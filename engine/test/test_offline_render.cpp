@@ -637,7 +637,7 @@ int main()
             // Cleanup
             std::filesystem::remove(settings.outputPath);
         } else {
-            std::fprintf(stderr, "[TEST:Renderer] Skipping output verification (no GPU)\n");
+            std::fprintf(stderr, "[TEST:Renderer] SKIP: output verification (no GPU)\n");
             // Clean up any partial files
             std::filesystem::remove(settings.outputPath);
             std::filesystem::remove(settings.outputPath + ".frag.mp4");
@@ -733,5 +733,5 @@ int main()
     }
 
     std::fprintf(stderr, "\n[TEST:Renderer] ALL TESTS PASSED\n");
-    std::_Exit(0);
+    std::_Exit(hasGpu ? 0 : 77);  // 77 = ctest: Skipped
 }

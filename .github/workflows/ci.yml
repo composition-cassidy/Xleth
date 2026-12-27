@@ -161,15 +161,23 @@ jobs:
       # does not show up here: delete the entry when you fix the test. Any other
       # red fails the job. Runs after the artifact upload so the addon is
       # available even when this step is red.
+      #
+      # XLETH_D3D11_WARP: the runner has no GPU, so the GPU tests render with
+      # Windows' software renderer. Any test that still skips is listed in the
+      # job summary, as is any part a passing test printed "SKIP" for.
       - name: Engine tests (ctest)
         shell: pwsh
+        env:
+          XLETH_D3D11_WARP: '1'
         run: |
           $known = Get-Content engine/known-ctest-failures.json -Raw | ConvertFrom-Json
           $exclude = '^(' + (($known | ForEach-Object { [regex]::Escape($_.test) }) -join '|') + ')$'
           Write-Host "Excluding $($known.Count) known failures: $(($known | ForEach-Object test) -join ', ')"
-          ctest --test-dir build -C Release --output-on-failure --timeout 300 -E $exclude
+          ctest --test-dir build -C Release --output-on-failure --timeout 300 -E $exclude | Tee-Object -Variable out
           $rc = $LASTEXITCODE
-          Add-Content $env:GITHUB_STEP_SUMMARY "### Engine ctest`nexit $rc; excluded as known failures ($($known.Count)): $(($known | ForEach-Object test) -join ', ')`n"
+          $skipped = @($out | Select-String 'Test +#\d+: (\S+) .*\*\*\*Skipped' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+          $parts = @(Select-String -Path build/Testing/Temporary/LastTest.log -Pattern '^(\[(TEST:\w+|VERIFY)\])?\s*SKIP\b' -CaseSensitive | ForEach-Object { "- $($_.Line.Trim())" })
+          Add-Content $env:GITHUB_STEP_SUMMARY "### Engine ctest`nexit $rc; excluded as known failures ($($known.Count)): $(($known | ForEach-Object test) -join ', ')`n`nSkipped tests ($($skipped.Count)): $($skipped -join ', ')`n`nSKIP lines in the test output ($($parts.Count)):`n$($parts -join "`n")`n"
           exit $rc
 
   # The bridge contract scripts, against the addon the native job built (no

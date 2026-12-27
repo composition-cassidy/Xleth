@@ -227,12 +227,12 @@ int main()
     if (!gpu.detectAdapters()) {
         std::fprintf(stderr, "[TEST:VisualEcho] SKIP GPU parts: no DXGI adapters\n");
         std::fprintf(stderr, "[TEST:VisualEcho] %d passed, %d failed\n", g_pass, g_fail);
-        return g_fail ? 1 : 0;
+        return g_fail ? 1 : 77;  // ctest: Skipped
     }
     if (!gpu.createDevice()) {
         std::fprintf(stderr, "[TEST:VisualEcho] SKIP GPU parts: device creation failed\n");
         std::fprintf(stderr, "[TEST:VisualEcho] %d passed, %d failed\n", g_pass, g_fail);
-        return g_fail ? 1 : 0;
+        return g_fail ? 1 : 77;  // ctest: Skipped
     }
     g_device    = gpu.getDevice();
     g_deviceCtx = gpu.getContext();

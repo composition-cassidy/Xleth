@@ -216,12 +216,12 @@ int main()
 
     GpuDeviceManager gpu;
     if (!gpu.detectAdapters()) {
-        std::fprintf(stderr, "[TEST:SnapshotTransition] UNAVAILABLE: no DXGI adapter\n");
-        return EXIT_FAILURE;
+        std::fprintf(stderr, "[TEST:SnapshotTransition] SKIP: no DXGI adapter\n");
+        return 77;  // ctest: Skipped
     }
     if (!gpu.createDevice()) {
-        std::fprintf(stderr, "[TEST:SnapshotTransition] UNAVAILABLE: D3D11 device creation failed\n");
-        return EXIT_FAILURE;
+        std::fprintf(stderr, "[TEST:SnapshotTransition] SKIP: D3D11 device creation failed\n");
+        return 77;  // ctest: Skipped
     }
 
     ID3D11Device* device = gpu.getDevice();
