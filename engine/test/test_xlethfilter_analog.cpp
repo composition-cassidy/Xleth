@@ -427,11 +427,14 @@ static void testAcid303CutoffIsClampedByDynRange()
     XlethFilterEffect fx;
     fx.prepareToPlay(kSR, kBS);
     const int s = makeSingleSlot(fx, kAcid, 320.0f, 20.0f);
-    fx.setSlotParam(s, "cut_min",   300.0f);
-    fx.setSlotParam(s, "cut_max",   1200.0f);
-    fx.setSlotParam(s, "dyn_depth", 1.0f);
-    fx.setSlotParam(s, "dyn_attack", 1.0f);
-    fx.setSlotParam(s, "dyn_release", 40.0f);
+    // Kind first: it resets the rest of the lane to that kind's defaults.
+    fx.setSlotParam(s, "m0_kind", static_cast<float>(xleth_filter::ModKind::Dyn));
+    fx.setSlotParam(s, "m0_dest", static_cast<float>(xleth_filter::ModDest::Cutoff));
+    fx.setSlotParam(s, "m0_cut_min",     300.0f);
+    fx.setSlotParam(s, "m0_cut_max",     1200.0f);
+    fx.setSlotParam(s, "m0_depth",       1.0f);
+    fx.setSlotParam(s, "m0_dyn_attack",  1.0f);
+    fx.setSlotParam(s, "m0_dyn_release", 40.0f);
 
     juce::AudioBuffer<float> buf(2, kBS);
     juce::MidiBuffer midi;

@@ -985,31 +985,34 @@ int main()
 
     // ── Test 2: deduplicateRequests ──────────────────────────────────────────
     {
-        std::fprintf(stderr, "\n[TEST:FrameCollector] --- Test 1a: same-start ordinal tiebreak ---\n");
+        std::fprintf(stderr, "\n[TEST:FrameCollector] --- Test 1a: same-start tiebreak ---\n");
 
-        VideoEvent early = makeEvent(trackIds[0], srcAId, 0.0, 2.0,
-                                     1.0, 1.0f, 1);
-        early.orientation = Orientation::Horizontal;
-        VideoEvent final = makeEvent(trackIds[0], srcAId, 0.0, 2.0,
-                                     3.0, 1.0f, 3);
-        final.orientation = Orientation::Rotate180;
+        // Lowest pitch wins, then lowest emission order. The winner is listed
+        // last each time, so taking the first or the highest event fails.
+        auto tieEvent = [&](double sourceStart, int pitch, int emissionOrder, Orientation o) {
+            VideoEvent ev = makeEvent(trackIds[0], srcAId, 0.0, 2.0,
+                                      sourceStart, 1.0f, emissionOrder);
+            ev.pitch = pitch;
+            ev.originalEmissionOrder = emissionOrder;
+            ev.orientation = o;
+            return ev;
+        };
+        auto requireWinner = [&](const std::vector<VideoEvent>& evs, int64_t frame, Orientation o) {
+            FrameCollector tieCollector;
+            AVRational tieFps = {30, 1};
+            auto tieRequests = tieCollector.collectRequests(0, timeline, 48000, tieFps, evs);
+            const CellFrameRequest* track0Req = findGridRequestForTrack(tieRequests, trackIds[0]);
+            assert(track0Req != nullptr);
+            assert(track0Req->sourceFrameIndex == frame);
+            assert(track0Req->orientation == static_cast<int>(o));
+        };
 
-        FrameCollector tieCollector;
-        AVRational tieFps = {30, 1};
-        auto tieRequests = tieCollector.collectRequests(
-            0, timeline, 48000, tieFps, std::vector<VideoEvent>{early, final});
-
-        const CellFrameRequest* track0Req = nullptr;
-        for (const auto& r : tieRequests) {
-            if (r.layerKind == CellLayerKind::Grid && r.trackId == trackIds[0]) {
-                track0Req = &r;
-                break;
-            }
-        }
-
-        assert(track0Req != nullptr);
-        assert(track0Req->sourceFrameIndex == 90);
-        assert(track0Req->orientation == static_cast<int>(Orientation::Rotate180));
+        requireWinner({ tieEvent(1.0, 64, 0, Orientation::Horizontal),
+                        tieEvent(3.0, 60, 1, Orientation::Rotate180) },
+                      90, Orientation::Rotate180);
+        requireWinner({ tieEvent(1.0, 60, 3, Orientation::Horizontal),
+                        tieEvent(3.0, 60, 1, Orientation::Rotate180) },
+                      90, Orientation::Rotate180);
 
         std::fprintf(stderr, "[TEST:FrameCollector] Test 1a: PASSED\n");
     }
@@ -1542,10 +1545,11 @@ int main()
             }
         }
         assert(formantReq != nullptr);
-        assert(!formantReq->companionFx.vibratoSwirlEnabled);
-        assert(!formantReq->companionFx.scratchWaveEnabled);
-        // Formant-preserve composes with modulation (F.1), so this is the same
-        // stretched, scratch-rate-2 readhead as the first case: frame ~40.
+        // Formant-preserve composes with modulation (F.1), so the companion FX
+        // stay on and this is the same stretched, scratch-rate-2 readhead as
+        // the first case: frame ~40.
+        assert(formantReq->companionFx.vibratoSwirlEnabled);
+        assert(formantReq->companionFx.scratchWaveEnabled);
         assert(formantReq->sourceFrameIndex >= 39 && formantReq->sourceFrameIndex <= 41);
 
         std::fprintf(stderr, "[TEST:FrameCollector] Test 4e: PASSED\n");

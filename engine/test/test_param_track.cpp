@@ -21,9 +21,11 @@
 #include "util/ParamTrackEase.h"
 
 #include <algorithm>
+#include <clocale>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -625,7 +627,7 @@ static void test_authored_tracks_are_not_clobbered() {
 }
 
 // ---------------------------------------------------------------------------
-// [12] ACCEPTANCE: load a REAL pre-v2 project off disk and verify the migration
+// [12] ACCEPTANCE: load a pre-v2 project off disk and verify the migration
 // contract end to end.
 //
 // The contract (amended from "byte-identical", which log2 zoom makes
@@ -633,26 +635,45 @@ static void test_authored_tracks_are_not_clobbered() {
 //   v1-migrated project endpoints and post-animation hold state are bit-exact;
 //   the interior differs ONLY by the documented log2 reparameterization.
 //
-// Skips cleanly when the fixture is absent so this does not become a
-// machine-specific test.
+// The project.json is written here as a 0.1.0 build saved it: no schema_version,
+// no "tracks" curves inside zoomPanRot, values as 32-bit floats print them.
 // ---------------------------------------------------------------------------
 static void test_real_v1_project_migration() {
-    std::cout << "[12] ACCEPTANCE — real pre-v2 project on disk migrates correctly\n";
+    std::cout << "[12] ACCEPTANCE — pre-v2 project on disk migrates correctly\n";
 
-    // The original dev machine's repo checkout; absent elsewhere, so this skips.
-    const char* home = std::getenv("USERPROFILE");
-    const std::string dir = std::string(home ? home : "") +
-        "\\Desktop\\XLETH\\diagnostics\\pdc-stage7a\\NO_MAIL_project_copy";
-    std::ifstream probe(dir + "\\project.json");
-    if (!probe.good()) {
-        std::cout << "    skip:  fixture not present on this machine\n";
-        return;
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "xleth_test_param_track_v1";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    {
+        std::ofstream out(dir / "project.json", std::ios::binary);
+        out << R"({
+            "xleth_version": "0.1.0", "project_name": "v1", "bpm": 142.0,
+            "sample_rate": 48000.0, "time_signature": [4, 4],
+            "sources": [], "regions": [], "clips": [], "patterns": [], "patternBlocks": [],
+            "tracks": [
+                { "id": 1, "name": "Still", "order": 0, "type": "Clip",
+                  "volume": 1.0, "pan": 0.0, "muted": false, "solo": false,
+                  "videoX": 0.0, "videoY": 0.0, "videoW": 1.0, "videoH": 1.0,
+                  "videoOpacity": 1.0, "videoZOrder": 0 },
+                { "id": 2, "name": "Zooming", "order": 1, "type": "Clip",
+                  "volume": 1.0, "pan": 0.0, "muted": false, "solo": false,
+                  "videoX": 0.0, "videoY": 0.0, "videoW": 1.0, "videoH": 1.0,
+                  "videoOpacity": 1.0, "videoZOrder": 0,
+                  "zoomPanRot": {
+                    "enabled": true, "durationMs": 300, "overshoot": 1.7015800476074219,
+                    "zoomEasing": 1, "panEasing": 1, "rotEasing": 1,
+                    "startZoom": 0.8899999856948853, "targetZoom": 1.090000033378601,
+                    "startPanX": 0, "startPanY": 0, "targetPanX": 0, "targetPanY": 0,
+                    "startRotation": 0, "targetRotation": 0 } }
+            ]
+        })";
     }
-    probe.close();
 
     ProjectManager pm;
-    auto loaded = pm.loadProject(dir);
-    CHECK(loaded.has_value(), "real v1 project loads");
+    auto loaded = pm.loadProject(dir.string());
+    fs::remove_all(dir);
+    CHECK(loaded.has_value(), "v1 project loads");
     if (!loaded) return;
 
     CHECK(pm.loadedSchemaVersion() < XLETH_PROJECT_SCHEMA_VERSION,
@@ -730,6 +751,7 @@ static void test_real_v1_project_migration() {
 }
 
 int main() {
+    std::setlocale(LC_CTYPE, ".UTF8");   // project paths are UTF-8; the temp folder may not be ASCII
     std::cout << "=== test_param_track ===\n";
     test_bezier_solver_accuracy();
     test_fast_path_matches_solver();

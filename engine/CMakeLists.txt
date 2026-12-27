@@ -2921,7 +2921,7 @@ target_compile_definitions(test_offline_render PRIVATE
 )
 
 # ── test_real_render ──────────────────────────────────────────────────────
-# Real project integration test: loads XLETH\test project, renders bars 1-17.
+# Integration test: generates a project with media in temp, renders bars 1-17.
 add_executable(test_real_render
     test/test_real_render.cpp
 )
@@ -2964,10 +2964,9 @@ target_compile_definitions(test_real_render PRIVATE
 # Every self-test executable declared above, runnable in one command:
 #     ctest --test-dir build -C Release          (from the repo root)
 # WORKING_DIRECTORY is the repo root to match how build.bat has always invoked
-# them (some tests resolve paths relative to the repo root, e.g. test_real_render
-# loads the XLETH\test project). enable_testing() lives in the top-level
-# CMakeLists.txt; the fallback below keeps standalone engine-only configures
-# (cmake -S engine ...) working too.
+# them (some tests resolve paths relative to the repo root). enable_testing()
+# lives in the top-level CMakeLists.txt; the fallback below keeps standalone
+# engine-only configures (cmake -S engine ...) working too.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     enable_testing()
 endif()

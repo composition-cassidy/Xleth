@@ -1,8 +1,9 @@
-// test_real_render.cpp — Integration test: render bars 1-17 of the real test project.
+// test_real_render.cpp — Integration test: render bars 1-17 of a saved project.
 //
-// Loads XLETH\test\project.json, wires up MixEngine + SampleBank + GPU,
-// renders 16 bars (64 beats) at 1920x1080 60fps H.264+AAC, then verifies
-// the output MP4.  The file is left in place for manual playback.
+// Generates a project and its media in the temp folder (or loads the one given
+// with --project), wires up MixEngine + SampleBank + GPU, renders 16 bars
+// (64 beats) at 1920x1080 60fps H.264+AAC, then verifies the output MP4.
+// The file is left in place for manual playback.
 
 #include "render/OfflineRenderer.h"
 #include "render/RenderClock.h"
@@ -15,7 +16,6 @@
 #include "audio/MixEngine.h"
 #include "SampleBank.h"
 
-#include <cstdlib>
 #include "SyncManager.h"
 
 extern "C" {
@@ -28,12 +28,14 @@ extern "C" {
 
 #include <cassert>
 #include <chrono>
+#include <clocale>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 // ---------------------------------------------------------------------------
 // Probe helper (reused from test_offline_render)
@@ -83,10 +85,148 @@ static ProbeResult probeFile(const std::string& path)
 }
 
 // ---------------------------------------------------------------------------
+// Generated project
+// ---------------------------------------------------------------------------
+
+// An 8 s 320x240 clip: moving colour bars, and a tone that restarts every beat.
+static void writeMedia(const std::string& path, double toneHz, int tint)
+{
+    constexpr int W = 320, H = 240, FPS = 30, SR = 48000, FRAMES = FPS * 8;
+    ExportSettings s;
+    s.outputPath   = path;
+    s.videoCodec   = ExportSettings::VideoCodec::MPEG4;   // built into FFmpeg
+    s.width        = W;
+    s.height       = H;
+    s.fpsNum       = FPS;
+    s.crf          = -1;
+    s.videoBitrate = 2000000;
+    s.sampleRate   = SR;
+
+    FFmpegMuxer muxer;
+    assert(muxer.init(s) && "Failed to create test media");
+    std::vector<uint8_t> bgra(static_cast<size_t>(W) * H * 4, 255);
+    std::vector<float>   audio(SR / FPS);
+    for (int f = 0; f < FRAMES; ++f) {
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                uint8_t* px = &bgra[(static_cast<size_t>(y) * W + x) * 4];
+                px[0] = static_cast<uint8_t>((x + f * 4) & 0xE0);
+                px[1] = static_cast<uint8_t>((y + f * 2) & 0xE0);
+                px[2] = static_cast<uint8_t>(tint);
+            }
+        assert(muxer.writeVideo(bgra.data(), W * 4, f));
+
+        const int64_t pos = static_cast<int64_t>(f) * static_cast<int64_t>(audio.size());
+        for (size_t i = 0; i < audio.size(); ++i) {
+            const double t = static_cast<double>(pos + static_cast<int64_t>(i)) / SR;
+            audio[i] = static_cast<float>(0.4 * std::exp(-4.0 * std::fmod(t, 60.0 / 140.0))
+                                              * std::sin(2.0 * 3.14159265358979 * toneHz * t));
+        }
+        const float* ch[2] = { audio.data(), audio.data() };
+        assert(muxer.writeAudio(ch, static_cast<int>(audio.size()), pos));
+    }
+    assert(muxer.finalize());
+}
+
+// 140 BPM, 16 bars: a clip track and a pattern track in the grid, a full-length
+// chorus layer behind it, two video sources and one master effect.
+static std::string createProject()
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "xleth_test_real_render";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const std::string kickPath   = (dir / "kick.mp4").string();
+    const std::string chorusPath = (dir / "chorus.mp4").string();
+    writeMedia(kickPath,   110.0, 220);
+    writeMedia(chorusPath, 330.0, 40);
+
+    ProjectManager pm;
+    assert(pm.createProject(dir.string(), "Real Render Test"));
+    Timeline tl(140.0, 48000.0);
+
+    auto addRegion = [&](const std::string& path, const char* name, double end) {
+        const int sourceId = pm.importSource(tl, path);
+        assert(sourceId >= 0 && "Failed to import test media");
+        SampleRegion r;
+        r.sourceId = sourceId;
+        r.name     = name;
+        r.endTime  = end;
+        r.endFrame = static_cast<int>(std::lround(end * 30.0));
+        return tl.addRegion(r);
+    };
+    const int kick   = addRegion(kickPath,   "Kick",   0.4);
+    const int chorus = addRegion(chorusPath, "Chorus", 8.0);
+
+    auto addTrack = [&](const char* name, int order, TrackInfo::Type type) {
+        TrackInfo t;
+        t.name  = name;
+        t.order = order;
+        t.type  = type;
+        return tl.addTrack(t);
+    };
+    const int kickTrack   = addTrack("Kick",   0, TrackInfo::Type::Clip);
+    const int leadTrack   = addTrack("Lead",   1, TrackInfo::Type::Pattern);
+    const int chorusTrack = addTrack("Chorus", 2, TrackInfo::Type::Clip);
+
+    auto addClip = [&](int track, int region, double beat, double beats) {
+        Clip c;
+        c.trackId  = track;
+        c.regionId = region;
+        c.position = TickTime::fromBeats(beat);
+        c.duration = TickTime::fromBeats(beats);
+        tl.addClip(c);
+    };
+    for (int beat = 0; beat < 64; beat += 2)  addClip(kickTrack,   kick,   beat, 0.5);
+    for (int beat = 0; beat < 64; beat += 16) addClip(chorusTrack, chorus, beat, 16.0);
+
+    Pattern p;
+    p.name     = "Lead";
+    p.regionId = kick;
+    p.length   = TickTime::fromBeats(4.0);
+    for (int i = 0; i < 4; ++i) {
+        PatternNote n;
+        n.id       = p.nextNoteId++;
+        n.position = TickTime::fromBeats(i);
+        n.duration = TickTime::fromBeats(0.75);
+        n.pitch    = 60 + i * 3;
+        p.notes.push_back(n);
+    }
+    PatternBlock b;
+    b.trackId     = leadTrack;
+    b.patternId   = tl.addPattern(p);
+    b.duration    = TickTime::fromBeats(64.0);
+    b.loopEnabled = true;
+    tl.addPatternBlock(b);
+
+    GridLayout grid;
+    grid.columns = 2;
+    grid.rows    = 1;
+    for (int trackId : { kickTrack, leadTrack }) {
+        GridSlot slot;
+        slot.trackId = trackId;
+        slot.gridX   = static_cast<int>(grid.slots.size()) * kGridSubUnitsPerColumn;
+        grid.slots.push_back(slot);
+    }
+    FullscreenLayer behind;
+    behind.trackId = chorusTrack;
+    grid.fullscreenLayers.push_back(behind);
+    tl.setGridLayout(grid);
+
+    MixEngine fx;
+    fx.setTimeline(&tl);
+    fx.prepare(48000.0, 512);
+    assert(fx.addMasterEffect("limiter", 0) >= 0 && "Failed to add the master effect");
+    assert(pm.saveProject(tl, nlohmann::json::object(), fx.getMasterEffectChainJSON()));
+    return dir.string();
+}
+
+// ---------------------------------------------------------------------------
 // main
 // ---------------------------------------------------------------------------
 int main(int argc, char* argv[])
 {
+    std::setlocale(LC_CTYPE, ".UTF8");   // project paths are UTF-8; the temp folder may not be ASCII
     // ── Parse optional CLI args ──────────────────────────────────────────
     int         width      = 1920;
     int         height     = 1080;
@@ -119,8 +259,8 @@ int main(int argc, char* argv[])
         else if ((a == "--height") && i + 1 < argc) { height = std::stoi(argv[++i]); }
         else if ((a == "--output") && i + 1 < argc) { outputArg = argv[++i]; }
         // --project points the harness at any saved project directory, so an
-        // export-perf A/B can run against a real timeline rather than the one
-        // hardcoded path below. --encoder pins the video encoder ("libx264" to
+        // export-perf A/B can run against a real timeline rather than the
+        // generated one. --encoder pins the video encoder ("libx264" to
         // force the software path); --bars shortens the render window.
         else if ((a == "--project") && i + 1 < argc) { projectArg = argv[++i]; }
         else if ((a == "--encoder") && i + 1 < argc) { encoderArg = argv[++i]; }
@@ -142,12 +282,18 @@ int main(int argc, char* argv[])
     std::fprintf(stderr, "[TEST:RealRender] Starting REAL project render test\n");
     std::fprintf(stderr, "================================================================\n\n");
 
+    // GPU device in main scope — std::_Exit(0) avoids D3D11 cleanup crash
+    GpuDeviceManager gpu;
+    gpu.detectAdapters();
+    const bool hasGpu = gpu.createDevice();
+    std::fprintf(stderr, "[TEST:RealRender] GPU available: %s\n", hasGpu ? "YES" : "NO");
+    if (!hasGpu) {
+        std::fprintf(stderr, "[TEST:RealRender] SKIP: no D3D11 GPU, nothing was rendered\n");
+        std::_Exit(0);
+    }
+
     // ── Step 1: Load the project ─────────────────────────────────────────
-    // Default: the original dev machine's repo test\ folder; pass --project elsewhere.
-    const char* home = std::getenv("USERPROFILE");
-    const std::string projectDir = projectArg.empty()
-        ? std::string(home ? home : "") + "\\Desktop\\XLETH\\test"
-        : projectArg;
+    const std::string projectDir = projectArg.empty() ? createProject() : projectArg;
     std::string outputPath = outputArg.empty()
         ? projectDir + "\\test_render_bars1to17.mp4"
         : outputArg;
@@ -256,6 +402,8 @@ int main(int argc, char* argv[])
 
     std::fprintf(stderr, "[TEST:RealRender] Audio: %d samples loaded, %d failed\n",
                  samplesLoaded, samplesFailed);
+    if (projectArg.empty())
+        assert(samplesLoaded == 2 && samplesFailed == 0 && "Generated audio must load");
 
     // Rebuild samplers for pattern tracks
     mixer.rebuildAllSamplers();
@@ -308,18 +456,13 @@ int main(int argc, char* argv[])
             mixer.setMasterVolume(pm.getLoadedMasterVolume());
             std::fprintf(stderr, "[TEST:RealRender] Loaded %d effect chains from project.json\n",
                          chainsLoaded);
+            if (projectArg.empty())
+                assert(chainsLoaded == 1 && "Generated master effect must load");
             mixer.prepare(engineSR, 512);
         }
     }
 
-    // ── Step 3: GPU + encoder setup ──────────────────────────────────────
-    // GPU device in main scope — std::_Exit(0) avoids D3D11 cleanup crash
-    GpuDeviceManager gpu;
-    gpu.detectAdapters();
-    bool hasGpu = gpu.createDevice();
-    std::fprintf(stderr, "[TEST:RealRender] GPU available: %s\n", hasGpu ? "YES" : "NO");
-    assert(hasGpu && "This test requires a GPU");
-
+    // ── Step 3: Encoder setup ────────────────────────────────────────────
     // Detect hardware encoders
     HwEncoderDetector hwDetector;
     if (!gpu.getAdapters().empty()) {
