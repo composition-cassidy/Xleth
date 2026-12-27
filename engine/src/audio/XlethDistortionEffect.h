@@ -32,7 +32,7 @@
 //
 // Append-only mode contract: modes 0–3 keep their stored meaning, and every new
 // parameter defaults to its transparent value, so a session saved before the
-// 7-mode expansion renders bit-identically after it. This is enforced by
+// 7-mode expansion keeps its sound. This is enforced by
 // test_effects.cpp::testDistortionDefaultRenderUnchanged().
 //
 // Metering slots:
@@ -123,8 +123,8 @@ public:
         dcBlockerL_.reset();
         dcBlockerR_.reset();
 
-        auto dcCoeffs = juce::dsp::IIR::Coefficients<float>::makeHighPass(
-            sampleRate_, 10.0f);
+        auto dcCoeffs = juce::dsp::IIR::Coefficients<double>::makeHighPass(
+            sampleRate_, 10.0);
         dcBlockerL_.coefficients = dcCoeffs;
         dcBlockerR_.coefficients = dcCoeffs;
 
@@ -413,13 +413,13 @@ public:
         {
             float* pL = buffer.getWritePointer(0);
             for (int s = 0; s < numSamples; ++s)
-                pL[s] = dcBlockerL_.processSample(pL[s]);
+                pL[s] = static_cast<float>(dcBlockerL_.processSample(pL[s]));
 
             if (numCh > 1)
             {
                 float* pR = buffer.getWritePointer(1);
                 for (int s = 0; s < numSamples; ++s)
-                    pR[s] = dcBlockerR_.processSample(pR[s]);
+                    pR[s] = static_cast<float>(dcBlockerR_.processSample(pR[s]));
             }
         }
 
@@ -572,8 +572,10 @@ private:
     juce::dsp::IIR::Filter<float> toneFilterR_;
 
     // ── DC blockers: 2nd-order HP @ 10 Hz, one per channel ───────────────────
-    juce::dsp::IIR::Filter<float> dcBlockerL_;
-    juce::dsp::IIR::Filter<float> dcBlockerR_;
+    // Double: at 10 Hz the poles sit so close to 1 that a float biquad amplifies
+    // its own rounding into a slow drift that differs from CPU to CPU.
+    juce::dsp::IIR::Filter<double> dcBlockerL_;
+    juce::dsp::IIR::Filter<double> dcBlockerR_;
 
     // ── Dry copy buffer (taken before upsampling for mix blend) ──────────────
     juce::AudioBuffer<float> distortDryBuf_;
