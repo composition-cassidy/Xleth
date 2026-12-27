@@ -622,6 +622,7 @@ target_compile_definitions(XlethEngineHeaders INTERFACE
 add_library(XlethEngineService STATIC
     src/XlethEngineService.cpp
     src/service/XlethSvcGlobals.cpp
+    src/service/XlethSvcSandbox.cpp
 )
 
 target_include_directories(XlethEngineService
