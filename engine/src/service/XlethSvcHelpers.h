@@ -23,3 +23,7 @@ void triggerMipmapGeneration(int sampleBankId, const std::string& sourcePath, bo
 // Output canvas size, defined in XlethEngineService.cpp.
 extern const int CANVAS_W;
 extern const int CANVAS_H;
+
+void rebuildAllSamplers();
+
+void syncMixerTrackSlots(bool snapVolumeSmoothers = false);
