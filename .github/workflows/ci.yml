@@ -189,7 +189,9 @@ jobs:
   # test_export_naming.exe, all in the artifact; the scripts themselves come
   # from the checkout. No npm install: the scripts use only node built-ins.
   #
-  # GitHub-hosted Windows runners have no audio endpoint, so the engine's
+  # GitHub-hosted Windows runners have no GPU and no FFmpeg either. Windows'
+  # software renderer (XLETH_D3D11_WARP) and the download step below stand in for
+  # those two. Nothing stands in for an audio endpoint: without one the engine's
   # initialize() throws and almost every script cannot run. XLETH_CI_NO_AUDIO=1
   # makes the runner report those as SKIPPED (never as passed) and print
   # "N of M bridge tests SKIPPED: no audio device" in the log and the job
@@ -204,6 +206,7 @@ jobs:
     timeout-minutes: 30
     env:
       XLETH_CI_NO_AUDIO: '1'
+      XLETH_D3D11_WARP: '1'
     defaults:
       run:
         working-directory: bridge
@@ -220,6 +223,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+
+      # The same FFmpeg build the app ships (vendor/ffmpeg is not in git), minus
+      # the libraries no test uses. Some scripts want it in vendor/ffmpeg/bin,
+      # others on PATH.
+      - name: Provide FFmpeg
+        shell: pwsh
+        working-directory: .
+        env:
+          FFMPEG_VERSION: 2026-04-26-git-4867d251ad
+          FFMPEG_SHA256: 58f0f8c5a1d6a56797d02be4fe6019fbe979e8fc603f94173854a3b269327d6f
+        run: |
+          $name = "ffmpeg-$env:FFMPEG_VERSION-essentials_build"
+          $archive = Join-Path $env:RUNNER_TEMP "$name.7z"
+          Invoke-WebRequest "https://github.com/GyanD/codexffmpeg/releases/download/$env:FFMPEG_VERSION/$name.7z" -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash
+          if ($hash -ne $env:FFMPEG_SHA256) { throw "FFmpeg archive has SHA-256 $hash" }
+          $bin = Join-Path $PWD 'vendor\ffmpeg\bin'
+          7z e $archive "-o$bin" -r ffmpeg.exe ffprobe.exe -y
+          if ($LASTEXITCODE -ne 0) { throw "7z failed: $LASTEXITCODE" }
+          & "$bin\ffmpeg.exe" -hide_banner -version
+          if ($LASTEXITCODE -ne 0) { throw 'ffmpeg.exe does not run' }
+          Add-Content $env:GITHUB_PATH $bin
 
       # Evidence for the skip count in the summary: what audio the runner has.
       - name: Audio devices on this runner
