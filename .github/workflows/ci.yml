@@ -30,15 +30,17 @@ jobs:
   native:
     name: Engine + bridge (MSVC x64)
     runs-on: windows-2022 # pinned: VS 2022 generator + bundled CMake 3.x are load-bearing
-    timeout-minutes: 180 # first run builds FFmpeg from source; cached runs are much faster
+    timeout-minutes: 180 # a cold vcpkg cache adds ~20 min to build FFmpeg from source
     env:
       # Root CMakeLists.txt picks up the vcpkg toolchain from VCPKG_ROOT.
       # GitHub's Windows runners ship a vcpkg clone at C:\vcpkg.
       VCPKG_ROOT: C:\vcpkg
-      # Store compiled vcpkg packages (FFmpeg, GLEW, GLFW) in the Actions
-      # cache so only the first run on a cold cache pays the FFmpeg build.
-      # If the cache backend is unavailable, vcpkg just builds from source.
-      VCPKG_BINARY_SOURCES: clear;x-gha,readwrite
+      # Compiled vcpkg packages (FFmpeg) go to this folder, which the restore
+      # and save steps below keep in the Actions cache. (vcpkg removed its own
+      # Actions backend, x-gha.) vcpkg only reuses a package whose compiler,
+      # port and options all match, so an old cache is never wrong, just unused.
+      VCPKG_ARCHIVES: C:\vcpkg-archives
+      VCPKG_BINARY_SOURCES: clear;files,C:\vcpkg-archives,readwrite
 
     steps:
       - uses: actions/checkout@v4
@@ -61,21 +63,41 @@ jobs:
           Add-Content $env:GITHUB_PATH $cmakeBin
           & (Join-Path $cmakeBin 'cmake.exe') --version
 
-      # vcpkg's GitHub-Actions binary cache ("x-gha" above) needs the runner's
-      # cache credentials exported as ordinary environment variables.
-      - name: Export Actions cache credentials for vcpkg
-        uses: actions/github-script@v7
+      - name: Compute the vcpkg cache key
+        id: vcpkg-key
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:VCPKG_ARCHIVES | Out-Null
+          $line = @(& "$env:VCPKG_ROOT\vcpkg.exe" version)[0]
+          if ($line -notmatch 'version (\S+)') { throw "unexpected vcpkg version output: $line" }
+          "image=$env:ImageOS-$env:ImageVersion" >> $env:GITHUB_OUTPUT
+          "vcpkg=$($Matches[1])" >> $env:GITHUB_OUTPUT
+
+      # restore-keys: after a runner image update, start from the previous
+      # archives instead of rebuilding FFmpeg when the compiler is unchanged.
+      - name: Restore vcpkg packages
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
         with:
-          script: |
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+          path: ${{ env.VCPKG_ARCHIVES }}
+          key: vcpkg-${{ hashFiles('vcpkg.json') }}-${{ steps.vcpkg-key.outputs.vcpkg }}-${{ steps.vcpkg-key.outputs.image }}
+          restore-keys: |
+            vcpkg-${{ hashFiles('vcpkg.json') }}-
 
       # Mirrors `build.bat engine`. Configure installs the vcpkg manifest
       # (FFmpeg/GLEW/GLFW/nlohmann-json) into build/vcpkg_installed and
       # fetches JUCE, Rubber Band, WORLD, and xxHash via FetchContent.
       - name: Configure (CMake + vcpkg manifest)
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      # Saved here, not at the end of the job, so a later build failure, test
+      # failure or timeout does not throw the FFmpeg build away.
+      - name: Save vcpkg packages
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.VCPKG_ARCHIVES }}
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
 
       - name: Build engine, scanner, editor-host, tests
         run: cmake --build build --config Release --parallel

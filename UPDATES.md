@@ -26,9 +26,15 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 - **The Piano Roll has no end.** The pattern-end line and the dimmed area past
   it are gone, and you can scroll right as far as you like. A pattern is as long
   as its last note, rounded up to a whole bar.
+- **Engine builds are about six times faster.** Every test program compiled its own
+  copy of JUCE. They now use the one in the engine library, so a clean build took
+  3.5 minutes instead of 22 on the development PC.
 
 ### Fixed
 
+- **`build.bat bridge-clean` keeps the engine loadable.** It deleted the FFmpeg DLLs
+  next to `xleth_native.node` and did not put them back, so 25 bridge tests could
+  not load the addon until the DLLs were copied by hand.
 - **Quick play / stop presses are no longer ignored.** A second press of Space or a
   transport button within a quarter of a second repeated the first command instead
   of reversing it.

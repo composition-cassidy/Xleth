@@ -107,6 +107,14 @@ call npx cmake-js rebuild --CDCMAKE_BUILD_TYPE=Release
 set "BUILD_RC=!ERRORLEVEL!"
 popd
 if not "!BUILD_RC!"=="0" ( echo [build.bat] bridge-clean FAILED ^(!BUILD_RC!^) & exit /b !BUILD_RC! )
+REM The wipe also removed the vcpkg DLLs (FFmpeg) that xleth_native.node loads,
+REM and nothing in the build puts them back. Same copy as CI's "Stage vcpkg
+REM runtime DLLs" step. On all-clean, build\ is gone and the bridge build has
+REM installed the packages under bridge\build instead.
+set "DLL_DIR=build\vcpkg_installed\x64-windows\bin"
+if not exist "!DLL_DIR!\*.dll" set "DLL_DIR=bridge\build\vcpkg_installed\x64-windows\bin"
+copy /Y "!DLL_DIR!\*.dll" bridge\build\Release\ >nul
+if errorlevel 1 ( echo [build.bat] bridge-clean FAILED: no vcpkg DLLs in !DLL_DIR! & exit /b 1 )
 echo [build.bat] bridge-clean OK
 exit /b 0
 
