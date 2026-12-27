@@ -625,6 +625,7 @@ add_library(XlethEngineService STATIC
     src/service/XlethSvcSandbox.cpp
     src/service/XlethSvcWaveform.cpp
     src/service/XlethSvcAutomation.cpp
+    src/service/XlethSvcGpuDiag.cpp
 )
 
 target_include_directories(XlethEngineService
