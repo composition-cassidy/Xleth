@@ -1046,6 +1046,14 @@ static void syncSlotBakeCacheDir()
         g_projectManager->getAudioCacheDir());
 }
 
+// Call when a project was closed and its decoders and jobs are gone. A running
+// export can still read the closed project's files; the next close retries.
+static void deleteClosedUnsavedDirs()
+{
+    if (g_videoRenderer && g_videoRenderer->isRunning()) return;
+    g_projectManager->deleteClosedUnsavedDirs();
+}
+
 // Full snapshot of a region's current sampler state as a SamplerSettings, so a
 // command that means to change only a few fields still round-trips the rest
 // unchanged. Mirrors the field-by-field copy at the head of
@@ -7356,8 +7364,31 @@ JsonApi::Value Project_SaveAs(const JsonApi::CallbackInfo& info)
     nlohmann::json sandboxWorkspace = nlohmann::json::object();
     if (g_sandboxCore) sandboxWorkspace = g_sandboxCore->toJson();
     sandboxWorkspace["pitchTracks"] = buildSandboxPitchTracksJson();
-    bool ok = g_projectManager->saveProjectAs(dir, name, *g_timeline, effectChains, masterChain,
-                                              masterVolume, sandboxWorkspace, g_motionViewState);
+    // The first save moves the project out of its temp folder. Running proxy jobs
+    // write there, so they are dropped and queued again for the project folder.
+    const bool firstSave = !g_projectManager->hasProjectDir();
+    if (firstSave && g_proxyManager) g_proxyManager->cancelAll();
+    bool ok = false;
+    {
+        // The video thread reads the project folder and the paths rewritten here.
+        std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
+        ok = g_projectManager->saveProjectAs(dir, name, *g_timeline, effectChains, masterChain,
+                                             masterVolume, sandboxWorkspace, g_motionViewState);
+        if (firstSave) {
+            if (ok) g_projectManager->relocateUnsavedPaths(*g_timeline);
+            g_posterEnqueued.clear();
+            g_proxyEnqueuedRegions.clear();
+            g_thumbnailEnqueued.clear();
+            g_sourcePreviewEnqueued.clear();
+            if (g_proxyManager) g_proxyManager->resume();
+        }
+    }
+    if (firstSave) {
+        // The dropped poster jobs would never release a preview waiting for them.
+        if (g_posterPrepassActive.load(std::memory_order_relaxed)) PosterPrepass_Skip(info);
+        enqueueAllRegionProxies();
+        g_previewDirty = true;
+    }
     if (ok) syncSlotBakeCacheDir();
     if (ok && g_undoManager) g_undoManager->markSavepoint();
     log.done(ok ? "true" : "false");
@@ -7529,7 +7560,11 @@ JsonApi::Value Project_NewBlank(const JsonApi::CallbackInfo& info)
     }
 
     // 10. Reset ProjectManager (project dir / name / timestamps).
-    g_projectManager->resetToBlank();
+    {
+        std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);   // the video thread reads the folder
+        g_projectManager->resetToBlank();
+    }
+    deleteClosedUnsavedDirs();
     g_motionViewState = nullptr;   // Motion view UI state belongs to the closed project
     syncSlotBakeCacheDir();   // no dir → bake cache goes memory-only
 
@@ -7972,6 +8007,7 @@ JsonApi::Value Project_Load(const JsonApi::CallbackInfo& info)
         if (g_previewRenderCache)   g_previewRenderCache->clear();
         if (g_previewRenderDecoder) g_previewRenderDecoder->closeAll();
     }
+    deleteClosedUnsavedDirs();
 
     auto sources = g_timeline->getAllSources();
 
@@ -8321,10 +8357,13 @@ JsonApi::Value Project_GetInfo(const JsonApi::CallbackInfo& info)
     }
 
     JsonApi::Object o = JsonApi::Object::New(env);
+    // Empty for an unsaved project: the file dialogs offer these folders, and
+    // anything exported into its temp folder would be deleted with it.
+    const bool saved = g_projectManager->hasProjectDir();
     o.Set("projectDir",  JsonApi::String::New(env, g_projectManager->getProjectDir()));
-    o.Set("proxiesDir",  JsonApi::String::New(env, g_projectManager->getProxiesDir()));
-    o.Set("exportsDir",  JsonApi::String::New(env, g_projectManager->getExportsDir()));
-    o.Set("swappedDir",  JsonApi::String::New(env, g_projectManager->getSwappedDir()));
+    o.Set("proxiesDir",  JsonApi::String::New(env, saved ? g_projectManager->getProxiesDir() : ""));
+    o.Set("exportsDir",  JsonApi::String::New(env, saved ? g_projectManager->getExportsDir() : ""));
+    o.Set("swappedDir",  JsonApi::String::New(env, saved ? g_projectManager->getSwappedDir() : ""));
     o.Set("videoWidth",  JsonApi::Number::New(env, g_projectManager->getVideoWidth()));
     o.Set("videoHeight", JsonApi::Number::New(env, g_projectManager->getVideoHeight()));
     o.Set("videoFps",    JsonApi::Number::New(env, g_projectManager->getVideoFps()));

@@ -29,6 +29,13 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **A new project no longer previews the last one's video.** Unsaved projects
+  shared one `proxies` folder and reused each other's files, so a new project
+  could show the wrong video until its own proxy was built. Each unsaved project
+  now has its own temporary folder. The first save copies it into the project;
+  closing the project or quitting deletes it.
+- **A failed Save As no longer changes which folder the project saves to**, and a
+  save cut short by a full disk is reported as failed.
 - **The XLETH logo is in the repository.** `ui/xleth.svg` was ignored by git, so
   a build from a fresh clone had no logo on the splash and Welcome screens.
 - **The Resonance Suppressor's display works in Low latency.** It stayed on "No

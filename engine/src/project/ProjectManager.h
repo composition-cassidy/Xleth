@@ -132,6 +132,11 @@ inline constexpr int XLETH_PROJECT_SCHEMA_VERSION = 11;
 
 class ProjectManager {
 public:
+    ProjectManager();
+    ~ProjectManager();   // deletes the folders of unsaved projects (the app is exiting)
+    ProjectManager(const ProjectManager&)            = delete;
+    ProjectManager& operator=(const ProjectManager&) = delete;
+
     // Schema version of the most recently loaded project (1 when the file
     // predates the key). Lets callers report/telemeter a migration.
     int loadedSchemaVersion() const { return loadedSchemaVersion_; }
@@ -171,6 +176,9 @@ public:
     // project.json there. Updates projectDir_ / projectName_ so subsequent
     // save() calls write to the new location. Existing proxies/exports
     // in the OLD directory are NOT copied — they remain where they were.
+    // Exception: the first save of an unsaved project copies its temp folder
+    // over; the caller then runs relocateUnsavedPaths on its timeline. A save
+    // that fails leaves the project where it was.
     bool saveProjectAs(const std::string& newProjectDir,
                        const std::string& newProjectName,
                        const Timeline& timeline,
@@ -254,6 +262,18 @@ public:
                      const std::string& filePath,
                      std::function<void(float)> progressCallback = nullptr);
 
+    // Point `timeline` at the files the first save copied into the project
+    // folder. A path whose copy is missing keeps the temp file, which stays
+    // until the project is closed.
+    void relocateUnsavedPaths(Timeline& timeline) const;
+
+    // Delete the temp folders of unsaved projects that have been closed. Call
+    // once their decoders and jobs are gone; a folder still in use is retried
+    // on the next call.
+    void deleteClosedUnsavedDirs();
+
+    // getProjectDir() is empty for an unsaved project. The folders below are
+    // then inside a temp folder of its own, so two never share files.
     std::string getProjectDir()  const;
     std::string getProjectName() const;
     std::string getProxiesDir()  const;
@@ -278,11 +298,17 @@ public:
 
     // Clear the active project directory / name so subsequent save() calls
     // act as "untitled" until createProject / saveProjectAs / loadProject
-    // re-establishes a directory. Does NOT touch disk.
+    // re-establishes a directory. The new unsaved project gets a new temp
+    // folder name. Does NOT touch disk.
     void resetToBlank();
 
 private:
     std::string projectDir_;
+    // Temp folder of the unsaved project. Kept after the first save (its files
+    // may still be open, and undo can bring its paths back) until the project
+    // is closed.
+    std::string              unsavedDir_;
+    std::vector<std::string> closedUnsavedDirs_;
     std::string projectName_;
     std::string createdAt_;
     int         loadedSchemaVersion_ = XLETH_PROJECT_SCHEMA_VERSION;
@@ -300,6 +326,11 @@ private:
     double      videoFps_    = 30.0;
     std::string aspectRatio_ = "16:9";
 
+    const std::string& filesDir() const { return projectDir_.empty() ? unsavedDir_ : projectDir_; }
+    void        closeUnsavedDir();
+    bool        copyUnsavedFiles() const;
+    void        removeForeignRegionProxies() const;
+    std::string savedPathFor(const std::string& path) const;
     void        ensureDirectories();
     std::string projectFilePath() const;
     static std::string currentTimestamp();

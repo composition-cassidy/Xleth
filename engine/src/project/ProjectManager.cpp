@@ -13,6 +13,7 @@
 #include <system_error>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <random>
 #include <unordered_map>
 
 #ifdef XLETH_HAS_DECODER
@@ -70,7 +71,141 @@ bool isAbsolutePath(const std::string& path)
     return false;
 }
 
+std::string utf8FromPath(const fs::path& path)
+{
+    const auto u8 = path.u8string();
+    return std::string(u8.begin(), u8.end());
+}
+
+std::string newUnsavedDir()
+{
+    std::error_code ec;
+    fs::path base = fs::temp_directory_path(ec);
+    if (ec) base = fs::current_path(ec);
+    std::random_device rng;
+    std::ostringstream name;
+    name << "xleth-unsaved-" << std::hex << std::setfill('0');
+    for (int i = 0; i < 4; ++i) name << std::setw(8) << rng();
+    return utf8FromPath(base / name.str());
+}
+
+// "<region id>.h264.mov" or "<region id>.mxf" (ProxyTranscoder::getRegionProxyPath).
+bool isRegionProxyName(const std::string& name)
+{
+    const auto end = name.find_first_not_of("0123456789");
+    if (end == 0 || end == std::string::npos) return false;
+    const std::string rest = name.substr(end);
+    return rest == ".h264.mov" || rest == ".mxf";
+}
+
 } // namespace
+
+// ─── Unsaved projects ─────────────────────────────────────────────────────────
+
+ProjectManager::ProjectManager() : unsavedDir_(newUnsavedDir()) {}
+
+ProjectManager::~ProjectManager()
+{
+    closedUnsavedDirs_.push_back(unsavedDir_);
+    deleteClosedUnsavedDirs();
+}
+
+void ProjectManager::closeUnsavedDir()
+{
+    closedUnsavedDirs_.push_back(unsavedDir_);
+    unsavedDir_ = newUnsavedDir();
+}
+
+void ProjectManager::deleteClosedUnsavedDirs()
+{
+    std::vector<std::string> stillInUse;
+    for (const std::string& dir : closedUnsavedDirs_) {
+        std::error_code ec;
+        fs::remove_all(utf8FilesystemPath(dir), ec);
+        if (!ec) continue;
+        std::cerr << "[Project] unsaved project folder still in use, will retry: " << dir << "\n";
+        stillInUse.push_back(dir);
+    }
+    closedUnsavedDirs_ = std::move(stillInUse);
+}
+
+// Where a file of the unsaved project lives once it is saved. Any other path is
+// returned as it is.
+std::string ProjectManager::savedPathFor(const std::string& path) const
+{
+    const std::size_t n = unsavedDir_.size();
+    if (projectDir_.empty() || path.size() <= n + 1 || path.compare(0, n, unsavedDir_) != 0
+            || (path[n] != '/' && path[n] != '\\'))
+        return path;
+    return utf8FromPath(utf8FilesystemPath(projectDir_) / utf8FilesystemPath(path.substr(n + 1)));
+}
+
+// First save: copy everything in the temp folder into the project folder. A
+// proxy that cannot be copied is rebuilt later; anything else fails the save.
+bool ProjectManager::copyUnsavedFiles() const
+{
+    const fs::path from = utf8FilesystemPath(unsavedDir_);
+    const fs::path to   = utf8FilesystemPath(projectDir_);
+    std::error_code ec;
+    if (!fs::exists(from, ec)) return !ec;
+
+    fs::recursive_directory_iterator it(from, ec), end;
+    for (; !ec && it != end; it.increment(ec)) {
+        std::error_code fileEc;
+        if (!it->is_regular_file(fileEc) || it->path().extension() == ".tmp") continue;
+        const fs::path rel    = it->path().lexically_relative(from);
+        const fs::path target = to / rel;
+        fs::create_directories(target.parent_path(), fileEc);
+        fs::copy_file(it->path(), target, fs::copy_options::overwrite_existing, fileEc);
+        const bool copied = !fileEc
+            && fs::file_size(target, fileEc) == fs::file_size(it->path(), fileEc) && !fileEc;
+        if (copied) continue;
+        std::cerr << "[Project] could not copy " << utf8FromPath(rel) << " into the project folder\n";
+        if (*rel.begin() != "proxies") return false;
+        fs::remove(target, fileEc);   // a half-written proxy would be taken for a good one
+    }
+    return !ec;
+}
+
+// Region proxies are named by region id alone. One already in the chosen folder
+// belongs to the project that was saved there before, and shows its video.
+void ProjectManager::removeForeignRegionProxies() const
+{
+    const fs::path ours = utf8FilesystemPath(unsavedDir_) / "proxies";
+    std::vector<fs::path> foreign;
+    std::error_code ec;
+    for (fs::directory_iterator it(utf8FilesystemPath(getProxiesDir()), ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code existsEc;
+        const fs::path name = it->path().filename();
+        if (isRegionProxyName(utf8FromPath(name)) && !fs::exists(ours / name, existsEc))
+            foreign.push_back(it->path());
+    }
+    for (const fs::path& file : foreign) fs::remove(file, ec);
+}
+
+void ProjectManager::relocateUnsavedPaths(Timeline& timeline) const
+{
+    const auto move = [this](std::string& path) {
+        const std::string saved = savedPathFor(path);
+        if (saved != path && fileExistsUtf8(saved)) path = saved;
+    };
+    for (const SourceMedia* s : timeline.getAllSources()) {
+        SourceMedia* src = timeline.getSourceMutable(s->id);
+        if (!src) continue;
+        move(src->proxyPath);
+        move(src->posterPath);
+        move(src->previewProxyPath);
+        for (auto& [bucket, path] : src->thumbnailPaths) move(path);
+    }
+    for (SampleRegion* region : timeline.getAllRegionsMutable()) {
+        if (!region) continue;
+        move(region->audioFilePath);
+        move(region->swappedAudioPath);
+        move(region->swappedVideoPath);
+        move(region->proxyPath);
+        for (SampleSlot& slot : region->slots) move(slot.audioFilePath);
+    }
+}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -108,23 +243,23 @@ std::string ProjectManager::getProjectDir()  const { return projectDir_; }
 std::string ProjectManager::getProjectName() const { return projectName_; }
 
 std::string ProjectManager::getProxiesDir()  const {
-    return (fs::path(projectDir_) / "proxies").string();
+    return (fs::path(filesDir()) / "proxies").string();
 }
 
 std::string ProjectManager::getExportsDir()  const {
-    return (fs::path(projectDir_) / "exports").string();
+    return (fs::path(filesDir()) / "exports").string();
 }
 
 std::string ProjectManager::getSwappedDir()  const {
-    return (fs::path(projectDir_) / "swapped").string();
+    return (fs::path(filesDir()) / "swapped").string();
 }
 
 std::string ProjectManager::getMediaDir()    const {
-    return (fs::path(projectDir_) / "media").string();
+    return (fs::path(filesDir()) / "media").string();
 }
 
 std::string ProjectManager::getSlotsDir()    const {
-    return (fs::path(projectDir_) / "slots").string();
+    return (fs::path(filesDir()) / "slots").string();
 }
 
 std::string ProjectManager::getAudioCacheDir() const {
@@ -267,6 +402,18 @@ bool ProjectManager::saveProject(const Timeline& timeline,
     if (motionViewState.is_object() && !motionViewState.empty())
         j["motionView"] = motionViewState;
 
+    // After a first save, undo can bring back a path into the temp folder, which
+    // is deleted when the project closes. The file must only name the saved copy.
+    const std::function<void(json&)> useSavedPaths = [&](json& v) {
+        if (v.is_string()) {
+            const std::string& stored = v.get_ref<const std::string&>();
+            if (std::string saved = savedPathFor(stored); saved != stored) v = std::move(saved);
+        } else if (v.is_structured()) {
+            for (json& child : v) useSavedPaths(child);
+        }
+    };
+    if (fileExistsUtf8(unsavedDir_)) useSavedPaths(j);
+
     const std::string path = projectFilePath();
     try {
         std::ofstream f(path);
@@ -276,6 +423,11 @@ bool ProjectManager::saveProject(const Timeline& timeline,
             return false;
         }
         f << j.dump(4);
+        f.close();
+        if (!f) {
+            std::cerr << "[Project] ERROR saveProject: write failed (disk full?): " << path << "\n";
+            return false;
+        }
     } catch (const std::exception& e) {
         std::cerr << "[Project] ERROR saveProject: " << e.what() << "\n";
         return false;
@@ -307,21 +459,30 @@ bool ProjectManager::saveProjectAs(const std::string& newProjectDir,
     std::cout << "[Project] Save As '" << newProjectName
               << "' → " << newProjectDir << "\n";
 
+    const std::string dirBefore  = projectDir_;
+    const std::string nameBefore = projectName_;
+    const bool        firstSave  = dirBefore.empty();
     projectDir_  = newProjectDir;
     projectName_ = newProjectName;
     if (createdAt_.empty())
         createdAt_ = currentTimestamp();
 
+    bool ok = false;
     try {
         ensureDirectories();
+        ok = (!firstSave || copyUnsavedFiles())
+          && saveProject(timeline, effectChains, masterEffectChain, masterVolume, sandboxWorkspace,
+                         motionViewState);
     } catch (const std::exception& e) {
-        std::cerr << "[Project] ERROR saveProjectAs: creating directories: "
-                  << e.what() << "\n";
+        std::cerr << "[Project] ERROR saveProjectAs: " << e.what() << "\n";
+    }
+    if (!ok) {
+        projectDir_  = dirBefore;
+        projectName_ = nameBefore;
         return false;
     }
-
-    return saveProject(timeline, effectChains, masterEffectChain, masterVolume, sandboxWorkspace,
-                       motionViewState);
+    if (firstSave) removeForeignRegionProxies();
+    return true;
 }
 
 bool ProjectManager::hasProjectDir() const {
@@ -332,6 +493,7 @@ void ProjectManager::resetToBlank() {
     std::cout << "[Project] Reset to blank (was '"
               << projectName_ << "' at '" << projectDir_ << "')\n";
     projectDir_.clear();
+    closeUnsavedDir();
     projectName_.clear();
     createdAt_.clear();
     loadedEffectChains_      = nlohmann::json::object();
@@ -537,6 +699,7 @@ std::optional<Timeline> ProjectManager::loadProject(const std::string& projectDi
     resolveMediaPaths(timeline);
 
     rollback.committed = true;                   // the load succeeded: keep the new identity
+    closeUnsavedDir();
     std::cout << "[Project] Loaded '" << projectName_
               << "': BPM=" << timeline.getBPM()
               << ", SR=" << timeline.getSampleRate()

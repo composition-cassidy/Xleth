@@ -924,6 +924,94 @@ int main() {
         CHECK(pmFail.loadProject(tempDir).has_value(), "the real project still loads afterwards");
     }
 
+    // Test 5.10: every unsaved project has a folder of its own, and its first save
+    // moves everything in it into the project folder.
+    std::cout << "\n[5.10] unsaved projects: own folder, first save\n";
+    {
+        const auto write = [](const std::string& file, const std::string& text) {
+            fs::create_directories(fs::path(file).parent_path());
+            std::ofstream(file, std::ios::binary) << text;
+        };
+        const auto read = [](const std::string& file) {
+            std::ifstream f(file, std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(f), {});
+        };
+        const fs::path saved = fs::temp_directory_path() / "xleth_test_project_first_save";
+        fs::remove_all(saved);
+
+        std::string leftBehind;
+        {
+            ProjectManager pm, other;
+            CHECK(!pm.hasProjectDir() && pm.getProjectDir().empty(), "a new manager holds an unsaved project");
+            CHECK(fs::path(pm.getProxiesDir()).is_absolute(), "its folders are absolute");
+            CHECK(pm.getProxiesDir() != other.getProxiesDir(), "two unsaved projects do not share a folder");
+            const std::string first = pm.getProxiesDir();
+            pm.resetToBlank();
+            CHECK(pm.getProxiesDir() != first, "the next blank project gets a new folder");
+
+            const std::string unsavedDir = fs::path(pm.getProxiesDir()).parent_path().string();
+            const std::string proxy = (fs::path(pm.getProxiesDir()) / "1.h264.mov").string();
+            const std::string swap  = pm.getSwappedDir() + "/r1_take.wav";
+            const std::string slot  = pm.getSlotsDir()   + "/r1_s1_layer.wav";
+            write(proxy, "proxy");
+            write(swap, "swapped audio");
+            write(slot, "layer audio");
+            write(pm.getProxiesDir() + "/2.h264.mov.tmp", "partial");
+
+            Timeline tl;
+            SampleRegion region;
+            region.name = "R";
+            region.proxyPath = proxy;
+            region.hasSwappedAudio = true;
+            region.swappedAudioPath = swap;
+            region.slots.resize(2);
+            region.slots[1].audioFilePath = slot;
+            const int id = tl.addRegion(region);
+
+            const fs::path file = fs::temp_directory_path() / "xleth_test_project_a_file";
+            write(file.string(), "x");
+            CHECK(!pm.saveProjectAs((file / "P").string(), "P", tl), "a first save under a file fails");
+            CHECK(!pm.hasProjectDir() && read(swap) == "swapped audio", "and the project keeps its folder");
+            fs::remove(file);
+
+            // The chosen folder already held a project with the same kind of proxy names.
+            write((saved / "proxies" / "1.h264.mov").string(), "another project's region 1");
+            write((saved / "proxies" / "7.mxf").string(), "another project's region 7");
+            write((saved / "proxies" / "123.a1b2c3.xlposter.jpg").string(), "a source poster");
+            CHECK(pm.saveProjectAs(saved.string(), "First save", tl), "the first save works");
+            CHECK(read((saved / "swapped" / "r1_take.wav").string()) == "swapped audio", "swapped/ was copied");
+            CHECK(read((saved / "slots" / "r1_s1_layer.wav").string()) == "layer audio", "slots/ was copied");
+            CHECK(read((saved / "proxies" / "1.h264.mov").string()) == "proxy", "our proxy replaced the old one");
+            CHECK(!fs::exists(saved / "proxies" / "7.mxf"), "the old project's region proxy is gone");
+            CHECK(fs::exists(saved / "proxies" / "123.a1b2c3.xlposter.jpg"), "source files, which are keyed, stay");
+            CHECK(!fs::exists(saved / "proxies" / "2.h264.mov.tmp"), "a partial file is not copied");
+            CHECK(fs::exists(swap), "the temp folder stays while the project is open");
+
+            // `tl` still has the temp paths, as after an undo: the file must not.
+            CHECK(read((saved / "project.json").string()).find("xleth-unsaved-") == std::string::npos,
+                  "project.json does not mention the temp folder");
+            CHECK(pm.saveProject(tl) && read((saved / "project.json").string()).find("xleth-unsaved-")
+                      == std::string::npos, "nor does the next save");
+            pm.relocateUnsavedPaths(tl);
+            const SampleRegion* r = tl.getRegion(id);
+            CHECK(r && fs::path(r->swappedAudioPath) == saved / "swapped" / "r1_take.wav",
+                  "the open project uses the copied swap");
+            CHECK(r && r->proxyPath == (fs::path(pm.getProxiesDir()) / "1.h264.mov").string(), "and the copied proxy");
+            CHECK(r && fs::path(r->slots[1].audioFilePath) == saved / "slots" / "r1_s1_layer.wav",
+                  "and the copied layer");
+
+            CHECK(pm.loadProject(saved.string()).has_value(), "the saved project loads");
+            pm.deleteClosedUnsavedDirs();
+            CHECK(!fs::exists(unsavedDir), "closing it deletes the temp folder");
+            CHECK(read((saved / "swapped" / "r1_take.wav").string()) == "swapped audio", "the saved files stay");
+
+            leftBehind = fs::path(other.getProxiesDir()).parent_path().string();
+            write(other.getProxiesDir() + "/1.h264.mov", "x");
+        }
+        CHECK(!fs::exists(leftBehind), "exiting deletes an unsaved project's folder");
+        fs::remove_all(saved);
+    }
+
     // Test 6: clean up temp directory.
     std::cout << "\n[6] cleanup\n";
     {
