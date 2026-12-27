@@ -2878,6 +2878,9 @@ set_tests_properties(
     PROPERTIES SKIP_RETURN_CODE 77
 )
 
+# Has a CPU limit, so nothing else may run beside it under `ctest -j`.
+set_tests_properties(test_varimu_compressor PROPERTIES RUN_SERIAL TRUE)
+
 # test_mix runs with the audio helper threads off. Its [RT 1] checks read
 # per-plugin telemetry, which MixEngine only records when a track's chain runs
 # on the callback thread; with helpers on, a helper often takes the chain and
