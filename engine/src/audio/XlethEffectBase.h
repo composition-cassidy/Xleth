@@ -213,11 +213,6 @@ public:
         hostNodeId_.store(nodeId, std::memory_order_relaxed);
     }
 
-    int getHostNodeId() const noexcept
-    {
-        return hostNodeId_.load(std::memory_order_relaxed);
-    }
-
     static void setRealtimeTimingContext(const RealtimeTimingContext& context) noexcept
     {
         sRealtimeTimingContext_ = context;

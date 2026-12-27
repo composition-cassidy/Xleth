@@ -447,11 +447,6 @@ void MixEngine::parallelTrackWorker(void* p)
     _mm_setcsr(savedCsr);
 }
 
-int MixEngine::getTrackWorkerCount() const noexcept
-{
-    return trackWorkerPool_ ? trackWorkerPool_->numWorkers() : 0;
-}
-
 MixEngine::MixEngine()
 {
     // Publish an empty chain snapshot before anything can call processBlock.
@@ -3258,12 +3253,6 @@ void MixEngine::syncSidechainTargetBuses()
     }
 }
 
-bool MixEngine::hasSampler(int trackId, int regionId) const
-{
-    const auto set = samplerSet_.load();
-    return set->playback.find({trackId, regionId}) != set->playback.end();
-}
-
 Sampler* MixEngine::getSamplerPtr(int trackId, int regionId)
 {
     // The raw pointer outlives the local pin because the main thread is the
@@ -3602,17 +3591,6 @@ void MixEngine::renderPreviewSamplers(juce::AudioBuffer<float>& outputBuffer,
 }
 
 // ── Effect chain management (main thread only) ─────────────────────────────
-
-void MixEngine::initEffectChain(int trackId)
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    if (effectChains_.count(trackId)) return;
-    auto chain = std::make_shared<EffectChainManager>();
-    chain->setPluginRegistry(pluginRegistry_.get());
-    chain->init(preparedSampleRate_, preparedBlockSize_);
-    effectChains_[trackId] = std::move(chain);
-}
 
 void MixEngine::destroyEffectChain(int trackId)
 {
@@ -4142,53 +4120,6 @@ bool MixEngine::resetCrashedPlugin(int trackId, int nodeId)
     return ok;
 }
 
-// ── Graph-mode routing (per-track) ──────────────────────────────────────────
-
-bool MixEngine::addConnection(int trackId, int sourceNodeId, int destNodeId)
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    auto it = effectChains_.find(trackId);
-    if (it == effectChains_.end() || !it->second) return false;
-    return it->second->addConnection(sourceNodeId, destNodeId);
-}
-
-bool MixEngine::removeConnection(int trackId, int sourceNodeId, int destNodeId)
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    auto it = effectChains_.find(trackId);
-    if (it == effectChains_.end() || !it->second) return false;
-    return it->second->removeConnection(sourceNodeId, destNodeId);
-}
-
-bool MixEngine::setWireGain(int trackId, int srcId, int dstId, float gain)
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    auto it = effectChains_.find(trackId);
-    if (it == effectChains_.end() || !it->second) return false;
-    return it->second->setWireGain(srcId, dstId, gain);
-}
-
-bool MixEngine::setWireMute(int trackId, int srcId, int dstId, bool muted)
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    auto it = effectChains_.find(trackId);
-    if (it == effectChains_.end() || !it->second) return false;
-    return it->second->setWireMute(srcId, dstId, muted);
-}
-
-void MixEngine::setNodePosition(int trackId, int nodeId, float x, float y)
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    auto it = effectChains_.find(trackId);
-    if (it == effectChains_.end() || !it->second) return;
-    it->second->setNodePosition(nodeId, x, y);
-}
-
 std::string MixEngine::getGraphTopology(int trackId) const
 {
     nlohmann::json topology;
@@ -4199,14 +4130,6 @@ std::string MixEngine::getGraphTopology(int trackId) const
         topology = it->second->getGraphTopology();
     }
     return topology.dump();
-}
-
-bool MixEngine::isGraphLinear(int trackId) const
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    auto it = effectChains_.find(trackId);
-    if (it == effectChains_.end() || !it->second) return true;
-    return it->second->isGraphLinear();
 }
 
 // ── Graph-owned effect instance lifecycle (FXG.3-b) ─────────────────────────
@@ -4392,64 +4315,6 @@ nlohmann::json MixEngine::adoptGraphEffectNodes(int trackId, const nlohmann::jso
     }
 
     return it->second->adoptGraphNodes(mapping);
-}
-
-bool MixEngine::addMasterConnection(int sourceNodeId, int destNodeId)
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    if (!masterEffectChain_) return false;
-    return masterEffectChain_->addConnection(sourceNodeId, destNodeId);
-}
-
-bool MixEngine::removeMasterConnection(int sourceNodeId, int destNodeId)
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    if (!masterEffectChain_) return false;
-    return masterEffectChain_->removeConnection(sourceNodeId, destNodeId);
-}
-
-bool MixEngine::setMasterWireGain(int srcId, int dstId, float gain)
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    if (!masterEffectChain_) return false;
-    return masterEffectChain_->setWireGain(srcId, dstId, gain);
-}
-
-bool MixEngine::setMasterWireMute(int srcId, int dstId, bool muted)
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    if (!masterEffectChain_) return false;
-    return masterEffectChain_->setWireMute(srcId, dstId, muted);
-}
-
-void MixEngine::setMasterNodePosition(int nodeId, float x, float y)
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    ChainSnapshotPublisher chainSnapshotPublisher{this};
-    if (!masterEffectChain_) return;
-    masterEffectChain_->setNodePosition(nodeId, x, y);
-}
-
-std::string MixEngine::getMasterGraphTopology() const
-{
-    nlohmann::json topology;
-    {
-        std::lock_guard<std::mutex> lock(chainsMutex_);
-        if (!masterEffectChain_) return "{}";
-        topology = masterEffectChain_->getGraphTopology();
-    }
-    return topology.dump();
-}
-
-bool MixEngine::isMasterGraphLinear() const
-{
-    std::lock_guard<std::mutex> lock(chainsMutex_);
-    if (!masterEffectChain_) return true;
-    return masterEffectChain_->isGraphLinear();
 }
 
 // ── Effect parameter / meter access ─────────────────────────────────────────
@@ -8618,7 +8483,6 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
     xleth::audio::RealtimeWorkerPool* const trackPool = trackWorkerPool_.get();
     const bool parallelMix = trackPool != nullptr && trackPool->numWorkers() > 0
                           && parallelTrackJob_ != nullptr
-                          && parallelTracksEnabled_.load(std::memory_order_relaxed)
                           && chainsLocked && numTrackSlots >= 2;
     if (!parallelMix)
     {

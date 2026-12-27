@@ -268,7 +268,7 @@ function createPluginLibraryStore({
 }
 
 // ── Electron wiring ───────────────────────────────────────────────────────────
-// Same shape as the other file-backed stores (fx-chains.js, knob-presets.js):
+// Same shape as the other file-backed stores (fx-chains.js, themes.js):
 // ipcMain.handle per call, an explicit window.xleth.pluginLibrary namespace in
 // preload.js. Electron is required lazily so the store above is testable.
 

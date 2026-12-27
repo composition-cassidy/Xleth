@@ -1,10 +1,10 @@
 /**
  * @vitest-environment jsdom
  *
- * Smoke test for the rebase fix through the REAL consumers, not just the
- * shared hook in isolation: drive Knob.jsx and VolumeFader.jsx with actual
+ * Smoke test for the rebase fix through a REAL consumer, not just the
+ * shared hook in isolation: drive the shared Fader with actual
  * pointer event sequences that toggle shift mid-drag, and confirm the
- * emitted value never jumps. Before the fix, both call sites computed
+ * emitted value never jumps. Before the fix, it computed
  * sensitivity from `e.shiftKey || d.fine` while measuring dy from the
  * ORIGINAL pointerdown position — so toggling shift divided/multiplied the
  * whole accumulated delta and snapped the value back toward the drag start.
@@ -12,7 +12,6 @@
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import Knob from '../../sampler/Knob.jsx'
 import Fader, { linearToPos, gainFromPos } from '../Fader.jsx'
 
 // The mixer no longer has its own VolumeFader (Phase 5 moved the strips onto the
@@ -78,37 +77,6 @@ function pointer(type, init) {
   Object.assign(e, { clientX: 0, clientY: 0, pointerId: 1, shiftKey: false, ctrlKey: false, metaKey: false, button: 0, ...init })
   return e
 }
-
-describe('Knob — mid-drag shift toggle does not jump the value', () => {
-  it('holds steady when shift is pressed and released at the same pointer position', async () => {
-    const seen = []
-    const c = await mount(
-      <Knob value={50} min={0} max={100} defaultValue={50} dragRange={180}
-        onLiveChange={(v) => seen.push(v)} onCommit={() => {}} />
-    )
-    const canvas = c.querySelector('canvas')
-    stubCapture(canvas)
-
-    act(() => { canvas.dispatchEvent(pointer('pointerdown', { clientY: 100 })) })
-    // +18px coarse = +10 of the 0..100 span -> 60.
-    act(() => { canvas.dispatchEvent(pointer('pointermove', { clientY: 82 })) })
-    expect(seen.at(-1)).toBeCloseTo(60, 5)
-
-    // Shift ON, same clientY — must not move.
-    act(() => { canvas.dispatchEvent(pointer('pointermove', { clientY: 82, shiftKey: true })) })
-    expect(seen.at(-1)).toBeCloseTo(60, 5)
-
-    // +18px fine = +1 -> 61.
-    act(() => { canvas.dispatchEvent(pointer('pointermove', { clientY: 64, shiftKey: true })) })
-    expect(seen.at(-1)).toBeCloseTo(61, 5)
-
-    // Shift OFF, same clientY — must hold at 61, not snap back toward 50+100=150(clamped 100) or any other stale anchor value.
-    act(() => { canvas.dispatchEvent(pointer('pointermove', { clientY: 64, shiftKey: false })) })
-    expect(seen.at(-1)).toBeCloseTo(61, 5)
-
-    act(() => { canvas.dispatchEvent(pointer('pointerup', { clientY: 64 })) })
-  })
-})
 
 // VolumeFader now renders the shared Fader primitive (ui/src/components/
 // controls/Fader.jsx), which batches pointermoves into one dragLaw update per

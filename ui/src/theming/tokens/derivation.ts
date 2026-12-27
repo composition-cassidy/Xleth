@@ -225,7 +225,6 @@ export function deriveTheme(
   put('--theme-sampler-mod-color-volume',      accent);
   put('--theme-timeline-selection-rect',       withAlpha(accent, 0.18));
   put('--theme-grid-chorus-overlay',           withAlpha(accent, 0.18));
-  put('--theme-nodeeditor-selection-rect',     withAlpha(accent, 0.18));
   put('--theme-projectmedia-dropzone',         withAlpha(accent, 0.14));
   put('--theme-eq-band-1',                     accent);
   put('--theme-eq-response-fill',              withAlpha(accent, 0.12));

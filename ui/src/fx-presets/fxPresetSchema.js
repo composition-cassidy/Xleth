@@ -1,6 +1,5 @@
 // Stock-effect preset validator.
 //
-// Mirrors the shape and spirit of ui/src/plugin-ui/schema/validate.js:
 //   • returns { ok: true, preset, errors:[] } for an acceptable document
 //   • returns { ok: false, errors:[{ code, message }] } when it must be rejected
 // so callers can render a structured, visible error rather than silently

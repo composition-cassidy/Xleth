@@ -248,7 +248,6 @@ public:
     // Total ops evaluated across every render since construction. The smoke
     // test's proof that a downstream-only re-render happened.
     uint64_t opEvalCount() const noexcept { return opEvalCount_.load(std::memory_order_relaxed); }
-    uint64_t renderCount() const noexcept { return renderCount_.load(std::memory_order_relaxed); }
     uint64_t cacheHitCount() const noexcept { return cacheHitCount_.load(std::memory_order_relaxed); }
 
     // ── Op evaluation (exposed for testing) ──────────────────────────────────

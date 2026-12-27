@@ -56,7 +56,7 @@ struct SamplerVoiceTicket {
 //
 // Audio-thread rules:
 //   - processBlock / noteOn / noteOff: NO alloc, NO locks, NO logging
-//   - setters (setADSR, setLoopPoints, setRootNote, setCrossfadeMode,
+//   - setters (setADSR, setLoopPoints, setCrossfadeMode,
 //     loadSample, and every setSlot* / loadSlotSample) are MAIN THREAD ONLY;
 //     call allNotesOff() first to avoid glitches.
 
@@ -169,7 +169,6 @@ public:
     // Per-slot state now lives on the slots; these forward to slot 0 so
     // existing single-sample call sites keep compiling and behaving identically.
     void setLoopPoints(bool enabled, int64_t loopStart, int64_t loopEnd);
-    void setRootNote(int note);
     void setDeclickMs(float ms);              // Hann fade width at trim edges (ms, default 1.5)
 
     // ── Playback modes ──────────────────────────────────────────────────────

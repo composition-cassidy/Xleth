@@ -283,9 +283,6 @@ public:
     // Test/observability hooks.
     xleth::audio::SlotBakeCache* slotBakeCache() { return slotBakeCache_.get(); }
 
-    // True if a Sampler is currently loaded for this pair. Main thread only.
-    bool hasSampler(int trackId, int regionId) const;
-
     // Returns the Sampler for this pair, or nullptr if none loaded.
     // Main-thread only.
     Sampler* getSamplerPtr(int trackId, int regionId);
@@ -618,17 +615,8 @@ public:
     // callback (and offline renders). Output is bit-identical to the serial mix:
     // only the chains move; every sum still happens on the calling thread in
     // processOrder. Helpers are created by prepare() (HardwareTier::
-    // audioWorkerThreads(); 0 on small machines → always serial). The switch is
-    // read once per block, so it can be flipped live (tests, A/B).
-    void setParallelTrackProcessingEnabled(bool enabled) noexcept
-    {
-        parallelTracksEnabled_.store(enabled, std::memory_order_relaxed);
-    }
-    bool isParallelTrackProcessingEnabled() const noexcept
-    {
-        return parallelTracksEnabled_.load(std::memory_order_relaxed);
-    }
-    int getTrackWorkerCount() const noexcept;
+    // audioWorkerThreads(); 0 on small machines → always serial). To force the
+    // serial mix (tests, A/B) set XLETH_HW_AUDIO_WORKERS=0.
     bool isRealtimeDiagnosticsEnabled() const;
     void resetRealtimeDiagnostics();
     RealtimeDiagnosticsSnapshot getRealtimeDiagnosticsSnapshot(uint64_t minTimingSequence = 0) const;
@@ -651,10 +639,6 @@ public:
     void setRealtimeDeadlineOverrideNs(uint64_t deadlineNs) noexcept
     {
         realtimeDeadlineOverrideNs_.store(deadlineNs, std::memory_order_relaxed);
-    }
-    uint64_t getRealtimeDeadlineOverrideNs() const noexcept
-    {
-        return realtimeDeadlineOverrideNs_.load(std::memory_order_relaxed);
     }
 
     // ── Debug log ────────────────────────────────────────────────────────────
@@ -880,7 +864,6 @@ public:
     // thread is mutating the map, the audio thread skips chain processing
     // for that block (brief glitch, practically inaudible).
 
-    void initEffectChain(int trackId);
     void destroyEffectChain(int trackId);
 
     // Tear down ALL per-track effect chains and the master chain. Used by
@@ -1008,15 +991,8 @@ public:
     // trackId == -1 selects the master chain.  Returns true on success.
     bool resetCrashedPlugin(int trackId, int nodeId);
 
-    // ── Graph-mode routing (main thread only) ───────────────────────
-    // Per-track graph APIs (keyed by trackId, same mutex as effect chains)
-    bool addConnection(int trackId, int sourceNodeId, int destNodeId);
-    bool removeConnection(int trackId, int sourceNodeId, int destNodeId);
-    bool setWireGain(int trackId, int srcId, int dstId, float gain);
-    bool setWireMute(int trackId, int srcId, int dstId, bool muted);
-    void setNodePosition(int trackId, int nodeId, float x, float y);
+    // Track chain's full graph topology as JSON (xleth_pdc_audible_diagnostic).
     std::string getGraphTopology(int trackId) const;
-    bool isGraphLinear(int trackId) const;
 
     // ── Graph-owned effect instance lifecycle (FXG.3-b, main thread) ────
     // FX Graph mode owns effect instances keyed by a stable effectInstanceId.
@@ -1289,15 +1265,6 @@ public:
     // convention. Returns a snapshot with .valid == false when the node does not
     // exist, is not a Delay, or has not processed a block yet.
     xleth::echo::DelaySnapshot resolveDelaySnapshot(int trackId, int nodeId) const;
-
-    // Master graph APIs (trackId-less)
-    bool addMasterConnection(int sourceNodeId, int destNodeId);
-    bool removeMasterConnection(int sourceNodeId, int destNodeId);
-    bool setMasterWireGain(int srcId, int dstId, float gain);
-    bool setMasterWireMute(int srcId, int dstId, bool muted);
-    void setMasterNodePosition(int nodeId, float x, float y);
-    std::string getMasterGraphTopology() const;
-    bool isMasterGraphLinear() const;
 
 private:
     const Timeline*   timeline_   = nullptr;
@@ -1952,8 +1919,8 @@ private:
         std::shared_ptr<EffectChainManager> master;
 
         // Deliberately NOT cached here: AudioGraph republishes its own node
-        // view on its debounce timer, so a view captured at snapshot time can
-        // go stale between chain mutations. The audio thread loads the current
+        // view, so a view captured at snapshot time can go stale between
+        // chain mutations. The audio thread loads the current
         // one per block through chain->realtimeView() — one atomic load, and
         // the copy it holds pins every processor it names for the block.
 
@@ -2028,13 +1995,6 @@ private:
         ChainSnapshotPublisher(const ChainSnapshotPublisher&) = delete;
         ChainSnapshotPublisher& operator=(const ChainSnapshotPublisher&) = delete;
     };
-
-    // Convenience for the ~40 message-thread mutators: take the lock, run `fn`,
-    // republish before releasing. Returns whatever `fn` returns.
-    std::shared_ptr<const ChainSnapshot> currentChainSnapshot() const noexcept
-    {
-        return chainSnapshot_.load(std::memory_order_acquire);
-    }
 
     // Evaluate the plan at `tick` and write each target's value. AUDIO THREAD.
     // Reads everything it touches out of `chains`, which pins both the runtime
@@ -2394,14 +2354,13 @@ private:
     // Held by pointer so MixEngine.h need not pull in the DSP headers.
     std::unique_ptr<xleth::audio::SlotBakeCache> slotBakeCache_;
 
-    // Parallel track processing (see setParallelTrackProcessingEnabled). The job
+    // Parallel track processing. The job
     // block is preallocated so the callback never allocates; its layout lives in
     // MixEngine.cpp.
     struct ParallelTrackJob;
     static void parallelTrackWorker(void* job);
     std::unique_ptr<xleth::audio::RealtimeWorkerPool> trackWorkerPool_;
     std::unique_ptr<ParallelTrackJob>                 parallelTrackJob_;
-    std::atomic<bool>                                 parallelTracksEnabled_{true};
 
     // Bakes queued but not yet published, keyed by regionId*MAX_SAMPLE_SLOTS +
     // slotIndex — the same flat key slotSampleMap_ uses. Main thread only.

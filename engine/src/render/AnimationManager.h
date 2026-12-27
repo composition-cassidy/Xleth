@@ -29,7 +29,6 @@ float easeOutSpring(float t);
 float easeLinear(float t);
 float easeOut(float t);
 float easeInOut(float t);
-float applyEasing(float t, int easingType, float overshoot = 1.70158f);
 // bezierEase is provided by util/BezierEase.h (shared with audio thread).
 
 // ---------------------------------------------------------------------------
@@ -328,7 +327,6 @@ public:
     const CellAnimation* getAnimation(int trackId) const;
 
     /** Reset a track's animation (cell deactivated). */
-    void resetTrack(int trackId);
 
     /** Reset all tracks. Used by the realtime preview on seek-back / loop
      *  wraparound so latched slide visuals don't bleed across the discontinuity. */

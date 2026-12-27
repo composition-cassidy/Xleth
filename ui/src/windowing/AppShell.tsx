@@ -42,7 +42,6 @@ const PianoRollPanel = React.lazy(() => import('./panels/PianoRollPanel'));
 const SampleSelectorPanel = React.lazy(() => import('./panels/SampleSelectorPanel'));
 const PreviewPanel = React.lazy(() => import('./panels/PreviewPanel'));
 const FxGraphPanel = React.lazy(() => import('./panels/FxGraphPanel'));
-const NodeEditorPanel = React.lazy(() => import('./panels/NodeEditorPanel'));
 const SamplerWindowPanel = React.lazy(() => import('./panels/SamplerWindowPanel'));
 const QuickNotationPanel = React.lazy(() => import('./panels/QuickNotationPanel'));
 const SplitSyllablesPanel = React.lazy(() => import('./panels/SplitSyllablesPanel'));
@@ -62,7 +61,6 @@ const PANEL_BODIES: Record<PanelId, React.LazyExoticComponent<React.FC>> = {
   sampleSelector: SampleSelectorPanel,
   preview: PreviewPanel,
   fxGraph: FxGraphPanel,
-  nodeEditor: NodeEditorPanel,
   sampler: SamplerWindowPanel,
   quickNotation: QuickNotationPanel,
   splitSyllables: SplitSyllablesPanel,

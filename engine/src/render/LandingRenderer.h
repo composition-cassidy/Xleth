@@ -101,11 +101,6 @@ public:
                             const SnapshotTransitionFrameCtx&  ctx,
                             const DecodeMissesFn&              decodeMisses);
 
-    // The carried requests the last renderCarryOverlay drew, posed and in draw
-    // order. For tests and diagnostics. (collectFrame hands its carried
-    // requests to the list it returns instead: look for hasCanvasRect there.)
-    const std::vector<CellFrameRequest>& lastOverlayRequests() const { return carryRequests_; }
-
 private:
     // Collect the carry layout and leave its requests in carryRequests_: only
     // the landing tracks, each with its in-flight rect, Roam unit and opacity,

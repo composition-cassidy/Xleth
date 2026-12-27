@@ -7,7 +7,6 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { resolveFormat } from '../formats.js'
 import {
   buildDistortionCurvePoints,
   computeDistortionCoeffs,
@@ -100,16 +99,5 @@ describe('Distortion curve math', () => {
 
   it('shapeSample handles an unknown mode as a passthrough (defensive default)', () => {
     expect(shapeSample(99, 0.42, computeDistortionCoeffs(NORM))).toBe(0.42)
-  })
-})
-
-// ── Format ──────────────────────────────────────────────────────────────────
-
-describe('Distortion downsample format', () => {
-  it('formats as ×N', () => {
-    const fmt = resolveFormat('x0')
-    expect(fmt(1)).toBe('×1')
-    expect(fmt(40)).toBe('×40')
-    expect(fmt(12.4)).toBe('×12')
   })
 })

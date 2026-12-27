@@ -29,11 +29,10 @@ class PluginLoadBreadcrumb;
 // connections, adjacency lists).  Provides:
 //
 //   - Arbitrary fan-in / fan-out audio wiring (stereo only, no MIDI)
-//   - Cycle rejection via DFS before addConnection
+//   - Cycle rejection via DFS before a connection is added
 //   - Kahn's BFS topological sort with level groupings
 //   - Plugin Delay Compensation (PDC) with DelayCompensationProcessor nodes
 //   - Per-wire gain (0-2.0, SmoothedValue 20 ms) and mute (gain→0 ramp)
-//   - 50 ms debounced APG rebuild for graph-mode mutations
 //   - Chain-mode compatibility (addEffect/removeEffect/moveEffect)
 //
 // Threading:
@@ -104,7 +103,7 @@ struct GraphRealtimeView
 
 } // namespace xleth::audio
 
-class AudioGraph : private juce::Timer
+class AudioGraph
 {
 public:
     using RealtimeNode = xleth::audio::GraphRealtimeNode;
@@ -123,7 +122,7 @@ public:
     void publishRealtimeView();
 
     AudioGraph();
-    ~AudioGraph() override;
+    ~AudioGraph();
 
     // ── Plugin registry (non-owning, set before init) ───────────────────
     void setPluginRegistry(PluginRegistry* registry) noexcept { pluginRegistry_ = registry; }
@@ -151,14 +150,6 @@ public:
 
     // ── Connection management (main thread) ─────────────────────────────
 
-    // Add a connection. Returns false if would create cycle or invalid nodes.
-    // Uses 50 ms debounced rebuild.
-    bool addConnection(int sourceNodeId, int destNodeId);
-
-    // Remove a connection. Returns false if not found.
-    // Uses 50 ms debounced rebuild.
-    bool removeConnection(int sourceNodeId, int destNodeId);
-
     // Replace all runtime connections with an arbitrary acyclic edge set
     // (fan-out / fan-in supported; JUCE APG sums multiple inputs natively).
     // Each pair is {sourceNodeId, destNodeId} in engine uid space (I/O or
@@ -171,16 +162,8 @@ public:
     // Track Output receives nothing (true silence). Used by graph mode to
     // fail-closed when there is no valid Track Input -> Track Output route, so
     // the old chain route can never leak. Any subsequent connection rebuild
-    // (replaceConnectionsWithGraph, addEffect, addConnection) restores passthrough.
+    // (replaceConnectionsWithGraph, addEffect) restores passthrough.
     bool clearConnectionsToSilence();
-
-    // ── Wire properties (main thread) ───────────────────────────────────
-
-    // Set wire gain (0.0–2.0). Returns false if connection not found.
-    bool setWireGain(int sourceNodeId, int destNodeId, float gain);
-
-    // Set wire mute. Gain ramps to 0; connection stays alive.
-    bool setWireMute(int sourceNodeId, int destNodeId, bool muted);
 
     // ── Chain-mode compatibility (main thread, immediate rebuild) ───────
 
@@ -622,13 +605,7 @@ private:
     // Set only by clearConnectionsToSilence; cleared by clearAllConnections.
     bool muteOutput_ = false;
 
-    // ── Debounce state ──────────────────────────────────────────────────
-
-    std::atomic<bool> pendingRebuild_{false};
-
-    void timerCallback() override;
-    void markDirty();
-    void rebuildImmediate();   // chain-mode: bypass debounce
+    void rebuildImmediate();
 
     // ── Algorithms ──────────────────────────────────────────────────────
 
@@ -636,12 +613,11 @@ private:
     bool wouldCreateCycle(int sourceNodeId, int destNodeId) const;
 
     // Kahn's BFS. Returns levels of node uids. Empty if graph has a cycle
-    // (should never happen — cycles are rejected at addConnection).
+    // (should never happen — cycles are rejected when connecting).
     std::vector<std::vector<int>> topologicalSortWithLevels() const;
 
     // Compute cumulative latencies and insert/remove delay nodes.
     void computePDC();
-    void refreshOutputLatencyCache();
 
     // Rebuild all APG connections from topology data. Idempotent.
     void rebuildAPGConnections();
@@ -700,5 +676,4 @@ private:
     // ── Constants ───────────────────────────────────────────────────────
 
     static constexpr int kMaxNodes = 256;
-    static constexpr int kDebounceMs = 50;
 };

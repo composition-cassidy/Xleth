@@ -135,14 +135,6 @@ protected:
     ~VizSink() = default;
 };
 
-// HOOK (not implemented in stage 1): per-region output. Stage 1 has exactly one full-band region and
-// regionOutput() returns zeros.
-struct RegionOutput
-{
-    float maxReductionDb = 0.0f;
-    float activity       = 0.0f;
-};
-
 class Core
 {
 public:
@@ -194,7 +186,6 @@ public:
     // Study / reference option (structural, before prepare(); default true): the low-frequency per-bin path below kLowSplitHz. false = no per-bin path and the band path
     // keeps the legacy sub-bin depth correction everywhere: bit-identical to the core before the path existed (the reference the bit-identity tests compare against).
     void setLowFreqBinPath(bool on) noexcept { lfPath_ = on; }
-    bool lowFreqBinPath() const noexcept { return lfPath_; }
 
     // Hop phase offset (structural: set before prepare(); default 0 = the historical behaviour, bit-identical). Shifts the initial frame grid by `samples` (any integer, taken modulo the hop):
     // the hop counter starts that many samples into a hop, so the first frame completes after hop - offset input samples and then every hop. The stream behaves as if it had been preceded by
@@ -213,7 +204,6 @@ public:
     // Visualization tap (see VizFrame / VizSink). nullptr (default) = off; the cost of the off state is one pointer test per hop. Set it on the processing thread
     // between process() calls, or on another thread while the instance is not processing; the sink must outlive its use.
     void setVizSink(VizSink* sink) noexcept { vizSink_ = sink; }
-    VizSink* vizSink() const noexcept { return vizSink_; }
 
     // Meter: the largest applied band reduction (dB, >= 0) of the LAST completed frame, after every stage (exactly what reductionDb / bandReductionDb hold).
     // channel 0 / 1: that channel; -1 (default): the max over the channels that frame processed. Updated once per hop on the processing thread with relaxed atomic
@@ -236,10 +226,6 @@ public:
     // auxIn != nullptr); reset() clears it. auxOut must not alias anything else.
     void process(float* const* channels, int numChannels, int numSamples, const Params& p, float* const* dryOut = nullptr,
                  const float* auxIn = nullptr, float* auxOut = nullptr) noexcept;
-
-    // ---- hooks (stage 1: not implemented) ----
-    int numRegions() const noexcept { return 1; }
-    RegionOutput regionOutput(int /*regionIndex*/) const noexcept { return {}; }
 
     // ---- introspection (tests / bench; read on the processing thread between process() calls) ----
     // All of them describe the tier the output is aligned to (frameTier()).
@@ -280,7 +266,6 @@ public:
     // clean-pink bias (+0.6 dB) become ~1 sigma. Structural: takes effect at the next prepare() (call it before prepare).
     static constexpr float kDefaultDetectorTauMs = 200.0f;
     void setDetectorTimeConstantMs(float ms) noexcept { detectorTauMs_ = ms > 1.0f ? ms : 1.0f; }
-    float detectorTimeConstantMs() const noexcept { return detectorTauMs_; }
     // Two-speed detection (v6). A second, fast power average (time constant in ms, independent of N and the sample rate) is
     // kept next to the slow one. Per band the detector uses the SLOW estimate while the fast one is statistically consistent
     // with it, and the FAST estimate where the two differ by more than kSwitchUpSigmas fast-estimate standard deviations above it
@@ -315,7 +300,6 @@ public:
     // Release latch, clear threshold (see kVetoSetSigmas): slow - fast below this many fast sigmas hands the band back to the slow estimate. Fast sigmas.
     static constexpr float kVetoClearSigmas   = 0.75f;
     void setFastTimeConstantMs(float ms) noexcept { fastTauMs_ = ms > 0.0f ? (ms > 1.0f ? ms : 1.0f) : 0.0f; }
-    float fastTimeConstantMs() const noexcept { return fastTauMs_; }
     // Flank geometry of the baseline: the flanks start outside the resonance's main lobe and are kFlankOct wide.
     static constexpr float kGapOct        = 0.5f;     // flank exclusion half-width, octaves (main lobe of a Q >= 4 resonance)
     static constexpr float kGapBins       = 2.0f;     // ... and at least this many FFT bins (analysis main lobe)

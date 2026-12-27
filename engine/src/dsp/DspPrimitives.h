@@ -99,7 +99,6 @@ struct OnePole
     float b = 1.0f;
     float y = 0.0f;
 
-    void setTau(double tauSeconds, double sampleRate) noexcept { b = onePoleStep(tauSeconds, sampleRate); }
     float process(float x) noexcept { y += b * (x - y); return y; }
     void reset(float v = 0.0f) noexcept { y = v; }
 };
@@ -415,7 +414,6 @@ struct LinearRamp
     }
     void setTarget(float t) noexcept { target = t; }
     void snap(float t) noexcept { value = target = t; }
-    bool isMoving() const noexcept { return value != target; }
 
     float next() noexcept
     {
@@ -443,8 +441,6 @@ public:
         for (auto& c : buf_) std::fill(c.begin(), c.end(), 0.0f);
         pos_ = 0;
     }
-
-    int getDelay() const noexcept { return delay_; }
 
     // Delays `n` samples of every channel in place. Realtime safe.
     void process(float* const* channels, int numChannels, int n) noexcept
@@ -521,9 +517,7 @@ public:
     }
 
     int getFactor() const noexcept { return 1 << order_; }
-    int getOrder() const noexcept { return order_; }
     int getLatencySamples() const noexcept { return latency_; }
-    int getMaxBlockSize() const noexcept { return maxBlock_; }
 
     // Up → returns the oversampled block (valid until processDown). n <= maxBlock.
     juce::dsp::AudioBlock<float> processUp(juce::dsp::AudioBlock<float>& hostBlock) noexcept

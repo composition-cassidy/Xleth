@@ -589,7 +589,6 @@ public:
     bool    isInitialized()         const { return initialized_; }
     int     getWidth()              const { return width_; }
     int     getHeight()             const { return height_; }
-    HRESULT getLastReadbackHRESULT() const { return lastReadbackHR_; }
     const ReadbackDiagnostics& getLastReadbackDiagnostics() const { return lastReadbackDiag_; }
 
     // ── Readback policy ────────────────────────────────────────────────────

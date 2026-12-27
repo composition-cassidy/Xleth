@@ -918,41 +918,6 @@ public:
         return slots_[slotIndex].effQ.load(std::memory_order_relaxed);
     }
 
-    // True once the audio thread has composed this slot at least once, i.e. the
-    // getSlotEffective* readings mean something.
-    bool getSlotTelemetryValid(int slotIndex) const
-    {
-        if (slotIndex < 0 || slotIndex >= kMaxSlots) return false;
-        return slots_[slotIndex].effValid.load(std::memory_order_relaxed);
-    }
-
-    // One lane's RAW source value: -1..+1 for an LFO, 0..1 for an Envelope or a
-    // follower, 0 for an inert lane.  Unlike getLaneEnvelope this is signed, so
-    // an LFO's own swing can be animated from it.
-    float getLaneSource(int slotIndex, int lane) const
-    {
-        if (slotIndex < 0 || slotIndex >= kMaxSlots) return 0.0f;
-        if (lane < 0 || lane >= xleth_filter::kMaxModsPerSlot) return 0.0f;
-        return slots_[slotIndex].lanes[lane].srcOut.load(std::memory_order_relaxed);
-    }
-
-    // One lane's modulator output in [0,1] — the follower's envelope for a Dyn
-    // lane, the ADSR value for an Env lane, 0 for anything inert.
-    float getLaneEnvelope(int slotIndex, int lane) const
-    {
-        if (slotIndex < 0 || slotIndex >= kMaxSlots) return 0.0f;
-        if (lane < 0 || lane >= xleth_filter::kMaxModsPerSlot) return 0.0f;
-        return slots_[slotIndex].lanes[lane].envOut.load(std::memory_order_relaxed);
-    }
-
-    // One lane's 303 accent-lag charge in [0,1] (0 unless it is a live follower).
-    float getLaneAccentCharge(int slotIndex, int lane) const
-    {
-        if (slotIndex < 0 || slotIndex >= kMaxSlots) return 0.0f;
-        if (lane < 0 || lane >= xleth_filter::kMaxModsPerSlot) return 0.0f;
-        return slots_[slotIndex].lanes[lane].accentOut.load(std::memory_order_relaxed);
-    }
-
     // Strongest follower envelope / accent across the slot's lanes.  The panel's
     // per-slot activity dot wants one number for the whole slot, and "the lane
     // pushing hardest" is the honest summary of several followers at once.

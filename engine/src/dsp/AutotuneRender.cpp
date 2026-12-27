@@ -75,15 +75,6 @@ struct FrameGrid {
         const double f = x - static_cast<double>(i);
         return v[i] + (v[i + 1] - v[i]) * f;
     }
-
-    // Voicing is a boolean: it is sampled at the nearest frame, never blended.
-    bool voicedAt(double sample) const noexcept {
-        if (voiced.empty()) return false;
-        const double x = (sample - t0) / hop;
-        const long long i = std::llround(x);
-        const long long last = static_cast<long long>(voiced.size()) - 1;
-        return voiced[static_cast<size_t>(std::clamp<long long>(i, 0, last))] != 0;
-    }
 };
 
 // Fills unvoiced frames' cents from the nearest voiced frame (forward pass then

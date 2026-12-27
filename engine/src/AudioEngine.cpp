@@ -115,7 +115,7 @@ bool AudioEngine::initialize()
     juce::String error;
 
     // Probe order when nothing is pinned. A saved output device (set through
-    // setOutputDevice / setPreferredOutputDevice) restricts the probe to the
+    // setOutputDevice) restricts the probe to the
     // driver(s) that actually host that device.
     const char* driverOrder[] = { "ASIO", "Windows Audio", "Windows Audio (Exclusive Mode)" };
 

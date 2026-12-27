@@ -22,7 +22,7 @@ constexpr double kPi  = 3.14159265358979323846;
 
 // np.median: average the two central elements for an even count. The period
 // estimates this operates on are floats, so — unlike LoopOptimizer's integer
-// medianOf — the averaging matters for lining up with the Python reference.
+// medianOf — the averaging matters.
 double npMedian(std::vector<double> v)
 {
     if (v.empty()) return kNaN;
@@ -108,10 +108,10 @@ double medianVoicedInWindow(const HopPeriods& h, int64_t start, int64_t end)
         if (h.periods[i] > 0.0 && h.positions[i] >= start && h.positions[i] < end)
             v.push_back(h.periods[i]);
     if (!v.empty()) return npMedian(v);
-    return medianVoicedAll(h);  // mirrors PitchTrack.median_period fallback
+    return medianVoicedAll(h);
 }
 
-// ── LPC formant tracking (mirrors loop_optimizer/formants.py) ────────────────
+// ── LPC formant tracking ─────────────────────────────────────────────────────
 
 // Levinson-Durbin. Returns A(z) coefficients (a[0]==1), or empty on an unstable /
 // collapsed recursion.
@@ -269,7 +269,7 @@ std::array<double, kNumFormants> frameFormantsHz(const float* frame, int n, doub
 namespace {
 
 // F1-F3 sampled on a fixed grid, with O(1) drift over any span via centred
-// cumulative sums (mirrors formants.FormantTrack).
+// cumulative sums.
 struct FormantTrack {
     std::vector<int64_t> frameStarts;
     int frameLen = 0;
@@ -332,19 +332,6 @@ struct FormantTrack {
         if (okCount == 0) return kNaN;
         return std::sqrt(sumVar / okCount);
     }
-
-    std::array<double, kNumFormants> spanFormantsCents(int64_t start, int64_t end) const
-    {
-        int lo, hi; frameRange(start, end, lo, hi);
-        std::array<double, kNumFormants> out{kNaN, kNaN, kNaN};
-        for (int f = 0; f < kNumFormants; ++f) {
-            const double n = count[(size_t)hi * kNumFormants + f] - count[(size_t)lo * kNumFormants + f];
-            if (n < 1.0) continue;
-            const double s1 = sum1[(size_t)hi * kNumFormants + f] - sum1[(size_t)lo * kNumFormants + f];
-            out[(size_t)f] = s1 / n + offset[(size_t)f];
-        }
-        return out;
-    }
 };
 
 FormantTrack trackFormants(const float* x, int N, double sampleRate, int64_t start, int64_t end)
@@ -365,19 +352,7 @@ FormantTrack trackFormants(const float* x, int N, double sampleRate, int64_t sta
     return t;
 }
 
-double formantDistanceCents(const std::array<double, kNumFormants>& a,
-                            const std::array<double, kNumFormants>& b)
-{
-    double sum = 0.0; int cnt = 0;
-    for (int f = 0; f < kNumFormants; ++f)
-        if (std::isfinite(a[(size_t)f]) && std::isfinite(b[(size_t)f])) {
-            const double d = a[(size_t)f] - b[(size_t)f];
-            sum += d * d; cnt++;
-        }
-    return cnt == 0 ? kNaN : std::sqrt(sum / cnt);
-}
-
-// ── Engine clamp (mirrors engine_emu.resolve / Sampler.cpp:881-910) ──────────
+// ── Engine clamp (mirrors Sampler.cpp) ──────────────────────────────────────
 
 struct EffectiveLoop {
     int64_t effLoopStart = 0, effLoopEnd = 0, effXfade = 0;
@@ -404,7 +379,7 @@ EffectiveLoop resolveLoop(int64_t loopStart, int64_t loopEnd, int64_t xfade, int
     return e;
 }
 
-// ── Candidate geometry (mirrors loop_optimizer/candidates.py) ────────────────
+// ── Candidate geometry ───────────────────────────────────────────────────────
 
 int seamWindow(double period) { return std::max(2, (int)std::llround(period)); }
 
@@ -562,18 +537,6 @@ std::vector<Span> driftGatedSpans(const std::vector<Span>& pool, double& median,
 
 } // namespace
 
-// ── Public primitives for the parity harness ─────────────────────────────────
-
-std::vector<double> measureHopPeriods(const float* x, int N, double sampleRate)
-{
-    return measureHops(x, N, sampleRate).periods;
-}
-
-double periodInWindow(const float* x, int N, double sampleRate, int64_t start, int64_t end)
-{
-    return medianVoicedInWindow(measureHops(x, N, sampleRate), start, end);
-}
-
 // ── The policy v2 chain ──────────────────────────────────────────────────────
 
 AutoLoopResult autoLoopForSelection(const float* x, int N, double sampleRate,
@@ -588,8 +551,8 @@ AutoLoopResult autoLoopForSelection(const float* x, int N, double sampleRate,
 
     // Step A — fundamental period. The pitch track is over the whole buffer; the
     // period is the median voiced hop inside the selection widened by
-    // kPeriodWindowMarginPeriods (mirrors analysis._select_window for the gold
-    // selection, whose margin is derived from the whole-file rough median).
+    // kPeriodWindowMarginPeriods, a margin derived from the whole-file rough
+    // median.
     const HopPeriods hops = measureHops(x, N, sampleRate);
     const double rough = medianVoicedAll(hops);
     if (!std::isfinite(rough)) { r.reason = "no voiced hops"; return r; }

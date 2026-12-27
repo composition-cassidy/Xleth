@@ -142,7 +142,7 @@ static void verifyExportTrimWindowMath()
 
 // Phase 2: prove the video event path keeps clips that began BEFORE the scoped
 // window start but are still active at it — i.e. the events are NOT re-timed to
-// region-zero, and findActiveEvent resolves an in-flight clip at the absolute
+// region-zero, and the collector resolves an in-flight clip at the absolute
 // window-start beat.
 static void verifyVideoInFlightEvent()
 {

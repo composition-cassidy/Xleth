@@ -70,11 +70,6 @@ struct FlangusDSP {
         }
         return {b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0};
     }
-    static double biquadDb(const Biquad& c, double hz, double sr) { // gain of one band at one frequency
-        const double w = 6.283185307179586 * hz / sr, c1 = std::cos(w), s1 = std::sin(w), c2 = std::cos(2 * w), s2 = std::sin(2 * w);
-        const double nr = c.b0 + c.b1 * c1 + c.b2 * c2, ni = c.b1 * s1 + c.b2 * s2, dr = 1 + c.a1 * c1 + c.a2 * c2, di = c.a1 * s1 + c.a2 * s2;
-        return 10 * std::log10(std::max(1e-12, (nr * nr + ni * ni) / (dr * dr + di * di)));
-    }
     // Compressor's static curve, dB in -> dB out (before make-up).
     static double compCurve(double in, double T, double R, double K) {
         const double over = in - T;

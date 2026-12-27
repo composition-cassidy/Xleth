@@ -60,8 +60,6 @@ public:
         extN_ = 0;
     }
 
-    bool hasExternalBuffer() const noexcept { return extL_ != nullptr || extR_ != nullptr; }
-
     // ── AudioProcessor overrides ────────────────────────────────────────────
 
     void prepareToPlay(double, int) override {}

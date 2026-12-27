@@ -75,7 +75,6 @@ public:
     int getSampleRate()     const { return header_ ? header_->sampleRate      : 0; }
     int getBlockSize()      const { return header_ ? header_->blockSize       : 0; }
     int getNumChannels()    const { return header_ ? header_->numChannels     : 0; }
-    int getRingSizeSamples()const { return header_ ? header_->ringSizeSamples : 0; }
 
     // Next power of two >= v (for picking ringSizeSamples from blockSize*N).
     static int nextPow2(int v);

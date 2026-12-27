@@ -277,12 +277,6 @@ public:
                              const std::string& outputDir);
 
     // ── Diagnostics ──────────────────────────────────────────────────────────
-    // SECONDARY diagnostic only — NOT used to gate generation any more.
-    // Generation is now fully in-process on the linked libav, so a missing
-    // ffmpeg.exe no longer matters. This probe is kept purely so a diagnostic
-    // capture can still report whether the CLI happens to be on PATH (useful
-    // when comparing against the legacy CLI path). Probed once and cached.
-    static bool ffmpegAvailable();
 
     // How many proxy/poster generations may run at once on this machine
     // (1 on small machines; see HardwareTier::proxyGenerationSlots). ProxyManager

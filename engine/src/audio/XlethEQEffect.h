@@ -362,7 +362,6 @@ public:
     // Stereo); and the bands whose gain is > 0 (upward), which the core cannot
     // render (they are inert on the Core engine). Both describe the last block.
     bool isSpectralCoreChannelConflict() const noexcept { return coreChannelConflict_.load(std::memory_order_relaxed); }
-    std::uint32_t getSpectralCoreUpwardBandMask() const noexcept { return coreUpwardMask_.load(std::memory_order_relaxed); }
     // Bench / tests only (not saved, not automatable; set while not processing):
     // the Core's stereo link (default 1, see kCoreDefaultStereoLink) and an
     // open weight curve (nullptr: every grid band weight 1, the parity setting

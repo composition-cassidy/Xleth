@@ -473,8 +473,6 @@ bool vertexCountOk(std::size_t n) {
         && n <= static_cast<std::size_t>(motionschema::kMaxVerticesPerMask);
 }
 
-double maskScalarIdentity(MaskChannel c) { return maskChannelProperty(c).identity; }
-
 // Shape keys in time order, one per pos: stable sort, then a later key at the
 // same pos replaces the earlier one (the keycurve rule: the last in stored
 // order owns that time).

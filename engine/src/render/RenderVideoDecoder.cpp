@@ -530,7 +530,7 @@ bool RenderVideoDecoder::openSource(DecoderContext& ctx, const std::string& sour
         }
     }
 
-    const int swThreads = (decodeThreads_ > 0) ? decodeThreads_ : defaultDecodeThreads();
+    const int swThreads = defaultDecodeThreads();
     if (!ctx.isHwAccel)
         configureSoftwareDecodeThreads(ctx.codecCtx, swThreads);
 

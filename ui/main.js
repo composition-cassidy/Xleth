@@ -6,7 +6,6 @@ const fs = require('fs');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 const { runtimeResource, userDataPath } = require('./runtimePaths');
-const { checkForUpdates } = require('./update-checker');
 
 // Fixed name for the Windows file mapping that backs the FrameOutput double
 // buffer. The engine worker creates it via FrameOutput::initSharedMemory;
@@ -102,21 +101,16 @@ const { startMediaServer, getMediaPort, getMediaToken } = mediaServer;
 
 // ── Extracted main-process persistence stores + autosave (S5 Stage 2) ────────
 // File-backed stores moved verbatim to ui/electron-main/: user settings +
-// layout.json (settings.js), user themes (themes.js), stock plugin UI layouts
-// (plugin-ui-layouts.js), knob appearance presets (knob-presets.js), decal
-// assets (decals.js), the autosave timer (autosave.js) and the Grid Layout
-// engine pass-throughs (grid-layout.js). Channel names, file paths and
+// layout.json (settings.js), user themes (themes.js), the autosave timer
+// (autosave.js) and the Grid Layout engine pass-throughs (grid-layout.js). Channel names, file paths and
 // defaults are unchanged. Handlers register at require time, except
 // grid-layout's, which are wrapped in safeHandler at registration and so
 // register inside init.
 const settingsStore = require('./electron-main/settings');
 const autosave = require('./electron-main/autosave');
 const themesStore = require('./electron-main/themes');
-const pluginUiLayouts = require('./electron-main/plugin-ui-layouts');
-const knobPresets = require('./electron-main/knob-presets');
 const fxPresets = require('./electron-main/fx-presets');
 const fxChains = require('./electron-main/fx-chains');
-const decals = require('./electron-main/decals');
 const gridLayout = require('./electron-main/grid-layout');
 const recentProjects = require('./electron-main/recent-projects');
 // P4 plugin library user metadata (%APPDATA%\Xleth\plugin-library.json):
@@ -126,11 +120,8 @@ const engineRecovery = require('./electron-main/engineRecovery');
 settingsStore.init();
 autosave.init({ log, isExportBusy: () => exportHandlers.isExportBusy() });
 themesStore.init();
-pluginUiLayouts.init({ getWin: () => win });
-knobPresets.init();
 fxPresets.init();
 fxChains.init();
-decals.init({ getWin: () => win });
 gridLayout.init({ safeHandler });
 recentProjects.init();
 pluginLibrary.init({ log });
@@ -183,15 +174,14 @@ welcomeHandlers.init({
 // per-family parameter access (generic, EQ, SmartBalance, Waveshaper, dynamics
 // visualization) and graph-mode routing incl. graph-owned effect instances
 // (FXG.3-b) moved verbatim to ui/electron-main/. Channel names and behavior
-// unchanged. Wire mutations broadcast xleth:graph:changed, so effects-graph.js
-// takes graphHandler alongside safeHandler; effects.js's chain mutations now
-// broadcast via their manifest `graph:` entries (AUDIT.md S1 slice 6).
+// unchanged. effects.js's chain mutations broadcast xleth:graph:changed via
+// their manifest `graph:` entries (AUDIT.md S1 slice 6).
 const audioHandlers = require('./electron-main/audio');
 const effectsHandlers = require('./electron-main/effects');
 const effectsGraphHandlers = require('./electron-main/effects-graph');
 audioHandlers.init({ safeHandler });
 effectsHandlers.init({ safeHandler });
-effectsGraphHandlers.init({ safeHandler, graphHandler });
+effectsGraphHandlers.init({ safeHandler });
 
 // ── Extracted handler domains: launchers / preview / patterns /
 //    VST3 / export / diagnostics (S5 Stage 5) ──────────────────────────────────
@@ -237,10 +227,6 @@ if (process.env.XLETH_PERF && process.env.XLETH_PERF !== '0') {
   require('./electron-main/perf').init({ getWin: () => win, log, workerBridge });
 }
 
-// (uncommitted WIP compat) — store internals referenced by the in-progress
-// *FromPath handlers below; goes away when that WIP lands.
-const { parseImportedPluginUiLayout } = pluginUiLayouts;
-const { DECAL_ASSET_MAX_BYTES, _decalMagicCheck, _ensureDecalAssetDir, _readDecalAssetIndex, _writeDecalAssetIndex, _decalAssetFilePath } = decals;
 const _crypto = require('crypto');
 
 const { parseFfmpegDuration } = require('./electron-main/ffmpegDuration');
@@ -403,7 +389,6 @@ function nudgeWindowZoom(targetWindow, direction) {
 
   return setWindowZoom(targetWindow, wc.getZoomFactor() + (direction * ZOOM_STEP));
 }
-const nodeEditorWindows = new Map(); // key → BrowserWindow
 
 // The splash is never waited FOR: whatever it is covering (engine boot, a
 // project load, the workspace window's own boot) starts at once and runs
@@ -788,12 +773,8 @@ function createWindow(bootState) {
     if (boot.fallbackTimer) { clearTimeout(boot.fallbackTimer); boot.fallbackTimer = null; }
     // A discarded pre-warmed window closes after `win` has already moved on
     // (to null, or to its replacement) — only the current window's closing
-    // tears the session's child windows down.
+    // ends the session.
     if (win !== thisWin && win !== null) return;
-    for (const [, child] of nodeEditorWindows) {
-      if (!child.isDestroyed()) child.close();
-    }
-    nodeEditorWindows.clear();
     if (workspaceBoot === boot) workspaceBoot = null;
     win = null;
   });
@@ -876,8 +857,6 @@ function openWorkspaceWindow({ handleSplash }) {
       log('[HWND] Failed to read native window handle: ' + e.message);
     }
   }
-
-  checkForUpdates(win);
 }
 
 // Welcome's onProjectReady callback (project already created/loaded and
@@ -972,7 +951,7 @@ function safeHandler(fn) {
   };
 }
 
-// Broadcast graph-changed event to all windows (main + node editor children)
+// Broadcast graph-changed event to all windows
 function broadcastGraphChanged(key) {
   const { webContents } = require('electron');
   for (const wc of webContents.getAllWebContents()) {
@@ -1310,68 +1289,6 @@ ipcMain.handle('xleth:filePicker:probeDurations', async (_, filePaths) => {
 // ── Themes (persisted to userData/themes/<slug>.json) ─────────────────────────
 // Extracted to electron-main/themes.js (S5 Stage 2); the xleth:layout:read/
 // write handlers that lived here moved into electron-main/settings.js.
-// ── Stock plugin UI layouts (userData/plugin-ui/<pluginId>.json) ──────────────
-// Extracted to electron-main/plugin-ui-layouts.js (S5 Stage 2), including the
-// xleth:dialog:importPluginUi / xleth:dialog:exportPluginUi handlers.
-
-ipcMain.handle('xleth:pluginUi:importFromPath', (_, selectedPath) => {
-  if (!selectedPath || typeof selectedPath !== 'string') return null
-  try {
-    const raw = fs.readFileSync(selectedPath, 'utf8')
-    const { pluginId, layout } = parseImportedPluginUiLayout(raw)
-    return { pluginId, layout, path: selectedPath }
-  } catch (err) {
-    throw new Error(`Import failed: ${err?.message || err}`)
-  }
-})
-
-// ── User-saved knob appearance presets ────────────────────────────────────────
-// Extracted to electron-main/knob-presets.js (S5 Stage 2).
-
-// ── User-imported decal assets ─────────────────────────────────────────────────
-// Extracted to electron-main/decals.js (S5 Stage 2).
-
-ipcMain.handle('xleth:pluginUiAssets:importFromPath', (_, srcPath) => {
-  if (!srcPath || typeof srcPath !== 'string') return null
-  const srcExt = path.extname(srcPath).toLowerCase().slice(1)
-  if (srcExt !== 'png' && srcExt !== 'webp') {
-    throw new Error('Only PNG and WebP files are supported.')
-  }
-
-  let buf
-  try { buf = fs.readFileSync(srcPath) }
-  catch (err) { throw new Error(`Could not read file: ${err.message}`) }
-
-  if (buf.length > DECAL_ASSET_MAX_BYTES) {
-    throw new Error(`File too large (${Math.round(buf.length / 1024)} KB). Maximum is ${DECAL_ASSET_MAX_BYTES / 1024} KB.`)
-  }
-
-  const magic = _decalMagicCheck(buf)
-  if (!magic.ok) throw new Error(magic.error)
-
-  const uuid = _crypto.randomUUID()
-  const assetId = `user.imported.${uuid}`
-  const label = path.basename(srcPath, path.extname(srcPath)).slice(0, 64) || 'Untitled'
-
-  _ensureDecalAssetDir()
-  const destPath = _decalAssetFilePath(assetId, magic.ext)
-  fs.writeFileSync(destPath, buf)
-
-  const meta = {
-    assetId,
-    label,
-    mime: magic.mime,
-    ext: magic.ext,
-    sizeBytes: buf.length,
-    importedAt: new Date().toISOString(),
-  }
-
-  const index = _readDecalAssetIndex()
-  index.push(meta)
-  _writeDecalAssetIndex(index)
-  return meta
-})
-
 // Engine-level global clip-processing defaults (stretch method / formant
 // preserve) extracted to electron-main/clip-processing-defaults.js (S5 Stage 3).
 
@@ -1942,186 +1859,6 @@ ipcMain.handle('xleth:project:exportZip', async (event, opts) => {
   }
 });
 
-// ─── Loop Lab (DEV dataset-authoring tool) ───────────────────────────────────
-// Main-process helpers for the Loop Lab panel: a WAV multi-picker, a WAV-header
-// probe (authoritative file rate/channels/frame-count), and the dataset ZIP
-// export. All renderer-side loop authoring is done through existing engine RPCs
-// (see docs/loop-lab-codepath-report.md); these handlers only touch the
-// filesystem, which the renderer cannot. The parsing/conversion/dataset logic
-// lives in electron-main/loopLabExport.js so it can be unit-tested.
-const loopLabExport = require('./electron-main/loopLabExport');
-
-// xleth:loopLab:pickWavs → string[] of absolute file paths (empty if cancelled).
-ipcMain.handle('xleth:loopLab:pickWavs', async (event) => {
-  const senderWin = BrowserWindow.fromWebContents(event.sender) || win;
-  const { canceled, filePaths } = await dialog.showOpenDialog(senderWin, {
-    title: 'Loop Lab — Import WAV samples',
-    properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'WAV audio', extensions: ['wav'] }],
-  });
-  return canceled ? [] : filePaths;
-});
-
-// xleth:loopLab:probeWav(filePath) → header info | null
-ipcMain.handle('xleth:loopLab:probeWav', async (_, filePath) => {
-  return loopLabExport.parseWavHeader(filePath);
-});
-
-// ── Loop Lab persistent state ────────────────────────────────────────────────
-// ONE permanent JSON file in the app's userData dir, independent of any project.
-// The panel autosaves its whole working set here on every change and re-hydrates
-// from it on open — so imported WAVs + loop edits survive app restarts and
-// project switches. Written atomically (tmp + rename) so a crash mid-write can't
-// corrupt it.
-function loopLabStatePath() {
-  return path.join(app.getPath('userData'), 'loop-lab-state.json');
-}
-
-// xleth:loopLab:loadState() → state object | null
-ipcMain.handle('xleth:loopLab:loadState', async () => {
-  try {
-    const f = loopLabStatePath();
-    if (!fs.existsSync(f)) return null;
-    return JSON.parse(fs.readFileSync(f, 'utf8'));
-  } catch (e) {
-    log(`[LoopLab] loadState error: ${e && e.message}`);
-    return null;
-  }
-});
-
-// xleth:loopLab:saveState(state) → { ok } | { ok:false, error }
-ipcMain.handle('xleth:loopLab:saveState', async (_, state) => {
-  try {
-    const f = loopLabStatePath();
-    const tmp = `${f}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(state, null, 2), 'utf8');
-    fs.renameSync(tmp, f);
-    return { ok: true };
-  } catch (e) {
-    log(`[LoopLab] saveState error: ${e && e.message}`);
-    return { ok: false, error: (e && e.message) || 'save failed' };
-  }
-});
-
-// xleth:loopLab:exportDataset({ destPath?, samples: [...] }) → { ok, path } | { ok:false, ... }
-// samples[i] = { filePath, name, className, instrumentName|null, source, rootNote|null,
-//                behaviorFamily, engineSampleRate, gold: { start, end, xfade } }  // gold in ENGINE-buffer samples
-ipcMain.handle('xleth:loopLab:exportDataset', async (event, payload) => {
-  const senderWin = BrowserWindow.fromWebContents(event.sender) || win;
-  const samples = Array.isArray(payload?.samples) ? payload.samples : [];
-  if (samples.length === 0) return { ok: false, error: 'No samples to export.' };
-  try {
-    let dataset, zipEntries;
-    try {
-      ({ dataset, zipEntries } = loopLabExport.buildDataset(samples));
-    } catch (be) {
-      return { ok: false, error: be.message };
-    }
-
-    let destPath = typeof payload?.destPath === 'string' ? payload.destPath : '';
-    if (!destPath) {
-      const { canceled, filePath } = await dialog.showSaveDialog(senderWin, {
-        title: 'Loop Lab — Export corpus + dataset.json…',
-        defaultPath: 'loop-lab-corpus.zip',
-        filters: [{ name: 'ZIP Archive', extensions: ['zip'] }],
-      });
-      if (canceled || !filePath) return { ok: false, cancelled: true };
-      destPath = filePath;
-    }
-    if (path.extname(destPath).toLowerCase() !== '.zip') destPath += '.zip';
-
-    const archiver = require('archiver');
-    await new Promise((resolve, reject) => {
-      const output = fs.createWriteStream(destPath);
-      const archive = archiver('zip', { zlib: { level: 9 } });
-      output.on('close', resolve);
-      output.on('error', reject);
-      archive.on('error', reject);
-      archive.on('warning', (w) => log(`[LoopLab] zip warning: ${w.message}`));
-      archive.pipe(output);
-      archive.append(JSON.stringify(dataset, null, 2), { name: 'dataset.json' });
-      for (const e of zipEntries) archive.file(e.src, { name: e.name });
-      archive.finalize();
-    });
-
-    log(`[LoopLab] exported ${dataset.length} samples → ${destPath}`);
-    return { ok: true, path: destPath, count: dataset.length };
-  } catch (e) {
-    log(`[LoopLab] export error: ${e && e.message}`);
-    return { ok: false, error: (e && e.message) || 'Export failed' };
-  }
-});
-
-// ── Loop Lab blind A/B rater: candidates.json in, ratings.jsonl out ──────────
-// The rater loads the arm set written by `python -m loop_optimizer export` and
-// appends one verdict per line to ratings.jsonl BESIDE it, so a corpus, the
-// candidates generated from it and the verdicts collected on them stay in one
-// directory. Parsing lives in the renderer (loopLabRater.js, unit-tested);
-// these handlers only read and append text, which the renderer cannot.
-const RATINGS_FILENAME = 'ratings.jsonl';
-
-function loopLabRatingsPath(candidatesPath) {
-  return path.join(path.dirname(candidatesPath), RATINGS_FILENAME);
-}
-
-function readCandidatesFile(filePath) {
-  try {
-    if (!filePath || !fs.existsSync(filePath)) return { ok: false, error: `no candidates file at ${filePath}` };
-    return { ok: true, path: filePath, text: fs.readFileSync(filePath, 'utf8') };
-  } catch (e) {
-    log(`[LoopLab] readCandidates error: ${e && e.message}`);
-    return { ok: false, error: (e && e.message) || 'read failed' };
-  }
-}
-
-// xleth:loopLab:pickCandidates() → { ok, path, text } | { cancelled } | { ok:false, error }
-ipcMain.handle('xleth:loopLab:pickCandidates', async (event) => {
-  const senderWin = BrowserWindow.fromWebContents(event.sender) || win;
-  const { canceled, filePaths } = await dialog.showOpenDialog(senderWin, {
-    title: 'Loop Lab — Open candidates.json',
-    properties: ['openFile'],
-    filters: [{ name: 'Candidate set', extensions: ['json'] }],
-  });
-  if (canceled || !filePaths || !filePaths[0]) return { cancelled: true };
-  return readCandidatesFile(filePaths[0]);
-});
-
-// xleth:loopLab:readCandidates(path) → { ok, path, text } | { ok:false, error }
-// Re-opens the file the panel was last pointed at, so a session resumes without
-// the user having to find it again.
-ipcMain.handle('xleth:loopLab:readCandidates', async (_, filePath) => readCandidatesFile(filePath));
-
-// xleth:loopLab:loadRatings(candidatesPath) → { ok, path, text }
-// A missing file is the normal first-run case, not an error: it reads as empty.
-ipcMain.handle('xleth:loopLab:loadRatings', async (_, candidatesPath) => {
-  try {
-    const f = loopLabRatingsPath(candidatesPath);
-    if (!fs.existsSync(f)) return { ok: true, path: f, text: '' };
-    return { ok: true, path: f, text: fs.readFileSync(f, 'utf8') };
-  } catch (e) {
-    log(`[LoopLab] loadRatings error: ${e && e.message}`);
-    return { ok: false, error: (e && e.message) || 'load failed' };
-  }
-});
-
-// xleth:loopLab:appendRating(candidatesPath, line) → { ok, path } | { ok:false, error }
-// A single appendFileSync per verdict, deliberately: a 36-trial session is a
-// long sit, and a crash at trial 30 must not cost the previous 29. Rewriting a
-// whole ratings array would put every earlier verdict at risk on every write.
-ipcMain.handle('xleth:loopLab:appendRating', async (_, candidatesPath, line) => {
-  try {
-    if (typeof line !== 'string' || !line.endsWith('\n')) {
-      return { ok: false, error: 'rating line must be a newline-terminated string' };
-    }
-    const f = loopLabRatingsPath(candidatesPath);
-    fs.appendFileSync(f, line, 'utf8');
-    return { ok: true, path: f };
-  } catch (e) {
-    log(`[LoopLab] appendRating error: ${e && e.message}`);
-    return { ok: false, error: (e && e.message) || 'append failed' };
-  }
-});
-
 // ── AUTO-loop telemetry (local JSONL, no network) ────────────────────────────
 // The sampler AUTO button appends one line per event: an "apply" when a loop is
 // snapped, and a "nudge" when the user edits loopStart/loopEnd/crossfade within
@@ -2131,8 +1868,7 @@ ipcMain.handle('xleth:loopLab:appendRating', async (_, candidatesPath, line) => 
 //
 // Written beside the current project when one is known; the main process does not
 // track a project path (project state lives in the renderer/engine), so this
-// lands in userData — the same durable, per-user location loop-lab-state.json
-// uses. "Export loop telemetry" (dev menu) saves a copy wherever the user picks.
+// lands in userData. "Export loop telemetry" (dev menu) saves a copy wherever the user picks.
 // The append/read logic lives in electron-main/loopTelemetry.js so it is unit-
 // testable without Electron.
 const loopTelemetry = require('./electron-main/loopTelemetry');
@@ -2287,62 +2023,6 @@ ipcMain.on('xleth:window:setZoom', (event, factor) => {
 ipcMain.handle('xleth:window:getZoom', (event) => {
   const wc = getTargetWindow(event)?.webContents;
   return wc && !wc.isDestroyed() ? wc.getZoomFactor() : DEFAULT_ZOOM_FACTOR;
-});
-
-// ── Node Editor child windows ─────────────────────────────────────────────────
-
-ipcMain.on('xleth:window:openNodeEditor', (event, key, pos) => {
-  log(`[IPC] openNodeEditor key=${key} pos=${pos}`);
-
-  const existing = nodeEditorWindows.get(key);
-  if (existing && !existing.isDestroyed()) {
-    existing.focus();
-    return;
-  }
-
-  const child = new BrowserWindow({
-    width: 800,
-    height: 500,
-    minWidth: 500,
-    minHeight: 350,
-    icon: path.join(__dirname, 'assets', 'icon.ico'),
-    backgroundColor: '#0A0A0F',
-    frame: false,
-    parent: win,
-    webPreferences: {
-      contextIsolation: false,
-      nodeIntegration: false,
-      sandbox: false,
-      preload: runtimeResource('app', 'preload.js'),
-    },
-  });
-
-  const posParam = pos != null ? `&pos=${pos}` : '';
-  const query = `?view=node-editor&key=${encodeURIComponent(key)}${posParam}`;
-  if (!app.isPackaged) {
-    child.loadURL(`http://localhost:5173${query}`);
-  } else {
-    child.loadFile(runtimeResource('app', 'dist', 'index.html'), { search: query });
-  }
-
-  child.webContents.on('console-message', (_e, level, message, line, source) => {
-    const prefix = level === 3 ? '[NE ERROR]' : level === 2 ? '[NE WARN]' : '[NE]';
-    log(`${prefix} ${message}  (${source}:${line})`);
-  });
-
-  child.on('closed', () => {
-    nodeEditorWindows.delete(key);
-    log(`[IPC] nodeEditor closed key=${key}`);
-  });
-
-  nodeEditorWindows.set(key, child);
-});
-
-ipcMain.on('xleth:window:closeNodeEditor', (event) => {
-  const senderWindow = BrowserWindow.fromWebContents(event.sender);
-  if (senderWindow && senderWindow !== win) {
-    senderWindow.close();
-  }
 });
 
 // ── App lifecycle ──────────────────────────────────────────────────────────────

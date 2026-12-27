@@ -41,8 +41,6 @@ Cascade order, lowest to highest: `@layer reset, legacy, tokens, kit;` (declared
   - `app.css` is layered **without being edited**, via `styles/legacy.css`
     (`@import './app.css' layer(legacy)`), imported in `main.jsx` at the position `app.css`
     always had, so the relative order of all legacy sheets is unchanged.
-  - The package stylesheet `@xyflow/react/dist/style.css` is layered the same way
-    (`styles/vendor-xyflow.css`).
   - The six component sheets (`windowing`, `clipControls`,
     `clipControlTuner`, `EffectModule.sidechain`, `designer`; `sandbox` was the seventh until round 2 step 20 deleted it) are wrapped
     in-file in `@layer legacy { … }` because components import them from JS.
@@ -881,12 +879,12 @@ shadow and nothing else (no blur, no glow). How they enter and leave is the moti
 37 files (32 source, 5 tests), 10 stale Electron snapshots and 2,557 lines of `app.css` (335 dead rules, 50 unused or duplicate custom properties): `components/sampler.bak/`, `ResizablePanel`,
 the grid `TrackCard`, `FadeBezierEditor`, the sampler `MiniKeyboard`, `TopBarToggles`,
 `GraphNodeParameterInspector`, `XlethKnob`, `XlethPanelHeader`, `ModulationRack`, the retired EQ popup / panel /
-inspector cluster, `DebugCapturePanel`, the Loop Lab overlay (`LoopLab*`, `loopLab.css`; the pure logic
-`loopLabMeta.js`, `loopLabRater.js` and `electron-main/loopLabExport.js` stay, so it can be mounted again),
+inspector cluster, `DebugCapturePanel`, the Loop Lab overlay (`LoopLab*`, `loopLab.css`; its remaining
+logic and training data were deleted on 2026-12-27),
 three unreferenced orphans, 335 dead CSS rules and 50 unused or duplicate custom properties. 56 per-interaction
 debug logs went too; error and warning logs stay, as do the once-per-event `[Shell]` and `[Theme]` logs.
-Kept on purpose: `mixer/NodeEditor.jsx` (still named by the quarantined `nodeEditor` panel in `panelCatalog.ts`,
-with `nodeGraphStore.js`, `vendor-xyflow.css` and `@xyflow/react`).
+`mixer/NodeEditor.jsx`, its quarantined `nodeEditor` panel, `nodeGraphStore.js`, `vendor-xyflow.css` and `@xyflow/react`
+were kept then and deleted on 2026-12-27.
 
 ### 13.3 Baselines
 
@@ -1709,7 +1707,7 @@ Still short, for a follow-up (not fixed in step 21): the Inspector's flip previe
 | `windowing/components/windowing.css` | 917 | the windowing shell (AppShell, DockRegionResizer, PanelFrame, PanelTabStrip, ResizeHandles, SampleSelectorDrawer, Titlebar) |
 | `components/timeline/clipControlTuner/clipControlTuner.css` | 279 | `ClipControlTuner`, behind the dev flag `VITE_XLETH_CLIP_CONTROL_TUNER` only |
 | `components/mixer/EffectModule.sidechain.css` | 102 | `EffectModule` (the sidechain row) |
-| `styles/layers.css`, `styles/legacy.css`, `styles/vendor-xyflow.css`, `components/timeline/clipControls.css` | 15, 3, 3, 15 | the layer order, the `app.css` import, `NodeEditor` (xyflow) and `TimelineCanvas` |
+| `styles/layers.css`, `styles/legacy.css`, `components/timeline/clipControls.css` | 15, 3, 15 | the layer order, the `app.css` import and `TimelineCanvas` |
 
 ### 24.4 The Plugin UI Designer is parked
 

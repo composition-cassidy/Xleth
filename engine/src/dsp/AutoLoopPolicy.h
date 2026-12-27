@@ -1,24 +1,25 @@
 #pragma once
 
 // AutoLoopPolicy — the selection-first "AUTO" loop policy (round-4 policy v2),
-// ported from the Python reference optimizer (tools/loop_optimizer, policy_v2).
+// ported from a Python reference optimizer that is no longer in the repo (git
+// history: tools/loop_optimizer, policy_v2).
 //
 // This is the SHIPPING product: the user drags a rough region (or takes the
 // whole sample) and the machine snaps a period-aligned, formant-stable loop
 // inside it. It is NOT full-auto placement — three blind rating rounds showed
 // full-auto loses to human gold, while the in-selection policy reached parity
-// with a monotonic trend (see docs + the loop_optimizer README). No confidence
+// with a monotonic trend (see docs). No confidence
 // model: measured features cannot predict acceptance (LOO AUC 0.53), so the
 // caller ships "smart snap, user nudges" and logs telemetry instead.
 //
-// The chain, end to end (mirrors loop_optimizer/export.py::policy_v2_loop):
+// The chain, end to end:
 //   1. measure the fundamental period with the engine's own NSDF detector
 //      (LoopAnalysis.h computeNSDF/detectPeriod) — NOT YIN. See the .cpp for the
 //      documented NSDF-vs-YIN divergence and the sub-sample refinement that
 //      keeps the two within tolerance;
 //   2. inside the selection ±POLICY_SELECTION_MARGIN_FRAC, enumerate every
 //      period-multiple loop LENGTH and, per length, the seam-NCC placements
-//      (candidates.py viable_lengths + a cosine sliding end-match);
+//      (a cosine sliding end-match);
 //   3. track F1-F3 (LPC) across the window and reject placements whose formant
 //      drift exceeds the lowest-quartile-or-50-cents cut — the round-4
 //      hypothesis that timbre-jump losses are a PLACEMENT problem;
@@ -47,8 +48,8 @@
 
 namespace xleth::dsp {
 
-// ─── Policy v2 tuning constants (mirror loop_optimizer/export.py + constants.py) ─
-// Every value carries the provenance the Python reference records. "Corpus-
+// ─── Policy v2 tuning constants ───────────────────────────────────────────────
+// Every value carries the provenance the Python reference recorded. "Corpus-
 // bounded" means measured against the gold corpus, not derived a priori.
 
 // How far the selection window extends past the user's drag on each side, as a
@@ -86,11 +87,10 @@ inline constexpr float kPolicyMinSeamNcc = 0.5f;
 // Prefixed for the same reason as kPolicyMaxLoopDurationSec above.
 inline constexpr int kPolicySeamCorrelationPeriods = 1;
 
-// Margin, in periods, used ONLY to derive the fundamental period (mirrors
-// analysis.py _select_window for --selection gold, default margin_periods=8).
+// Margin, in periods, used ONLY to derive the fundamental period.
 inline constexpr double kPeriodWindowMarginPeriods = 8.0;
 
-// ─── Formant tracker constants (mirror loop_optimizer/formants.py) ────────────
+// ─── Formant tracker constants ────────────────────────────────────────────────
 inline constexpr double kFormantBandHz        = 4500.0;
 inline constexpr double kFormantFrameMs       = 30.0;
 inline constexpr double kFormantHopMs         = 10.0;
@@ -139,22 +139,10 @@ struct AutoLoopResult {
 AutoLoopResult autoLoopForSelection(const float* x, int N, double sampleRate,
                                     int64_t selStart, int64_t selEnd);
 
-// ─── Primitives exposed for the parity/validation harness ─────────────────────
-// (loop_optimizer parity is asserted against these directly.)
-
-// Per-hop fundamental period across [0, N), in samples, sub-sample refined; 0.0
-// where a hop is unvoiced. Frame/hop/lag bounds match the Python track_pitch
-// grid so the two f0 estimates line up hop-for-hop. Used by the NSDF-vs-YIN
-// validation the task requires.
-std::vector<double> measureHopPeriods(const float* x, int N, double sampleRate);
-
-// Median voiced hop period inside [start, end); mirrors analysis._period_in_window.
-// NaN if no voiced hop anywhere.
-double periodInWindow(const float* x, int N, double sampleRate,
-                      int64_t start, int64_t end);
+// ─── Primitives exposed for the unit tests ────────────────────────────────────
 
 // F1-F3 of one already-extracted frame, in Hz (NaN where unresolved). The raw
-// LPC pole read, exposed so the harness can diff it against formants.frame_formants.
+// LPC pole read.
 std::array<double, kNumFormants> frameFormantsHz(const float* frame, int n,
                                                  double sampleRate);
 

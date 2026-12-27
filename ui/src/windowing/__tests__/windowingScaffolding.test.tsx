@@ -12,7 +12,6 @@ import FxGraphPanel, {
   describeGraphSidechainRouteStatus,
   selectFxGraphPanelChain,
 } from '../panels/FxGraphPanel';
-import NodeEditorPanel from '../panels/NodeEditorPanel';
 import {
   createInitialPanelStates,
   usePanelRegistry,
@@ -209,29 +208,6 @@ describe('PanelFrame render paths', () => {
     expect(html).toContain('xleth-windowing-titlebar');
     // The floating titlebar names its window.
     expect(html).toContain('>Preview<');
-  });
-
-  it('keeps the quarantined nodeEditor out of production toolbar catalog order', () => {
-    expect(PANEL_IDS).toContain('nodeEditor');
-    expect(PANEL_CATALOG_ORDER.map((entry) => entry.id)).not.toContain('nodeEditor');
-  });
-
-  it('keeps active window paths from mounting the quarantined nodeEditor panel', () => {
-    // There is no hand-maintained production list any more: the catalog's
-    // quarantined flag is the single gate, so open the panel and prove it
-    // still never reaches a render path.
-    expect(PANEL_CATALOG.nodeEditor.quarantined).toBe(true);
-    expect(ACTIVE_PANEL_IDS).not.toContain('nodeEditor');
-    expect(WINDOW_PANEL_IDS).not.toContain('nodeEditor');
-    expect(PANEL_CATALOG_ORDER.map((entry) => entry.id)).not.toContain('nodeEditor');
-
-    usePanelRegistry.getState().openPanel('nodeEditor');
-    expect(floatingPanelKey(usePanelRegistry.getState().panels).split('|'))
-      .not.toContain('nodeEditor');
-
-    usePanelRegistry.getState().dockPanel('nodeEditor', 'bottom');
-    const html = renderToStaticMarkup(<DockRegion side="bottom" />);
-    expect(html).not.toContain('data-panel-id="nodeEditor"');
   });
 
   it('registers fxGraph as the safe active FX Graph workspace shell', () => {
@@ -745,20 +721,6 @@ describe('PanelFrame render paths', () => {
     expect(mixerStripSource).not.toContain('xleth-chain-graph-preview');
     expect(mixerStripSource).not.toContain('ChainAsGraphPreview');
     expect(mixerStripSource).not.toContain('NodeEditor');
-  });
-
-  it('renders only the nodeEditor quarantine placeholder when reached by stale layout state', () => {
-    usePanelRegistry.getState().openPanel('nodeEditor');
-
-    const html = renderToStaticMarkup(<NodeEditorPanel />);
-    const nodeEditorPanelSource = readUiSource('windowing/panels/NodeEditorPanel.tsx');
-
-    expect(html).toContain('Legacy Node Editor Disabled');
-    expect(html).toContain('FX Graph will return in a separate workspace');
-    expect(html).not.toContain('react-flow');
-    expect(html).not.toContain('NodeEditor');
-    expect(nodeEditorPanelSource).not.toContain('NodeEditor.jsx');
-    expect(nodeEditorPanelSource).not.toContain('nodeGraphStore');
   });
 
   it('returns empty markup for hidden, docked, and maximized phase 1 stubs', () => {

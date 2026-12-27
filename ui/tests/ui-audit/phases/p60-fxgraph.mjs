@@ -11,11 +11,11 @@ export default async ({ page, sleep }) => {
   await page.locator(`${DOCK} [class*="strip"]`).filter({ hasText: /^2\s*ch1/ }).first().click({ position: { x: 30, y: 14 } }); await sleep(500);
   await page.locator('[data-detail-tab="fxGraph"]').first().click(); await sleep(1500);
   await page.mouse.move(1000, 250);
-  const info = await page.evaluate((d) => { const e = document.querySelector(d); return { text: e.innerText.replace(/\n+/g, ' | ').slice(0, 400), nodes: e.querySelectorAll('.react-flow__node, [data-graph-node], [class*="graph-node"]').length }; }, DOCK);
+  const info = await page.evaluate((d) => { const e = document.querySelector(d); return { text: e.innerText.replace(/\n+/g, ' | ').slice(0, 400), nodes: e.querySelectorAll('[data-graph-node], [class*="graph-node"]').length }; }, DOCK);
   out.push(JSON.stringify(info));
   await step('70a', async () => out.push(await shot(page, '70-fxgraph-ch1-initial', { surface: 'dock-fxgraph', scope: DOCK, note: 'ch1 graph before adding nodes' })));
 
-  const canvas = await page.evaluate((d) => { const e = document.querySelector(d); const c = e.querySelector('.react-flow__pane, [class*="canvas"], [class*="graph"]'); const r = (c || e).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, cls: c ? String(c.className).slice(0, 40) : null }; }, DOCK);
+  const canvas = await page.evaluate((d) => { const e = document.querySelector(d); const c = e.querySelector('[class*="canvas"], [class*="graph"]'); const r = (c || e).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, cls: c ? String(c.className).slice(0, 40) : null }; }, DOCK);
   out.push('canvas ' + JSON.stringify(canvas));
   const addNode = async (label, dx, dy) => {
     await page.mouse.click(canvas.x + dx, canvas.y + dy, { button: 'right' }); await sleep(500);

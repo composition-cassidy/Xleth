@@ -166,8 +166,6 @@ public:
     // Main thread. After this no queued STAT apply touches the worker plugin
     // (call before the plugin can go away; the destructor calls it too).
     void        stopApplying();
-    int         getEditorWidth()  const { return editorWidth_;         }
-    int         getEditorHeight() const { return editorHeight_;        }
     std::string getErrorMessage() const { return errorMessage_;        }
     // True when the editor host rejected (or could not parse) our INIT version.
     bool        isProtocolMismatch() const { return protocolMismatch_.load(); }

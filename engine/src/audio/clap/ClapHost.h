@@ -111,7 +111,6 @@ public:
     ~ClapHost() override;
 
     const clap_host_t* clapHost() const noexcept { return &host_; }
-    const juce::String& getPluginName() const noexcept { return pluginName_; }
 
     // Main thread. Called right after create_plugin / after a successful
     // plugin->init(), and before plugin->destroy() respectively.
@@ -128,12 +127,6 @@ public:
 
     // Audio thread: tail.changed was called; re-read the tail.
     bool takeTailChanged() noexcept { return tailChanged_.exchange(false, std::memory_order_acq_rel); }
-
-    // Request flags a delegate may also raise itself (e.g. latency changed
-    // outside activate → restart).
-    void requestRestart() noexcept { restartRequested_.store(true, std::memory_order_release); }
-
-    std::uint64_t getDroppedLogCount() const noexcept { return droppedLogs_.load(std::memory_order_relaxed); }
 
     // ── GUI (P7) ──
     // Main thread. The open editor attaches itself; nullptr when it closes.

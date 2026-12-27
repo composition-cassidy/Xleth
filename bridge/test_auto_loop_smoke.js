@@ -2,9 +2,10 @@
 //
 // bridge/test_auto_loop_smoke.js — end-to-end smoke for the sampler AUTO loop
 // (timeline_autoLoopForSelection). Loads the real native addon, imports three
-// corpus WAVs as track-independent regions, runs AUTO on each, and verifies:
-//   • the addon actually EXPORTS the method (catches the four-layer "swallowed
-//     undefined call" the loop-lab report warns about — at the deepest layer),
+// generated vowel-like WAVs as track-independent regions, runs AUTO on each,
+// and verifies:
+//   • the addon actually EXPORTS the method (catches a call swallowed as
+//     undefined somewhere in the four bridge layers, at the deepest layer),
 //   • the engine returns a valid, period-aligned loop,
 //   • the loop was WRITTEN to the region (undoable sampler-settings path), and
 //     undo reverts it,
@@ -17,6 +18,7 @@
 
 const path = require('path');
 const fs   = require('fs');
+const os   = require('os');
 
 const dllDir = path.resolve(__dirname, 'build/Release');
 process.env.PATH = dllDir + ';' + process.env.PATH;
@@ -27,8 +29,42 @@ function assert(cond, label) {
   else      { console.error(`  FAIL  ${label}`); failed++; }
 }
 
-const CORPUS = path.resolve(__dirname, '../loop-lab-corpus');
-const DATASET = path.join(CORPUS, 'dataset.json');
+// A held vowel: harmonics of f0 weighted by three formant peaks, 16-bit mono,
+// with short fades at both ends. `vibratoCents` swings the pitch at 5.5 Hz.
+function writeVowel(file, { sampleRate, seconds, f0, vibratoCents = 0 }) {
+  const formants = [[700, 110], [1220, 130], [2600, 180]]; // [Hz, bandwidth]
+  const n = Math.round(sampleRate * seconds);
+  const mix = new Float64Array(n);
+  for (let h = 1; h * f0 < 5000; h++) {
+    const gain = formants.reduce((g, [hz, bw]) => g + 1 / (1 + ((h * f0 - hz) / bw) ** 2), 0.02) / Math.sqrt(h);
+    let phase = 0;
+    for (let i = 0; i < n; i++) {
+      const cents = vibratoCents * Math.sin(2 * Math.PI * 5.5 * i / sampleRate);
+      phase += 2 * Math.PI * h * f0 * 2 ** (cents / 1200) / sampleRate;
+      mix[i] += gain * Math.sin(phase);
+    }
+  }
+  const peak = mix.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  const fade = Math.round(sampleRate * 0.03);
+  const buf = Buffer.alloc(44 + n * 2);
+  buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write('WAVEfmt ', 8);
+  buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(sampleRate, 24); buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+  buf.write('data', 36); buf.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) {
+    const env = Math.min(1, i / fade, (n - 1 - i) / fade);
+    buf.writeInt16LE(Math.round(26000 * env * mix[i] / peak), 44 + i * 2);
+  }
+  fs.writeFileSync(file, buf);
+}
+
+// Two hard-tuned holds and one natural vibrato, at both common file rates.
+const SAMPLES = [
+  { id: 'tuned_a3', sampleRate: 44100, seconds: 1.6, f0: 220.0, note: 57 },
+  { id: 'tuned_e4', sampleRate: 48000, seconds: 1.2, f0: 329.63, note: 64 },
+  { id: 'vibrato_c4', sampleRate: 44100, seconds: 2.0, f0: 261.63, vibratoCents: 35, note: 60 },
+];
 
 function main() {
   console.log('=== sampler AUTO loop smoke ===\n');
@@ -42,32 +78,27 @@ function main() {
   if (fs.existsSync(PROJECT_DIR)) fs.rmSync(PROJECT_DIR, { recursive: true, force: true });
   assert(addon.project_create(PROJECT_DIR, 'AutoLoopSmoke') === true, 'project_create()');
 
-  const dataset = JSON.parse(fs.readFileSync(DATASET, 'utf8'));
-  // Three representative corpus samples (two hard-tuned, one natural vibrato).
-  const wanted = ['hard_tuned_vocal_0004', 'hard_tuned_vocal_0013', 'natural_vocal_0023'];
-  const entries = wanted.map((id) => dataset.find((e) => e.sample_id === id)).filter(Boolean);
-  assert(entries.length === 3, 'found 3 corpus entries');
+  const WAV_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'xleth-auto-loop-'));
+  for (const entry of SAMPLES) {
+    const wav = path.join(WAV_DIR, `${entry.id}.wav`);
+    console.log(`\n[ ${entry.id} ]  ${entry.f0} Hz @ ${entry.sampleRate}`);
+    writeVowel(wav, entry);
 
-  for (const entry of entries) {
-    const wav = path.join(CORPUS, entry.file);
-    console.log(`\n[ ${entry.sample_id} ]  ${entry.file}`);
-    if (!fs.existsSync(wav)) { assert(false, `WAV present: ${wav}`); continue; }
-
-    const durSec = entry.num_samples / entry.sample_rate;
+    const durSec = entry.seconds;
     const sampleId = addon.audio_loadSourceRegion(wav, 0, durSec);
     assert(sampleId >= 0, `audio_loadSourceRegion -> sampleId ${sampleId}`);
-    const regionId = addon.timeline_addRegion({ name: entry.sample_id, audioFilePath: wav });
+    const regionId = addon.timeline_addRegion({ name: entry.id, audioFilePath: wav });
     assert(regionId >= 0, `timeline_addRegion -> regionId ${regionId}`);
     addon.audio_mapRegionToSample(regionId, sampleId);
 
     const info = addon.timeline_getRegionAudioInfo(regionId);
     assert(info && info.numSamples > 0, `getRegionAudioInfo numSamples=${info && info.numSamples} engineSR=${info && info.engineSampleRate}`);
 
-    // Convert the gold region (FILE domain, 44100) to the engine buffer domain
-    // this machine actually stored the sample at — never assume it is 48000.
-    const ratio = info.engineSampleRate / entry.sample_rate;
-    const selStart = Math.round(entry.gold_loop.start * ratio);
-    const selEnd = Math.round(entry.gold_loop.end * ratio);
+    // A rough drag over the middle of the hold, in the engine buffer domain this
+    // machine actually stored the sample at — never assume it is 48000.
+    const selStart = Math.round(0.2 * durSec * info.engineSampleRate);
+    const selEnd = Math.round(0.8 * durSec * info.engineSampleRate);
+    const truePeriod = info.engineSampleRate / entry.f0;
 
     const t0 = process.hrtime.bigint();
     const res = addon.timeline_autoLoopForSelection(regionId, selStart, selEnd);
@@ -81,6 +112,8 @@ function main() {
                   `period=${res.period.toFixed(2)} k=${res.periodMultiple} ` +
                   `advance/period=${kFromAdvance.toFixed(3)} gates=${JSON.stringify(res.gatesBound)}`);
       console.log(`    sampleDurationSec=${res.sampleDurationSec.toFixed(3)} AUTO time=${ms.toFixed(1)} ms`);
+      assert(Math.abs(res.period / truePeriod - 1) < 0.02,
+        `period matches the generated pitch (${res.period.toFixed(2)} vs ${truePeriod.toFixed(2)})`);
       assert(res.loopEnd > res.loopStart, 'loopEnd > loopStart');
       assert(res.crossfadeSamples >= 0 && res.crossfadeSamples <= (res.loopEnd - res.loopStart) / 2,
         'crossfade within half-loop clamp');
@@ -103,15 +136,17 @@ function main() {
       // Instant-preview path must not throw.
       let previewOk = true;
       try {
-        addon.timeline_previewNote(regionId, entry.root_note ?? 60, 0.8);
-        addon.timeline_previewNoteOff(regionId, entry.root_note ?? 60);
+        addon.timeline_previewNote(regionId, entry.note, 0.8);
+        addon.timeline_previewNoteOff(regionId, entry.note);
       } catch (e) { previewOk = false; console.error('    preview error:', e.message); }
       assert(previewOk, 'preview note path does not throw');
     }
   }
 
   console.log(`\n=== ${failed === 0 ? 'PASSED' : 'FAILED'}  (${passed} pass / ${failed} fail) ===`);
-  try { fs.rmSync(PROJECT_DIR, { recursive: true, force: true }); } catch {}
+  for (const dir of [PROJECT_DIR, WAV_DIR]) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
   process.exit(failed === 0 ? 0 : 1);
 }
 

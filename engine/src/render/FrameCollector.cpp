@@ -1015,7 +1015,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         // appears only while it plays. Whatever is behind it shows through.
         if (trk->isClone()) return false;
 
-        // A muted track has no active event by construction (findActiveEvent),
+        // A muted track has no active event by construction (activeEventFor),
         // which is indistinguishable from a gap here — without this a muted
         // track would keep showing its last frame and mute would look broken.
         if (trk->pictureHidden()) return false;
@@ -1614,28 +1614,6 @@ bool activeEventBeats(const VideoEvent& ev, const VideoEvent& best) noexcept
 }
 
 } // namespace
-
-const VideoEvent* FrameCollector::findActiveEvent(
-    const std::vector<VideoEvent>& events,
-    const Timeline&                timeline,
-    int                            trackId,
-    double                         beatPos)
-{
-    if (trackId < 0) return nullptr;
-
-    // Muted, or its picture hidden: no picture.
-    const TrackInfo* track = timeline.getTrack(trackId);
-    if (track && track->pictureHidden()) return nullptr;
-
-    const VideoEvent* best = nullptr;
-    for (const auto& ev : events) {
-        if (ev.trackId != trackId) continue;
-        if (beatPos < ev.startBeat) continue;
-        if (beatPos >= ev.startBeat + ev.durationBeats) continue;
-        if (!best || activeEventBeats(ev, *best)) best = &ev;
-    }
-    return best;
-}
 
 void FrameCollector::resolveActiveEvents(const std::vector<VideoEvent>& events,
                                          double beatPos)

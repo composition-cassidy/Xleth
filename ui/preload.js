@@ -299,10 +299,9 @@ window.xleth = ({
       invoke('xleth:audio:drainEffectVizFrames', trackId, nodeId, maxBuckets),
     // ── Graph-mode routing + graph-owned instances + topology ──────────
     // Migrated to ui/rpc-manifest.js (AUDIT.md S1 slice 7) — attachRpcWrappers
-    // adds all 24 to this namespace. The 8 wire mutations broadcast
-    // xleth:graph:changed via their manifest `graph:` entries; the FXG.3-b
-    // graph-owned instances, FXG.4-a parameter descriptors and FXG.3-d
-    // hydrate/sync/adopt topology ops are plain safeHandler pass-throughs.
+    // adds all 10 to this namespace: the FXG.3-b graph-owned instances, FXG.4-a
+    // parameter descriptors and FXG.3-d hydrate/sync/adopt topology ops, all
+    // plain safeHandler pass-throughs.
     onExportProgress:  (cb) => {
       const h = (_e, data) => cb(data);
       ipcRenderer.on('export:progress', h);
@@ -508,39 +507,6 @@ window.xleth = ({
     recordKeptUse:       (familyKey, ts)       => invoke('xleth:pluginLibrary:recordKeptUse', familyKey, ts),
   },
 
-  // ── Stock plugin UI layouts ───────────────────────────────────────────────
-  // User-override layouts live in userData/plugin-ui/<pluginId>.json.
-  // Shipped defaults are bundled with the renderer and never written here.
-  pluginUi: {
-    getShipped:         (pluginId)         => invoke('xleth:pluginUi:getShipped', pluginId),
-    loadUserOverride:  (pluginId)         => invoke('xleth:pluginUi:loadUserOverride', pluginId),
-    saveUserOverride:  (pluginId, layout) => invoke('xleth:pluginUi:saveUserOverride', pluginId, layout),
-    clearUserOverride: (pluginId)         => invoke('xleth:pluginUi:clearUserOverride', pluginId),
-    importFromPath:    (filePath)         => invoke('xleth:pluginUi:importFromPath', filePath),
-    importDialog:      ()                 => invoke('xleth:dialog:importPluginUi'),
-    exportDialog:      (pluginId, layout) => invoke('xleth:dialog:exportPluginUi', pluginId, layout),
-    listKnobPresets:   ()                 => invoke('xleth:pluginUi:listKnobPresets'),
-    saveKnobPreset:    (preset)           => invoke('xleth:pluginUi:saveKnobPreset', preset),
-    deleteKnobPreset:  (id)               => invoke('xleth:pluginUi:deleteKnobPreset', id),
-    // Returns a cleanup function (call it to unsubscribe)
-    onLayoutChanged: (cb) => {
-      const h = (_e, pluginId) => cb(pluginId)
-      ipcRenderer.on('xleth:pluginUi:changed', h)
-      return () => ipcRenderer.removeListener('xleth:pluginUi:changed', h)
-    },
-  },
-
-  // ── User-imported decal assets ────────────────────────────────────────────────
-  // Layout JSON stores only assetId. Never exposes raw fs, paths, or arbitrary URLs.
-  pluginUiAssets: {
-    list:        ()        => invoke('xleth:pluginUiAssets:list'),
-    import:      ()        => invoke('xleth:pluginUiAssets:import'),
-    importFromPath: (path) => invoke('xleth:pluginUiAssets:importFromPath', path),
-    getDataUrl:  (assetId) => invoke('xleth:pluginUiAssets:getDataUrl', assetId),
-    delete:      (assetId) => invoke('xleth:pluginUiAssets:delete', assetId),
-    scanOrphans: ()        => invoke('xleth:pluginUiAssets:scanOrphans'),
-  },
-
   // ── Global engine defaults ─────────────────────────────────────────────────
   engine: {
     setGlobalStretchMethod:   (m) => invoke('xleth:engine:setGlobalStretchMethod', m),
@@ -608,23 +574,6 @@ window.xleth = ({
     openLutDialog: () => invoke('xleth:dialog:openLut'),
   },
 
-  // ── Loop Lab (DEV dataset-authoring tool) ─────────────────────────────────
-  // Filesystem-only helpers for the Loop Lab panel; all loop authoring goes
-  // through existing engine RPCs (see docs/loop-lab-codepath-report.md).
-  loopLab: {
-    pickWavs:      ()          => invoke('xleth:loopLab:pickWavs'),
-    probeWav:      (filePath)  => invoke('xleth:loopLab:probeWav', filePath),
-    exportDataset: (payload)   => invoke('xleth:loopLab:exportDataset', payload),
-    loadState:     ()          => invoke('xleth:loopLab:loadState'),
-    saveState:     (state)     => invoke('xleth:loopLab:saveState', state),
-    // Blind A/B rater: read the optimizer's candidate set, append verdicts to
-    // ratings.jsonl beside it.
-    pickCandidates:  ()                 => invoke('xleth:loopLab:pickCandidates'),
-    readCandidates:  (filePath)         => invoke('xleth:loopLab:readCandidates', filePath),
-    loadRatings:     (candidatesPath)   => invoke('xleth:loopLab:loadRatings', candidatesPath),
-    appendRating:    (candidatesPath, line) => invoke('xleth:loopLab:appendRating', candidatesPath, line),
-  },
-
   // ── AUTO-loop telemetry (local JSONL, no network) ─────────────────────────
   // append() records one event (apply or nudge) beside the current project (or
   // in userData when unsaved); export() saves the whole log via a dialog. See
@@ -677,8 +626,6 @@ window.xleth = ({
       ipcRenderer.on('xleth:window:zoomChanged', h);
       return () => ipcRenderer.removeListener('xleth:window:zoomChanged', h);
     },
-    openNodeEditor:  (key, pos) => ipcRenderer.send('xleth:window:openNodeEditor', key, pos),
-    closeNodeEditor: () => ipcRenderer.send('xleth:window:closeNodeEditor'),
   },
 
   // ── Cross-window graph change notifications ──────────────────────────────
@@ -693,13 +640,6 @@ window.xleth = ({
     const h = () => callback();
     ipcRenderer.on('xleth:project-loaded', h);
     return () => ipcRenderer.removeListener('xleth:project-loaded', h);
-  },
-
-  // ── Update notifier ───────────────────────────────────────────────────────
-  onUpdateAvailable: (callback) => {
-    const h = (_e, data) => callback(data);
-    ipcRenderer.on('xleth:update-available', h);
-    return () => ipcRenderer.removeListener('xleth:update-available', h);
   },
 });
 

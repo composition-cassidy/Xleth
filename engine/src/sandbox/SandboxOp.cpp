@@ -758,12 +758,6 @@ uint64_t stackHash(const std::vector<SandboxOp>& ops) noexcept {
     return prefixHash(ops, ops.size());
 }
 
-int64_t stackOutputLength(const std::vector<SandboxOp>& ops, int64_t inputLength) noexcept {
-    int64_t len = inputLength < 0 ? 0 : inputLength;
-    for (const auto& op : ops) len = op.outputLength(len);
-    return len;
-}
-
 // ─── JSON ─────────────────────────────────────────────────────────────────────
 
 nlohmann::json opToJson(const SandboxOp& op) {

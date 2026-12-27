@@ -36,7 +36,6 @@ public:
     const clap_plugin_entry_t*   entry() const noexcept { return entry_; }
     const clap_plugin_factory_t* pluginFactory() const noexcept { return factory_; }
     const juce::String&          path() const noexcept { return path_; }
-    clap_version_t               entryVersion() const noexcept { return entry_ ? entry_->clap_version : clap_version_t{}; }
 
 private:
     ClapModule() = default;

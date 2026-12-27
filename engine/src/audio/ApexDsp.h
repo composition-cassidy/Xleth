@@ -874,8 +874,6 @@ public:
         target_ = cur_ = std::max(0.0f, samples);
     }
 
-    float currentDelay() const noexcept { return cur_; }
-
     // Audio thread.  `laneChannels` is a FLAT, lane-major array of
     // numLanes * numChannels writable pointers: laneChannels[l * numChannels + c].
     // Every lane is delayed in place by the same shared, ramped amount — that

@@ -121,11 +121,6 @@ void SlotBakeCache::setCacheDir(const std::string& dir) {
         juce::File(juce::String(cacheDir_)).createDirectory();
 }
 
-std::string SlotBakeCache::cacheDir() const {
-    std::lock_guard<std::mutex> lk(mu_);
-    return cacheDir_;
-}
-
 std::string SlotBakeCache::filePathForKey(const BakeKey& key) const {
     std::lock_guard<std::mutex> lk(mu_);
     if (cacheDir_.empty()) return {};

@@ -293,13 +293,11 @@ public:
     void setColorGradeSnapshot(std::shared_ptr<const xleth::grade::ColorGradeSnapshot> snapshot) {
         grades_ = std::move(snapshot);
     }
-    const xleth::grade::ColorGradeSnapshot* colorGradeSnapshot() const { return grades_.get(); }
 
     /** PREVIEW-ONLY: hold-to-compare. While true every request is built with
      *  no grade at any level and masterGrade() is null, so the picture is the
      *  ungraded one. The export collector never sets it. */
     void setColorGradeCompareBypass(bool bypass) { gradeCompareBypass_ = bypass; }
-    bool colorGradeCompareBypass() const { return gradeCompareBypass_; }
 
     /** The Master grade for the frame being drawn, or nullptr. The caller
      *  hands it to GridCompositor::setMasterGrade before readback, so it is
@@ -310,7 +308,6 @@ public:
         if (!grades_ || gradeCompareBypass_) return nullptr;
         return grades_->master;
     }
-    bool companionFxEnabled() const { return companionFxEnabled_; }
 
     // ── Hold-frame GC guards (Landing; docs/XLETH_LANDING_AUDIT.md D2) ──────
     // collectRequests forgets the held frame of every track that is not placed
@@ -449,20 +446,10 @@ public:
         RenderFrameCache& cache);
 
 private:
-    // Find the active VideoEvent on a given track at a given beat position.
-    // Returns nullptr if no event is active (gap) or track is muted.
-    // Reference semantics for resolveActiveEvents below (one scan per call);
-    // kept for callers that want a single track without the batch.
-    static const VideoEvent* findActiveEvent(
-        const std::vector<VideoEvent>& events,
-        const Timeline&                timeline,
-        int                            trackId,
-        double                         beatPos);
 
-    // Batch form of findActiveEvent: fills activeByTrack_ with, for every
-    // track, the event findActiveEvent would return at beatPos (same window
-    // test, same tie-break, same first-wins on an exact tie). Muting is
-    // applied at lookup (activeEventFor), exactly where findActiveEvent did.
+    // Fills activeByTrack_ with every track's active event at beatPos (the
+    // first event wins an exact tie). Muting is applied at lookup
+    // (activeEventFor).
     void resolveActiveEvents(const std::vector<VideoEvent>& events, double beatPos);
     const VideoEvent* activeEventFor(const Timeline& timeline, int trackId) const;
 
@@ -558,7 +545,7 @@ private:
     // The active event of every track that has one at this frame's beat,
     // resolved in ONE pass over the event list at the top of collectRequests
     // (see resolveActiveEvents). Each placement then looks its track up here.
-    // Before, every placement ran findActiveEvent's full scan on its own: with
+    // Before, every placement ran a full scan on its own: with
     // a 4x4 grid plus a backdrop over a 3133-event project that was ~53k
     // event visits per frame — each one touching a sizeable struct — for a
     // handful of hits. Cleared, not deallocated, per call.
@@ -592,7 +579,7 @@ private:
     };
     std::unordered_map<int, TrackEventIndex> eventIndexByTrack_;
     uint64_t eventIndexFingerprint_ = 0;
-    // The event findActiveEvent would pick on `trackId` at `beatPos`, IGNORING
+    // The event resolveActiveEvents would pick on `trackId` at `beatPos`, IGNORING
     // the track's mute (a muted source keeps its Clones; spec "What every Clone
     // is"). Binary search plus a short backward walk.
     const VideoEvent* activeEventAt(const std::vector<VideoEvent>& events,

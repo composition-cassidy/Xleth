@@ -93,8 +93,6 @@ struct EffectiveRender {
     // An fx render always runs its engine, even at 0 st: a formant-only
     // transform is a real render, and a raw copy would silently drop it.
     bool   forceEngine     = false;
-
-    double totalSemitones() const noexcept { return pitchSemis + pitchCents / 100.0; }
 };
 
 static constexpr int kMaxEffectiveSemis = 48;

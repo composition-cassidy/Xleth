@@ -40,19 +40,6 @@ float easeInOut(float t) {
         : 1.0f - powf(-2.0f * t + 2.0f, 2) / 2.0f;
 }
 
-float applyEasing(float t, int easingType, float overshoot) {
-    t = std::clamp(t, 0.0f, 1.0f);
-    switch (easingType) {
-        case 0: return easeLinear(t);
-        case 1: return easeOut(t);
-        case 2: return easeInOut(t);
-        case 3: return easeOutBack(t, overshoot);
-        case 4: return easeOutElastic(t);
-        case 5: return easeOutSpring(t);
-        default: return easeLinear(t);
-    }
-}
-
 // bezierEase moved to engine/src/util/BezierEase.h (shared with audio thread).
 
 // ===========================================================================
@@ -789,7 +776,7 @@ void CellAnimation::reset() {
     zprCrossfadeFromRotDeg = 0.0f;
 
     // Slide return system — clear latch, baseline, and any in-flight return
-    // so seek-back / loop wraparound / explicit resetTrack starts clean.
+    // so seek-back / loop wraparound starts clean.
     slideReturnStyle      = 1;
     slideReturnTrigger    = 0;
     slideReturnDurationMs = 200.0f;
@@ -946,17 +933,6 @@ const CellAnimation* AnimationManager::getAnimation(int trackId) const {
         return &it->second;
     }
     return nullptr;
-}
-
-void AnimationManager::resetTrack(int trackId) {
-    auto it = animations_.find(trackId);
-    if (it != animations_.end()) {
-        it->second.reset();
-
-#ifdef XLETH_DEBUG
-        std::fprintf(stderr, "[AnimMgr] Track %d: reset\n", trackId);
-#endif
-    }
 }
 
 void AnimationManager::resetAll() {

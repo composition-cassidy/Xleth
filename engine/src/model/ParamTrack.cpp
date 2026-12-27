@@ -79,14 +79,6 @@ bool setKeyframeValue(ParamTrack& track, std::size_t index, double value) {
     return true;
 }
 
-bool setKeyframeCurve(ParamTrack& track, std::size_t index, const EaseCurve& c) {
-    if (index >= track.keys.size()) return false;
-    Keyframe& k = track.keys[index];
-    k.p1x = c.p1x;  k.p1y = c.p1y;
-    k.p2x = c.p2x;  k.p2y = c.p2y;
-    return true;
-}
-
 // ===========================================================================
 // Time reversal
 // ===========================================================================

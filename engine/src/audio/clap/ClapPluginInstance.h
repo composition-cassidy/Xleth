@@ -81,7 +81,6 @@ public:
     juce::String getParameterID() const override { return idString_; }
 
     clap_id       getClapId() const noexcept { return id_; }
-    int           getClapIndex() const noexcept { return index_; }
     std::uint32_t getClapFlags() const noexcept { return flags_.load(std::memory_order_acquire); }
     bool isHidden() const noexcept   { return (getClapFlags() & CLAP_PARAM_IS_HIDDEN) != 0; }
     bool isReadOnly() const noexcept { return (getClapFlags() & CLAP_PARAM_IS_READONLY) != 0; }

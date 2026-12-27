@@ -36,14 +36,6 @@ inline bool hasType(const nlohmann::json& value, const char* type)
         && value.value(kType, std::string{}) == type;
 }
 
-inline bool isBinaryType(const nlohmann::json& value)
-{
-    if (!value.is_object()) return false;
-    const auto type = value.value(kType, std::string{});
-    return type == kArrayBuffer || type == kBuffer
-        || type == kUint8Array || type == kFloat32Array;
-}
-
 inline nlohmann::json makeOwnedBinary(const char* type,
                                       const std::uint8_t* data,
                                       std::size_t size)
