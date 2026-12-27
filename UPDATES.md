@@ -32,6 +32,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **Closing XLETH during a video export no longer crashes the engine.** Closing freed
+  the audio engine while the export was still using it, and left a partial
+  `.frag.mp4` file behind. Closing now stops the export first, the same way Cancel
+  does. An audio performance capture is stopped the same way.
 - **No more silent gap when you jump around quickly.** Two quick seeks or loop wraps
   could make a track with a Pitch Shifter go silent for up to 27 ms, because the
   effect was reset a second time without its prepared spare. Clearing effects after
