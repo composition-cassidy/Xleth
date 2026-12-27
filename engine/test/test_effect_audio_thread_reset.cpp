@@ -44,15 +44,17 @@
 #include <vector>
 
 // ─── Counting allocator ──────────────────────────────────────────────────────
-// Armed only around the call under test. malloc/free so it never recurses.
+// Armed only around the call under test, and only on the thread making it: an
+// effect's own background thread (the EQ's spectrum analysis) may allocate
+// meanwhile. malloc/free so it never recurses.
 
 namespace {
-std::atomic<bool>      g_allocArmed { false };
+thread_local bool      t_allocArmed = false;
 std::atomic<long long> g_allocCount { 0 };
 
 inline void countAlloc() noexcept
 {
-    if (g_allocArmed.load(std::memory_order_relaxed))
+    if (t_allocArmed)
         g_allocCount.fetch_add(1, std::memory_order_relaxed);
 }
 } // namespace
@@ -138,11 +140,11 @@ static Measured measure(EffectChainManager& chain, XlethEffectBase& fx, int iter
         chain.primeDeferredReset();
 
         g_allocCount.store(0);
-        g_allocArmed.store(true);
+        t_allocArmed = true;
         const auto t0 = std::chrono::steady_clock::now();
         const bool accepted = fx.resetOnAudioThread();
         const auto t1 = std::chrono::steady_clock::now();
-        g_allocArmed.store(false);
+        t_allocArmed = false;
 
         m.allAccepted = m.allAccepted && accepted;
         m.allocs += g_allocCount.load();
@@ -223,11 +225,11 @@ static void testPitchShifterDeclinesUnprimed()
         g_allocCount.store(0);
         for (int k = 0; k < 20; ++k)
         {
-            g_allocArmed.store(true);
+            t_allocArmed = true;
             const auto t0 = std::chrono::steady_clock::now();
             anyAccepted = fx->resetOnAudioThread() || anyAccepted;
             const auto t1 = std::chrono::steady_clock::now();
-            g_allocArmed.store(false);
+            t_allocArmed = false;
             us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
         }
         std::printf("    %-5s unprimed: accepted=%d, %lld allocs, %.1f us median\n",
