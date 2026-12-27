@@ -2859,6 +2859,28 @@ foreach(_xleth_test IN LISTS XLETH_ENGINE_TESTS)
     endif()
 endforeach()
 
+# These exit with 77 when the PC cannot create a D3D11 device, so ctest reports
+# "Skipped" instead of "Passed". Only missing hardware may skip a test.
+# XLETH_D3D11_WARP=1 runs them on Windows' software renderer (CI does).
+set_tests_properties(
+    test_color_grade_gpu
+    test_compositor
+    test_flip_orientation_golden
+    test_frame_cache
+    test_landing_floor
+    test_landing_render
+    test_lens_roam_verify
+    test_offline_render
+    test_real_render
+    test_render_decoder
+    test_snapshot_transition
+    test_visual_echo
+    PROPERTIES SKIP_RETURN_CODE 77
+)
+
+# Has a CPU limit, so nothing else may run beside it under `ctest -j`.
+set_tests_properties(test_varimu_compressor PROPERTIES RUN_SERIAL TRUE)
+
 # test_mix runs with the audio helper threads off. Its [RT 1] checks read
 # per-plugin telemetry, which MixEngine only records when a track's chain runs
 # on the callback thread; with helpers on, a helper often takes the chain and

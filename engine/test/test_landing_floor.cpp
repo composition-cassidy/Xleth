@@ -314,8 +314,8 @@ int main(int argc, char** argv)
 {
     GpuDeviceManager gpu;
     if (!gpu.detectAdapters() || !gpu.createDevice()) {
-        std::fprintf(stderr, "[TEST:LandingFloor] UNAVAILABLE: no D3D11 device\n");
-        return EXIT_FAILURE;
+        std::fprintf(stderr, "[TEST:LandingFloor] SKIP: no D3D11 device\n");
+        return 77;  // ctest: Skipped
     }
     GridCompositor compositor;
     assert(compositor.init(gpu.getDevice(), gpu.getContext(), kW, kH));

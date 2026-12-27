@@ -289,7 +289,7 @@ int main(int argc, char* argv[])
     std::fprintf(stderr, "[TEST:RealRender] GPU available: %s\n", hasGpu ? "YES" : "NO");
     if (!hasGpu) {
         std::fprintf(stderr, "[TEST:RealRender] SKIP: no D3D11 GPU, nothing was rendered\n");
-        std::_Exit(0);
+        std::_Exit(77);  // ctest: Skipped
     }
 
     // ── Step 1: Load the project ─────────────────────────────────────────

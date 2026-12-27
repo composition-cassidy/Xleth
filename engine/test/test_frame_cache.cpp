@@ -39,11 +39,11 @@ int main()
     GpuDeviceManager gpu;
     if (!gpu.detectAdapters()) {
         std::fprintf(stderr, "[TEST:FrameCache] SKIP: no DXGI adapters\n");
-        return 0;
+        return 77;  // ctest: Skipped
     }
     if (!gpu.createDevice()) {
         std::fprintf(stderr, "[TEST:FrameCache] SKIP: D3D11 device creation failed\n");
-        return 0;
+        return 77;  // ctest: Skipped
     }
     g_device = gpu.getDevice();
     assert(g_device);

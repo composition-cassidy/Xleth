@@ -31,6 +31,9 @@ jobs:
     name: Engine + bridge (MSVC x64)
     runs-on: windows-2022 # pinned: VS 2022 generator + bundled CMake 3.x are load-bearing
     timeout-minutes: 180 # a cold vcpkg cache adds ~20 min to build FFmpeg from source
+    # The bridge and UI jobs need the addon, not green engine tests.
+    outputs:
+      addon: ${{ steps.upload-addon.outcome }}
     env:
       # Root CMakeLists.txt picks up the vcpkg toolchain from VCPKG_ROOT.
       # GitHub's Windows runners ship a vcpkg clone at C:\vcpkg.
@@ -145,6 +148,7 @@ jobs:
       # The scanner/editor-host exes are NOT included: nothing loads them at
       # addon init, and no current test spawns them.
       - name: Upload bridge addon for the ui job
+        id: upload-addon
         uses: actions/upload-artifact@v4
         with:
           name: bridge-addon
@@ -161,15 +165,23 @@ jobs:
       # does not show up here: delete the entry when you fix the test. Any other
       # red fails the job. Runs after the artifact upload so the addon is
       # available even when this step is red.
+      #
+      # XLETH_D3D11_WARP: the runner has no GPU, so the GPU tests render with
+      # Windows' software renderer. Any test that still skips is listed in the
+      # job summary, as is any part a passing test printed "SKIP" for.
       - name: Engine tests (ctest)
         shell: pwsh
+        env:
+          XLETH_D3D11_WARP: '1'
         run: |
           $known = Get-Content engine/known-ctest-failures.json -Raw | ConvertFrom-Json
           $exclude = '^(' + (($known | ForEach-Object { [regex]::Escape($_.test) }) -join '|') + ')$'
           Write-Host "Excluding $($known.Count) known failures: $(($known | ForEach-Object test) -join ', ')"
-          ctest --test-dir build -C Release --output-on-failure --timeout 300 -E $exclude
+          ctest --test-dir build -C Release --output-on-failure --timeout 300 -E $exclude | Tee-Object -Variable out
           $rc = $LASTEXITCODE
-          Add-Content $env:GITHUB_STEP_SUMMARY "### Engine ctest`nexit $rc; excluded as known failures ($($known.Count)): $(($known | ForEach-Object test) -join ', ')`n"
+          $skipped = @($out | Select-String 'Test +#\d+: (\S+) .*\*\*\*Skipped' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+          $parts = @(Select-String -Path build/Testing/Temporary/LastTest.log -Pattern '^(\[(TEST:\w+|VERIFY)\])?\s*SKIP\b' -CaseSensitive | ForEach-Object { "- $($_.Line.Trim())" })
+          Add-Content $env:GITHUB_STEP_SUMMARY "### Engine ctest`nexit $rc; excluded as known failures ($($known.Count)): $(($known | ForEach-Object test) -join ', ')`n`nSkipped tests ($($skipped.Count)): $($skipped -join ', ')`n`nSKIP lines in the test output ($($parts.Count)):`n$($parts -join "`n")`n"
           exit $rc
 
   # The bridge contract scripts, against the addon the native job built (no
@@ -186,6 +198,8 @@ jobs:
   bridge-tests:
     name: Bridge contract tests
     needs: native
+    # Runs even when an engine test failed; that job, and so the run, stays red.
+    if: ${{ !cancelled() && needs.native.outputs.addon == 'success' }}
     runs-on: windows-2022
     timeout-minutes: 30
     env:
@@ -228,6 +242,8 @@ jobs:
     # The vitest suite loads the native addon (see the download step below),
     # so this job must wait for the native job's artifact.
     needs: native
+    # Runs even when an engine test failed; that job, and so the run, stays red.
+    if: ${{ !cancelled() && needs.native.outputs.addon == 'success' }}
     runs-on: windows-2022 # pinned to match the native job
     timeout-minutes: 30
     defaults:

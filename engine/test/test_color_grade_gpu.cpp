@@ -180,7 +180,7 @@ int main()
     GpuDeviceManager gpu;
     if (!gpu.detectAdapters() || !gpu.createDevice()) {
         std::fprintf(stderr, "[TEST:ColorGradeGPU] SKIP: no D3D11 device\n");
-        return 0;
+        return 77;  // ctest: Skipped
     }
     g_device    = gpu.getDevice();
     g_deviceCtx = gpu.getContext();

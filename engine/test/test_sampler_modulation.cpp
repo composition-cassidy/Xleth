@@ -21,8 +21,9 @@
 #include <juce_core/juce_core.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
 #include <cmath>
-#include <cstring>
+#include <cstdio>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -1788,48 +1789,55 @@ static void testMangleParamRampIsPerSample()
           "the coefficient moves in per-sample steps, not one block-rate jump");
 }
 
-// A stable checksum of the rendered stream, so "unmodulated MANGLE is
-// bit-identical" is a claim a future change cannot quietly break.
-static uint64_t renderChecksum(const juce::AudioBuffer<float>& b)
+// Three numbers that pin a render: its peak, its size, and (weighted by
+// position) where in time the signal sits.
+struct RenderPrint { double peak = 0.0, sumAbs = 0.0, weighted = 0.0; };
+
+static RenderPrint renderPrint(const juce::AudioBuffer<float>& b)
 {
-    uint64_t h = 1469598103934665603ull;             // FNV-1a
+    RenderPrint p;
     for (int ch = 0; ch < b.getNumChannels(); ++ch)
         for (int i = 0; i < b.getNumSamples(); ++i) {
-            float s = b.getSample(ch, i);
-            uint32_t bits;
-            std::memcpy(&bits, &s, sizeof(bits));
-            for (int k = 0; k < 4; ++k) {
-                h ^= static_cast<uint64_t>((bits >> (k * 8)) & 0xFFu);
-                h *= 1099511628211ull;
-            }
+            const double x = b.getSample(ch, i);
+            p.peak      = std::max(p.peak, std::abs(x));
+            p.sumAbs   += std::abs(x);
+            p.weighted += x * (i % 97);
         }
-    return h;
+    return p;
 }
 
-static void testUnmodulatedMangleIsBitIdentical()
+static void testUnmodulatedMangleIsUnchanged()
 {
     std::cout << "MANGLE modulation — the unmodulated render is untouched\n";
 
-    // Golden checksums captured from the build BEFORE the dezipper landed. The
-    // modulation path must not perturb a single sample of a MANGLE render that
-    // has no route on it.
-    struct Case { const char* name; mg::Mode mode; float amount; uint64_t golden; };
+    // Captured from a build whose output still matched, bit for bit, the
+    // checksums taken BEFORE the dezipper landed. The modulation path must not
+    // change a MANGLE render that has no route on it.
+    //
+    // Not compared bit for bit: tanh, exp, pow and sin come from the Windows
+    // runtime, which rounds the last bit differently with and without FMA3. TUBE
+    // moved by at most 6e-8 per sample and 9e-9 of these numbers between
+    // Krasen's PC and GitHub's runner; the others did not move. 1e-6 leaves
+    // room for that, and a 0.1 % change of any amount here is still caught.
+    constexpr double kTol = 1.0e-6;
+    struct Case { const char* name; mg::Mode mode; float amount; RenderPrint want; };
     const Case cases[] = {
-        { "SYNC", mg::Mode::Sync, 0.5f,   926315976264600255ull },
-        { "LPF",  mg::Mode::Lpf,  0.8f,  4407429191224068331ull },
-        { "TUBE", mg::Mode::Tube, 0.5f, 11452566751833619907ull },
-        { "FM",   mg::Mode::Fm,   0.4f, 18132423014153668871ull },
+        { "SYNC", mg::Mode::Sync, 0.5f, { 0.49999997019767761, 15221.290224522443, -8644.3673649183256 } },
+        { "LPF",  mg::Mode::Lpf,  0.8f, { 0.49999693036079407, 15226.581403428776, -2265.374507687251 } },
+        { "TUBE", mg::Mode::Tube, 0.5f, { 1.3770216703414917, 44406.252989403205, -13570.944706971815 } },
+        { "FM",   mg::Mode::Fm,   0.4f, { 0.49999997019767761, 15233.999388579003, 8238.8429073280204 } },
     };
 
     const sm::ModConfig none = modConfigNoRoutes();
     for (const auto& c : cases) {
-        juce::AudioBuffer<float> out = renderMangle(c.mode, c.amount, none, 24000, 512);
-        const uint64_t got = renderChecksum(out);
-        std::cout << "    golden[" << c.name << "] = " << got << "ull\n";
-        if (c.golden != 0ull)
-            CHECK(got == c.golden,
-                  c.name << ": unmodulated MANGLE render is bit-identical "
-                         << "(got " << got << ", want " << c.golden << ")");
+        const RenderPrint got = renderPrint(renderMangle(c.mode, c.amount, none, 24000, 512));
+        const auto off = [](double g, double w) { return std::abs(g - w) / std::abs(w); };
+        std::printf("    %s = { %.17g, %.17g, %.17g }  off by %.2g, %.2g, %.2g\n", c.name,
+                    got.peak, got.sumAbs, got.weighted, off(got.peak, c.want.peak),
+                    off(got.sumAbs, c.want.sumAbs), off(got.weighted, c.want.weighted));
+        CHECK(off(got.peak, c.want.peak) < kTol && off(got.sumAbs, c.want.sumAbs) < kTol
+                  && off(got.weighted, c.want.weighted) < kTol,
+              c.name << ": unmodulated MANGLE render is unchanged");
     }
 
     // A route that exists but carries a zero offset must also degenerate to the
@@ -1883,7 +1891,7 @@ int main()
     testMangleMovingModulationIsBufferAgnostic();
     testMangleModulationSettlesBackToBase();
     testMangleParamRampIsPerSample();
-    testUnmodulatedMangleIsBitIdentical();
+    testUnmodulatedMangleIsUnchanged();
     testAmpEnvViaEnv1MatchesSetEnvelope();
     testAudibleVibrato();
     testMasterVolumeAndPanTargets();
