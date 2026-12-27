@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, memo } from 'react'
-import { subscribe } from '../transportStore.js'
+import { subscribe, sendTransport, getTransportState } from '../transportStore.js'
 import { playheadClock } from '../services/PlayheadClock.js'
 import { seekTo } from '../services/seekTo.js'
 import { beatsToTicksExact } from '../constants/timeline.js'
@@ -139,22 +139,22 @@ export default function TransportBar() {
 
       if (e.code === 'Space') {
         e.preventDefault()
+        const playing = getTransportState()?.isPlaying ?? false
         if (e.repeat) return   // a held key is one press, not a flutter of play and stop
         if (spacebarMode === 'play-stop') {
-          if (isPlaying) {
-            window.xleth?.stop()
+          if (playing) {
+            sendTransport('stop')
             seekTo(beatsToTicksExact(playStartBeatsRef.current))
           } else {
             playStartBeatsRef.current = playheadClock.positionBeats
-            window.xleth?.play()
+            sendTransport('play')
           }
         } else {
-          if (isPlaying) window.xleth?.pause()
-          else window.xleth?.play()
+          sendTransport(playing ? 'pause' : 'play')
         }
       } else if (e.code === 'Home') {
         e.preventDefault()
-        window.xleth?.stop()
+        sendTransport('stop')
         console.log('[UI] Transport: rewind (Home)')
       } else if (e.code === 'KeyM' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
         // Bare M only: Ctrl+M, Alt+M, Shift+M… belong to whatever panel has focus.
@@ -164,7 +164,7 @@ export default function TransportBar() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [isPlaying, spacebarMode])
+  }, [spacebarMode])
 
   // Tempo: dragging and typing are the kit NumberBox's job; only the commit
   // (the undo boundary) reaches the engine, exactly as the old editor did.
@@ -194,7 +194,7 @@ export default function TransportBar() {
       <div className={styles.group}>
         <IconButton
           label="Rewind"
-          onClick={() => window.xleth?.stop()}
+          onClick={() => sendTransport('stop')}
           hint="Rewind to the start"
           hintMods="Home"
         >
@@ -202,7 +202,7 @@ export default function TransportBar() {
         </IconButton>
         <IconButton
           label="Stop"
-          onClick={() => window.xleth?.stop()}
+          onClick={() => sendTransport('stop')}
           hint="Stop and go back to the start"
         >
           <IcStop aria-hidden="true" />
@@ -212,7 +212,7 @@ export default function TransportBar() {
           label={playLabel}
           data-playing={isPlaying ? 'true' : 'false'}
           data-mo-live=""
-          onClick={() => (isPlaying ? window.xleth?.pause() : window.xleth?.play())}
+          onClick={() => sendTransport(getTransportState()?.isPlaying ? 'pause' : 'play')}
           hint={playLabel}
           hintMods={spacebarMode === 'play-stop' ? 'Space: play / stop and return' : 'Space: play / pause'}
         >

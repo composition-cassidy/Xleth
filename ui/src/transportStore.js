@@ -14,6 +14,7 @@ import { playheadClock } from './services/PlayheadClock.js'
 let currentState = null
 const listeners = new Set()
 let intervalId = null
+let commandCount = 0
 
 const POLL_MS = 250  // 4 Hz — pipe-friendly; PlayheadClock interpolates display
 
@@ -21,8 +22,10 @@ function startPolling() {
   if (intervalId !== null) return
   intervalId = setInterval(async () => {
     try {
+      const sentAt = commandCount
       const s = await window.xleth?.getTransportState()
-      if (s) {
+      // A reply asked for before a command still describes the old state.
+      if (s && sentAt === commandCount) {
         currentState = s
 
         // Feed the arranger/edit playhead from raw musical timeline time.
@@ -56,6 +59,35 @@ export function subscribe(callback) {
     listeners.delete(callback)
     if (listeners.size === 0) stopPolling()
   }
+}
+
+/**
+ * Play, pause or stop. The shared state changes at once, so a second press
+ * before the next poll acts on it; that poll corrects it if the engine did not
+ * follow.
+ */
+export function sendTransport(command) {
+  window.xleth?.[command]?.()
+  commandCount += 1
+
+  const bpm = currentState?.bpm ?? playheadClock.bpm
+  const stop = command === 'stop'
+  const ms = stop ? 0 : playheadClock.positionMs
+  const beats = stop ? 0 : playheadClock.positionBeats
+  const isPlaying = command === 'play'
+  currentState = {
+    ...currentState,
+    bpm,
+    isPlaying,
+    positionMs: ms,
+    positionBeats: beats,
+    rawPositionMs: ms,
+    rawPositionBeats: beats,
+  }
+  // The clock starts on the next poll; pause and stop freeze it now.
+  if (stop) playheadClock.seekLocally(0, bpm, false, 0)
+  else if (!isPlaying) playheadClock.syncFromEngine(ms, bpm, false, beats, { source: 'local' })
+  for (const fn of listeners) fn(currentState)
 }
 
 /** Read the latest cached state synchronously (no IPC). */

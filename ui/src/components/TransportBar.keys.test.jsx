@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Select } from '../ui-kit'
 import TransportBar from './TransportBar.jsx'
 import { playheadClock } from '../services/PlayheadClock.js'
+import { sendTransport } from '../transportStore.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -20,6 +21,8 @@ beforeEach(async () => {
     settings: { get: vi.fn(async () => null) },
     timeline: { getTempoLocked: vi.fn(async () => false) },
   }
+  sendTransport('stop')   // the shared state outlives a test
+  window.xleth.play.mockClear(); window.xleth.stop.mockClear()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -74,6 +77,15 @@ describe('Space', () => {
     space(document.body, { repeat: true })
     space(document.body, { repeat: true })
     expect(window.xleth.play).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([['play-pause', 'pause'], ['play-stop', 'stop']])('in %s mode, a quick second press reverses the first', (mode, second) => {
+    act(() => { window.dispatchEvent(new CustomEvent('xleth:spacebarMode-changed', { detail: { mode } })) })
+    space(document.body)
+    space(document.body)
+    space(document.body)
+    expect(window.xleth.play).toHaveBeenCalledTimes(2)
+    expect(window.xleth[second]).toHaveBeenCalledTimes(1)
   })
 
   it('in play / stop mode goes back to where playback started and shows that frame', async () => {

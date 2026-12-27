@@ -29,6 +29,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **Quick play / stop presses are no longer ignored.** A second press of Space or a
+  transport button within a quarter of a second repeated the first command instead
+  of reversing it.
 - **Temporary folders of crashed sessions are cleaned up.** A crash with an
   unsaved project left its folder in TEMP for good. XLETH now deletes such a
   folder at startup once it is a week old and no running XLETH is using it.
