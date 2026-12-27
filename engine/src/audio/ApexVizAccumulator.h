@@ -197,28 +197,10 @@ public:
         clearBucketState();
     }
 
-private:
-    static constexpr int kNumBands = static_cast<int>(xleth::viz::kApexVizNumBands);
-
-    void clearBucketState() noexcept
-    {
-        peakAbsIn_  = 0.0f;
-        peakAbsOut_ = 0.0f;
-        for (int b = 0; b < kNumBands; ++b)
-        {
-            maxGrDb_[b]       = 0.0f;
-            peakAbsBand_[b]   = 0.0f;
-            peakAbsBandIn_[b] = 0.0f;
-        }
-        sampleCount_ = 0;
-    }
-
-    static float absToDb(float a) noexcept
-    {
-        if (a < 1.0e-6f) return -120.0f;
-        return 20.0f * std::log10(a);
-    }
-
+    // Audio thread. Writes kNumBins magnitudes in dB of the newest kFftSize
+    // samples given to pushInput(). Also the Resonance Suppressor's Low Latency
+    // display spectrum.
+    //
     // Unwrap the newest kFftSize samples from the ring (oldest first), window
     // them, transform, and write normalised magnitudes in dB.
     //
@@ -242,6 +224,28 @@ private:
         constexpr float norm = 4.0f / static_cast<float>(kFftSize);
         for (int k = 0; k < kNumBins; ++k)
             outDb[k] = absToDb(scratch_[static_cast<std::size_t>(k)] * norm);
+    }
+
+private:
+    static constexpr int kNumBands = static_cast<int>(xleth::viz::kApexVizNumBands);
+
+    void clearBucketState() noexcept
+    {
+        peakAbsIn_  = 0.0f;
+        peakAbsOut_ = 0.0f;
+        for (int b = 0; b < kNumBands; ++b)
+        {
+            maxGrDb_[b]       = 0.0f;
+            peakAbsBand_[b]   = 0.0f;
+            peakAbsBandIn_[b] = 0.0f;
+        }
+        sampleCount_ = 0;
+    }
+
+    static float absToDb(float a) noexcept
+    {
+        if (a < 1.0e-6f) return -120.0f;
+        return 20.0f * std::log10(a);
     }
 
     juce::dsp::FFT     fft_ { kFftOrder };

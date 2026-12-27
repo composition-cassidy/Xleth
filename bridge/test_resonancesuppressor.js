@@ -7,7 +7,8 @@
 // - all parameters are exposed, including processing_mode
 // - new instances default to Low Latency (and to the Classic High Quality engine)
 // - set/get round-trips work for every parameter
-// - HQ-only quality/viz paths still work
+// - HQ-only quality paths still work
+// - display frames arrive in every latency mode, engine and quality
 // - save/load preserves representative values
 // - legacy states missing processing_mode restore as High Quality
 // - a fresh instance added after migration still defaults to Low Latency
@@ -271,18 +272,32 @@ const PROJECT_JSON = path.join(PROJ_DIR, 'project.json');
   console.log('\n[ visualization contract ]');
   if (typeof addon.audio_setEffectVisualizationEnabled === 'function'
       && typeof addon.audio_drainEffectVizFrames === 'function') {
-    ok(addon.audio_setEffectParameter(-1, nodeId, 'processing_mode', 1) === true,
-       'visualization test can force High Quality mode');
-    ok(addon.audio_setEffectParameter(-1, nodeId, 'quality', 1) === true,
-       'visualization test can force Normal HQ quality');
+    // A stopped transport skips the master effect chain, so no frames could arrive.
+    addon.play();
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    // The display is on while the mode changes, as it is with the editor open.
     const enableViz = addon.audio_setEffectVisualizationEnabled(-1, nodeId, true);
     ok(enableViz === true, 'audio_setEffectVisualizationEnabled(true) -> true');
-    const viz = addon.audio_drainEffectVizFrames(-1, nodeId, 4);
-    ok(viz && typeof viz === 'object', 'audio_drainEffectVizFrames returns an object');
-    ok(viz.type === 'resonance', `viz type is resonance (got ${viz && viz.type})`);
-    ok(viz.schema === 2, `viz schema is 2 (got ${viz && viz.schema})`);
-    ok(viz.bucketSize === 1584, `viz bucketSize is 1584 (got ${viz && viz.bucketSize})`);
-    ok(typeof viz.count === 'number', 'viz count is numeric');
+    for (const [name, processingMode, hqEngine] of [
+      ['Low Latency', 0, 0], ['High Quality Classic', 1, 0], ['High Quality New', 1, 1],
+    ]) {
+      addon.audio_setEffectParameter(-1, nodeId, 'processing_mode', processingMode);
+      addon.audio_setEffectParameter(-1, nodeId, 'hq_engine', hqEngine);
+      for (const quality of [0, 1, 2]) {
+        const label = `${name}, quality ${quality}`;
+        addon.audio_setEffectParameter(-1, nodeId, 'quality', quality);
+        await sleep(150);
+        addon.audio_drainEffectVizFrames(-1, nodeId, 1024); // frames from the previous mode
+        await sleep(200);
+        const viz = addon.audio_drainEffectVizFrames(-1, nodeId, 256);
+        ok(viz && viz.type === 'resonance', `${label}: viz type is resonance (got ${viz && viz.type})`);
+        ok(viz.schema === 3, `${label}: viz schema is 3 (got ${viz.schema})`);
+        ok(viz.bucketSize === 1584, `${label}: viz bucketSize is 1584 (got ${viz.bucketSize})`);
+        ok(viz.count > 0, `${label}: frames arrive while audio runs (got ${viz.count})`);
+        ok(viz.frames.byteLength === viz.count * 1584, `${label}: payload is count x 1584 bytes`);
+      }
+    }
+    addon.stop();
     const disableViz = addon.audio_setEffectVisualizationEnabled(-1, nodeId, false);
     ok(disableViz === true, 'audio_setEffectVisualizationEnabled(false) -> true');
   } else {

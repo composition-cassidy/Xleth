@@ -10,11 +10,6 @@
     "date": "2026-11-20"
   },
   {
-    "test": "test_resonancesuppressor",
-    "reason": "229/230: 'viz schema is 2 (got 3)'; the test asserts an old viz schema version",
-    "date": "2026-11-20"
-  },
-  {
     "test": "test_sampler_mod_ui_smoke",
     "reason": "asserts schema_version = 3 but the engine writes 10 (stale expectation)",
     "date": "2026-11-20"

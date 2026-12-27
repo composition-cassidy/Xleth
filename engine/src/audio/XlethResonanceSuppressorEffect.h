@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/ApexVizAccumulator.h"
 #include "audio/XlethEffectBase.h"
 #include "audio/viz/DynamicsVizCollector.h"
 #include "audio/viz/DynamicsVizFrame.h"
@@ -44,9 +45,10 @@
 //       smoothed reduction bins relative to the 24 dB hard-mode ceiling, not a
 //       single random peak bin.
 //
-// Visualization emits schema-v2 ResonanceBucket payloads only while explicitly
-// enabled. Buckets are log-frequency summaries of spectrum, reduction, and
-// weighting arrays; they are display-only and never feed back into DSP.
+// Visualization emits ResonanceBucket payloads from every engine (Low Latency,
+// Classic, New), only while explicitly enabled. Buckets are log-frequency
+// summaries of spectrum, reduction, and weighting arrays; they are display-only
+// and never feed back into DSP.
 //
 // High Quality engines (parameter hq_engine, only read in High Quality mode):
 //   Classic (0, default) = the WolaProcessor above, bit-identical to before.
@@ -215,6 +217,7 @@ public:
         prepareCoreEngine();
 
         lowLatency_.prepare(maxBlockSize, sampleRate);
+        lowLatencyVizInput_.prepare(sampleRate);
         liveDry_.setSize(2, std::max(1, maxBlockSize), false, true, true);
         msComponent_.assign(static_cast<std::size_t>(std::max(1, maxBlockSize)), 0.0f);
         deltaRampPerSample_ = sampleRate > 0.0
@@ -465,6 +468,7 @@ public:
                 }
 
                 applyOutputStage(buffer, liveDry_, processedChannels, numSamples);
+                emitLowLatencyViz(settings, stereoMode, processedChannels, numSamples);
                 gainReductionActivity = lowLatency_.getGainReductionActivityForMeter();
             }
             else
@@ -2138,6 +2142,36 @@ private:
             return std::clamp(meterReductionActivity_, 0.0f, 1.0f);
         }
 
+        // Display only: the cut the wet filters apply at each bucket frequency
+        // (the analog magnitude of makePeakFilter), the larger of the channels.
+        void fillReductionViz(xleth::viz::ResonanceBucket& bucket,
+                              const std::array<float, xleth::viz::kResonanceVizBucketCount>& bucketHz,
+                              int numChannels) const noexcept
+        {
+            const float qSq = wetFilterQ() * wetFilterQ();
+            for (int c = 0; c < numChannels; ++c)
+            {
+                std::array<float, xleth::viz::kResonanceVizBucketCount> power;
+                power.fill(1.0f);
+                for (std::size_t b = 0; b < bandFreqs_.size(); ++b)
+                {
+                    const float gain = juce::Decibels::decibelsToGain(
+                        -channels_[static_cast<std::size_t>(c)][b].reductionDb);
+                    for (std::size_t i = 0; i < power.size(); ++i)
+                    {
+                        const float ratio = bucketHz[i] / bandFreqs_[b];
+                        const float detune = (ratio - 1.0f / ratio) * (ratio - 1.0f / ratio);
+                        power[i] *= (detune + gain / qSq) / (detune + 1.0f / (gain * qSq));
+                    }
+                }
+                for (std::size_t i = 0; i < power.size(); ++i)
+                    bucket.reduction[i] = std::max(bucket.reduction[i],
+                        std::clamp(-10.0f * std::log10(power[i]) * (1.0f / 24.0f), 0.0f, 1.0f));
+            }
+            bucket.activity = blockReductionActivity_;
+            bucket.maxReductionDb = maxReductionDb();
+        }
+
         void processMono(float* data, int numSamples)
         {
             if (!prepared_ || data == nullptr || numSamples <= 0)
@@ -2239,6 +2273,11 @@ private:
             const double tau = static_cast<double>(safeMs) * 0.001;
             const double coeff = std::exp(-1.0 / std::max(tau * sampleRate, 1.0));
             return std::isfinite(coeff) ? static_cast<float>(std::clamp(coeff, 0.0, 0.999999)) : 0.0f;
+        }
+
+        float wetFilterQ() const noexcept
+        {
+            return std::clamp(0.8f + std::clamp(settings_.sharpness, 0.0f, 1.0f) * 10.0f, 0.6f, 12.0f);
         }
 
         void updateBandLayout() noexcept
@@ -2429,8 +2468,7 @@ private:
 
         void processChannel(int channel, float* data, int numSamples) noexcept
         {
-            const float sharpness = std::clamp(settings_.sharpness, 0.0f, 1.0f);
-            const float filterQ = std::clamp(0.8f + sharpness * 10.0f, 0.6f, 12.0f);
+            const float filterQ = wetFilterQ();
 
             for (int i = 0; i < kNumBands; ++i)
             {
@@ -2459,6 +2497,75 @@ private:
         std::array<float, kNumBands> bandWeights_ {};
         std::array<std::array<BandState, kNumBands>, 2> channels_ {};
     };
+
+    // ── Low Latency visualization ───────────────────────────────────────────
+    //
+    // This engine is eight time-domain bands with no FFT, so the display runs its
+    // own on the input, on the New engine's bucket frequencies. The painter draws
+    // only the newest frame at 30 Hz, so one frame per 1024 samples is enough.
+    // Audio thread: no allocation, no lock, and one atomic load while disabled.
+    void emitLowLatencyViz(const ProcessorSettings& settings, int stereoMode,
+                           int processedChannels, int numSamples) noexcept
+    {
+        auto* collector = vizActive_.load(std::memory_order_acquire);
+        if (collector == nullptr || static_cast<int>(msComponent_.size()) < numSamples)
+            return;
+
+        // The component the engine processes: L + R, Mid (the same sum) or Side.
+        const float* inL = liveDry_.getReadPointer(0);
+        const float* inR = processedChannels > 1 ? liveDry_.getReadPointer(1) : inL;
+        if (stereoMode == 2)
+        {
+            for (int s = 0; s < numSamples; ++s)
+                msComponent_[static_cast<std::size_t>(s)] = 0.5f * (inL[s] - inR[s]);
+            inL = inR = msComponent_.data();
+        }
+        lowLatencyVizInput_.pushInput(inL, inR, numSamples);
+
+        lowLatencyVizSamples_ += static_cast<std::uint32_t>(numSamples);
+        if (lowLatencyVizSamples_ < kLowLatencyVizInterval)
+            return;
+
+        using SpectrumTap = xleth::apexviz::ApexVizAccumulator;
+        std::array<float, SpectrumTap::kNumBins> binDb;
+        lowLatencyVizInput_.computeSpectrum(binDb.data());
+        refreshCoreWeights(settings);
+
+        xleth::viz::ResonanceBucket bucket {};
+        bucket.hdr.sampleClock = lowLatencyVizClock_;
+        bucket.hdr.bucketSamples = lowLatencyVizSamples_;
+        bucket.sampleRate = static_cast<float>(sampleRate_);
+        bucket.fftSize = static_cast<float>(SpectrumTap::kFftSize);
+        bucket.qualityIndex = static_cast<float>(active_.quality);
+        bucket.stereoMode = static_cast<float>(stereoMode);
+        bucket.bucketCount = static_cast<float>(xleth::viz::kResonanceVizBucketCount);
+
+        const float binsPerHz = static_cast<float>(SpectrumTap::kFftSize / sampleRate_);
+        const float halfBucket = std::sqrt(coreVizBucketHz_[1] / coreVizBucketHz_[0]);
+        for (std::size_t i = 0; i < coreVizBucketHz_.size(); ++i)
+        {
+            bucket.weighting[i] = std::clamp(coreVizWeights_[i], 0.0f, 2.5f);
+
+            const float pos = coreVizBucketHz_[i] * binsPerHz;
+            const int bin = static_cast<int>(pos);
+            if (bin + 1 >= SpectrumTap::kNumBins)
+                continue; // above Nyquist
+
+            // Interpolated where buckets are narrower than bins, the loudest bin where wider.
+            const auto at = [&binDb](int k) { return binDb[static_cast<std::size_t>(k)]; };
+            float db = at(bin) + (pos - static_cast<float>(bin)) * (at(bin + 1) - at(bin));
+            const int last = std::min(static_cast<int>(pos * halfBucket), SpectrumTap::kNumBins - 1);
+            for (int k = static_cast<int>(std::ceil(pos / halfBucket)); k <= last; ++k)
+                db = std::max(db, at(k));
+            bucket.spectrum[i] = std::clamp((db + 120.0f) * (1.0f / 120.0f), 0.0f, 1.0f);
+        }
+        lowLatency_.fillReductionViz(bucket, coreVizBucketHz_,
+                                     processedChannels == 2 && stereoMode == 0 ? 2 : 1);
+
+        collector->push(bucket);
+        lowLatencyVizClock_ += lowLatencyVizSamples_;
+        lowLatencyVizSamples_ = 0;
+    }
 
     // ── New engine visualization (schema v3 ResonanceBucket, unchanged) ─────
     //
@@ -3258,6 +3365,10 @@ private:
     // prepareEffect (a quality change selects another one on the audio thread).
     std::array<WolaProcessor, kNumQualities> wolaByQuality_;
     LowLatencyProcessor lowLatency_;
+    static constexpr std::uint32_t kLowLatencyVizInterval = 1024;
+    xleth::apexviz::ApexVizAccumulator lowLatencyVizInput_; // only its input spectrum is used
+    std::uint32_t lowLatencyVizSamples_ = 0;
+    std::uint64_t lowLatencyVizClock_ = 0;
     DryDelayLine dryDelay_;
     juce::AudioBuffer<float> delayedDry_;
     juce::AudioBuffer<float> liveDry_;

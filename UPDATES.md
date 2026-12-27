@@ -29,6 +29,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **The Resonance Suppressor's display works in Low latency.** It stayed on "No
+  signal yet" in that mode, the default one; only High quality drew. It now shows
+  the input spectrum, the focus curve and the cuts being made.
 - **Project folders with unusual characters open again.** A name with a
   full-width colon (`：`), Cyrillic or Japanese reported "project.json not
   found", and New Project wrote into a garbled folder instead. A project made

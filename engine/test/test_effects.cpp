@@ -4241,6 +4241,80 @@ static void testResonanceSuppressorVisualization()
           "RS disabled visualization should emit no new frames after drain");
 }
 
+// Low Latency is the default mode; its engine once had no visualization tap, so
+// the display stayed on "No signal yet" while the effect worked.
+static void testResonanceSuppressorLowLatencyVisualization()
+{
+    std::cout << "  [resonance suppressor low latency visualization]\n";
+
+    constexpr double kSR = 48000.0;
+    constexpr int kTotalSamples = 48000;
+    constexpr int kBucketCount = static_cast<int>(xleth::viz::kResonanceVizBucketCount);
+    // Centre of the engine's fourth band with the default 80 Hz .. 16 kHz boundaries.
+    const float toneHz = 80.0f * std::pow(200.0f, 3.5f / 8.0f);
+    const int toneBucket = static_cast<int>(std::lround(
+        (kBucketCount - 1) * std::log(toneHz / 20.0f) / std::log(1000.0f)));
+
+    for (const int stereoMode : { 0, 1, 2 })
+    {
+        // Anti-phase in Side mode, so the processed component is the tone.
+        juce::AudioBuffer<float> input(2, kTotalSamples);
+        for (int s = 0; s < kTotalSamples; ++s)
+        {
+            const float v = 0.25f * std::sin(2.0f * juce::MathConstants<float>::pi * toneHz
+                                             * static_cast<float>(s) / static_cast<float>(kSR));
+            input.setSample(0, s, v);
+            input.setSample(1, s, stereoMode == 2 ? -v : v);
+        }
+
+        const std::string mode = " (stereo mode " + std::to_string(stereoMode) + ")";
+        XlethResonanceSuppressorEffect fx;
+        setResonanceLowLatencyMode(fx);
+        fx.setParameterValue("stereo_mode", static_cast<float>(stereoMode));
+        fx.setParameterValue("depth", 100.0f);
+        const std::vector<int> schedule = {1, 37, 128, 255, 511, 1024, 37};
+        fx.prepareToPlay(kSR, maxBlockSizeOf(schedule));
+
+        fx.setVisualizationEnabled(true);
+        const auto output = renderEffectInBlocks(fx, input, schedule);
+        std::vector<xleth::viz::ResonanceBucket> buckets(256);
+        const std::size_t count = fx.drainVizFrames(reinterpret_cast<std::uint8_t*>(buckets.data()),
+                                                    buckets.size() * sizeof(buckets[0])) / sizeof(buckets[0]);
+        CHECK(count >= 20, "RS Low Latency should emit display frames at 20 Hz or more" + mode);
+        if (count == 0)
+            continue;
+        const auto& last = buckets[count - 1];
+
+        const int loudest = static_cast<int>(
+            std::max_element(std::begin(last.spectrum), std::end(last.spectrum)) - std::begin(last.spectrum));
+        CHECK(std::abs(loudest - toneBucket) <= 1, "RS Low Latency spectrum should peak at the tone" + mode);
+        const float spectrumDb = last.spectrum[toneBucket] * 120.0f - 120.0f;
+        CHECK(std::abs(spectrumDb + 12.04f) < 2.0f, "RS Low Latency spectrum should read the tone's dBFS level" + mode);
+
+        // The drawn reduction must be the cut that was really applied.
+        double inSq = 0.0, outSq = 0.0;
+        for (int s = kTotalSamples - 4800; s < kTotalSamples; ++s)
+        {
+            inSq += input.getSample(0, s) * input.getSample(0, s);
+            outSq += output.getSample(0, s) * output.getSample(0, s);
+        }
+        const double measuredDb = 10.0 * std::log10(inSq / std::max(outSq, 1.0e-12));
+        const double drawnDb = last.reduction[toneBucket] * 24.0;
+        std::cout << "    mode " << stereoMode << ": frames=" << count << " spectrum=" << spectrumDb
+                  << " dB, cut drawn=" << drawnDb << " measured=" << measuredDb << " dB\n";
+        CHECK(measuredDb > 1.0, "RS Low Latency should cut a steady tone" + mode);
+        CHECK(std::abs(drawnDb - measuredDb) < 1.0, "RS Low Latency should draw the applied cut" + mode);
+        CHECK(last.weighting[toneBucket] > 0.5f, "RS Low Latency should draw the focus curve" + mode);
+
+        fx.setVisualizationEnabled(false);
+        renderEffectInBlocks(fx, input, schedule);
+        fx.setVisualizationEnabled(true);
+        CHECK(fx.drainVizFrames(reinterpret_cast<std::uint8_t*>(buckets.data()),
+                                buckets.size() * sizeof(buckets[0])) == 0,
+              "RS Low Latency should emit nothing while the display is off" + mode);
+    }
+}
+
 // ─── Resonance Suppressor: New High Quality engine (ResonanceCore) ──────────
 //
 // [RSCore] The opt-in hq_engine = New path: latency (reported == measured ==
@@ -7220,6 +7294,7 @@ int main()
     testResonanceSuppressorStereoModes();
     testResonanceSuppressorModeSwitching();
     testResonanceSuppressorVisualization();
+    testResonanceSuppressorLowLatencyVisualization();
     testResonanceSuppressorNewEngineLatency();
     testResonanceSuppressorNewEngineMidSide();
     testResonanceSuppressorNewEngineTransitions();
