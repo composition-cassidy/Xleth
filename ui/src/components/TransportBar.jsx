@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback, memo } from 'react'
 import { subscribe } from '../transportStore.js'
 import { playheadClock } from '../services/PlayheadClock.js'
+import { seekTo } from '../services/seekTo.js'
+import { beatsToTicksExact } from '../constants/timeline.js'
 import useMixerStore from '../stores/mixerStore.js'
 import useAutoScrollStore from '../stores/autoScrollStore.js'
 import useMetronomeStore from '../stores/metronomeStore.js'
@@ -141,9 +143,7 @@ export default function TransportBar() {
         if (spacebarMode === 'play-stop') {
           if (isPlaying) {
             window.xleth?.stop()
-            if (window.xleth && window.xleth.transport && window.xleth.transport.seek) {
-              window.xleth.transport.seek(playStartBeatsRef.current)
-            }
+            seekTo(beatsToTicksExact(playStartBeatsRef.current))
           } else {
             playStartBeatsRef.current = playheadClock.positionBeats
             window.xleth?.play()

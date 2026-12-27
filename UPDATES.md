@@ -29,6 +29,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **Stop redraws the preview.** Stop, Rewind, Home and Space (in play / stop mode)
+  moved the playhead but left the last played frame on screen, often black. The
+  preview now shows the frame where the playhead lands.
 - **After a crash, XLETH reopens the project you had open.** Projects opened from
   the File menu or first saved in the workspace never reached Recent projects, so
   crash recovery could name and reopen a different one. They are listed now, a

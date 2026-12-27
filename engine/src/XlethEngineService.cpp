@@ -384,6 +384,7 @@ std::atomic<uint64_t> g_pendingStoppedPreviewSeq{0};
 std::atomic<uint64_t> g_publishedStoppedPreviewSeq{0};
 std::atomic<uint64_t> g_discardedStoppedPreviewSeq{0};
 std::atomic<int64_t>  g_pendingStoppedPreviewSample{0};
+std::atomic<bool>     g_previewAnimResetOnStop{false};  // set by Stop, taken by the video thread
 
 // The MODEL lock. Despite the name it guards two things, for one reader:
 //
@@ -4668,6 +4669,9 @@ static void videoThreadBody()
                     const double currentBeat = (sampleRate > 0 && curBpm > 0.0)
                         ? (static_cast<double>(samplePos) * curBpm) / (60.0 * sampleRate)
                         : 0.0;
+                    if (g_previewAnimResetOnStop.exchange(false, std::memory_order_acq_rel)
+                            && !isPlaying && g_previewAnimMgr)
+                        g_previewAnimMgr->resetAll();
                     if (!isPlaying) {
                         s_previewPrevBeat = -1.0;
                     } else {
@@ -6421,6 +6425,17 @@ JsonApi::Value GetVideoDuration(const JsonApi::CallbackInfo& info)
 // Transport
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Ask the video thread for one stopped frame at `sample`. Later redraws while
+// stopped use the same position, until Play. Returns the request's number.
+static uint64_t requestStoppedPreview(int64_t sample)
+{
+    const uint64_t seq = g_latestStoppedPreviewSeq.fetch_add(1, std::memory_order_acq_rel) + 1;
+    g_pendingStoppedPreviewSample.store(sample, std::memory_order_release);
+    g_pendingStoppedPreviewSeq.store(seq, std::memory_order_release);
+    g_previewDirty.store(true, std::memory_order_release);
+    return seq;
+}
+
 void Play(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
@@ -6464,6 +6479,10 @@ void Play(const JsonApi::CallbackInfo& info)
             g_previewPauseForPosterLoad.store(true);
     }
 
+    // The playhead moves on from the last stopped frame: a redraw after Pause
+    // must use the paused position, not that one.
+    g_pendingStoppedPreviewSeq.store(0, std::memory_order_release);
+
     audioEngine->playTimeline();
 }
 
@@ -6483,6 +6502,11 @@ void Stop(const JsonApi::CallbackInfo& info)
     // preview should show normally. The prepass keeps building in the background
     // (active flag untouched); the next Play re-evaluates whether to hold again.
     g_previewPauseForPosterLoad.store(false);
+    // Show the start, where the playhead now is, without echoes or a held
+    // animation from where playback ended.
+    g_echoSeekEpoch.fetch_add(1, std::memory_order_release);
+    g_previewAnimResetOnStop.store(true, std::memory_order_release);
+    requestStoppedPreview(0);
 }
 
 void Pause(const JsonApi::CallbackInfo& info)
@@ -25892,12 +25916,7 @@ JsonApi::Value Video_RequestPreviewFrameAtTimelinePosition(const JsonApi::Callba
 
     const bool isPlaying = t.isPlaying();
     uint64_t seq = g_latestStoppedPreviewSeq.load(std::memory_order_acquire);
-    if (!isPlaying) {
-        seq = g_latestStoppedPreviewSeq.fetch_add(1, std::memory_order_acq_rel) + 1;
-        g_pendingStoppedPreviewSample.store(targetSample, std::memory_order_release);
-        g_pendingStoppedPreviewSeq.store(seq, std::memory_order_release);
-        g_previewDirty.store(true, std::memory_order_release);
-    }
+    if (!isPlaying) seq = requestStoppedPreview(targetSample);
 
     JsonApi::Object out = JsonApi::Object::New(env);
     out.Set("accepted", JsonApi::Boolean::New(env, !isPlaying));

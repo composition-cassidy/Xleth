@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Select } from '../ui-kit'
 import TransportBar from './TransportBar.jsx'
+import { playheadClock } from '../services/PlayheadClock.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -73,5 +74,22 @@ describe('Space', () => {
     space(document.body, { repeat: true })
     space(document.body, { repeat: true })
     expect(window.xleth.play).toHaveBeenCalledTimes(1)
+  })
+
+  it('in play / stop mode goes back to where playback started and shows that frame', async () => {
+    const calls = []
+    Object.assign(window.xleth, {
+      getTransportState: async () => ({ isPlaying: true, bpm: 120, positionMs: 5000, positionBeats: 10 }),
+      stop: () => calls.push('stop'),
+      transport: { seek: (beat) => calls.push(['seek', beat]) },
+      video: { requestPreviewFrameAtTimelinePosition: (at) => calls.push(['frame', at]) },
+    })
+    act(() => { window.dispatchEvent(new CustomEvent('xleth:spacebarMode-changed', { detail: { mode: 'play-stop' } })) })
+    act(() => playheadClock.seekLocally(3000, 120, false, 6))
+    space(document.body)
+    await act(() => new Promise((r) => setTimeout(r, 400)))   // one transport poll
+    expect(container.querySelector('[aria-label="Pause"]')).not.toBe(null)
+    space(document.body)
+    expect(calls).toEqual(['stop', ['frame', { beat: 6 }], ['seek', 6]])
   })
 })
