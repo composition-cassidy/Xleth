@@ -139,7 +139,9 @@ async function peakOver(trackId, ms) {
   const phases = [];
   let wet = 0;
   let cents = null;
-  for (let i = 0; i < 40; i += 1) {
+  // A 1 s splice played backwards at double speed is first heard at about 1.38 s.
+  const deadline = Date.now() + 5000;
+  for (let i = 0; i < 40 || (wet <= 0.001 && Date.now() < deadline); i += 1) {
     const m = await meter(trackId, nodeId);
     wet = Math.max(wet, m[0], m[1]);
     phases.push(m[5]);

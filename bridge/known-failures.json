@@ -20,11 +20,6 @@
     "date": "2026-11-20"
   },
   {
-    "test": "test_szkrezh_bridge",
-    "reason": "171/172: 'wet signal on the meters (peak 0.0000)'; the live meter never sees the wet signal",
-    "date": "2026-11-20"
-  },
-  {
     "test": "test_varimu_bridge",
     "reason": "intermittent: listed flaky by the owner; passed in the 2026-11-20 local run; cause not diagnosed",
     "date": "2026-11-20",
