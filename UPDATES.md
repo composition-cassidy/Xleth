@@ -29,6 +29,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **Temporary folders of crashed sessions are cleaned up.** A crash with an
+  unsaved project left its folder in TEMP for good. XLETH now deletes such a
+  folder at startup once it is a week old and no running XLETH is using it.
 - **Stop redraws the preview.** Stop, Rewind, Home and Space (in play / stop mode)
   moved the playhead but left the last played frame on screen, often black. The
   preview now shows the frame where the playhead lands.

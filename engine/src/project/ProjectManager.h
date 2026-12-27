@@ -272,6 +272,10 @@ public:
     // on the next call.
     void deleteClosedUnsavedDirs();
 
+    // Delete the temp folders that crashed sessions left behind: not written to
+    // for 7 days, and owned by no running XLETH. Failures are only logged.
+    static void deleteAbandonedUnsavedDirs() noexcept;
+
     // getProjectDir() is empty for an unsaved project. The folders below are
     // then inside a temp folder of its own, so two never share files.
     std::string getProjectDir()  const;

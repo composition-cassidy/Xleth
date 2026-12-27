@@ -5874,6 +5874,7 @@ JsonApi::Value Initialize(const JsonApi::CallbackInfo& info)
     // 7. Phase 1 — Timeline, UndoManager, ProjectManager
     g_timeline       = std::make_unique<Timeline>(140.0, audioEngine->getSampleRate());
     g_undoManager    = std::make_unique<UndoManager>(100);
+    ProjectManager::deleteAbandonedUnsavedDirs();
     g_projectManager = std::make_unique<ProjectManager>();
     g_proxyManager   = std::make_unique<ProxyManager>();
 

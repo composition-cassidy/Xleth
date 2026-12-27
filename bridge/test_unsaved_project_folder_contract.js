@@ -85,8 +85,22 @@ async function main() {
 
   const unsavedDirs = () => fs.readdirSync(temp).filter((n) => n.startsWith('xleth-unsaved-'));
 
+  // What two crashed sessions left behind, one of them long ago.
+  const daysAgo = (n) => new Date(Date.now() - n * 24 * 3600 * 1000);
+  const leftover = (c, days) => {
+    const dir = path.join(temp, `xleth-unsaved-${c.repeat(32)}`);
+    fs.mkdirSync(dir);
+    fs.utimesSync(dir, daysAgo(days), daysAgo(days));
+    return dir;
+  };
+  const old = leftover('a', 8);
+  const recent = leftover('b', 6);
+
   const addon = require(native.addonPath);
   ok(addon.initialize({}) === true, 'initialize() returns true');
+  ok(!fs.existsSync(old), 'starting up deletes an old leftover folder');
+  ok(fs.existsSync(recent), 'and keeps a recent one');
+  fs.rmdirSync(recent);
   if (!addon.diag_getVisualPreviewDiagnostic().compositorReady) {
     addon.shutdown();
     skip('GPU preview compositor did not initialise (no usable D3D11 device).');

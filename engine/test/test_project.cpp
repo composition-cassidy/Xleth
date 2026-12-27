@@ -9,7 +9,9 @@
 #include "model/TimelineTypes.h"
 #include "model/Track.h"
 #include "model/SampleRegion.h"
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -1010,6 +1012,68 @@ int main() {
         }
         CHECK(!fs::exists(leftBehind), "exiting deletes an unsaved project's folder");
         fs::remove_all(saved);
+    }
+
+    // Test 5.11: folders that crashed sessions left in TEMP.
+    std::cout << "\n[5.11] old unsaved folders are deleted at startup\n";
+    {
+        const fs::path root = fs::temp_directory_path() / "xleth_test_project_abandoned";
+        const fs::path temp = root / "temp", outside = root / "outside";
+        fs::remove_all(root);
+        fs::create_directories(temp);
+        fs::create_directories(outside);
+        { std::ofstream(outside / "keep.txt") << "x"; }
+        const std::string realTmp = std::getenv("TMP") ? std::getenv("TMP") : "";
+        _putenv_s("TMP", temp.string().c_str());
+
+        const auto age = [](const fs::path& p, int hours) {
+            fs::last_write_time(p, fs::file_time_type::clock::now() - std::chrono::hours(hours));
+        };
+        constexpr int kOld = 7 * 24 + 1, kRecent = 7 * 24 - 1;
+        const auto make = [&](const fs::path& dir, int fileHours, int dirHours) {
+            fs::create_directories(dir / "proxies");
+            { std::ofstream(dir / "proxies" / "1.h264.mov") << "x"; }
+            age(dir / "proxies" / "1.h264.mov", fileHours);
+            age(dir / "proxies", dirHours);
+            age(dir, dirHours);
+            return dir;
+        };
+        const auto junction = [](const fs::path& link, const fs::path& target) {
+            return std::system(("mklink /J \"" + link.string() + "\" \"" + target.string() + "\" >nul").c_str()) == 0;
+        };
+        const auto name = [&](char c) { return temp / ("xleth-unsaved-" + std::string(32, c)); };
+
+        const fs::path old         = make(name('a'), kOld, kOld);
+        const fs::path recent      = make(name('b'), kRecent, kRecent);
+        const fs::path recentFile  = make(name('c'), kRecent, kOld);
+        const fs::path otherName   = make(temp / "xleth-unsaved-notes", kOld, kOld);
+        const fs::path withLink    = make(name('d'), kOld, kOld);
+        CHECK(junction(withLink / "link", outside), "a link inside an old folder");
+        age(outside, kOld);
+        age(outside / "keep.txt", kOld);
+        age(withLink, kOld);
+        CHECK(junction(name('e'), outside), "a link with the name of an unsaved folder");
+        const fs::path locked = make(name('f'), kOld, kOld);
+        std::ofstream open(locked / "proxies" / "1.h264.mov", std::ios::app);
+
+        ProjectManager running;
+        const fs::path inUse = make(fs::path(running.getProxiesDir()).parent_path(), kOld, kOld);
+
+        ProjectManager::deleteAbandonedUnsavedDirs();
+        CHECK(!fs::exists(old), "an old folder is deleted");
+        CHECK(fs::exists(recent / "proxies" / "1.h264.mov"), "a recent folder stays");
+        CHECK(fs::exists(recentFile), "so does an old one with a recent file inside");
+        CHECK(fs::exists(inUse / "proxies" / "1.h264.mov"), "and an old one that a running XLETH owns");
+        CHECK(fs::exists(otherName), "and one XLETH did not name");
+        CHECK(!fs::exists(withLink), "an old folder with a link in it is deleted");
+        CHECK(fs::exists(outside / "keep.txt"), "but not what the link points to");
+        CHECK(fs::exists(locked), "a folder that cannot be deleted is left");
+        open.close();
+        ProjectManager::deleteAbandonedUnsavedDirs();
+
+        _putenv_s("TMP", realTmp.c_str());
+        fs::remove(name('e'));
+        fs::remove_all(root);
     }
 
     // Test 6: clean up temp directory.

@@ -16,6 +16,13 @@
 #include <random>
 #include <unordered_map>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #ifdef XLETH_HAS_DECODER
 #include "VideoDecoder.h"
 #include "ProxyTranscoder.h"
@@ -77,6 +84,61 @@ std::string utf8FromPath(const fs::path& path)
     return std::string(u8.begin(), u8.end());
 }
 
+constexpr const char* kUnsavedPrefix = "xleth-unsaved-";
+constexpr std::size_t kUnsavedIdLength = 32;
+
+#ifdef _WIN32
+// A process owns its unsaved folders by holding a mutex named after each one.
+// Windows drops it when the process ends, also in a crash.
+std::wstring ownerMutexName(const fs::path& dir) { return L"Global\\" + dir.filename().wstring(); }
+
+// Never closed: the folder is ours for as long as this process runs.
+void claimUnsavedDir(const fs::path& dir) { CreateMutexW(nullptr, FALSE, ownerMutexName(dir).c_str()); }
+
+bool isUnsavedDirOwned(const fs::path& dir)
+{
+    if (HANDLE h = OpenMutexW(SYNCHRONIZE, FALSE, ownerMutexName(dir).c_str())) {
+        CloseHandle(h);
+        return true;
+    }
+    return GetLastError() != ERROR_FILE_NOT_FOUND;   // in doubt, somebody owns it
+}
+
+bool isLink(const fs::path& path)   // symlinks and junctions
+{
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    return attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+#else
+void claimUnsavedDir(const fs::path&) {}
+bool isUnsavedDirOwned(const fs::path&) { return true; }   // no owner check here: delete nothing
+bool isLink(const fs::path&) { return true; }
+#endif
+
+bool isUnsavedDirName(const std::string& name)
+{
+    const std::size_t prefix = std::char_traits<char>::length(kUnsavedPrefix);
+    return name.size() == prefix + kUnsavedIdLength && name.compare(0, prefix, kUnsavedPrefix) == 0
+        && name.find_first_not_of("0123456789abcdef", prefix) == std::string::npos;
+}
+
+// The last time anything in `dir` was written: work deep inside does not touch
+// the folder's own time. Empty if the folder cannot be read.
+std::optional<fs::file_time_type> lastWriteInside(const fs::path& dir)
+{
+    std::error_code ec;
+    auto newest = fs::last_write_time(dir, ec);
+    if (ec) return std::nullopt;
+    fs::recursive_directory_iterator it(dir, ec), end;
+    for (; !ec && it != end; it.increment(ec)) {
+        std::error_code timeEc;
+        const auto time = it->last_write_time(timeEc);
+        if (!timeEc) newest = std::max(newest, time);
+    }
+    if (ec) return std::nullopt;
+    return newest;
+}
+
 std::string newUnsavedDir()
 {
     std::error_code ec;
@@ -84,8 +146,9 @@ std::string newUnsavedDir()
     if (ec) base = fs::current_path(ec);
     std::random_device rng;
     std::ostringstream name;
-    name << "xleth-unsaved-" << std::hex << std::setfill('0');
+    name << kUnsavedPrefix << std::hex << std::setfill('0');
     for (int i = 0; i < 4; ++i) name << std::setw(8) << rng();
+    claimUnsavedDir(base / name.str());
     return utf8FromPath(base / name.str());
 }
 
@@ -127,6 +190,34 @@ void ProjectManager::deleteClosedUnsavedDirs()
         stillInUse.push_back(dir);
     }
     closedUnsavedDirs_ = std::move(stillInUse);
+}
+
+void ProjectManager::deleteAbandonedUnsavedDirs() noexcept
+{
+    try {
+        std::error_code ec;
+        const fs::path temp = fs::temp_directory_path(ec);
+        if (ec) return;
+        const auto cutoff = fs::file_time_type::clock::now() - std::chrono::hours(24 * 7);
+        std::vector<fs::path> abandoned;
+        for (fs::directory_iterator it(temp, ec), end; !ec && it != end; it.increment(ec)) {
+            const fs::path& dir = it->path();
+            std::error_code dirEc;
+            if (!isUnsavedDirName(utf8FromPath(dir.filename())) || isLink(dir)
+                    || !it->is_directory(dirEc) || isUnsavedDirOwned(dir))
+                continue;
+            const auto lastWrite = lastWriteInside(dir);
+            if (lastWrite && *lastWrite < cutoff) abandoned.push_back(dir);
+        }
+        for (const fs::path& dir : abandoned) {
+            std::error_code dirEc;
+            fs::remove_all(dir, dirEc);   // removes a link inside, not what it points to
+            std::cout << "[Project] " << (dirEc ? "could not delete" : "deleted")
+                      << " an old unsaved project folder: " << utf8FromPath(dir) << "\n";
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "[Project] cleaning up old unsaved projects failed: " << e.what() << "\n";
+    }
 }
 
 // Where a file of the unsaved project lives once it is saved. Any other path is
