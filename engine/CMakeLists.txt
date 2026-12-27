@@ -675,31 +675,31 @@ target_link_libraries(XlethEngine PRIVATE
 )
 
 # ── xleth_juce_test ──────────────────────────────────────────────────────────
-# Setup shared by the self-tests that compile JUCE into their own executable.
-#   xleth_juce_test(<target> [STACK <bytes>] [MODULES <juce module suffixes>...])
+# Setup shared by the self-tests and tools that use JUCE.
+#   xleth_juce_test(<target> [STACK <bytes>])
+#
+# XlethEngineCore already holds every JUCE module, compiled once. Do NOT link a
+# juce::juce_<module> target here: those carry JUCE's source files, so each
+# executable would compile JUCE again. The JUCE settings and include paths are
+# read from XlethEngineCore because they change class layouts, so a test must
+# see exactly what the compiled JUCE code saw.
 function(xleth_juce_test target)
-    cmake_parse_arguments(ARG "" "STACK" "MODULES" ${ARGN})
-    list(TRANSFORM ARG_MODULES PREPEND "juce::juce_")
+    cmake_parse_arguments(ARG "" "STACK" "" ${ARGN})
     target_link_libraries(${target} PRIVATE
         XlethEngineCore
         XlethEngineModel
-        juce::juce_core
-        juce::juce_audio_basics
-        juce::juce_events
-        juce::juce_gui_basics
-        ${ARG_MODULES}
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags
     )
-    target_compile_definitions(${target} PRIVATE
-        JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-        JUCE_USE_CURL=0
-        JUCE_WEB_BROWSER=0
-        JUCE_MODAL_LOOPS_PERMITTED=1
-        JUCE_DIRECTSOUND=0
-        JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-        JUCE_STANDALONE_APPLICATION=1
+    target_include_directories(${target} PRIVATE
+        $<TARGET_PROPERTY:XlethEngineCore,INCLUDE_DIRECTORIES>
     )
+    target_compile_definitions(${target} PRIVATE
+        "$<FILTER:$<TARGET_PROPERTY:XlethEngineCore,COMPILE_DEFINITIONS>,INCLUDE,^(JUCE_|_?N?DEBUG=)>"
+    )
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /bigobj)   # as the JUCE module targets set
+    endif()
     if(ARG_STACK)
         target_link_options(${target} PRIVATE /STACK:${ARG_STACK})
     endif()
@@ -849,7 +849,7 @@ add_executable(test_live_edit_undo
     test/test_live_edit_undo.cpp
 )
 
-xleth_juce_test(test_live_edit_undo STACK 8388608 MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_live_edit_undo STACK 8388608)
 
 # ── test_envelope_parameter_modulation ────────────────────────────────────────
 # Pure evaluator for the FX Graph Envelope Controller as a graph-owned parameter
@@ -920,18 +920,7 @@ add_executable(test_sandbox
     test/test_sandbox.cpp
 )
 
-target_link_libraries(test_sandbox PRIVATE
-    XlethEngineCore
-    XlethEngineModel
-    juce::juce_core
-    juce::juce_audio_basics
-    juce::juce_audio_formats
-    juce::juce_dsp
-    juce::juce_events
-    juce::juce_gui_basics
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags
-)
+xleth_juce_test(test_sandbox)
 
 # ── test_correction_curve ────────────────────────────────────────────────────
 # AUTOTUNE correction curve (P5-2): scale/key tables, quantization, the
@@ -958,18 +947,7 @@ add_executable(test_autotune_render
     test/test_autotune_render.cpp
 )
 
-target_link_libraries(test_autotune_render PRIVATE
-    XlethEngineCore
-    XlethEngineModel
-    juce::juce_core
-    juce::juce_audio_basics
-    juce::juce_audio_formats
-    juce::juce_dsp
-    juce::juce_events
-    juce::juce_gui_basics
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags
-)
+xleth_juce_test(test_autotune_render)
 
 # ── test_canvas_fit ───────────────────────────────────────────────────────────
 # Pure geometry for crop/stretch/letterbox of the project canvas into an export
@@ -1012,7 +990,7 @@ add_executable(test_video_flip_applier
     test/test_video_flip_applier.cpp
 )
 
-xleth_juce_test(test_video_flip_applier MODULES audio_formats)
+xleth_juce_test(test_video_flip_applier)
 
 # ── test_flip_determinism ────────────────────────────────────────────────────
 # Phase 6 harness: 6 fixture projects, repeated buildVideoEvents calls compared
@@ -1024,7 +1002,7 @@ add_executable(test_flip_determinism
     test/test_flip_determinism.cpp
 )
 
-xleth_juce_test(test_flip_determinism MODULES audio_formats)
+xleth_juce_test(test_flip_determinism)
 
 # ── test_video_event_builder ─────────────────────────────────────────────────
 # The one timeline -> VideoEvent builder shared by live preview and export:
@@ -1034,7 +1012,7 @@ add_executable(test_video_event_builder
     test/test_video_event_builder.cpp
 )
 
-xleth_juce_test(test_video_event_builder MODULES audio_formats)
+xleth_juce_test(test_video_event_builder)
 
 # ── test_flip_orientation_golden ─────────────────────────────────────────────
 # Phase 6 GPU shader golden: 6 orientations × 4-quadrant test texture, real
@@ -1147,7 +1125,7 @@ add_executable(test_clip_video_modulation_timing
     test/test_clip_video_modulation_timing.cpp
 )
 
-xleth_juce_test(test_clip_video_modulation_timing MODULES audio_formats)
+xleth_juce_test(test_clip_video_modulation_timing)
 
 # Phase C: per-clip vibrato audio reader. Renders synthetic in-memory PCM and
 # verifies static pitch ratio, depth-zero passthrough, block-size invariance,
@@ -1157,7 +1135,7 @@ add_executable(test_clip_modulated_reader
     test/test_clip_modulated_reader.cpp
 )
 
-xleth_juce_test(test_clip_modulated_reader STACK 33554432 MODULES audio_formats)
+xleth_juce_test(test_clip_modulated_reader STACK 33554432)
 
 # ── test_mix ─────────────────────────────────────────────────────────────────
 # Self-verification for Phase 1 multi-track MixEngine.
@@ -1167,7 +1145,7 @@ add_executable(test_mix
     test/test_mix.cpp
 )
 
-xleth_juce_test(test_mix STACK 8388608 MODULES audio_formats)
+xleth_juce_test(test_mix STACK 8388608)
 
 # MixEngine pulls in heavier JUCE + audio headers than the lighter test targets.
 # 8 MB stack prevents STATUS_STACK_OVERFLOW during JUCE static initialisation.
@@ -1181,7 +1159,7 @@ add_executable(test_envelope_modulation_engine
     test/test_envelope_modulation_engine.cpp
 )
 
-xleth_juce_test(test_envelope_modulation_engine STACK 8388608 MODULES audio_formats)
+xleth_juce_test(test_envelope_modulation_engine STACK 8388608)
 
 # ── test_lfo_modulation_engine ────────────────────────────────────────────────
 # MixEngine-level tests for the FX Graph LFO Modulator → parameter modulation
@@ -1193,7 +1171,7 @@ add_executable(test_lfo_modulation_engine
     test/test_lfo_modulation_engine.cpp
 )
 
-xleth_juce_test(test_lfo_modulation_engine STACK 8388608 MODULES audio_formats)
+xleth_juce_test(test_lfo_modulation_engine STACK 8388608)
 
 # ── test_mixer_bus_routing ───────────────────────────────────────────────────
 # Prompt 2B: audible output-route bus summing in MixEngine::processBlock.
@@ -1203,7 +1181,7 @@ add_executable(test_mixer_bus_routing
     test/test_mixer_bus_routing.cpp
 )
 
-xleth_juce_test(test_mixer_bus_routing STACK 8388608 MODULES audio_formats)
+xleth_juce_test(test_mixer_bus_routing STACK 8388608)
 
 # ── test_mixer_routing_pdc ───────────────────────────────────────────────────
 # Prompt 2C: route-aware junction PDC + export pre-roll max path latency.
@@ -1215,7 +1193,7 @@ add_executable(test_mixer_routing_pdc
     test/test_mixer_routing_pdc.cpp
 )
 
-xleth_juce_test(test_mixer_routing_pdc STACK 8388608 MODULES audio_formats audio_processors)
+xleth_juce_test(test_mixer_routing_pdc STACK 8388608)
 
 # ── test_sidechain_runtime ───────────────────────────────────────────────────
 # Prompt 4C+4D: runtime silent sidechain key transport + SidechainSourceProcessor
@@ -1227,7 +1205,7 @@ add_executable(test_sidechain_runtime
     test/test_sidechain_runtime.cpp
 )
 
-xleth_juce_test(test_sidechain_runtime STACK 8388608 MODULES audio_formats audio_processors)
+xleth_juce_test(test_sidechain_runtime STACK 8388608)
 
 # ── test_stock_compressor_sidechain ──────────────────────────────────────────
 # Prompt 5A: stock XlethCompressorEffect external sidechain consumption. Drives
@@ -1238,7 +1216,7 @@ add_executable(test_stock_compressor_sidechain
     test/test_stock_compressor_sidechain.cpp
 )
 
-xleth_juce_test(test_stock_compressor_sidechain STACK 8388608 MODULES audio_formats audio_processors)
+xleth_juce_test(test_stock_compressor_sidechain STACK 8388608)
 
 # ── test_vst_sidechain ───────────────────────────────────────────────────────
 # VST-SC.2: GuardedPluginWrapper bus mirroring + session-only sidechain
@@ -1250,7 +1228,7 @@ add_executable(test_vst_sidechain
     test/test_vst_sidechain.cpp
 )
 
-xleth_juce_test(test_vst_sidechain STACK 8388608 MODULES audio_formats audio_processors)
+xleth_juce_test(test_vst_sidechain STACK 8388608)
 
 # ── test_fxgraph_sidechain_input ─────────────────────────────────────────────
 # Prompt 6C: FX Graph Sidechain Input binds to the EXISTING sidechain route/key
@@ -1263,7 +1241,7 @@ add_executable(test_fxgraph_sidechain_input
     test/test_fxgraph_sidechain_input.cpp
 )
 
-xleth_juce_test(test_fxgraph_sidechain_input STACK 8388608 MODULES audio_formats audio_processors)
+xleth_juce_test(test_fxgraph_sidechain_input STACK 8388608)
 
 # ── test_clip_sr ─────────────────────────────────────────────────────────────
 # Regression for the export clip-pitch (sample-rate) bug: clips baked at one
@@ -1273,7 +1251,7 @@ add_executable(test_clip_sr
     test/test_clip_sr.cpp
 )
 
-xleth_juce_test(test_clip_sr STACK 8388608 MODULES audio_formats)
+xleth_juce_test(test_clip_sr STACK 8388608)
 
 # Audio performance telemetry unit tests. No JUCE dependency.
 add_executable(test_audio_telemetry
@@ -1317,17 +1295,9 @@ add_executable(xleth_audio_perf_report
     src/audio/AudioPerformanceScenarioRunner.cpp
 )
 
+xleth_juce_test(xleth_audio_perf_report)
 target_link_libraries(xleth_audio_perf_report PRIVATE
-    XlethEngineCore
-    XlethEngineModel
     nlohmann_json::nlohmann_json
-    juce::juce_core
-    juce::juce_audio_basics
-    juce::juce_audio_formats
-    juce::juce_events
-    juce::juce_gui_basics
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags
 )
 
 target_include_directories(xleth_audio_perf_report PRIVATE
@@ -1335,13 +1305,6 @@ target_include_directories(xleth_audio_perf_report PRIVATE
 )
 
 target_compile_definitions(xleth_audio_perf_report PRIVATE
-    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-    JUCE_USE_CURL=0
-    JUCE_WEB_BROWSER=0
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_DIRECTSOUND=0
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-    JUCE_STANDALONE_APPLICATION=1
     NOMINMAX
 )
 
@@ -1354,19 +1317,9 @@ add_executable(xleth_pdc_audible_diagnostic
     tools/xleth_pdc_audible_diagnostic.cpp
 )
 
+xleth_juce_test(xleth_pdc_audible_diagnostic)
 target_link_libraries(xleth_pdc_audible_diagnostic PRIVATE
-    XlethEngineCore
-    XlethEngineModel
     nlohmann_json::nlohmann_json
-    juce::juce_core
-    juce::juce_audio_basics
-    juce::juce_audio_formats
-    juce::juce_audio_processors
-    juce::juce_dsp
-    juce::juce_events
-    juce::juce_gui_basics
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags
     advapi32
 )
 
@@ -1375,13 +1328,6 @@ target_include_directories(xleth_pdc_audible_diagnostic PRIVATE
 )
 
 target_compile_definitions(xleth_pdc_audible_diagnostic PRIVATE
-    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-    JUCE_USE_CURL=0
-    JUCE_WEB_BROWSER=0
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_DIRECTSOUND=0
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-    JUCE_STANDALONE_APPLICATION=1
     NOMINMAX
 )
 
@@ -1393,19 +1339,9 @@ add_executable(xleth_pdc_real_signal_tap
     tools/xleth_pdc_real_signal_tap.cpp
 )
 
+xleth_juce_test(xleth_pdc_real_signal_tap)
 target_link_libraries(xleth_pdc_real_signal_tap PRIVATE
-    XlethEngineCore
-    XlethEngineModel
     nlohmann_json::nlohmann_json
-    juce::juce_core
-    juce::juce_audio_basics
-    juce::juce_audio_formats
-    juce::juce_audio_processors
-    juce::juce_dsp
-    juce::juce_events
-    juce::juce_gui_basics
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags
     advapi32
 )
 
@@ -1414,13 +1350,6 @@ target_include_directories(xleth_pdc_real_signal_tap PRIVATE
 )
 
 target_compile_definitions(xleth_pdc_real_signal_tap PRIVATE
-    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-    JUCE_USE_CURL=0
-    JUCE_WEB_BROWSER=0
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_DIRECTSOUND=0
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-    JUCE_STANDALONE_APPLICATION=1
     NOMINMAX
 )
 
@@ -1436,32 +1365,13 @@ add_executable(xleth_rs_quality_bench
     tools/xleth_rs_quality_bench.cpp
 )
 
-target_link_libraries(xleth_rs_quality_bench PRIVATE
-    XlethEngineCore
-    XlethEngineModel
-    juce::juce_core
-    juce::juce_audio_basics
-    juce::juce_audio_formats
-    juce::juce_audio_processors
-    juce::juce_dsp
-    juce::juce_events
-    juce::juce_gui_basics
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags
-)
+xleth_juce_test(xleth_rs_quality_bench)
 
 target_include_directories(xleth_rs_quality_bench PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
 target_compile_definitions(xleth_rs_quality_bench PRIVATE
-    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-    JUCE_USE_CURL=0
-    JUCE_WEB_BROWSER=0
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_DIRECTSOUND=0
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-    JUCE_STANDALONE_APPLICATION=1
     NOMINMAX
 )
 
@@ -1476,7 +1386,7 @@ add_executable(test_sampler
 )
 # A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
 
-xleth_juce_test(test_sampler STACK 8388608 MODULES audio_formats)
+xleth_juce_test(test_sampler STACK 8388608)
 
 # ── test_sampler_preview_route ───────────────────────────────────────────────
 # Which track's effect rack an auditioned sample is heard through: dedicated
@@ -1497,7 +1407,7 @@ add_executable(test_sampler_legacy_migration
 )
 # A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
 
-xleth_juce_test(test_sampler_legacy_migration STACK 8388608 MODULES audio_formats)
+xleth_juce_test(test_sampler_legacy_migration STACK 8388608)
 
 # ── test_sample_bank_batch ───────────────────────────────────────────────────
 # SampleBank::loadSamplesFromSources (the parallel region-audio loader project
@@ -1509,7 +1419,7 @@ add_executable(test_sample_bank_batch
     test/test_sample_bank_batch.cpp
 )
 
-xleth_juce_test(test_sample_bank_batch MODULES audio_formats)
+xleth_juce_test(test_sample_bank_batch)
 
 target_include_directories(test_sample_bank_batch PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -1527,7 +1437,7 @@ add_executable(test_sampler_modulation
 )
 # A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
 
-xleth_juce_test(test_sampler_modulation STACK 8388608 MODULES audio_formats)
+xleth_juce_test(test_sampler_modulation STACK 8388608)
 
 # ── test_mangle ──────────────────────────────────────────────────────────────
 # MANGLE, the per-note per-slot warp FX: the pure shapers and read-head planner
@@ -1538,7 +1448,7 @@ add_executable(test_mangle
 )
 # A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
 
-xleth_juce_test(test_mangle STACK 8388608 MODULES audio_formats)
+xleth_juce_test(test_mangle STACK 8388608)
 
 # ── test_slot_prep ───────────────────────────────────────────────────────────
 # Per-slot PREP: SlotBakeCache determinism / disk tier / rebuild-on-missing-file,
@@ -1549,7 +1459,7 @@ add_executable(test_slot_prep
 )
 # A Sampler holds per-voice voice-engine state; these tests keep Samplers on the stack.
 
-xleth_juce_test(test_slot_prep STACK 8388608 MODULES audio_formats dsp)
+xleth_juce_test(test_slot_prep STACK 8388608)
 
 # ── test_world_stretch ───────────────────────────────────────────────────────
 # Verifies WORLD vocoder DSP (pitch shift + time stretch) and the
@@ -1558,7 +1468,7 @@ add_executable(test_world_stretch
     test/test_world_stretch.cpp
 )
 
-xleth_juce_test(test_world_stretch MODULES audio_formats dsp)
+xleth_juce_test(test_world_stretch)
 
 # ── test_tdpsola ─────────────────────────────────────────────────────────────
 # Pins TDPSOLA time-stretch output against a baseline captured before the
@@ -1567,7 +1477,7 @@ add_executable(test_tdpsola
     test/test_tdpsola.cpp
 )
 
-xleth_juce_test(test_tdpsola MODULES audio_formats dsp)
+xleth_juce_test(test_tdpsola)
 target_compile_definitions(test_tdpsola PRIVATE _CRT_SECURE_NO_WARNINGS=1)
 
 # ── test_voice_shift ─────────────────────────────────────────────────────────
@@ -1578,7 +1488,7 @@ add_executable(test_voice_shift
     test/test_voice_shift.cpp
 )
 
-xleth_juce_test(test_voice_shift STACK 8388608 MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_voice_shift STACK 8388608)
 target_compile_definitions(test_voice_shift PRIVATE _CRT_SECURE_NO_WARNINGS=1)
 
 # ── test_pitch_shift_dsp ─────────────────────────────────────────────────────
@@ -1590,7 +1500,7 @@ add_executable(test_pitch_shift_dsp
     test/test_pitch_shift_dsp.cpp
 )
 
-xleth_juce_test(test_pitch_shift_dsp MODULES audio_formats dsp)
+xleth_juce_test(test_pitch_shift_dsp)
 target_compile_definitions(test_pitch_shift_dsp PRIVATE _CRT_SECURE_NO_WARNINGS=1)
 
 # ── test_loop_analysis ───────────────────────────────────────────────────────
@@ -1601,7 +1511,7 @@ add_executable(test_loop_analysis
     test/test_loop_analysis.cpp
 )
 
-xleth_juce_test(test_loop_analysis MODULES audio_formats dsp)
+xleth_juce_test(test_loop_analysis)
 target_compile_definitions(test_loop_analysis PRIVATE _CRT_SECURE_NO_WARNINGS=1)
 
 # ── test_loop_optimizer ──────────────────────────────────────────────────────
@@ -1619,7 +1529,7 @@ add_executable(test_loop_optimizer
     test/test_loop_optimizer.cpp
 )
 
-xleth_juce_test(test_loop_optimizer MODULES audio_formats dsp)
+xleth_juce_test(test_loop_optimizer)
 target_compile_definitions(test_loop_optimizer PRIVATE _CRT_SECURE_NO_WARNINGS=1)
 
 # ── test_auto_loop_policy ─────────────────────────────────────────────────────
@@ -1628,7 +1538,7 @@ add_executable(test_auto_loop_policy
     test/test_auto_loop_policy.cpp
 )
 
-xleth_juce_test(test_auto_loop_policy MODULES audio_formats dsp)
+xleth_juce_test(test_auto_loop_policy)
 target_compile_definitions(test_auto_loop_policy PRIVATE _CRT_SECURE_NO_WARNINGS=1)
 
 # ── test_midi_importer ────────────────────────────────────────────────────────
@@ -1637,7 +1547,7 @@ add_executable(test_midi_importer
     test/test_midi_importer.cpp
 )
 
-xleth_juce_test(test_midi_importer MODULES audio_formats)
+xleth_juce_test(test_midi_importer)
 
 # ── test_fsc_score_parser ─────────────────────────────────────────────────────
 # Neutral FL Studio Score (.fsc) parser tests. The parser is pure C++ (no JUCE,
@@ -1665,7 +1575,7 @@ add_executable(test_pitch_shifter_effect
     test/test_pitch_shifter_effect.cpp
 )
 
-xleth_juce_test(test_pitch_shifter_effect MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_pitch_shifter_effect)
 target_compile_definitions(test_pitch_shifter_effect PRIVATE _CRT_SECURE_NO_WARNINGS=1)
 
 # ── test_clip_fx_transform ──────────────────────────────────────────────────────────
@@ -1677,7 +1587,7 @@ add_executable(test_clip_fx_transform
     test/test_clip_fx_transform.cpp
 )
 
-xleth_juce_test(test_clip_fx_transform STACK 8388608 MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_clip_fx_transform STACK 8388608)
 target_compile_definitions(test_clip_fx_transform PRIVATE _CRT_SECURE_NO_WARNINGS=1)
 
 # ── test_pattern_fx_transpose ────────────────────────────────────────────────
@@ -1689,7 +1599,7 @@ add_executable(test_pattern_fx_transpose
     test/test_pattern_fx_transpose.cpp
 )
 
-xleth_juce_test(test_pattern_fx_transpose STACK 8388608 MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_pattern_fx_transpose STACK 8388608)
 target_compile_definitions(test_pattern_fx_transpose PRIVATE _CRT_SECURE_NO_WARNINGS=1)
 
 # ── test_clip_fx_perf_gate ───────────────────────────────────────────────────
@@ -1701,7 +1611,7 @@ add_executable(test_clip_fx_perf_gate
     test/test_clip_fx_perf_gate.cpp
 )
 
-xleth_juce_test(test_clip_fx_perf_gate STACK 8388608 MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_clip_fx_perf_gate STACK 8388608)
 target_compile_definitions(test_clip_fx_perf_gate PRIVATE _CRT_SECURE_NO_WARNINGS=1)
 
 if (WIN32)
@@ -1717,7 +1627,7 @@ add_executable(test_source_transform_table
     test/test_source_transform_table.cpp
 )
 
-xleth_juce_test(test_source_transform_table MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_source_transform_table)
 target_compile_definitions(test_source_transform_table PRIVATE _CRT_SECURE_NO_WARNINGS=1)
 
 # ── test_effects ──────────────────────────────────────────────────────────────
@@ -1727,7 +1637,7 @@ add_executable(test_effects
     test/test_effects.cpp
 )
 
-xleth_juce_test(test_effects MODULES audio_processors dsp)
+xleth_juce_test(test_effects)
 
 # ── test_chain_snapshot_lockfree ─────────────────────────────────────────────
 # RENDER_PERF_AUDIT Finding 9: the realtime audio thread must read effect chains
@@ -1738,7 +1648,7 @@ add_executable(test_chain_snapshot_lockfree
     test/test_chain_snapshot_lockfree.cpp
 )
 
-xleth_juce_test(test_chain_snapshot_lockfree MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_chain_snapshot_lockfree)
 
 add_test(NAME test_chain_snapshot_lockfree COMMAND test_chain_snapshot_lockfree)
 
@@ -1771,27 +1681,7 @@ add_test(NAME test_plugin_identity COMMAND test_plugin_identity)
 add_executable(test_clap_host
     test/test_clap_host.cpp
 )
-target_link_libraries(test_clap_host PRIVATE
-    xleth_clap_host
-    juce::juce_core
-    juce::juce_events
-    juce::juce_audio_basics
-    juce::juce_audio_processors
-    juce::juce_gui_basics
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags
-)
-target_compile_definitions(test_clap_host PRIVATE
-    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-    JUCE_USE_CURL=0
-    JUCE_WEB_BROWSER=0
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_PLUGINHOST_VST3=1
-    JUCE_PLUGINHOST_VST=1
-    JUCE_DIRECTSOUND=0
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-    JUCE_STANDALONE_APPLICATION=1
-)
+xleth_juce_test(test_clap_host)
 # VST2 hosting is on in the format manager headers here too (same defines as the
 # scanner), so the FST shim must be first on the include path.
 target_include_directories(test_clap_host BEFORE PRIVATE
@@ -1808,7 +1698,7 @@ add_executable(test_effect_audio_thread_reset
     test/test_effect_audio_thread_reset.cpp
 )
 
-xleth_juce_test(test_effect_audio_thread_reset MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_effect_audio_thread_reset)
 
 add_test(NAME test_effect_audio_thread_reset COMMAND test_effect_audio_thread_reset)
 
@@ -1823,29 +1713,10 @@ add_executable(test_effect_processblock_alloc
     test/test_effect_processblock_alloc.cpp
 )
 
-target_link_libraries(test_effect_processblock_alloc PRIVATE
-    XlethEngineCore
-    XlethEngineModel
-    juce::juce_core
-    juce::juce_audio_basics
-    juce::juce_audio_formats
-    juce::juce_audio_processors
-    juce::juce_dsp
-    juce::juce_events
-    juce::juce_gui_basics
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags
-)
+xleth_juce_test(test_effect_processblock_alloc)
 
 target_compile_definitions(test_effect_processblock_alloc PRIVATE
     XLETH_RS_LL_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/rs_ll"
-    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-    JUCE_USE_CURL=0
-    JUCE_WEB_BROWSER=0
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_DIRECTSOUND=0
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-    JUCE_STANDALONE_APPLICATION=1
 )
 
 add_test(NAME test_effect_processblock_alloc COMMAND test_effect_processblock_alloc)
@@ -1859,7 +1730,7 @@ add_executable(test_resonance_core
     test/test_resonance_core.cpp
 )
 
-xleth_juce_test(test_resonance_core MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_resonance_core)
 
 target_include_directories(test_resonance_core PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -1878,33 +1749,12 @@ foreach(_fedda_test test_stereoize_core test_fedda)
         test/${_fedda_test}.cpp
     )
 
-    target_link_libraries(${_fedda_test} PRIVATE
-        XlethEngineCore
-        XlethEngineModel
-        juce::juce_core
-        juce::juce_audio_basics
-        juce::juce_audio_formats
-        juce::juce_audio_processors
-        juce::juce_dsp
-        juce::juce_events
-        juce::juce_gui_basics
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_warning_flags
-    )
+    xleth_juce_test(${_fedda_test})
 
     target_include_directories(${_fedda_test} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
     )
 
-    target_compile_definitions(${_fedda_test} PRIVATE
-        JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-        JUCE_USE_CURL=0
-        JUCE_WEB_BROWSER=0
-        JUCE_MODAL_LOOPS_PERMITTED=1
-        JUCE_DIRECTSOUND=0
-        JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-        JUCE_STANDALONE_APPLICATION=1
-    )
 
     add_test(NAME ${_fedda_test} COMMAND ${_fedda_test})
 endforeach()
@@ -1921,33 +1771,12 @@ foreach(_szkrezh_test test_szkrezh_core test_szkrezh)
         test/${_szkrezh_test}.cpp
     )
 
-    target_link_libraries(${_szkrezh_test} PRIVATE
-        XlethEngineCore
-        XlethEngineModel
-        juce::juce_core
-        juce::juce_audio_basics
-        juce::juce_audio_formats
-        juce::juce_audio_processors
-        juce::juce_dsp
-        juce::juce_events
-        juce::juce_gui_basics
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_warning_flags
-    )
+    xleth_juce_test(${_szkrezh_test})
 
     target_include_directories(${_szkrezh_test} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
     )
 
-    target_compile_definitions(${_szkrezh_test} PRIVATE
-        JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-        JUCE_USE_CURL=0
-        JUCE_WEB_BROWSER=0
-        JUCE_MODAL_LOOPS_PERMITTED=1
-        JUCE_DIRECTSOUND=0
-        JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-        JUCE_STANDALONE_APPLICATION=1
-    )
 
     add_test(NAME ${_szkrezh_test} COMMAND ${_szkrezh_test})
 endforeach()
@@ -1960,7 +1789,7 @@ add_executable(test_chain_effect_identity
     test/test_chain_effect_identity.cpp
 )
 
-xleth_juce_test(test_chain_effect_identity STACK 8388608 MODULES audio_processors dsp)
+xleth_juce_test(test_chain_effect_identity STACK 8388608)
 
 # ── test_untrusted_project ────────────────────────────────────────────────────
 # A project, preset or peak file from someone else must not load a DLL, name a
@@ -1969,29 +1798,7 @@ add_executable(test_untrusted_project
     test/test_untrusted_project.cpp
 )
 
-target_link_libraries(test_untrusted_project PRIVATE
-    XlethEngineCore
-    XlethEngineModel
-    juce::juce_core
-    juce::juce_audio_basics
-    juce::juce_audio_processors
-    juce::juce_dsp
-    juce::juce_events
-    juce::juce_gui_basics
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags
-)
-
-target_compile_definitions(test_untrusted_project PRIVATE
-    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-    JUCE_PLUGINHOST_VST3=1            # its control loads a decoy .vst3 through JUCE
-    JUCE_USE_CURL=0
-    JUCE_WEB_BROWSER=0
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_DIRECTSOUND=0
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-    JUCE_STANDALONE_APPLICATION=1
-)
+xleth_juce_test(test_untrusted_project)
 
 target_link_options(test_untrusted_project PRIVATE /STACK:8388608)
 
@@ -2001,7 +1808,7 @@ add_executable(test_proxy_cancel
     test/test_proxy_cancel.cpp
 )
 
-xleth_juce_test(test_proxy_cancel STACK 8388608 MODULES audio_processors dsp)
+xleth_juce_test(test_proxy_cancel STACK 8388608)
 
 # ── test_distortion ──────────────────────────────────────────────────────────
 # Focused Distortion diagnostics. Kept separate from test_effects so it can run
@@ -2011,7 +1818,7 @@ add_executable(test_pdc_stage1
     test/test_pdc_stage1.cpp
 )
 
-xleth_juce_test(test_pdc_stage1 MODULES audio_devices audio_formats audio_processors dsp)
+xleth_juce_test(test_pdc_stage1)
 
 # Audio device-health watchdog policy. Drives the pure decision function, so it
 # needs no audio hardware and is safe on headless CI.
@@ -2019,7 +1826,7 @@ add_executable(test_device_watchdog
     test/test_device_watchdog.cpp
 )
 
-xleth_juce_test(test_device_watchdog MODULES audio_devices audio_formats audio_processors dsp)
+xleth_juce_test(test_device_watchdog)
 
 # SourcePlayer buffer lifetime: a callback thread reads while the main thread
 # loads/unloads constant-valued WAVs. Needs FFmpeg DLLs (ctest sets PATH).
@@ -2027,7 +1834,7 @@ add_executable(test_source_player_unload
     test/test_source_player_unload.cpp
 )
 
-xleth_juce_test(test_source_player_unload MODULES audio_devices audio_formats audio_processors dsp)
+xleth_juce_test(test_source_player_unload)
 
 # Sampler set snapshot + sampler event queue: a second thread rebuilds, replaces
 # and plays samplers while blocks render. Also the RtPublished / SpscRing units.
@@ -2035,7 +1842,7 @@ add_executable(test_sampler_set_handoff
     test/test_sampler_set_handoff.cpp
 )
 
-xleth_juce_test(test_sampler_set_handoff STACK 8388608 MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_sampler_set_handoff STACK 8388608)
 
 # ── test_automation_runtime_lifetime ─────────────────────────────────────────
 # An automation plan resolved against one effect chain must never write into a
@@ -2045,7 +1852,7 @@ add_executable(test_automation_runtime_lifetime
     test/test_automation_runtime_lifetime.cpp
 )
 
-xleth_juce_test(test_automation_runtime_lifetime STACK 8388608 MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_automation_runtime_lifetime STACK 8388608)
 
 # ── test_source_transform_stamp_aba ──────────────────────────────────────────
 # A rebuilt chain whose Pitch Shifter reuses the freed one's address and node id
@@ -2054,7 +1861,7 @@ add_executable(test_source_transform_stamp_aba
     test/test_source_transform_stamp_aba.cpp
 )
 
-xleth_juce_test(test_source_transform_stamp_aba STACK 8388608 MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_source_transform_stamp_aba STACK 8388608)
 
 # ── test_automation_plan_rebind ──────────────────────────────────────────────
 # After any chain or timeline mutation and its undo, one envelope applier pass
@@ -2064,7 +1871,7 @@ add_executable(test_automation_plan_rebind
     test/test_automation_plan_rebind.cpp
 )
 
-xleth_juce_test(test_automation_plan_rebind STACK 8388608 MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_automation_plan_rebind STACK 8388608)
 
 # ── test_automation_plan_snapshot ────────────────────────────────────────────
 # The envelope applier builds the automation plan from the published timeline
@@ -2074,7 +1881,7 @@ add_executable(test_automation_plan_snapshot
     test/test_automation_plan_snapshot.cpp
 )
 
-xleth_juce_test(test_automation_plan_snapshot STACK 8388608 MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_automation_plan_snapshot STACK 8388608)
 
 # Timeline reads on the audio thread: a second thread adds, removes and moves
 # blocks, clips and notes and undoes/redoes them while blocks render.
@@ -2082,7 +1889,7 @@ add_executable(test_timeline_read_lifetime
     test/test_timeline_read_lifetime.cpp
 )
 
-xleth_juce_test(test_timeline_read_lifetime STACK 8388608 MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_timeline_read_lifetime STACK 8388608)
 
 # SampleBank buffers on the audio thread: a second thread loads, remaps and
 # unloads samples (and replaces the whole bank, as project load does) while
@@ -2091,7 +1898,7 @@ add_executable(test_sample_bank_lifetime
     test/test_sample_bank_lifetime.cpp
 )
 
-xleth_juce_test(test_sample_bank_lifetime STACK 8388608 MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_sample_bank_lifetime STACK 8388608)
 
 # A clip whose region is mapped after its timeline was published (project load
 # while playing, a clip added before its region decodes) must still play.
@@ -2099,13 +1906,13 @@ add_executable(test_load_while_playing
     test/test_load_while_playing.cpp
 )
 
-xleth_juce_test(test_load_while_playing STACK 8388608 MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_load_while_playing STACK 8388608)
 
 add_executable(test_distortion
     test/test_distortion.cpp
 )
 
-xleth_juce_test(test_distortion MODULES audio_processors dsp)
+xleth_juce_test(test_distortion)
 
 # ── test_phanjer ─────────────────────────────────────────────────────────────
 # PhanjerEffect (parallel flanger + phaser with analytic collision leveling).
@@ -2117,7 +1924,7 @@ add_executable(test_phanjer
     test/test_phanjer.cpp
 )
 
-xleth_juce_test(test_phanjer MODULES audio_processors dsp)
+xleth_juce_test(test_phanjer)
 
 # ── test_reverb ──────────────────────────────────────────────────────────────
 # Stage 0 regression lock for XlethReverbEffect (Generic FDN algorithm).
@@ -2128,7 +1935,7 @@ add_executable(test_reverb
     test/test_reverb.cpp
 )
 
-xleth_juce_test(test_reverb MODULES audio_processors dsp)
+xleth_juce_test(test_reverb)
 
 # ── test_amp ─────────────────────────────────────────────────────────────────
 # XlethAmpEffect ("Amp Stack") — docs/amp spec.docx §10 acceptance tests 1-4:
@@ -2140,7 +1947,7 @@ add_executable(test_amp
     test/test_amp.cpp
 )
 
-xleth_juce_test(test_amp MODULES audio_formats audio_processors dsp)
+xleth_juce_test(test_amp)
 
 # ── test_uniflange ───────────────────────────────────────────────────────────
 # Structural DSP tests for UniFlangeEffect (Fruity-Flangus-style unison/
@@ -2154,7 +1961,7 @@ add_executable(test_uniflange
     test/test_uniflange.cpp
 )
 
-xleth_juce_test(test_uniflange MODULES audio_processors dsp)
+xleth_juce_test(test_uniflange)
 
 # ── test_glue_compressor ─────────────────────────────────────────────────────
 # CompressorCore template + the Glue VCA stock compressor ("glue"). Behaviour
@@ -2167,7 +1974,7 @@ add_executable(test_glue_compressor
     test/test_glue_compressor.cpp
 )
 
-xleth_juce_test(test_glue_compressor MODULES audio_processors dsp)
+xleth_juce_test(test_glue_compressor)
 
 # ── test_opto_compressor ─────────────────────────────────────────────────────
 # Opto Comp ("opto"), the LA-2A-lineage model on CompressorCore. Behaviour tests
@@ -2180,7 +1987,7 @@ add_executable(test_opto_compressor
     test/test_opto_compressor.cpp
 )
 
-xleth_juce_test(test_opto_compressor MODULES audio_processors dsp)
+xleth_juce_test(test_opto_compressor)
 
 # ── test_fet_compressor ──────────────────────────────────────────────────────
 # FET Comp ("fet"), the 1176-lineage model on CompressorCore. Behaviour tests
@@ -2193,7 +2000,7 @@ add_executable(test_fet_compressor
     test/test_fet_compressor.cpp
 )
 
-xleth_juce_test(test_fet_compressor MODULES audio_processors dsp)
+xleth_juce_test(test_fet_compressor)
 
 # ── test_varimu_compressor ───────────────────────────────────────────────────
 # Vari-Mu Comp ("varimu"), the Fairchild 660/670-lineage model on
@@ -2208,7 +2015,7 @@ add_executable(test_varimu_compressor
     test/test_varimu_compressor.cpp
 )
 
-xleth_juce_test(test_varimu_compressor MODULES audio_processors dsp)
+xleth_juce_test(test_varimu_compressor)
 
 # ── test_apex ────────────────────────────────────────────────────────────────
 # DSP-core contract tests for XlethApexEffect (the APEX multiband maximizer).
@@ -2224,7 +2031,7 @@ add_executable(test_apex
     test/test_apex.cpp
 )
 
-xleth_juce_test(test_apex MODULES audio_processors dsp)
+xleth_juce_test(test_apex)
 
 # ── test_smart_balance ───────────────────────────────────────────────────────
 # SmartBalanceEffect (the gentle 4-band leveller + Warmth). Verifies: balanced
@@ -2235,37 +2042,19 @@ xleth_juce_test(test_apex MODULES audio_processors dsp)
 # magnitude-transparent, Warmth adds low-order harmonics below 800 Hz only and
 # is level-independent, the low band never distorts at the fastest Response,
 # block-size independence, robustness, the parameter contract and state.
-# Header-only effect: links JUCE alone (no engine library, no FFmpeg DLLs), so
-# the exe also runs directly: `test_smart_balance --render in.wav out.wav k=v`.
+# Header-only effect: nothing here references FFmpeg, so no FFmpeg DLLs are needed
+# and the exe also runs directly: `test_smart_balance --render in.wav out.wav k=v`.
 add_executable(test_smart_balance
     test/test_smart_balance.cpp
 )
 
+xleth_juce_test(test_smart_balance)
 target_link_libraries(test_smart_balance PRIVATE
     nlohmann_json::nlohmann_json
-    juce::juce_core
-    juce::juce_audio_basics
-    juce::juce_audio_formats
-    juce::juce_audio_processors
-    juce::juce_dsp
-    juce::juce_events
-    juce::juce_gui_basics
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags
 )
 
 target_include_directories(test_smart_balance PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-)
-
-target_compile_definitions(test_smart_balance PRIVATE
-    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-    JUCE_USE_CURL=0
-    JUCE_WEB_BROWSER=0
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_DIRECTSOUND=0
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-    JUCE_STANDALONE_APPLICATION=1
 )
 
 # ── test_xlethfilter ─────────────────────────────────────────────────────────
@@ -2282,7 +2071,7 @@ add_executable(test_xlethfilter
     test/test_xlethfilter.cpp
 )
 
-xleth_juce_test(test_xlethfilter MODULES audio_processors dsp)
+xleth_juce_test(test_xlethfilter)
 
 # ── test_xlethfilter_analog ──────────────────────────────────────────────────
 # Contract tests for the analog-modelled and character slot types layered on top
@@ -2299,7 +2088,7 @@ add_executable(test_xlethfilter_analog
     test/test_xlethfilter_analog.cpp
 )
 
-xleth_juce_test(test_xlethfilter_analog MODULES audio_processors dsp)
+xleth_juce_test(test_xlethfilter_analog)
 
 # ── test_xlethfilter_mod ─────────────────────────────────────────────────────
 # Modulation-layer contract tests for XlethFilterEffect: the per-slot in-effect
@@ -2315,7 +2104,7 @@ add_executable(test_xlethfilter_mod
     test/test_xlethfilter_mod.cpp
 )
 
-xleth_juce_test(test_xlethfilter_mod MODULES audio_processors dsp)
+xleth_juce_test(test_xlethfilter_mod)
 
 # ── test_limiter ─────────────────────────────────────────────────────────────
 # Gain-computer tests for XlethLimiterEffect (two-stage transient + release).
@@ -2328,7 +2117,7 @@ add_executable(test_limiter
     test/test_limiter.cpp
 )
 
-xleth_juce_test(test_limiter MODULES audio_processors dsp)
+xleth_juce_test(test_limiter)
 
 # ── test_loudness ────────────────────────────────────────────────────────────
 # ITU-R BS.1770-4 loudness + EBU Tech 3341/3342 compliance for dsp/LoudnessAnalyzer.
@@ -2342,7 +2131,7 @@ add_executable(test_loudness
     test/test_loudness.cpp
 )
 
-xleth_juce_test(test_loudness MODULES audio_formats dsp)
+xleth_juce_test(test_loudness)
 
 # ── test_export_normalization ────────────────────────────────────────────────
 # Loudness normalisation in export/AudioExporter: the pure gain plan
@@ -2355,7 +2144,7 @@ add_executable(test_export_normalization
     test/test_export_normalization.cpp
 )
 
-xleth_juce_test(test_export_normalization MODULES audio_devices audio_formats audio_processors dsp)
+xleth_juce_test(test_export_normalization)
 
 # ── hall_measure (reverb re-tune measurement + A/B render tool) ──────────────
 # Not a ctest test — a diagnostic/render tool for the ongoing stock-reverb
@@ -2370,27 +2159,7 @@ if(XLETH_BUILD_HALL_MEASURE)
     add_executable(hall_measure
         test/hall_measure.cpp
     )
-    target_link_libraries(hall_measure PRIVATE
-        XlethEngineCore
-        XlethEngineModel
-        juce::juce_core
-        juce::juce_audio_basics
-        juce::juce_audio_processors
-        juce::juce_dsp
-        juce::juce_events
-        juce::juce_gui_basics
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_warning_flags
-    )
-    target_compile_definitions(hall_measure PRIVATE
-        JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-        JUCE_USE_CURL=0
-        JUCE_WEB_BROWSER=0
-        JUCE_MODAL_LOOPS_PERMITTED=1
-        JUCE_DIRECTSOUND=0
-        JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-        JUCE_STANDALONE_APPLICATION=1
-    )
+    xleth_juce_test(hall_measure)
 endif()
 
 # ── test_graph_effect_parameters ─────────────────────────────────────────────
@@ -2403,7 +2172,7 @@ add_executable(test_graph_effect_parameters
     test/test_graph_effect_parameters.cpp
 )
 
-xleth_juce_test(test_graph_effect_parameters STACK 8388608 MODULES audio_processors dsp)
+xleth_juce_test(test_graph_effect_parameters STACK 8388608)
 
 # ── test_frame_cache ─────────────────────────────────────────────────────────
 # Verifies the render-pipeline LRU FrameCache with real D3D11 textures.
@@ -2436,7 +2205,7 @@ add_executable(test_frame_collector
     test/test_frame_collector.cpp
 )
 
-xleth_juce_test(test_frame_collector MODULES audio_formats)
+xleth_juce_test(test_frame_collector)
 
 # ── test_frame_timing ────────────────────────────────────────────────────────
 # Verifies the time <-> frame <-> PTS conversions in render/FrameRateMath.h that
@@ -2530,7 +2299,7 @@ add_executable(test_animation_manager
     test/test_animation_manager.cpp
 )
 
-xleth_juce_test(test_animation_manager MODULES audio_formats)
+xleth_juce_test(test_animation_manager)
 
 # ── test_export_snapshot ─────────────────────────────────────────────────────
 # The frozen timeline copy export reads (spec Ruling 7, model/TimelineSnapshot.h):
@@ -2542,7 +2311,7 @@ add_executable(test_export_snapshot
     test/test_export_snapshot.cpp
 )
 
-xleth_juce_test(test_export_snapshot MODULES audio_formats)
+xleth_juce_test(test_export_snapshot)
 
 target_include_directories(test_export_snapshot PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -2558,7 +2327,7 @@ add_executable(test_lens_roam
     test/test_lens_roam.cpp
 )
 
-xleth_juce_test(test_lens_roam MODULES audio_formats)
+xleth_juce_test(test_lens_roam)
 
 target_include_directories(test_lens_roam PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -2573,7 +2342,7 @@ add_executable(test_clones
     test/test_clones.cpp
 )
 
-xleth_juce_test(test_clones MODULES audio_formats)
+xleth_juce_test(test_clones)
 
 target_include_directories(test_clones PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -2589,7 +2358,7 @@ add_executable(test_color_grade
     test/test_color_grade.cpp
 )
 
-xleth_juce_test(test_color_grade MODULES audio_formats)
+xleth_juce_test(test_color_grade)
 
 target_include_directories(test_color_grade PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -2617,26 +2386,7 @@ add_executable(test_param_track
     test/test_param_track.cpp
 )
 
-target_link_libraries(test_param_track PRIVATE
-    XlethEngineModel
-    juce::juce_core
-    juce::juce_audio_basics
-    juce::juce_audio_formats
-    juce::juce_events
-    juce::juce_gui_basics
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags
-)
-
-target_compile_definitions(test_param_track PRIVATE
-    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-    JUCE_USE_CURL=0
-    JUCE_WEB_BROWSER=0
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_DIRECTSOUND=0
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-    JUCE_STANDALONE_APPLICATION=1
-)
+xleth_juce_test(test_param_track)
 
 # ── test_compositor ──────────────────────────────────────────────────────────
 # Verifies GridCompositor with real D3D11 GPU rendering.
@@ -3142,30 +2892,13 @@ endif()
 add_executable(xleth_pitch_pdc_timing_repro
     tools/xleth_pitch_pdc_timing_repro.cpp
 )
+xleth_juce_test(xleth_pitch_pdc_timing_repro)
 target_link_libraries(xleth_pitch_pdc_timing_repro PRIVATE
-    XlethEngineCore
-    XlethEngineModel
     nlohmann_json::nlohmann_json
-    juce::juce_core
-    juce::juce_audio_basics
-    juce::juce_audio_formats
-    juce::juce_audio_processors
-    juce::juce_dsp
-    juce::juce_events
-    juce::juce_gui_basics
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags
     winmm
 )
 target_include_directories(xleth_pitch_pdc_timing_repro PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(xleth_pitch_pdc_timing_repro PRIVATE
-    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-    JUCE_USE_CURL=0
-    JUCE_WEB_BROWSER=0
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_DIRECTSOUND=0
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-    JUCE_STANDALONE_APPLICATION=1
     NOMINMAX
 )
 target_link_options(xleth_pitch_pdc_timing_repro PRIVATE /STACK:33554432)
