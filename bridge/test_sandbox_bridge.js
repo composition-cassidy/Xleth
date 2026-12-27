@@ -43,6 +43,7 @@
 const path = require('path');
 const fs   = require('fs');
 const os   = require('os');
+const { writeWav } = require('./testAudio.js');
 
 const repoRoot = path.resolve(__dirname, '..');
 const dllDirs = [
@@ -99,7 +100,12 @@ async function main() {
   ok(addon.initialize() === true, 'initialize() returns true');
 
   const loadSample = mustFn('loadSample');
-  const fixtureWav = path.join(repoRoot, 'lmms', 'data', 'samples', 'shapes', 'additive.wav');
+  // One 336-sample cycle of an additive waveform, mono 44.1 kHz.
+  const fixtureWav = writeWav('additive.wav', 44100, [Float64Array.from({ length: 336 }, (_, i) => {
+    let v = 0;
+    for (let k = 1; k <= 8; k++) v += Math.sin((2 * Math.PI * k * i) / 336 + 0.6 * k) / k;
+    return v * 0.35;
+  })]);
   const sourceRef = loadSample(fixtureWav);
   ok(typeof sourceRef === 'number' && sourceRef >= 0,
      `loadSample('additive.wav') returned a SampleBank id (${sourceRef})`);

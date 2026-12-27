@@ -2,23 +2,22 @@
 //
 // bridge/test_pdc_live_presentation_refresh.js - Stage 7C bridge smoke test
 //
-// Loads a Stage 7C scratch copy of the NO MAIL duplicate, adds Resonance
-// Suppressor HQ to the individual KICK track, and verifies the bridge reports
+// Saves and loads a small project with Resonance Suppressor HQ on the master,
+// adds Resonance Suppressor HQ to its KICK track, and verifies the bridge reports
 // updated live presentation latency without stop/play/seek after the mutation.
 //
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { writeChordWav } = require('./testAudio.js');
 
-const TRACK_ID = 959;
+let kickTrackId = -1;  // set by buildProject()
 const TRACK_NAME = 'KICK';
 const TRACK_TYPE = 'Clip';
 const EXPECTED_RS_HQ_LATENCY = 2048;
 
-const STAGE7A_SOURCE = path.resolve(__dirname, '..', 'diagnostics', 'pdc-stage7a', 'NO_MAIL_project_copy');
-const SCRATCH_PROJECT = path.resolve(__dirname, '..', 'diagnostics', 'pdc-stage7c', 'NO_MAIL_bridge_smoke_copy');
-const ORIGINAL_NO_MAIL = path.join(os.homedir(), 'Desktop', 'SR', 'NO MAIL');
+const PROJECT_DIR = path.join(os.tmpdir(), `_xleth_pdc_live_${process.pid}`);
 
 function pickNativeConfig() {
   const requested = process.env.XLETH_NATIVE_CONFIG;
@@ -46,10 +45,7 @@ let failed = 0;
 let total = 0;
 const result = {
   nativeConfig: native.config,
-  sourceProject: STAGE7A_SOURCE,
-  scratchProject: SCRATCH_PROJECT,
-  originalNoMail: ORIGINAL_NO_MAIL,
-  selectedTrack: { id: TRACK_ID, name: TRACK_NAME, type: TRACK_TYPE },
+  project: PROJECT_DIR,
   assertions: [],
   limitations: [],
 };
@@ -74,34 +70,23 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function statPath(target) {
-  if (!fs.existsSync(target)) return null;
-  const stat = fs.statSync(target);
-  return {
-    exists: true,
-    isDirectory: stat.isDirectory(),
-    size: stat.size,
-    mtimeMs: stat.mtimeMs,
-    mtimeIso: stat.mtime.toISOString(),
-  };
-}
+// The part of a real project this test needs: a playing Clip track with no
+// Resonance Suppressor, and one in High Quality mode on the master.
+function buildProject() {
+  fs.rmSync(PROJECT_DIR, { recursive: true, force: true });
+  ok(addon.project_create(PROJECT_DIR, 'PdcLivePresentation') === true, 'project_create() returns true');
+  addon.setBPM(142);
 
-function refreshScratchCopy() {
-  if (!fs.existsSync(STAGE7A_SOURCE)) {
-    throw new Error(`Stage 7A source duplicate is missing: ${STAGE7A_SOURCE}`);
-  }
-  if (!fs.existsSync(path.join(STAGE7A_SOURCE, 'project.json'))) {
-    throw new Error(`Stage 7A source duplicate has no project.json: ${STAGE7A_SOURCE}`);
-  }
+  kickTrackId = addon.timeline_addTrack({ name: TRACK_NAME, type: TRACK_TYPE, volume: 1.0, order: 0 });
+  const audio = writeChordWav();
+  const regionId = addon.timeline_addRegion({ name: 'R', label: 'R', startTime: 0, endTime: 4, audioFilePath: audio });
+  addon.audio_mapRegionToSample(regionId, addon.audio_loadSourceRegion(audio, 0, 4));
+  addon.timeline_addClip({ trackId: kickTrackId, regionId, positionTicks: 64 * 960, durationTicks: 8 * 960, velocity: 1.0 });
 
-  fs.rmSync(SCRATCH_PROJECT, { recursive: true, force: true });
-  fs.mkdirSync(path.dirname(SCRATCH_PROJECT), { recursive: true });
-  fs.cpSync(STAGE7A_SOURCE, SCRATCH_PROJECT, { recursive: true });
-}
-
-function cleanupScratchCopy() {
-  if (process.env.XLETH_KEEP_STAGE7C_SCRATCH === '1') return;
-  fs.rmSync(SCRATCH_PROJECT, { recursive: true, force: true });
+  const masterNode = getNodeId(addon.audio_addMasterEffect('resonancesuppressor', 0));
+  ok(addon.audio_setEffectParameter(-1, masterNode, 'processing_mode', 1.0) === true,
+     'master RS processing_mode set to High Quality');
+  ok(addon.project_save() === true, 'project_save() returns true');
 }
 
 function getNodeId(raw) {
@@ -236,44 +221,31 @@ function assertPresentationMath(snapshot, label) {
 async function main() {
   console.log(`=== xleth Stage 7C bridge PDC live-presentation smoke (${native.config}) ===\n`);
 
-  result.originalBefore = statPath(ORIGINAL_NO_MAIL);
-  result.stage7aProjectBefore = statPath(path.join(STAGE7A_SOURCE, 'project.json'));
-
-  console.log('[ scratch copy ]');
-  refreshScratchCopy();
-  ok(fs.existsSync(path.join(SCRATCH_PROJECT, 'project.json')),
-     'Stage 7C scratch copy has project.json');
-  result.scratchProjectJson = statPath(path.join(SCRATCH_PROJECT, 'project.json'));
-
-  console.log('\n[ initialize and load scratch project ]');
+  console.log('\n[ initialize, build and load the project ]');
   ok(addon.initialize({ disablePreviewGpu: true }) === true, 'initialize() returns true');
   if (typeof addon.audio_setRealtimeDiagnosticsEnabled === 'function') {
     ok(addon.audio_setRealtimeDiagnosticsEnabled(true) === true, 'realtime diagnostics enabled');
   }
 
-  const loaded = addon.project_load(SCRATCH_PROJECT);
-  ok(loaded === true, 'project_load(Stage 7C scratch) returns true');
+  buildProject();
+  ok(addon.project_load(PROJECT_DIR) === true, 'project_load() returns true');
 
   const tracks = addon.timeline_getTracks();
-  const kick = tracks.find((track) => track && track.id === TRACK_ID);
-  ok(!!kick, `track ${TRACK_ID} exists`);
-  ok(kick && kick.name === TRACK_NAME, `track ${TRACK_ID} is named ${TRACK_NAME}`, kick && kick.name);
-  ok(kick && kick.type === TRACK_TYPE, `track ${TRACK_ID} is type ${TRACK_TYPE}`, kick && kick.type);
+  const kick = tracks.find((track) => track && track.id === kickTrackId);
+  ok(!!kick, `track ${kickTrackId} exists`);
+  ok(kick && kick.name === TRACK_NAME, `track ${kickTrackId} is named ${TRACK_NAME}`, kick && kick.name);
+  ok(kick && kick.type === TRACK_TYPE, `track ${kickTrackId} is type ${TRACK_TYPE}`, kick && kick.type);
 
   const masterBefore = summarizeMasterChain();
-  const kickChainBefore = summarizeTrackChain(TRACK_ID);
+  const kickChainBefore = summarizeTrackChain(kickTrackId);
   result.masterBefore = masterBefore;
   result.kickChainBefore = kickChainBefore;
   ok(masterBefore.resonanceSuppressorCount === 1,
      'master chain exposes exactly one Resonance Suppressor before test mutation',
      JSON.stringify(masterBefore));
-  if (masterBefore.resonanceSuppressorHighQualityCount === 0) {
-    result.limitations.push('Master chain parameters did not expose an active HQ RS count; telemetry and latency fields are still checked.');
-  } else {
-    ok(masterBefore.resonanceSuppressorHighQualityCount === 1,
-       'master chain exposes exactly one active RS HQ before test mutation',
-       JSON.stringify(masterBefore));
-  }
+  ok(masterBefore.resonanceSuppressorHighQualityCount === 1,
+     'master chain exposes exactly one active RS HQ before test mutation',
+     JSON.stringify(masterBefore));
   ok(kickChainBefore.resonanceSuppressorCount === 0,
      'KICK has no Resonance Suppressor before test mutation',
      JSON.stringify(kickChainBefore));
@@ -289,17 +261,17 @@ async function main() {
 
   console.log('\n[ mutate KICK only: add RS HQ ]');
   const addPosition = kickChainBefore.nodeCount;
-  const nodeId = getNodeId(addon.audio_addEffect(TRACK_ID, 'resonancesuppressor', addPosition));
+  const nodeId = getNodeId(addon.audio_addEffect(kickTrackId, 'resonancesuppressor', addPosition));
   result.addedTrackNodeId = nodeId;
-  ok(nodeId >= 0, `audio_addEffect(${TRACK_ID}, "resonancesuppressor", ${addPosition}) returned nodeId=${nodeId}`);
-  ok(addon.audio_setEffectParameter(TRACK_ID, nodeId, 'processing_mode', 1.0) === true,
+  ok(nodeId >= 0, `audio_addEffect(${kickTrackId}, "resonancesuppressor", ${addPosition}) returned nodeId=${nodeId}`);
+  ok(addon.audio_setEffectParameter(kickTrackId, nodeId, 'processing_mode', 1.0) === true,
      'KICK RS processing_mode set to High Quality');
-  ok(addon.audio_setEffectParameter(TRACK_ID, nodeId, 'quality', 2.0) === true,
+  ok(addon.audio_setEffectParameter(kickTrackId, nodeId, 'quality', 2.0) === true,
      'KICK RS quality set to High');
 
   const post = pickLatencyFields('postMutation');
   const masterAfter = summarizeMasterChain();
-  const kickChainAfter = summarizeTrackChain(TRACK_ID);
+  const kickChainAfter = summarizeTrackChain(kickTrackId);
   result.postMutation = post;
   result.masterAfter = masterAfter;
   result.kickChainAfter = kickChainAfter;
@@ -335,15 +307,8 @@ async function main() {
      'exactly one Resonance Suppressor was added to KICK',
      `${kickChainBefore.resonanceSuppressorCount} -> ${kickChainAfter.resonanceSuppressorCount}`);
 
-  result.originalAfter = statPath(ORIGINAL_NO_MAIL);
-  result.stage7aProjectAfter = statPath(path.join(STAGE7A_SOURCE, 'project.json'));
-  ok(JSON.stringify(result.originalAfter) === JSON.stringify(result.originalBefore),
-     'original NO MAIL directory stat unchanged during smoke test');
-  ok(JSON.stringify(result.stage7aProjectAfter) === JSON.stringify(result.stage7aProjectBefore),
-     'Stage 7A source duplicate project.json stat unchanged during smoke test');
-
   addon.shutdown();
-  cleanupScratchCopy();
+  fs.rmSync(PROJECT_DIR, { recursive: true, force: true });
 
   console.log('\n[ result json ]');
   console.log(JSON.stringify(result, null, 2));

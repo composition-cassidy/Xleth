@@ -13,6 +13,7 @@
 
 const path = require('path');
 const fs   = require('fs');
+const { writeChordWav } = require('./testAudio.js');
 
 // Prepend DLL dir so FFmpeg DLLs are found on Windows
 const dllDir = path.resolve(__dirname, 'build/Release');
@@ -46,10 +47,10 @@ function assertNear(actual, expected, tolerance, label) {
          `${label} (expected ${expected}, got ${actual}, tolerance ${tolerance})`);
 }
 
-// Media files
-const KICK_WAV  = path.resolve(__dirname, '../media/KICK_ssedit.wav');
-const SNARE_WAV = path.resolve(__dirname, '../media/SNARE_ssedit.wav');
-const HIHAT_WAV = path.resolve(__dirname, '../media/hihat 1.wav');
+// Media files (what they sound like does not matter here)
+const KICK_WAV  = writeChordWav('kick.wav');
+const SNARE_WAV = writeChordWav('snare.wav');
+const HIHAT_WAV = writeChordWav('hihat 1.wav');
 
 // Temporary project directory (cleaned up on next run)
 const PROJECT_DIR = path.resolve(__dirname, '_test_project_phase1');
@@ -99,18 +100,12 @@ async function main() {
 
   // ── 6. Load 3 samples ─────────────────────────────────────────────────────
   console.log('\n[ loadSample × 3 ]');
-  let kickSampleId = -1, snareSampleId = -1, hihatSampleId = -1;
-  try {
-    kickSampleId  = addon.loadSample(KICK_WAV);
-    snareSampleId = addon.loadSample(SNARE_WAV);
-    hihatSampleId = addon.loadSample(HIHAT_WAV);
-    assert(kickSampleId  >= 0, `loadSample(kick)  → id ${kickSampleId}`);
-    assert(snareSampleId >= 0, `loadSample(snare) → id ${snareSampleId}`);
-    assert(hihatSampleId >= 0, `loadSample(hihat) → id ${hihatSampleId}`);
-  } catch (e) {
-    console.log(`  SKIP  loadSample (${e.message})`);
-    kickSampleId = snareSampleId = hihatSampleId = 0;
-  }
+  const kickSampleId  = addon.loadSample(KICK_WAV);
+  const snareSampleId = addon.loadSample(SNARE_WAV);
+  const hihatSampleId = addon.loadSample(HIHAT_WAV);
+  assert(kickSampleId  >= 0, `loadSample(kick)  → id ${kickSampleId}`);
+  assert(snareSampleId >= 0, `loadSample(snare) → id ${snareSampleId}`);
+  assert(hihatSampleId >= 0, `loadSample(hihat) → id ${hihatSampleId}`);
 
   // ── 7. Create 3 regions ───────────────────────────────────────────────────
   console.log('\n[ timeline.addRegion × 3 ]');

@@ -36,6 +36,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { writeChordWav } = require('./testAudio.js');
 
 const dllDir = path.resolve(__dirname, 'build/Release');
 const vcpkgDir = path.resolve(__dirname, '../build/vcpkg_installed/x64-windows/bin');
@@ -151,7 +152,7 @@ const MODES = [
 ];
 
 const PROJ_DIR = path.join(os.tmpdir(), '_xleth_pitchshifter_bridge_test');
-const AUDIO = path.resolve(__dirname, '../docs/plans/hall_ab_renders/hall_before_chord.wav');
+const AUDIO = writeChordWav();
 const PPQ = 960;
 
 // Peak meters are a decaying "highest since last read", so a single sample is
@@ -317,9 +318,7 @@ async function measurePeak(trackId, label) {
      + `(${modeLatency.Granular} vs ${modeLatency.Smart})`);
 
   console.log('\n[ live playback: a peak burst per mode ]');
-  if (!fs.existsSync(AUDIO)) {
-    console.log(`  info  fixture missing (${AUDIO}) - skipping the playback phase.`);
-  } else {
+  {
     addon.setBPM(120);
     const sampleId = addon.audio_loadSourceRegion(AUDIO, 0, 4);
     const regionId = addon.timeline_addRegion({

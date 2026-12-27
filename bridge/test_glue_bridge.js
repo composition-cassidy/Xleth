@@ -22,6 +22,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { writeChordWav } = require('./testAudio.js');
 
 const dllDir = path.resolve(__dirname, 'build/Release');
 const vcpkgDir = path.resolve(__dirname, '../build/vcpkg_installed/x64-windows/bin');
@@ -102,7 +103,7 @@ async function measure(trackId, nodeId, label) {
 }
 
 const PROJ_DIR = path.join(os.tmpdir(), '_xleth_glue_bridge_test');
-const AUDIO = path.resolve(__dirname, '../docs/plans/hall_ab_renders/hall_before_chord.wav');
+const AUDIO = writeChordWav();
 const PPQ = 960;
 
 (async () => {
@@ -172,9 +173,7 @@ const PPQ = 960;
   }
 
   console.log('\n[ live playback ]');
-  if (!fs.existsSync(AUDIO)) {
-    console.log(`  SKIP  live section — test audio missing: ${AUDIO}`);
-  } else if (liveNode >= 0) {
+  if (liveNode >= 0) {
     const sampleId = addon.audio_loadSourceRegion(AUDIO, 0, 4);
     const regionId = addon.timeline_addRegion({ name: 'R', label: 'R', startTime: 0, endTime: 4, audioFilePath: AUDIO });
     addon.audio_mapRegionToSample(regionId, sampleId);

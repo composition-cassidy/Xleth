@@ -22,6 +22,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { writeChordWav } = require('./testAudio.js');
 
 const dllDir = path.resolve(__dirname, 'build/Release');
 const vcpkgDir = path.resolve(__dirname, '../build/vcpkg_installed/x64-windows/bin');
@@ -65,7 +66,7 @@ const PROBE = [
 ];
 
 const PROJ_DIR = path.join(os.tmpdir(), '_xleth_fedda_bridge_test');
-const AUDIO = path.resolve(__dirname, '../docs/plans/hall_ab_renders/hall_before_chord.wav');
+const AUDIO = writeChordWav();
 const PPQ = 960;
 
 // Roll from the top and sample the effect's meters + the track peak for ~1 s.

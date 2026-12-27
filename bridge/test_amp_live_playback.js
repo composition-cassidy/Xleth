@@ -24,6 +24,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { writeChordWav } = require('./testAudio.js');
 
 const dllDir = path.resolve(__dirname, 'build/Release');
 const vcpkgDir = path.resolve(__dirname, '../build/vcpkg_installed/x64-windows/bin');
@@ -71,16 +72,11 @@ async function measurePeak(trackId, label) {
 }
 
 const PROJ_DIR = path.join(os.tmpdir(), '_xleth_amp_live_test');
-const AUDIO = path.resolve(__dirname, '../docs/plans/hall_ab_renders/hall_before_chord.wav');
+const AUDIO = writeChordWav();
 const PPQ = 960;
 
 (async () => {
   console.log('=== Amp Stack live-playback audibility check ===\n');
-
-  if (!fs.existsSync(AUDIO)) {
-    console.error(`Test audio missing: ${AUDIO}`);
-    process.exit(0);
-  }
 
   let initOk = false;
   try { initOk = addon.initialize(); }
