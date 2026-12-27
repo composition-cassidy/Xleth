@@ -39,18 +39,21 @@ function reopenDirFromArgv(argv) {
 }
 
 // Text for the dialog shown when the engine dies under an open project.
-function engineDeathDialog({ plugin, blamed, projectName }) {
+//   project  { name } of the open project, or null when it was never saved
+function engineDeathDialog({ plugin, blamed, project }) {
   const by = plugin && plugin.vendor ? ` by ${plugin.vendor}` : '';
   const message = plugin
     ? `XLETH's audio engine stopped while loading ${plugin.plugin}${by}.`
     : "XLETH's audio engine stopped unexpectedly.";
   const quarantine = plugin && blamed
-    ? `${plugin.plugin} will be quarantined, so the project opens with a placeholder where it was. `
+    ? `${plugin.plugin} will be quarantined, so ${project ? 'the project opens' : 'projects open'} with a placeholder where it was. `
     : '';
-  const project = projectName ? `"${projectName}"` : 'your project';
+  const next = project
+    ? `Restart XLETH to reopen "${project.name}" from its last save. Changes made after that save are lost.`
+    : 'This project was never saved, so it cannot be reopened. Restart XLETH to keep working.';
   return {
     message,
-    detail: `${quarantine}Restart XLETH to reopen ${project} from its last save. Changes made after that save are lost.`,
+    detail: quarantine + next,
     buttons: ['Restart XLETH', 'Not now'],
   };
 }

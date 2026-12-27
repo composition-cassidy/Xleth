@@ -25,11 +25,14 @@ let log = (msg) => { process.stdout.write(String(msg) + '\n'); };
 // Injected by main.js (init): called when a worker that had been ready dies
 // without XLETH having asked it to stop.
 let onUnexpectedExit = null;
+// Injected by main.js (init): told about every call the engine answered.
+let onReply = null;
 let stopping = false; // killWorker() was called: the next exit is ours
 
 function init(deps) {
   if (deps && typeof deps.log === 'function') log = deps.log;
   if (deps && typeof deps.onUnexpectedExit === 'function') onUnexpectedExit = deps.onUnexpectedExit;
+  if (deps && typeof deps.onReply === 'function') onReply = deps.onReply;
 }
 
 function workerPathEnv(entries) {
@@ -242,6 +245,7 @@ async function startWorker() {
       for (const line of lines) { if (line && !isNoisyEngineLine(line)) log(`[engine:err] ${line}`); }
     });
     let resolved = false;
+    let wasReady = false; // not workerReady: a call sent to a dying engine clears that before 'exit'
 
     // Belt-and-braces against a worker that starts but never reports in.
     // startWorker() only settles on 'ready' / 'exit' / 'error'; a child whose
@@ -267,6 +271,7 @@ async function startWorker() {
     worker.on('message', (msg) => {
       if (msg && msg.ready) {
         workerReady = true;
+        wasReady = true;
         addonError = null;
         log('[Worker] ready');
         if (!resolved) { resolved = true; clearTimeout(readyTimer); resolve(); }
@@ -284,7 +289,6 @@ async function startWorker() {
     });
     worker.on('exit', (code) => {
       log(`[Worker] exited code=${code}`);
-      const wasReady = workerReady;
       workerReady = false;
       const crumb = readPluginLoadInflight(worker?.pid);
       // The engine quarantines whatever plugin a leftover breadcrumb names at its
@@ -355,6 +359,10 @@ function callWorker(method, args = []) {
           }
         } else if (!SILENT_METHODS.has(method)) {
           log(`[IPC] ← result (${method}): ${summarizeResult(result)}`);
+        }
+        if (onReply) {
+          try { onReply(method, args, result); }
+          catch (e) { log(`[Worker] onReply failed: ${e.message}`); }
         }
         resolve(result);
       },

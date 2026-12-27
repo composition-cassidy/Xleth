@@ -17,11 +17,14 @@ function normalizeDir(dir) {
 }
 
 // Returns a NEW list with `entry` moved to the front, deduped by normalized
-// dir, capped at MAX_RECENTS. Pure — the caller persists the result.
+// dir, capped at MAX_RECENTS. Without a name, the project keeps the one it is
+// listed under, else its folder's. Pure — the caller persists the result.
 function withTouched(list, entry) {
   const key = normalizeDir(entry.dir);
+  const known = (list || []).find((r) => normalizeDir(r.dir) === key);
   const rest = (list || []).filter((r) => normalizeDir(r.dir) !== key);
-  return [{ name: entry.name, dir: entry.dir, lastOpened: entry.lastOpened ?? Date.now() }, ...rest]
+  const name = entry.name || (known && known.name) || path.basename(entry.dir);
+  return [{ name, dir: entry.dir, lastOpened: entry.lastOpened ?? Date.now() }, ...rest]
     .slice(0, MAX_RECENTS);
 }
 

@@ -87,7 +87,8 @@ const log = consoleLog.wrapMainLogger(writeLogLine);
 // to ui/electron-main/. Both are wired with the shared startup.log logger.
 const workerBridge = require('./electron-main/worker');
 const mediaServer = require('./electron-main/media-server');
-workerBridge.init({ log, onUnexpectedExit: (info) => { void handleEngineDeath(info); } });
+const openProject = require('./electron-main/openProject');
+workerBridge.init({ log, onUnexpectedExit: (info) => { void handleEngineDeath(info); }, onReply: openProject.onEngineReply });
 const { startWorker, callWorker, isWorkerReady, getAddonError, setAddonError, killWorker } = workerBridge;
 mediaServer.init({
   log,
@@ -124,6 +125,7 @@ fxPresets.init();
 fxChains.init();
 gridLayout.init({ safeHandler });
 recentProjects.init();
+openProject.init({ touchRecent: recentProjects.touchRecent });
 pluginLibrary.init({ log });
 const { loadSettings, saveSettings, getNewProjectGlobalStretchMethodDefault } = settingsStore;
 const { restartAutosaveTimer } = autosave;
@@ -859,8 +861,8 @@ function openWorkspaceWindow({ handleSplash }) {
   }
 }
 
-// Welcome's onProjectReady callback (project already created/loaded and
-// touched into recents by the time this fires — see welcome.js). Splash was
+// Welcome's onProjectReady callback (project already created/loaded by the time
+// this fires — see welcome.js). Splash was
 // already closed once when Welcome itself appeared, so it's re-shown here
 // for the Welcome → workspace handoff (this used to be a silent gap: Welcome
 // closes, then nothing visible until the workspace window's first paint).
@@ -2134,7 +2136,6 @@ app.whenReady().then(async () => {
       if (!(await projectHandlers.confirmProjectPaths(bootTarget.dir))) throw new Error('network paths declined');
       const loaded = await callWorker('project_load', [bootTarget.dir]);
       if (!loaded) throw new Error('project_load returned false');
-      recentProjects.touchRecent({ name: bootTarget.name, dir: bootTarget.dir });
     } catch (e) {
       log(`[Boot] Auto-load of last project failed, falling back to Welcome: ${e.message}`);
       bootTarget.mode = 'welcome';
@@ -2250,15 +2251,15 @@ let engineDeathHandled = false;
 async function handleEngineDeath({ code, plugin, blamed }) {
   if (engineQuitStarted || engineDeathHandled || !workspaceLaunchRequested) return;
   engineDeathHandled = true;
-  const recent = recentProjects.firstValidRecent();
-  const text = engineRecovery.engineDeathDialog({ plugin, blamed, projectName: recent && recent.name });
+  const project = openProject.current();
+  const text = engineRecovery.engineDeathDialog({ plugin, blamed, project });
   log(`[EngineDeath] exit code ${code}; ${text.message}`);
   const parent = win && !win.isDestroyed() ? win : undefined;
   const opts = { type: 'error', title: 'XLETH', noLink: true, defaultId: 0, cancelId: 1, ...text };
   const { response } = await (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts));
   if (response !== 0) return;
   try { pluginLibrary.flushSync(); } catch (e) { log('[PluginLib] flush before restart failed: ' + e.message); }
-  app.relaunch({ args: engineRecovery.relaunchArgs(process.argv, recent && recent.dir) });
+  app.relaunch({ args: engineRecovery.relaunchArgs(process.argv, project && project.dir) });
   app.exit(0);
 }
 

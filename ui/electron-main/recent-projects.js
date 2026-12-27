@@ -9,7 +9,6 @@
 
 const { ipcMain } = require('electron');
 const fs = require('fs');
-const path = require('path');
 const { userDataPath } = require('../runtimePaths');
 const logic = require('./recentProjectsLogic');
 
@@ -31,6 +30,7 @@ function listWithStatus() {
   return logic.withStatus(loadRecents());
 }
 
+// Called by openProject.js for every project the engine opens or saves to a folder.
 function touchRecent(entry) {
   const next = logic.withTouched(loadRecents(), entry);
   saveRecents(next);
@@ -52,13 +52,6 @@ function firstValidRecent() {
 
 function init() {
   ipcMain.handle('xleth:recentProjects:list', () => listWithStatus());
-  ipcMain.handle('xleth:recentProjects:touch', (_event, entry) => {
-    if (!entry || typeof entry.dir !== 'string' || !entry.dir) {
-      throw new Error('recentProjects:touch requires { dir }');
-    }
-    const name = typeof entry.name === 'string' && entry.name ? entry.name : path.basename(entry.dir);
-    return touchRecent({ name, dir: entry.dir });
-  });
   ipcMain.handle('xleth:recentProjects:remove', (_event, dir) => removeRecent(dir));
 }
 

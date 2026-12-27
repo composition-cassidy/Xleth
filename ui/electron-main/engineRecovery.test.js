@@ -37,11 +37,11 @@ describe('reopen after an engine death', () => {
     expect(reopenDirFromArgv(['electron.exe', '.'])).toBe(null);
   });
   it('names the plugin and only promises quarantine when it is blamed', () => {
-    const blamed = engineDeathDialog({ plugin: { plugin: 'Foo', vendor: 'Bar' }, blamed: true, projectName: 'Remix' });
+    const blamed = engineDeathDialog({ plugin: { plugin: 'Foo', vendor: 'Bar' }, blamed: true, project: { name: 'Remix' } });
     expect(blamed.message).toContain('Foo by Bar');
     expect(blamed.detail).toContain('quarantined');
     expect(blamed.detail).toContain('"Remix"');
-    const notBlamed = engineDeathDialog({ plugin: { plugin: 'Foo' }, blamed: false, projectName: 'Remix' });
+    const notBlamed = engineDeathDialog({ plugin: { plugin: 'Foo' }, blamed: false, project: { name: 'Remix' } });
     expect(notBlamed.detail).not.toContain('quarantined');
     expect(engineDeathDialog({ plugin: null, blamed: false }).message).toContain('unexpectedly');
   });

@@ -15,7 +15,6 @@ const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
 window.xlethWelcome = {
   recents: {
     list:   ()        => invoke('xleth:recentProjects:list'),
-    touch:  (entry)    => invoke('xleth:recentProjects:touch', entry),
     remove: (dir)      => invoke('xleth:recentProjects:remove', dir),
   },
 

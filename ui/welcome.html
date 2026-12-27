@@ -471,7 +471,6 @@
   // back to an in-memory demo so the page is still inspectable, exactly like
   // splash.html's __xlethSplashPreloadActive-gated fallback does.
   var xl = window.xlethWelcome || null;
-  var MAX_RECENTS = 10;
 
   var now = Date.now();
   var MIN = 60000;
@@ -490,7 +489,6 @@
 
   var api = xl ? {
     listRecents:   xl.recents.list,
-    touchRecent:   xl.recents.touch,
     removeRecent:  xl.recents.remove,
     chooseNewFolder:  xl.project.chooseNewProjectFolder,
     chooseOpenFolder: xl.project.chooseOpenProjectFolder,
@@ -503,12 +501,6 @@
     projectReady: xl.projectReady,
   } : {
     listRecents:   function () { return Promise.resolve(demoState.recents); },
-    touchRecent:   function (entry) {
-      demoState.recents = demoState.recents.filter(function (r) { return r.dir !== entry.dir; });
-      demoState.recents.unshift({ name: entry.name, dir: entry.dir, lastOpened: Date.now(), exists: true });
-      demoState.recents = demoState.recents.slice(0, MAX_RECENTS);
-      return Promise.resolve(demoState.recents);
-    },
     removeRecent:  function (dir) {
       demoState.recents = demoState.recents.filter(function (r) { return r.dir !== dir; });
       return Promise.resolve(demoState.recents);
@@ -716,12 +708,6 @@
     toastTimer = setTimeout(function () { toastEl.classList.remove("show"); }, 2800);
   }
 
-  function proceedToWorkspace(dir, name) {
-    api.touchRecent({ name: name, dir: dir }).then(function () {
-      api.projectReady(dir, name);
-    });
-  }
-
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     if (btnCreate.disabled) return;
@@ -744,7 +730,7 @@
         return;
       }
       toast("Created \u201c" + result.name + "\u201d. Opening workspace\u2026");
-      proceedToWorkspace(result.dir, result.name);
+      api.projectReady(result.dir, result.name);
     }, function (err) {
       btnCreate.textContent = "Create project";
       validate();
@@ -761,7 +747,7 @@
     toast("Opening " + p.name + "\u2026");
     api.loadProject(p.dir).then(function (ok) {
       if (!ok) { toast("Failed to load \u201c" + p.name + "\u201d.", true); return; }
-      proceedToWorkspace(p.dir, p.name);
+      api.projectReady(p.dir, p.name);
     }, function (err) {
       toast(String((err && err.message) || err || "Failed to load project."), true);
     });
@@ -774,7 +760,7 @@
       toast("Opening " + name + "\u2026");
       api.loadProject(dir).then(function (ok) {
         if (!ok) { toast("No project found in that folder.", true); return; }
-        proceedToWorkspace(dir, name);
+        api.projectReady(dir, name);
       }, function (err) {
         toast(String((err && err.message) || err || "Failed to load project."), true);
       });

@@ -29,6 +29,11 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **After a crash, XLETH reopens the project you had open.** Projects opened from
+  the File menu or first saved in the workspace never reached Recent projects, so
+  crash recovery could name and reopen a different one. They are listed now, a
+  crash in a project that was never saved says so, and the crash message no longer
+  sometimes fails to appear.
 - **A new project no longer previews the last one's video.** Unsaved projects
   shared one `proxies` folder and reused each other's files, so a new project
   could show the wrong video until its own proxy was built. Each unsaved project
