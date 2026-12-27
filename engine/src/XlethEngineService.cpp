@@ -147,89 +147,17 @@ extern "C" {
 #include <libavutil/channel_layout.h>
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// IPC slow-call diagnostic
-// ─────────────────────────────────────────────────────────────────────────────
-// The host bridge main thread is also the JUCE message thread.  Any host bridge call that
-// blocks this thread for >5ms delays JUCE timer/paint dispatch for VST editors.
-// At 30+ IPC calls/second (peak meter loop) even 5ms stalls add up and can cause
-// Win32 to mark the Electron main window as "Not Responding".
-//
-// IPC_TIME_START / IPC_TIME_END bracket a function's body.  If the call exceeds
-// IPC_SLOW_THRESHOLD_US microseconds, a [IPC-SLOW] line is printed to stderr so
-// you can identify which function is the bottleneck in production.
-#ifdef XLETH_DEBUG
-  #define IPC_SLOW_THRESHOLD_US  10000   // 10 ms
-  #define IPC_TIME_START \
-    const auto _ipc_t0 = std::chrono::steady_clock::now()
-  #define IPC_TIME_END(name) \
-    do { \
-        const auto _ipc_dt = std::chrono::duration_cast<std::chrono::microseconds>( \
-            std::chrono::steady_clock::now() - _ipc_t0).count(); \
-        if (_ipc_dt > IPC_SLOW_THRESHOLD_US) \
-            std::fprintf(stderr, "[IPC-SLOW] %s took %lld us\n", \
-                         (name), static_cast<long long>(_ipc_dt)); \
-    } while(0)
-  // IPC_GAP_CHECK(fname) — tracks wall-clock gaps between successive calls to
-  // the same host bridge function.  A gap > 1 s means the host bridge thread (= JUCE
-  // message thread) was blocked for that interval between polls.
-  #define IPC_GAP_CHECK(fname) \
-    do { \
-        static auto _gap_last = std::chrono::steady_clock::now(); \
-        auto _gap_now = std::chrono::steady_clock::now(); \
-        auto _gap_ms  = std::chrono::duration_cast<std::chrono::milliseconds>( \
-                          _gap_now - _gap_last).count(); \
-        _gap_last = _gap_now; \
-        if (_gap_ms > 1000) \
-            std::fprintf(stderr, \
-                "[MsgThread] Gap of %lldms between calls to %s — host bridge thread was blocked\n", \
-                (long long)_gap_ms, (fname)); \
-    } while(0)
-#else
-  #define IPC_TIME_START      do {} while(0)
-  #define IPC_TIME_END(name)  do {} while(0)
-  #define IPC_GAP_CHECK(fname) do {} while(0)
-#endif
+// Shared state and the pieces every handler needs. Must follow the engine and
+// Windows headers above.
+#include "service/XlethSvcGlobals.h"
+#include "service/XlethSvcShared.h"
+
+using namespace xleth::svc;
 
 // Forward declaration — defined near the plugin scanner code below.
 static juce::File getThisModuleDir();
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Global engine state
-// ─────────────────────────────────────────────────────────────────────────────
 namespace {
-
-// JUCE must be initialised before any JUCE objects are created and torn down
-// last. ScopedJuceInitialiser_GUI also initialises COM on Windows which is
-// required by JUCE's Windows audio device layer.
-std::unique_ptr<juce::ScopedJuceInitialiser_GUI> juceInit;
-
-std::unique_ptr<SampleBank>  sampleBank;
-std::unique_ptr<AudioEngine> audioEngine;
-std::unique_ptr<FrameCache>  frameCache;
-
-// Waveform mipmap cache — multi-resolution peak data for waveform display.
-// Keyed by std::to_string(sampleBankId). Accessible from host bridge bindings.
-std::unique_ptr<WaveformMipmapCache> g_mipmapCache;
-
-// Phase 1 — data model, undo, project
-std::unique_ptr<Timeline>       g_timeline;
-std::unique_ptr<UndoManager>    g_undoManager;
-std::unique_ptr<ProjectManager> g_projectManager;
-
-// Sample Sandbox (SB-1 model/renderer; SB-2 bridge below). Mirrors g_timeline's
-// lifetime — constructed alongside it, torn down alongside it.
-std::unique_ptr<xleth::sandbox::SandboxCore>     g_sandboxCore;
-std::unique_ptr<xleth::sandbox::SandboxRenderer> g_sandboxRenderer;
-// P3-1 spectrogram cache. Content-hash keyed (see SandboxSpectrogram.h), so
-// it needs no coordination with g_sandboxRenderer's own cache beyond sharing
-// its teardown points.
-std::unique_ptr<xleth::sandbox::SandboxSpectrogramAnalyzer> g_sandboxSpectrogram;
-
-// AUTOTUNE detection-pass cache (pitch curve + note segmentation). Keyed by
-// sourceBufferId, not content hash — see SandboxPitchTrack.h for why that
-// differs from the spectrogram cache above.
-std::unique_ptr<xleth::sandbox::SandboxPitchTrackAnalyzer> g_sandboxPitchTrack;
 
 // Builds the "pitchTracks" block embedded as a sibling of SandboxCore's own
 // "layers" key in the sandboxWorkspace JSON (see Project_Save/Project_SaveAs
@@ -261,31 +189,9 @@ nlohmann::json buildSandboxPitchTracksJson() {
     return j;
 }
 
-// Clip gain/fade drags are previewed directly on the model so the audio engine
-// can audition them without flooding undo history.  There is deliberately only
-// one session: renderer messages are ordered, and the monotonically increasing
-// id lets us reject late animation-frame previews after commit/cancel.
-struct ClipControlEditSession {
-    uint32_t sessionId = 0;
-    int clipId = -1;
-    float initialVelocity = 1.0f;
-    float initialFadeInPercent = 0.0f;
-    float initialFadeOutPercent = 0.0f;
-};
-
-// Concurrent sessions, keyed by sessionId. A multi-clip volume/fade drag opens
-// one session per selected clip and commits them independently, so a single
-// global session would have each `begin` roll back and discard the previous
-// one — leaving every clip but the last with a stale id that can never commit.
-// At most one session per clip; renderer messages are ordered, and the
-// monotonically increasing id still rejects late previews after commit/cancel.
-std::map<uint32_t, ClipControlEditSession> g_clipControlEdits;
-uint32_t g_nextClipControlEditSessionId = 1;
-
 // The drag preview writes the live model outside UndoManager, so it publishes
 // the audio thread's timeline copy itself (see MixEngine::refreshTimelineSnapshot).
 // While an export owns MixEngine the live model is not what it plays.
-extern bool g_mixOnExportTimeline;   // defined with the export state below
 static void publishLiveTimelineEdit(int onlyClipId = -1)
 {
     if (!audioEngine || g_mixOnExportTimeline) return;
@@ -345,266 +251,6 @@ static void restoreAndClearClipControlEditsForClip(int clipId)
     }
 }
 
-// Phase 1B — FrameServer (fast frame extraction for SamplePicker)
-std::unique_ptr<FrameServer> g_frameServer;
-
-// There is deliberately NO per-region or per-source legacy VideoDecoder kept
-// for project media any more. Each finished region proxy used to get one,
-// opened on the VIDEO thread (a blocking avformat/avcodec open, 5-50 ms — a
-// dropped frame per proxy that landed during playback) and then never decoded
-// from: SyncManager stopped decoding at Issue 10 and nothing else read the map.
-// All it did was pin a file handle and a codec context per region for the whole
-// session. Every project video source got one too, purely as a "has video"
-// flag for the event builder. The preview decodes through RenderVideoDecoder,
-// which opens what it needs when it needs it and closes what goes idle.
-
-std::unique_ptr<ProxyManager> g_proxyManager;
-
-std::unique_ptr<SyncManager> syncManager;
-
-// ── Video thread ──────────────────────────────────────────────────────────
-std::thread       videoThread;
-std::atomic<bool> videoRunning{false};
-std::atomic<uint64_t> videoThreadCompletedTicks{0};
-std::atomic<bool> g_previewDirty{false};  // set by bridge functions to force a re-render while stopped
-// Set when SyncManager's VideoEvent list has been dropped and needs rebuilding
-// before the preview can render anything.
-//
-// The video tick gates ALL rendering on `!events.empty()`, and
-// rebuildVideoEventsFromClips() used to run in exactly one place: transport
-// play(). So loading a project (or clearing / new-project), each of which calls
-// clearEvents(), left the preview unable to draw a single frame until the user
-// pressed play — and because the gate sits downstream of g_previewDirty, every
-// parameter edit made while paused was silently swallowed: the dirty flag was
-// consumed, the empty-events gate rejected the render, and nothing refreshed.
-// The video thread now rebuilds on demand when this is set.
-std::atomic<bool> g_videoEventsDirty{false};
-std::atomic<uint64_t> g_latestStoppedPreviewSeq{0};
-std::atomic<uint64_t> g_pendingStoppedPreviewSeq{0};
-std::atomic<uint64_t> g_publishedStoppedPreviewSeq{0};
-std::atomic<uint64_t> g_discardedStoppedPreviewSeq{0};
-std::atomic<int64_t>  g_pendingStoppedPreviewSample{0};
-std::atomic<bool>     g_previewAnimResetOnStop{false};  // set by Stop, taken by the video thread
-
-// The MODEL lock. Despite the name it guards two things, for one reader:
-//
-//   1. the Timeline, against the video thread. The preview looks up tracks,
-//      regions and sources on every frame; the RPC thread is the only writer.
-//      Every undoable mutation takes this lock inside UndoManager (see
-//      UndoManager::setMutationMutex), and the few mutations that bypass the
-//      undo stack — project load / new / clear, source import and removal,
-//      proxy bookkeeping — take it by hand.
-//   2. publication of SyncManager's event list (a pointer swap).
-//
-// The video thread holds it only for the part of a tick that READS the model:
-// resolving the layout, collecting cell requests, the self-heal sweeps. It is
-// released before decode, composite and readback — those work on copies and on
-// an immutable event snapshot — so an edit never waits on a slow frame.
-//
-// Recursive: handlers that already hold it call UndoManager::execute, which
-// takes it again, and several helpers lock it themselves whether or not their
-// caller did. Lock order is always syncEventsMutex -> g_previewCompositorMutex.
-//
-// The per-tick beat query is deliberately NOT under this lock — see
-// SyncManager::currentBeatPosition().
-std::recursive_mutex syncEventsMutex;
-
-// ── Frame output (double-buffered, lock-free) ─────────────────────────────
-FrameOutput frameOutput;
-
-// ── GPU device (D3D11 — adapter enum + device for decode/composite) ──────
-std::unique_ptr<GpuDeviceManager> g_gpuDevice;
-
-// [PreviewUnify] GPU compositor pipeline for real-time preview
-std::unique_ptr<GridCompositor>     g_previewCompositor;
-std::unique_ptr<RenderFrameCache>   g_previewRenderCache;
-std::unique_ptr<RenderVideoDecoder> g_previewRenderDecoder;
-std::unique_ptr<AnimationManager>   g_previewAnimMgr;
-std::unique_ptr<FrameCollector>     g_previewCollector;
-// Landing carry for the preview tick (docs/XLETH_LANDING_SPEC.md). Video thread
-// only; lives and dies with the collector it drives.
-std::unique_ptr<xleth::LandingRenderer> g_previewLanding;
-
-// Visual Echo delay binding for the preview tick. Holds a raw MixEngine
-// reference, so it is constructed only once the audio engine exists and is torn
-// down with the collector that points at it.
-std::unique_ptr<xleth::echo::MixEngineDelayResolver> g_previewEchoResolver;
-
-// Bumped on every transport SEEK. The video tick compares it against the epoch
-// it last acted on and flushes the compositor's echo rings when they differ,
-// so a jump does not leave the previous position's pixels trailing behind the
-// new one.
-//
-// An epoch counter rather than a bare flag because the seek arrives on the
-// bridge thread while the flush must happen on the video thread, between two
-// composites: a flag could be set and cleared twice between two ticks and the
-// second seek would be missed. Deliberately NOT bumped on a loop wrap — see
-// GridCompositor::flushEchoRings for why an echo must survive one.
-std::atomic<uint64_t> g_echoSeekEpoch{0};
-
-std::mutex          g_previewCompositorMutex;
-std::atomic<bool>   g_previewCompositorReady{false};
-std::atomic<bool>   g_previewPauseForExport{false};
-std::atomic<bool>   g_previewPauseForVisibility{false};   // Phase 7
-// Poster prepass hold (Option B): true while the one-poster-per-source cache is
-// still warming AND the user has pressed Play. Holds the VIDEO compositor only —
-// the audio transport keeps running, so audio plays while the preview shows the
-// UI "Loading sample previews" overlay. Cleared when the prepass drains (see
-// drainSourcePosterResults) or when the user skips to live (PosterPrepass_Skip).
-std::atomic<bool>   g_previewPauseForPosterLoad{false};
-
-// ── Visual preview diagnostic counters ───────────────────────────────────────
-// Lightweight instrumentation to support Settings → Graphics → Export Visual
-// Preview Diagnostic Log. Read by Diag_GetVisualPreviewDiagnostic on the JS
-// thread, written by the video thread; all counters are std::atomic.
-struct PreviewDiagCounters {
-    std::atomic<uint64_t> videoTickCount        {0};
-    std::atomic<uint64_t> compositorPathEntered {0};
-    // ── Render-gate per-term truth counts (written video thread, read JS thread)
-    // Each counter increments once per video tick when that term evaluates true,
-    // independently of the gate's short-circuit. Whichever counter is ~0 relative
-    // to videoTickCount is the term that keeps the compositor shut during playback.
-    std::atomic<uint64_t> gateIsPlayingTrueTicks    {0};
-    std::atomic<uint64_t> gateEventsNonEmptyTicks   {0};
-    std::atomic<uint64_t> gateForceRenderTicks      {0};
-    std::atomic<uint64_t> gatePreviewPausedTicks    {0};
-    std::atomic<uint64_t> gateBlockReachedTicks  {0};  // outer if-block entered (audioEngine && syncManager && frameOutput.isInitialized())
-    std::atomic<uint64_t> gateBlockSkippedNoInit {0};  // outer if-condition was false
-    std::atomic<uint64_t> compositeFrameCount   {0};
-    std::atomic<uint64_t> readbackValidCount    {0};
-    std::atomic<uint64_t> readbackNotReadyCount {0};
-    std::atomic<uint64_t> readbackInvalidCount  {0};
-    std::atomic<uint64_t> canvasCopyCount       {0};
-    std::atomic<uint64_t> blackFrameCount       {0};
-    std::atomic<uint64_t> initInitFailures      {0};
-    std::atomic<int32_t>  lastReadbackHRESULT   {0};  // S_OK(0) or failing HRESULT
-    std::atomic<int32_t>  lastDeviceRemovedReason {0};
-    std::atomic<int>      lastReadbackFailureStage {0};
-    std::atomic<int>      lastReadbackMapType   {0};
-    std::atomic<int>      lastReadbackMapFlags  {0};
-    std::atomic<int>      lastReadbackRowPitch  {0};
-    std::atomic<uint64_t> lastReadbackExpectedBytes {0};
-    std::atomic<uint64_t> lastReadbackActualCopyBytes {0};
-    std::atomic<bool>     lastReadbackDimensionsMatch {false};
-    std::atomic<int>      lastReadbackSourceWidth {0};
-    std::atomic<int>      lastReadbackSourceHeight {0};
-    std::atomic<int>      lastReadbackSourceFormat {0};
-    std::atomic<int>      lastReadbackSourceSampleCount {0};
-    std::atomic<int>      lastReadbackStagingWidth {0};
-    std::atomic<int>      lastReadbackStagingHeight {0};
-    std::atomic<int>      lastReadbackStagingFormat {0};
-    std::atomic<int>      lastReadbackStagingUsage {0};
-    std::atomic<int>      lastReadbackStagingCPUAccessFlags {0};
-    std::atomic<int>      lastReadbackStagingBindFlags {0};
-    std::atomic<int>      lastReadbackStagingMiscFlags {0};
-    std::atomic<int>      lastReadbackStagingSampleCount {0};
-    std::atomic<int>      lastReadbackWidth     {0};
-    std::atomic<int>      lastReadbackHeight    {0};
-    std::atomic<int>      lastRequestCount      {0};
-    std::atomic<int>      lastDecodeMissCount   {0};
-    // ── Collector content counters (per preview tick) ────────────────────────
-    std::atomic<int>      lastActiveVisualEvents {0};  // events fed to collectRequests
-    std::atomic<int>      lastDedupKeyCount      {0};  // unique decode keys (frames needed)
-    std::atomic<int>      lastCacheHitCount      {0};  // keys already in render cache
-    std::atomic<int>      lastDecodeSuccessCount {0};  // misses decoded → texture this tick
-    std::atomic<int>      lastDecodeFailCount    {0};  // misses that produced no texture
-    std::atomic<int>      lastPreviewTimeMs      {0};  // compositor `time` used (ms)
-    std::atomic<int>      lastLayoutColumns     {0};
-    std::atomic<int>      lastLayoutRows        {0};
-    std::atomic<int>      lastCompositorWidth   {0};
-    std::atomic<int>      lastCompositorHeight  {0};
-    std::atomic<int>      lastInitW             {0};
-    std::atomic<int>      lastInitH             {0};
-    // ── Readback policy + timing diagnostics ─────────────────────────────────
-    std::atomic<int>      readbackPolicyActive       {0};  // 0=FastImmediate 1=AsyncQueued
-    std::atomic<int>      readbackPolicySwitchReason  {0};  // PolicySwitchReason enum (see below)
-    std::atomic<uint64_t> droppedPendingFrames        {0};
-    std::atomic<int>      pendingSlotsCount           {0};
-    std::atomic<int32_t>  lastReadbackUs              {0};  // last readback() call duration (µs)
-    std::atomic<int32_t>  avgReadbackUs               {0};  // windowed average (µs)
-    std::atomic<int32_t>  maxReadbackUs               {0};  // peak since start
-    // ── Preview-tick per-stage wall-clock timing (µs, video thread) ──────────
-    // INSTRUMENTATION ONLY. Each stage keeps last / windowed-avg / peak in µs so
-    // the dominant cost of a slow preview tick is unambiguous. Stage 5 (readback)
-    // reuses lastReadbackUs/avgReadbackUs/maxReadbackUs above — no separate field.
-    std::atomic<int32_t>  lastCollectUs    {0};  // 1. collectRequests
-    std::atomic<int32_t>  avgCollectUs     {0};
-    std::atomic<int32_t>  maxCollectUs     {0};
-    std::atomic<int32_t>  lastResolveUs    {0};  // 2. deduplicate + resolveFrames (cache resolve)
-    std::atomic<int32_t>  avgResolveUs     {0};
-    std::atomic<int32_t>  maxResolveUs     {0};
-    std::atomic<int32_t>  lastDecodeUs     {0};  // 3. decode-miss loop
-    std::atomic<int32_t>  avgDecodeUs      {0};
-    std::atomic<int32_t>  maxDecodeUs      {0};
-    std::atomic<int32_t>  lastCompositeUs  {0};  // 4. compositeFrame (GPU submit)
-    std::atomic<int32_t>  avgCompositeUs   {0};
-    std::atomic<int32_t>  maxCompositeUs   {0};
-    std::atomic<int32_t>  lastSwizzleUs    {0};  // 6. CPU swizzle + shared-memory copy
-    std::atomic<int32_t>  avgSwizzleUs     {0};
-    std::atomic<int32_t>  maxSwizzleUs     {0};
-    std::atomic<int32_t>  lastTickUs       {0};  // 7. whole tick (collect → shm copy)
-    std::atomic<int32_t>  avgTickUs        {0};
-    std::atomic<int32_t>  maxTickUs        {0};
-    // Real-wall-clock delivered throughput + per-tick active cell count.
-    std::atomic<int32_t>  deliveredFps     {0};  // frames written to shm in the last real second
-    std::atomic<int32_t>  lastCellCount    {0};  // active cells (render requests) this tick
-    std::atomic<int32_t>  maxCellCount     {0};  // peak active cells since start
-    // Cumulative SyncManager blocking-decode call count (mirrors
-    // SyncManager::getDecodeAttemptCount() every tick). Structurally 0 since
-    // Issue 10 retired the compositor path — SyncManager holds no decoder at
-    // all now. Kept because the perf gate asserts the field exists and reads 0.
-    // MUST stay 0 for the
-    // lifetime of a .node (bridge/XLETH_CORE_ONLY) process — see the getter's
-    // doc comment in SyncManager.h and bridge/test_perf_regression.js, which
-    // asserts on this field.
-    std::atomic<int32_t>  syncManagerDecodeCount {0};
-    // Wall-clock cost of the syncManager->currentBeatPosition() call itself
-    // (µs). No longer includes a syncEventsMutex acquire — the beat query runs
-    // lock-free (Issue 10). Distinct from lastTickUs/
-    // avgTickUs/maxTickUs above, which time a LATER, separate stage (the
-    // compositor pipeline, collect->shm copy) that only starts after the beat
-    // query has already returned. Added alongside syncManagerDecodeCount
-    // to give bridge/test_perf_regression.js a direct budget on this call —
-    // see [[project_preview_fps_synctick_dead_decode]].
-    std::atomic<int32_t>  lastVideoTickUs  {0};
-    std::atomic<int32_t>  avgVideoTickUs   {0};
-    std::atomic<int32_t>  maxVideoTickUs   {0};
-    // 1b. The per-tick proxy/poster self-heal pass between collect and resolve.
-    // Used to be the one stretch of the tick no stage timer covered, which is
-    // how a per-event disk probe in it hid inside lastTickUs unattributed.
-    std::atomic<int32_t>  lastSelfHealUs   {0};
-    std::atomic<int32_t>  avgSelfHealUs    {0};
-    std::atomic<int32_t>  maxSelfHealUs    {0};
-    // Playback cadence, counted per frame PUBLISHED to shm while playing
-    // (stopped-preview renders excluded). A frame index equal to the previous
-    // one is a repeat — a whole composite + readback that showed nothing new.
-    // A jump of more than one is (gap - 1) skipped frames; jumps outside
-    // [0, kCadenceSeekGap] are seeks / loop wraps and are not counted.
-    std::atomic<int64_t>  cadencePublished {0};
-    std::atomic<int64_t>  cadenceRepeated  {0};
-    std::atomic<int64_t>  cadenceSkipped   {0};
-    // Age of the published frame against the audio being presented at the
-    // moment of publication (µs): livePresentation - frameProjectSample. This
-    // is the engine's share of A/V offset; the renderer adds its own after.
-    std::atomic<int32_t>  lastFrameAgeUs   {0};
-    std::atomic<int32_t>  avgFrameAgeUs    {0};
-    std::atomic<int32_t>  maxFrameAgeUs    {0};
-    // Playback decode budgeting (cumulative): misses pushed past a tick's
-    // decode budget, cells composited from their last drawn frame because
-    // theirs was not decoded yet, and deferred misses decoded in idle time.
-    std::atomic<int64_t>  deferredDecodes  {0};
-    std::atomic<int64_t>  heldCellFrames   {0};
-    std::atomic<int64_t>  idleDecodes      {0};
-};
-PreviewDiagCounters g_previewDiag;
-
-enum class PolicySwitchReason : int {
-    None           = 0,
-    FatalInvalids  = 1,   // too many fatal readback failures in a window
-    MapStallTooSlow = 2,  // avgMs > threshold (blocking Map too slow)
-    PoorYield      = 3    // valid frames < 25% of compositor ticks in a window
-};
-
 static const char* readbackHRESULTText(int32_t hrValue)
 {
     const HRESULT hr = static_cast<HRESULT>(hrValue);
@@ -657,40 +303,12 @@ static const char* readbackFailureStageText(int stage)
     }
 }
 
-// ── Hardware encoder detection (NVENC/AMF/QSV probing) ──────────────────
-std::unique_ptr<HwEncoderDetector> g_hwEncoderDetector;
-
 // ── CPU YUV420P → RGBA conversion + compositing ─────────────────────────
 
 // Output canvas size (fixed)
 constexpr int CANVAS_W = 960;
 constexpr int CANVAS_H = 540;
 
-// ── Preview performance settings (workstation-local, NOT per-project) ────────
-// Persisted in xleth-settings.json via the existing settings store; the engine
-// holds a live copy so it can resize the compositor and set the bypass flag.
-static float g_previewResolutionScale = 1.0f;  // 1.0 / 0.75 / 0.5 / 0.25
-static bool  g_previewEffectsBypass   = false;
-// Poster fast-preview mode (PREVIEW-ONLY). When true, grid cells bind each
-// source's cached poster frame instead of live-decoding per frame; flip +
-// opacity still apply, fullscreen layers stay live. Default ON. Never reaches
-// the render/export path (OfflineRenderer calls collectRequests with the
-// default posterMode=false).
-static bool  g_previewPosterMode      = true;
-
-// ── Adaptive preview-resolution governor (RENDER_PERF_AUDIT.txt Finding 8) ───
-// Supported levels, low → high. g_previewResolutionAutoMode is true whenever
-// the governor (in videoThreadBody) is allowed to step g_previewResolutionScale
-// on its own; a manual Timeline_SetPreviewResolutionScale call clears it, and
-// only an explicit Timeline_SetPreviewResolutionAutoMode(true) sets it back.
-// g_previewGovernorPendingLevel is how the governor's decision (made on the
-// video thread while g_previewCompositorMutex is already held further down
-// this same tick) reaches applyPreviewResolutionScaleInternal(), which takes
-// that mutex itself: the pending level is applied at the TOP of the next
-// tick, before the mutex is (re-)acquired, so it never tries to re-lock a
-// mutex this thread already holds.
-static std::atomic<bool> g_previewResolutionAutoMode{true};
-static std::atomic<int>  g_previewGovernorPendingLevel{-1};
 static constexpr float kPreviewScaleLevels[4] = {0.25f, 0.50f, 0.75f, 1.00f};
 
 static int previewScaleLevelIndex(float scale)
@@ -744,100 +362,11 @@ static void applyPreviewResolutionScaleInternal(float scale)
     g_previewDirty = true;
 }
 
-// ── Poster prepass counters (Option B warm-on-engage) ────────────────────────
-// One base poster per video source on the timeline. Counters are monotonic for
-// the CURRENT prepass run and guarded by g_posterPrepassMtx. active=true while a
-// run is in flight (used by the Play gate and the UI overlay). Lock order is
-// always syncEventsMutex → g_posterPrepassMtx; never the reverse.
-static std::mutex g_posterPrepassMtx;
-static int        g_posterPrepassTotal     = 0;   // cell thumbnails enqueued this run
-static int        g_posterPrepassCompleted = 0;   // results installed this run (ok OR fail)
-static std::atomic<bool> g_posterPrepassActive{false};
-// Exact set of PER-CELL (source,bucket) thumbnail keys THIS run is still waiting
-// on (thumbKey()). Poster mode shows each grid cell its OWN representative frame,
-// so the warm-up hold must wait for every distinct cell thumbnail across the
-// whole timeline — not one frame per source. Tracking the exact key set (rather
-// than counting results) keeps the per-tick self-heal — which can also enqueue
-// cell thumbnails — from overshooting completed and releasing the video hold
-// early. Base posters are a per-source fallback and are NOT tracked here.
-// Guarded by g_posterPrepassMtx.
-static std::unordered_set<long long> g_posterPrepassPending;
-
-// Whole-source preview-proxy target height (PREVIEW-ONLY). On first preview use
-// of a source, the engine builds ONE small all-intra proxy of the ENTIRE source
-// downscaled to min(this, srcHeight) (aspect-preserved). 720 is the default;
-// 480 is exposed for very weak machines (smaller files, even cheaper decode).
-// Changing it (Timeline_SetPreviewProxyHeight) re-resolves every source against
-// the new height so a fresh proxy is built/engaged at the new size.
-static int   g_previewProxyTargetHeight = 720;
-
 // The height a source's preview proxy should have: min(target, srcHeight), even,
 // >=2. Never upscales.
 static int previewProxyHeightFor(const SourceMedia& src) {
     return std::max(2, std::min(g_previewProxyTargetHeight, src.height) & ~1);
 }
-
-// ── Sync stats snapshot ───────────────────────────────────────────────────
-struct StatsSnapshot {
-    double avgDriftMs  = 0.0;
-    double maxDriftMs  = 0.0;
-    int    frameDrops  = 0;
-    double cacheHitRate = 0.0;
-};
-std::mutex    statsMutex;
-StatsSnapshot statsSnapshot;
-
-// ── Audio export state (accessed from bridge thread + export worker thread) ─
-struct ExportProgressSnapshot {
-    bool        running    = false;
-    float       percent    = 0.0f;
-    std::string phase;         // "rendering" | "encoding" | "done" | "error" | "cancelled" | ""
-    std::string outputPath;
-    std::string error;
-
-    // Populated on the success path only (see Audio_ExportStart); left at
-    // hasNormalizationReport = false for a normalization-off, error, or
-    // cancelled render.
-    bool   hasNormalizationReport      = false;
-    bool   normalizationApplied        = false;
-    double normalizationMeasuredIntegratedLufs = 0.0;
-    double normalizationMeasuredTruePeakDbtp   = 0.0;
-    double normalizationLoudnessGainDb         = 0.0;
-    double normalizationPeakSafetyGainDb       = 0.0;
-    double normalizationFinalPredictedIntegratedLufs = 0.0;
-    double normalizationFinalPredictedTruePeakDbtp   = 0.0;
-    // Samples the master's safety clamp cut flat during the render (success path).
-    std::uint64_t clippedSamples = 0;
-};
-std::mutex                   g_exportStateMutex;
-ExportProgressSnapshot       g_exportProgress;
-std::atomic<bool>            g_exportCancel{false};
-std::atomic<bool>            g_exportRunning{false};
-std::unique_ptr<std::thread> g_exportThread;
-// Set by the export thread when it finishes; consumed on the MESSAGE thread by
-// Audio_ExportGetProgress. The export re-prepares every effect chain at the
-// export sample rate / 4096-sample blocks, and only a message-thread
-// prepareToPlay() rebuilds AudioProcessorGraph's render sequence synchronously
-// (see Audio_ExportStart). Restoring the live device settings from the export
-// thread would leave that rebuild pending forever, so JUCE clears every track
-// buffer that owns an effect chain — the track goes silent until some other
-// message-thread rebuild (e.g. re-adding an effect) happens to fix it.
-std::atomic<bool>            g_exportPendingRealtimeRestore{false};
-
-// ── Video export (offline A/V render via OfflineRenderer) ───────────────
-// ── Export timeline snapshot (spec Ruling 7: export reads a frozen copy) ─────
-// The frozen copy the running (or last) video export reads, video AND audio.
-// Declared BEFORE g_videoRenderer so it is destroyed AFTER it: the renderer
-// holds a reference to it. All three are message-thread only.
-std::shared_ptr<const Timeline> g_exportTimeline;
-// True while MixEngine reads the export copy instead of g_timeline.
-bool g_mixOnExportTimeline = false;
-// An UndoManager edit landed while MixEngine was on the copy. The handlers of
-// such edits could only derive MixEngine state from the copy, so the restore
-// rebuilds it from the live timeline.
-bool g_timelineEditedDuringExport = false;
-std::unique_ptr<OfflineRenderer> g_videoRenderer;
-std::atomic<bool>                g_audioSuspendedForExport{false};
 
 } // anonymous namespace
 
@@ -857,8 +386,6 @@ static void restoreAndClearColorGradeEdits();
 // earlier project-load path can call it.
 static void syncTransportLoopFromTimeline();
 
-static bool isInitialised() { return audioEngine != nullptr; }
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Audio-health diagnostic trace (read-only instrumentation)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -866,17 +393,6 @@ static bool isInitialised() { return audioEngine != nullptr; }
 // JUCE message thread (start/stop) or a dedicated background sampler thread
 // (1s reads). NOTHING here touches the audio thread or chainsMutex_. Enabled
 // only when XLETH_AUDIO_TRACE is set, so default builds are unaffected.
-namespace {
-
-std::mutex   g_audioTraceMutex;
-std::ofstream g_audioTraceFile;
-bool         g_audioTraceInit = false;
-
-std::thread       g_audioHealthThread;
-std::atomic<bool> g_audioHealthStop{false};
-
-} // namespace
-
 void XlethEngineService::audioTrace(const std::string& line)
 {
     std::lock_guard<std::mutex> lk(g_audioTraceMutex);
@@ -1126,34 +642,6 @@ static void syncMixerTrackSlots(bool snapVolumeSmoothers = false)
     if (!audioEngine) return;
     audioEngine->getMixEngine().syncTrackSlotsFromTimeline(snapVolumeSmoothers);
 }
-
-// ── Region audio provenance ──────────────────────────────────────────────────
-// What the SampleBank entry mapped as a region's own (slot 0) audio was decoded
-// from. project_load decodes every region; the timeline UI then asks for every
-// region again through audio_loadRegionAudio as it mounts. That second pass
-// used to re-decode all of it (and, at a different rate than the load had
-// used, re-render every processed clip) — ~25 ms per region of message-thread
-// time right after a project opens, with the first copy left in the bank.
-// Recording what each mapping came from lets audio_loadRegionAudio recognise
-// "this region already holds exactly what you are asking for" and return it.
-// Anything that maps a region by another route (swap, sandbox publish) simply
-// stops matching, and the next request decodes as before.
-struct RegionAudioOrigin
-{
-    std::string path;
-    double      startTimeSec   = 0.0;
-    double      endTimeSec     = 0.0;   // ignored when toContainerEnd
-    bool        toContainerEnd = false;
-    double      sampleRate     = 0.0;
-    int         sampleId       = -1;
-
-    bool sameSource(const RegionAudioOrigin& o) const
-    {
-        return path == o.path && startTimeSec == o.startTimeSec && toContainerEnd == o.toContainerEnd
-            && (toContainerEnd || endTimeSec == o.endTimeSec) && sampleRate == o.sampleRate;
-    }
-};
-static std::unordered_map<int, RegionAudioOrigin> g_regionAudioOrigin;
 
 // The decode request for a region's own audio — the ONE definition, shared by
 // project_load and audio_loadRegionAudio so the two can never disagree about
@@ -1452,34 +940,6 @@ static void syncClipFadeToMixEngine()
     audioEngine->getMixEngine().setClipBoundaryFadeSamples(n);
 }
 
-// Simple timing wrapper for debug logging
-struct BridgeCallLog {
-    const char* name;
-    std::chrono::high_resolution_clock::time_point t0;
-    explicit BridgeCallLog(const char* n) : name(n) {
-        t0 = std::chrono::high_resolution_clock::now();
-        std::cout << "[Bridge] → " << name << "\n" << std::flush;
-    }
-    void done(const std::string& summary = "") {
-        auto us = std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::high_resolution_clock::now() - t0).count();
-        std::cout << "[Bridge] ← " << name
-                  << (summary.empty() ? "" : " = " + summary)
-                  << " (" << us << "µs)\n" << std::flush;
-    }
-};
-
-// Proxy files the preview decoder could not open this session. A demoted proxy
-// is still ON DISK, and every path that engages proxies trusts an existing
-// file: the whole-source self-heal re-engages one it finds on each sweep, and a
-// region enqueue short-circuits to "already on disk". Without this set a bad
-// file would be re-engaged and re-demoted twice a second, blinking its cells.
-// The file is deliberately not deleted — an open can fail for reasons that
-// pass (a scanner holding the file, handle exhaustion), and a whole-source
-// proxy is minutes of encoding. It is simply left alone until the next project
-// open, or until it is rebuilt. Guarded by syncEventsMutex.
-static std::unordered_set<std::string> g_unopenableProxyPaths;
-
 // Take proxies the preview decoder could not OPEN out of service.
 //
 // `paths` are files RenderVideoDecoder just failed to open (not merely failed
@@ -1577,16 +1037,6 @@ static void rebuildVideoEventsFromClips() {
 //
 // Published after every UndoManager mutation (post-mutation hook) and wherever
 // the whole timeline is replaced without one (init, new project, load).
-static std::shared_ptr<const LensRoamSnapshot> g_lensRoamSnapshot;   // guarded by syncEventsMutex
-static LensRoamSnapshot::Counts                g_lensRoamLoggedCounts;
-static bool                                    g_lensRoamEverLogged = false;
-
-// Motion view UI state (design R19): opaque renderer JSON saved in project.json
-// under "motionView". null or a non-empty object. Message (RPC) thread only.
-// See project_setMotionViewState; cleared by shutdown, project_newBlank and
-// replaced by every successful project_load.
-static nlohmann::json                          g_motionViewState;
-
 static void publishLensRoamSnapshot(const char* reason) {
     if (!g_timeline) return;
     std::shared_ptr<const LensRoamSnapshot> retired;
@@ -1626,12 +1076,6 @@ static void publishLensRoamSnapshot(const char* reason) {
 //
 // Only what changed is re-baked: buildColorGradeSnapshot reuses the previous
 // snapshot's entry for every owner whose grade is the same.
-static std::shared_ptr<const xleth::grade::ColorGradeSnapshot> g_colorGradeSnapshot;   // guarded by syncEventsMutex
-static xleth::grade::Lut3DLibrary g_gradeLuts;          // RPC thread, under syncEventsMutex
-// Hold-to-compare (preview only): the picture with every grade off. Read by
-// the video tick, written by the RPC thread. Never reaches an export.
-static std::atomic<bool> g_gradeCompare{false};
-
 static void publishColorGradeSnapshot() {
     if (!g_timeline) return;
     std::shared_ptr<const xleth::grade::ColorGradeSnapshot> retired;
@@ -1646,24 +1090,6 @@ static void publishColorGradeSnapshot() {
     }
     retired.reset();
 }
-
-// ── Live edit sessions ───────────────────────────────────────────────────────
-// Dragging a grade control has to move the picture, in playback and while
-// paused, and still be ONE undo step. So a drag does not go through the undo
-// stack: colorGrade_preview writes the grade straight into the timeline (under
-// the model lock) and remembers what was there before the first write. The
-// release (colorGrade_commit) rolls back to that remembered value and then
-// runs one real command from it to the final value. Escape
-// (colorGrade_cancel) just rolls back.
-//
-// One session per target; several can be open at once (a Source and a Layer
-// panel side by side). RPC thread only.
-struct ColorGradeEditSession {
-    xleth::grade::Level level = xleth::grade::Level::Source;
-    int                 id    = 0;
-    ColorGrade          baseline;
-};
-static std::vector<ColorGradeEditSession> g_colorGradeEdits;
 
 static int findColorGradeEdit(xleth::grade::Level level, int id) {
     for (size_t i = 0; i < g_colorGradeEdits.size(); ++i) {
@@ -1732,15 +1158,6 @@ static void restoreAndClearColorGradeEdits() {
     g_previewDirty = true;
 }
 
-// Source analyses for the Auto helper and the Source-level histogram, keyed by
-// source id and remembered with the file they were made from, so a relinked
-// source is analysed again. RPC thread only.
-struct CachedGradeAnalysis {
-    std::string                 filePath;
-    xleth::grade::GradeAnalysis analysis;
-};
-static std::unordered_map<int, CachedGradeAnalysis> g_gradeAnalysisBySource;
-
 // The whole timeline was replaced (new project, project load).
 static void resetColorGradeState() {
     g_colorGradeEdits.clear();
@@ -1768,9 +1185,6 @@ static void resetColorGradeState() {
 //
 // Only ever called with no other engine lock held (it takes the compositor
 // mutex): the top of the video loop, or the RPC thread outside syncEventsMutex.
-static std::mutex               g_retiredProxyMtx;
-static std::vector<std::string> g_retiredProxyPending;   // guarded by g_retiredProxyMtx
-
 static bool tryDeleteProxyFile(const std::string& path) {
     {
         std::lock_guard<std::mutex> compLock(g_previewCompositorMutex);
@@ -2158,42 +1572,7 @@ static void drainProxyResults() {
         retireSupersededProxy(path);
 }
 
-// ── Lazy poster self-heal ─────────────────────────────────────────────────────
-// Sources whose poster extraction has already been attempted this session
-// (success OR failure). Prevents the video thread from re-spawning an ffmpeg
-// poster job every tick for a source whose poster cannot be produced (e.g.
-// ffmpeg CLI missing). Touched only while holding syncEventsMutex.
-static std::unordered_set<int> g_posterEnqueued;
-
-// Regions for which a preview-time proxy self-heal was already attempted this
-// session. The edit-time trigger (maybeEnqueueRegionProxy on clip CRUD) only
-// fires for newly placed cells; projects opened with existing cells never had
-// it called. This guard lets the video loop attempt a proxy exactly once per
-// active region without re-statting the disk every tick. Touched only while
-// holding syncEventsMutex.
-static std::unordered_set<int> g_proxyEnqueuedRegions;
-
-// ── Failed-generation backoff (Fix 1) ─────────────────────────────────────────
-// Generation can legitimately fail for a source (e.g. a codec this build cannot
-// decode even with hwaccel). Without a cap, ProxyManager would keep enqueuing
-// ~one job per active region/cell every session and the workers would churn
-// forever for nothing, making playback WORSE than plain live decode. So we count
-// consecutive poster/proxy/thumbnail failures per source and, after
-// kGenMaxFailures, disable ALL further generation for that source this session.
-// Any success resets the streak. Touched only while holding syncEventsMutex.
 static constexpr int kGenMaxFailures = 2;
-static std::unordered_map<int,int> g_genFailCount;   // sourceId -> consecutive failures
-static std::unordered_set<int>     g_genDisabled;     // sources with generation off
-
-// One attempt per (sourceId, frameBucket) per session for per-offset thumbnails
-// (Fix 2). Mirrors g_posterEnqueued but keyed by source+bucket. Touched only
-// while holding syncEventsMutex.
-static std::unordered_set<long long> g_thumbnailEnqueued;
-
-// One whole-source preview-proxy build attempt per source per session. Mirrors
-// g_posterEnqueued. Cleared when the target height changes (so the new size is
-// rebuilt) and on project new/load. Touched only while holding syncEventsMutex.
-static std::unordered_set<int> g_sourcePreviewEnqueued;
 
 static inline long long thumbKey(int sourceId, int bucket) {
     return (static_cast<long long>(sourceId) << 32)
@@ -6100,17 +5479,6 @@ JsonApi::Value Initialize(const JsonApi::CallbackInfo& info)
 // because the engine knows the exact moment the OLD project is torn down: after
 // a project_load has proven the new project readable (a failed load must not
 // leave the still-open project stripped of its proxies), and inside shutdown.
-static std::atomic<bool> g_purgeOnClose{false};
-
-namespace {
-struct PurgeReport {
-    bool                          valid = false;
-    std::string                   projectDir;
-    xleth::project::RegenResult   result;
-};
-std::mutex  g_lastPurgeMtx;
-PurgeReport g_lastPurge;
-} // namespace
 
 // Close every decoder / cached frame that may hold a regenerable file open.
 // Idempotent, and safe to run before project_load / project_newBlank do their
@@ -14050,11 +13418,6 @@ JsonApi::Value Sandbox_ExtractSelection(const JsonApi::CallbackInfo& info)
 
 namespace {
 
-// Monotonic within the process. Every swap writes a NEW file rather than
-// overwriting the region's previous one: undo restores the PREVIOUS binding,
-// and if that binding was itself a swap, its file has to still be on disk.
-int g_sandboxSwapSerial = 1;
-
 // Everything about a region's slot-0 audio binding that a swap changes, so
 // undo/redo is a straight restore of a captured struct rather than a
 // reconstruction. `sampleId` is a SampleBank id that stays LIVE for the whole
@@ -20588,40 +19951,6 @@ JsonApi::Array MakeStringArray(JsonApi::Env env, const std::vector<std::string>&
     return arr;
 }
 
-struct AudioPerformanceCaptureOptions
-{
-    int durationSeconds = 10;
-    std::string outputDir;
-    bool includeJson = true;
-    bool includeMarkdown = true;
-    bool strict = false;
-    std::string label;
-};
-
-struct AudioPerformanceCaptureState
-{
-    bool active = false;
-    AudioPerformanceCaptureOptions options;
-    std::string capturedAtIso;
-    std::chrono::steady_clock::time_point startedAt;
-    MixEngine::RealtimeDiagnosticsSnapshot startSnapshot;
-    bool previousDiagnosticsEnabled = false;
-    int64_t startRawPositionSamples = 0;
-    int64_t startPresentationPositionSamples = 0;
-    bool startPlaying = false;
-    uint64_t minTimingSequence = 1;
-    uint64_t accumulatedTimingSampleCount = 0;
-    uint64_t accumulatorOverflowDrops = 0;
-};
-
-std::mutex g_audioPerformanceCaptureMutex;
-AudioPerformanceCaptureState g_audioPerformanceCapture;
-nlohmann::json g_lastAudioPerformanceCaptureReport;
-std::string g_lastAudioPerformanceCaptureJsonPath;
-std::string g_lastAudioPerformanceCaptureMarkdownPath;
-std::thread g_audioPerformanceCaptureDrainThread;
-std::atomic<bool> g_audioPerformanceCaptureDrainStop{false};
-
 std::string isoUtcNow()
 {
     const auto now = std::chrono::system_clock::now();
@@ -23356,16 +22685,6 @@ JsonApi::Value Audio_GetPluginLibrary(const JsonApi::CallbackInfo& info)
     };
     return jsonToValue(env, out);
 }
-
-// ── Main window HWND (for VST editor parenting) ───────────────────────────────
-//
-// Stored here so Audio_SetMainWindowHandle can also push the value into the
-// MixEngine; MixEngine then passes it to EditorProcessCoordinator so each
-// editor-host.exe can call SetWindowLongPtrW(GWLP_HWNDPARENT).
-
-#ifdef _WIN32
-static std::atomic<uintptr_t> g_mainXlethHwnd{0};
-#endif
 
 // audio_setMainWindowHandle(hwndHex: string) → void
 // Called once from main.js after the BrowserWindow is created.

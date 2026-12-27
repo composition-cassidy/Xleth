@@ -621,6 +621,7 @@ target_compile_definitions(XlethEngineHeaders INTERFACE
 # archive ensures neither Node headers nor node.lib enter the reusable service.
 add_library(XlethEngineService STATIC
     src/XlethEngineService.cpp
+    src/service/XlethSvcGlobals.cpp
 )
 
 target_include_directories(XlethEngineService
