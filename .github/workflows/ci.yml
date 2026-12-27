@@ -31,6 +31,9 @@ jobs:
     name: Engine + bridge (MSVC x64)
     runs-on: windows-2022 # pinned: VS 2022 generator + bundled CMake 3.x are load-bearing
     timeout-minutes: 180 # a cold vcpkg cache adds ~20 min to build FFmpeg from source
+    # The bridge and UI jobs need the addon, not green engine tests.
+    outputs:
+      addon: ${{ steps.upload-addon.outcome }}
     env:
       # Root CMakeLists.txt picks up the vcpkg toolchain from VCPKG_ROOT.
       # GitHub's Windows runners ship a vcpkg clone at C:\vcpkg.
@@ -145,6 +148,7 @@ jobs:
       # The scanner/editor-host exes are NOT included: nothing loads them at
       # addon init, and no current test spawns them.
       - name: Upload bridge addon for the ui job
+        id: upload-addon
         uses: actions/upload-artifact@v4
         with:
           name: bridge-addon
@@ -194,6 +198,8 @@ jobs:
   bridge-tests:
     name: Bridge contract tests
     needs: native
+    # Runs even when an engine test failed; that job, and so the run, stays red.
+    if: ${{ !cancelled() && needs.native.outputs.addon == 'success' }}
     runs-on: windows-2022
     timeout-minutes: 30
     env:
@@ -236,6 +242,8 @@ jobs:
     # The vitest suite loads the native addon (see the download step below),
     # so this job must wait for the native job's artifact.
     needs: native
+    # Runs even when an engine test failed; that job, and so the run, stays red.
+    if: ${{ !cancelled() && needs.native.outputs.addon == 'success' }}
     runs-on: windows-2022 # pinned to match the native job
     timeout-minutes: 30
     defaults:
