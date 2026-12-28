@@ -28,6 +28,7 @@ extern "C" {
 #include "service/XlethSvcGlobals.h"
 #include "service/XlethSvcShared.h"
 #include "service/XlethSvcHelpers.h"
+#include "service/XlethSvcProxy.h"
 #include "service/XlethSvcRegionMedia.h"
 
 using namespace xleth::svc;

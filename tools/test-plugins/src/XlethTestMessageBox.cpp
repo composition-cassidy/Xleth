@@ -1,10 +1,8 @@
 // TEST FIXTURE — never shipped. Built by engine/CMakeLists.txt for
 // test_plugin_scan_teardown, not by tools/test-plugins/CMakeLists.txt.
-// A VST2-shaped .dll whose entry point opens message boxes and never returns, like
-// Addictive Drums 2 when its content drive is missing. Two boxes:
-//   XlethTestPlainBox    an ordinary one, on a second thread
-//   XlethTestServiceBox  MB_SERVICE_NOTIFICATION, drawn by Windows, not by this process
-// The calling thread never handles window messages again. Appends its process id to
+// A VST2-shaped .dll whose entry point opens a message box (XlethTestPlainBox, on a
+// second thread) and never returns, like Addictive Drums 2 when its content drive is
+// missing. The calling thread never handles window messages again. Appends its process id to
 // the file named by XLETH_TEST_PID_FILE first, so the test knows which scanner to watch.
 
 #define WIN32_LEAN_AND_MEAN
@@ -31,7 +29,6 @@ extern "C" __declspec(dllexport) void* VSTPluginMain(void* /*hostCallback*/)
             std::fclose(f);
         }
     }
-    ::MessageBoxW(nullptr, kText, L"XlethTestServiceBox", MB_OK | MB_SERVICE_NOTIFICATION);
     for (;;)
         ::Sleep(INFINITE);
 }

@@ -55,12 +55,6 @@ void refreshStaleSamplers();
 
 bool regionAudioOriginFor(const SampleRegion& region, double sampleRate, xleth::svc::RegionAudioOrigin& out);
 
-void invalidateRegionProxy(int regionId);
-
-void maybeEnqueueRegionProxy(int regionId, int trackId,
-                             bool forceRetranscode = false,
-                             bool allowMigration   = false);
-
 SamplerSettings samplerSettingsFromRegion(const SampleRegion& r);
 
-uint64_t requestStoppedPreview(int64_t sample);
+void pumpSlotBakes();

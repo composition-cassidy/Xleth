@@ -17,6 +17,7 @@
 #include "service/XlethSvcGlobals.h"
 #include "service/XlethSvcShared.h"
 #include "service/XlethSvcHelpers.h"
+#include "service/XlethSvcTransport.h"
 #include "service/XlethSvcSource.h"
 
 using namespace xleth::svc;
