@@ -3,7 +3,6 @@
 #include "model/LegacyGrid.h"
 
 #include "model/Timeline.h"
-#include "render/GridRectMath.h"   // slotCanvasRect: the one slot -> canvas rect
 
 #include <algorithm>
 #include <cmath>
@@ -31,6 +30,19 @@ const GridSnapshot* SavedGrid::active() const {
 const GridSnapshot* SavedGrid::base() const {
     const GridSnapshot* s = find(defaultId);
     return s ? s : &snapshots.front();
+}
+
+// Layers saved without a zOrder: behind every cell, or in front of every cell.
+static void canonicalZOrders(GridSnapshot& s) {
+    int lo = 0, hi = 0;
+    if (!s.slots.empty()) {
+        lo = hi = s.slots.front().zOrder;
+        for (const GridSlot& c : s.slots) {
+            lo = std::min(lo, c.zOrder);
+            hi = std::max(hi, c.zOrder);
+        }
+    }
+    assignCanonicalFullscreenZOrders(s.fullscreenLayers, lo, hi);
 }
 
 SavedGrid readSavedGrid(const nlohmann::json& gl, const std::function<bool(int)>& hasTrack) {
@@ -246,7 +258,7 @@ SavedGrid readSavedGrid(const nlohmann::json& gl, const std::function<bool(int)>
                 for (const auto& sj : snap.at("slots"))
                     parseSlot(sj, /*coordScale=*/1);
             if (anyLayerMissingZOrder && !cur.fullscreenLayers.empty())
-                assignCanonicalFullscreenZOrders(cur.fullscreenLayers, cur.slots);
+                canonicalZOrders(cur);
             out.snapshots.push_back(cur);
         }
     } else {
@@ -317,7 +329,7 @@ SavedGrid readSavedGrid(const nlohmann::json& gl, const std::function<bool(int)>
                 parseSlot(sj, coordScale);
 
         if (anyLayerMissingZOrder && !cur.fullscreenLayers.empty())
-            assignCanonicalFullscreenZOrders(cur.fullscreenLayers, cur.slots);
+            canonicalZOrders(cur);
         cur.id = generateSnapshotId();
         out.activeId = cur.id;
         out.snapshots.push_back(cur);
@@ -914,7 +926,6 @@ Timeline::FreeLayerMigration Timeline::migrateToFreeLayers(const nlohmann::json&
     m_gridLayout.columns          = only.columns;     // columns / rows / gap: for Auto-arrange
     m_gridLayout.rows             = only.rows;
     m_gridLayout.gapScale         = only.gapScale;
-    m_gridLayout.slots.clear();
     m_gridLayout.fullscreenLayers = std::move(layers);
     return stats;
 }

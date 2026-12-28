@@ -9,8 +9,10 @@ const near = (a, b, eps = 1e-6) => expect(Math.abs(a - b)).toBeLessThan(eps)
 
 const layout3 = {
   columns: 3, rows: 3, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0,
-  slots: [{ trackId: 7, gridX: 8, gridY: 8, spanX: 8, spanY: 8 }],     // the middle cell of 3x3
-  fullscreenLayers: [{ trackId: 9 }],
+  fullscreenLayers: [
+    { trackId: 7, box: { x: 1 / 3, y: 1 / 3, w: 1 / 3, h: 1 / 3 } },   // the middle ninth
+    { trackId: 9 },
+  ],
 }
 
 describe('Lens box (the engine map, pushed through the cell corners)', () => {
@@ -83,40 +85,21 @@ describe('Lens gestures', () => {
 })
 
 describe('cellGeometry', () => {
-  it('a 3x3 middle cell: home, unit and aspect', () => {
+  it('a boxed layer: home, unit and aspect', () => {
     const g = cellGeometry(layout3, { id: 7 })
     near(g.home.x, 1 / 3); near(g.home.w, 1 / 3)
-    near(g.unit.w, 1 / 3)
+    near(g.unit.w, 1)
     near(g.aspect, 16 / 9)
-    near(g.cellPx.w, 640); near(g.cellPx.h, 360)
+    near(g.cellPx.w, 1920); near(g.cellPx.h, 1080)
   })
 
-  it('a half-grid span is half a unit', () => {
-    const g = cellGeometry({ ...layout3, slots: [{ trackId: 7, gridX: 0, gridY: 0, spanX: 4, spanY: 8 }] }, { id: 7 })
-    near(g.unit.w, 1 / 6); near(g.unit.h, 1 / 3)
-  })
-
-  it('the gap insets the home rect but not the unit (grid cells only)', () => {
-    const g = cellGeometry({ ...layout3, gapScale: 0.2 }, { id: 7 })
-    near(g.home.w, (1 / 3) * 0.8); near(g.unit.w, 1 / 3)
-    const own = cellGeometry({ ...layout3, gapScale: 0.2 }, { id: 7, gapScaleOverride: 0 })
-    near(own.home.w, 1 / 3)
+  it('a layer without a box is the whole canvas, with no gap', () => {
     const fs = cellGeometry({ ...layout3, gapScale: 0.2 }, { id: 9 })
-    expect(fs.kind).toBe('layer'); near(fs.home.w, 1); near(fs.unit.w, 1)
+    expect(fs.boxed).toBe(false); near(fs.home.w, 1); near(fs.unit.w, 1)
   })
 
-  it('a track with no cell has no geometry', () => {
+  it('a track with no layer has no geometry', () => {
     expect(cellGeometry(layout3, { id: 99 })).toBeNull()
-  })
-
-  it('stored cells stay proportional when 3x3 becomes 4x4: same offset, smaller move', () => {
-    const roam = { ...ROAM_IDENTITY, offsetX: 1 }
-    const g3 = cellGeometry(layout3, { id: 7 })
-    const g4 = cellGeometry({ ...layout3, columns: 4, rows: 4, slots: [{ trackId: 7, gridX: 8, gridY: 8, spanX: 8, spanY: 8 }] }, { id: 7 })
-    const move = (g) => roamQuad(roam, g).center.x - (g.home.x + g.home.w / 2)
-    near(move(g3), 1 / 3)
-    near(move(g4), 1 / 4)                                   // one cell is now a quarter wide
-    near(move(g4) / g4.home.w, move(g3) / g3.home.w)        // the same number of cells
   })
 })
 
@@ -130,7 +113,7 @@ describe('Roam', () => {
     expect(roamIsIdentity({ ...ROAM_IDENTITY, bounds: 'Float' })).toBe(false)
   })
 
-  it('offset is in cells, scale is about the centre', () => {
+  it('offset is in canvases, scale is about the centre', () => {
     const q = roamQuad({ ...ROAM_IDENTITY, offsetX: 1, offsetY: -0.5, scale: 2 }, geo)
     near(q.center.x, geo.home.x + geo.home.w / 2 + geo.unit.w)
     near(q.center.y, geo.home.y + geo.home.h / 2 - 0.5 * geo.unit.h)

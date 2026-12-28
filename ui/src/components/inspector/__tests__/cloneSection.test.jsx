@@ -44,7 +44,7 @@ beforeEach(() => {
     getPattern: vi.fn(async (id) => CLONE_PATTERNS[id] ?? null),
     setCloneSettings: vi.fn(async (trackId, patch) => ({ trackId, changed: true, clone: patch })),
     getTracks: vi.fn(async () => cloneTracks()),
-    getGridLayout: vi.fn(async () => ({ columns: 2, rows: 2, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0, slots: [], fullscreenLayers: [{ trackId: 1, placement: 'behind', opacity: 1, zOrder: 0 }] })),
+    getGridLayout: vi.fn(async () => ({ columns: 2, rows: 2, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0, fullscreenLayers: [{ trackId: 1, placement: 'behind', opacity: 1, zOrder: 0 }] })),
     getLensRoam: vi.fn(async () => ({
       clips: [], sources: [],
       tracks: [{ trackId: 6, roam: ROAM, keys: [], sweep: [], masks: [], parentTrackId: -1 }],

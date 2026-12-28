@@ -7,6 +7,7 @@
 //
 // Output prefix: [Clones].
 
+#include "cell_layers.h"
 #include "model/Clone.h"
 #include "model/LensRoam.h"
 #include "model/Pattern.h"
@@ -244,10 +245,10 @@ static void buildFx(Fx& f, bool withClones) {
 
     GridLayout g;
     g.columns = 3; g.rows = 1;
-    g.slots.push_back({ f.lead, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0 });
+    g.fullscreenLayers.push_back(cellLayer(g, f.lead, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0));
     if (withClones) {
-        g.slots.push_back({ f.c1, kGridSubUnitsPerColumn, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1 });
-        g.slots.push_back({ f.c2, 2 * kGridSubUnitsPerColumn, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 2 });
+        g.fullscreenLayers.push_back(cellLayer(g, f.c1, kGridSubUnitsPerColumn, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1));
+        g.fullscreenLayers.push_back(cellLayer(g, f.c2, 2 * kGridSubUnitsPerColumn, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 2));
     }
     f.tl.setGridLayout(g);
 }
@@ -362,7 +363,8 @@ static void test_collector() {
         CHECK(s && reqFor(reqs, f.c1) && reqFor(reqs, f.c2), "three voices drawn while three notes sound");
         CHECK(t != nullptr, "the trail is drawn");
         CHECK(s && t && iT == iS - 1, "the trail draws directly under its source");
-        CHECK(s && t && t->cellCol == s->cellCol && t->spanX == s->spanX, "the trail draws at the source's placement");
+        CHECK(s && t && t->hasBox && s->hasBox
+              && t->box[0] == s->box[0] && t->box[2] == s->box[2], "the trail draws at the source's placement");
         // The overflow note D (1.5 .. 1.75) plays on the source the way a
         // Pattern Track always has: the latest note-on wins the source cell.
         CHECK(s && s->sourceFrameIndex <= 2, "overflow: the source cell shows D, the latest note-on");

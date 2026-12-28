@@ -15,7 +15,7 @@ import { THIN_SPACE } from '../ui-kit'
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const LAYOUT = {
-  columns: 3, rows: 3, slots: [], fullscreenLayers: [],
+  columns: 3, rows: 3, fullscreenLayers: [],
   previewFps: 60, gapScale: 0,
   canvasWidth: 1920, canvasHeight: 1080, canvasAspectRatio: '16:9',
 }

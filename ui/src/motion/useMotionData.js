@@ -126,7 +126,6 @@ export function lensRoamStateFrom({ lensRoam, layout, motionBlur, includeClips =
     clipLens = prev?.clipLens ?? new Map()
   }
   const placed = new Set()
-  for (const s of layout?.slots ?? []) placed.add(s.trackId)
   for (const l of layout?.fullscreenLayers ?? []) placed.add(l.trackId)
   return { roamByTrack, clipLens, sources, clones, placed, layout: layout ?? null, motionBlur: normalizeMotionBlur(motionBlur) }
 }

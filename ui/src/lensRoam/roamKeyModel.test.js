@@ -188,7 +188,7 @@ describe('time as printed', () => {
 describe('motion path', () => {
   const LAYOUT = {
     columns: 3, rows: 3, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0,
-    slots: [{ trackId: 7, gridX: 8, gridY: 8, spanX: 8, spanY: 8 }], fullscreenLayers: [],
+    fullscreenLayers: [{ trackId: 7, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 1 / 3, y: 1 / 3, w: 1 / 3, h: 1 / 3 } }],
   }
   const geo = cellGeometry(LAYOUT, { id: 7, gapScaleOverride: -1 })
 
@@ -198,20 +198,20 @@ describe('motion path', () => {
   })
 
   it('the path runs through the cell centre at each dot', () => {
-    const keys = [K('offsetX', 0, 0), K('offsetX', 960, 3)]
+    const keys = [K('offsetX', 0, 0), K('offsetX', 960, 1)]
     const p = roamMotionPath(BASE, keys, geo, 8)
     expect(p.dots).toHaveLength(2)
-    // home centre is (0.5, 0.5); offsetY = base 0.25 cell = 0.25/3 of the canvas down
+    // home centre is (0.5, 0.5); offsetY = base 0.25 of the canvas down
     expect(p.dots[0].x).toBeCloseTo(0.5, 6)
-    expect(p.dots[0].y).toBeCloseTo(0.5 + 0.25 / 3, 6)
-    expect(p.dots[1].x).toBeCloseTo(0.5 + 3 / 3, 6)
+    expect(p.dots[0].y).toBeCloseTo(0.5 + 0.25, 6)
+    expect(p.dots[1].x).toBeCloseTo(0.5 + 1, 6)
     expect(p.line[0].x).toBeCloseTo(p.dots[0].x, 6)
     expect(p.line[p.line.length - 1].x).toBeCloseTo(p.dots[1].x, 6)
     expect(p.line).toHaveLength(9)                              // 8 steps + the start
   })
 
   it('EaseOut bends the path: halfway in time is past halfway in space', () => {
-    const keys = [K('offsetX', 0, 0, 'EaseOut'), K('offsetX', 960, 2)]
+    const keys = [K('offsetX', 0, 0, 'EaseOut'), K('offsetX', 960, 2 / 3)]
     const p = roamMotionPath(BASE, keys, geo, 10)
     const mid = p.line[5]
     expect(mid.x - p.dots[0].x).toBeCloseTo((2 / 3) * 0.75, 6)
@@ -227,7 +227,7 @@ describe('motion path', () => {
 
   it('offsetForCenter inverts the cell centre', () => {
     const { offsetX, offsetY } = offsetForCenter(geo, 0.5 + 2 / 3, 0.5 - 1 / 3)
-    expect(offsetX).toBeCloseTo(2, 6)
-    expect(offsetY).toBeCloseTo(-1, 6)
+    expect(offsetX).toBeCloseTo(2 / 3, 6)
+    expect(offsetY).toBeCloseTo(-1 / 3, 6)
   })
 })

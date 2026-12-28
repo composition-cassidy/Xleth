@@ -2033,26 +2033,11 @@ inline TrackInfo::Type stringToTrackType(const std::string& s) {
     return s == "Pattern" ? TrackInfo::Type::Pattern : TrackInfo::Type::Clip;
 }
 
-// ─── Grid sub-unit constants ──────────────────────────────────────────────────
-// Grid coordinates run on a fine sub-unit grid: each column is divided into
-// kGridSubUnitsPerColumn equal pieces, each row into kGridSubUnitsPerRow.
-// Set to 8 (the LCM of supported per-track subdivision factors {1,2,4,8}) so
-// every factor maps to an exact integer span.
-//
-// Legacy projects stored coordinates in HALF units (implicit 2 sub-units per
-// axis). Timeline::fromJSON migrates them by multiplying by 4 when the saved
-// gridLayoutVersion is missing or < 2. New projects write the current version.
-//
-// gridLayoutVersion history:
+// Version of the saved `gridLayout` object (model/LegacyGrid.h reads the older ones):
 //   v1 (implicit) — half-grid coordinates (2 sub-units per column)
-//   v2            — fine-grid coordinates (kGridSubUnitsPerColumn per column)
+//   v2            — fine-grid coordinates (8 per column)
 //   v3            — unified fullscreenLayers replaces chorusTrackId / crashEnabled
-//                   / crashTrackId / crashOpacity. v≤2 projects are migrated on
-//                   load by synthesizing layers from those legacy fields.
-constexpr int kGridSubUnitsPerColumn = 8;
-constexpr int kGridSubUnitsPerRow    = 8;
-constexpr int kGridLegacyHalfUnits   = 2;        // pre-v2 sub-unit count
-constexpr int kGridLegacyToFineScale = kGridSubUnitsPerColumn / kGridLegacyHalfUnits; // = 4
+//                   / crashTrackId / crashOpacity
 constexpr int kGridLayoutVersionFineUnits = 3;
 constexpr int kGridSubdivisionMax = 8;
 
@@ -2064,45 +2049,18 @@ constexpr int kGridSubdivisionMax = 8;
 //   v3                       — unified fullscreenLayers replaces chorus/crash
 constexpr int kProjectFileVersion = 3;
 
-// ─── GridSlot ─────────────────────────────────────────────────────────────────
-// One track's placement in the video grid. Coordinates are in fine-grid units:
-// for an N×M grid, coords run 0..N*kGridSubUnitsPerColumn-1 and
-// 0..M*kGridSubUnitsPerRow-1. A full-column placement spans kGridSubUnitsPerColumn
-// horizontally; a track with subdivisionFactor=F places at width
-// kGridSubUnitsPerColumn / F.
-
-struct GridSlot {
-    int   trackId = -1;
-    int   gridX   = 0;     // 0 .. columns*kGridSubUnitsPerColumn - 1
-    int   gridY   = 0;     // 0 .. rows   *kGridSubUnitsPerRow    - 1
-    int   spanX   = kGridSubUnitsPerColumn;
-    int   spanY   = kGridSubUnitsPerRow;
-    float opacity = 1.0f;
-    int   zOrder  = 0;
-
-    // ── Reserved seam: snapshot-scoped procedural actions (future phase) ──────
-    // Always empty. NO engine code reads it.
-    std::vector<nlohmann::json> eventActions;
-};
-
 // ─── FullscreenLayer ──────────────────────────────────────────────────────────
-// One fullscreen video layer in the grid. Replaces the pre-v3 chorus + crash
-// special cases.
+// One video layer: a track's picture on the whole canvas, or on its own box.
 //
-// zOrder is the SINGLE, globally-comparable compositing key shared with
-// GridSlot::zOrder. The render path (FrameCollector) sorts grid cells and
-// fullscreen layers together by this one number, so a fullscreen layer whose
-// zOrder sits between two grid cells' zOrders renders interleaved between them
-// (its full-canvas quad occludes whatever was drawn before it and is occluded by
-// whatever comes after). zOrder — NOT `placement` — is now the source of truth
-// for draw order.
+// zOrder is the SINGLE, globally-comparable compositing key: the render path
+// (FrameCollector) sorts every layer by this one number, and it — NOT
+// `placement` — is the source of truth for draw order.
 //
-// `placement` is retained but demoted to a behavioral/semantic label only: it
-// still drives hold-through-gap behavior (BehindGrid layers persist their
-// last frame through gaps when the track has videoHoldLastFrame; InFrontOfGrid
-// layers are transient). It no longer decides compositing order. Old project files (no per-layer zOrder) and the legacy bulk
-// setFullscreenLayers bridge path derive zOrder from placement + array position
-// via assignCanonicalFullscreenZOrders() so their rendering is unchanged.
+// `placement` is a behavioral label only: it drives hold-through-gap behavior
+// (BehindGrid layers persist their last frame through gaps when the track has
+// videoHoldLastFrame; InFrontOfGrid layers are transient). Old project files (no
+// per-layer zOrder) and the bulk setFullscreenLayers bridge path derive zOrder
+// from placement + array position via assignCanonicalFullscreenZOrders().
 
 enum class FullscreenLayerPlacement { BehindGrid, InFrontOfGrid };
 
@@ -2110,7 +2068,7 @@ struct FullscreenLayer {
     int                      trackId   = -1;
     FullscreenLayerPlacement placement = FullscreenLayerPlacement::BehindGrid;
     float                    opacity   = 1.0f;
-    int                      zOrder    = 0;   // global compositing key (see GridSlot::zOrder)
+    int                      zOrder    = 0;   // global compositing key
 
     // ── Free layer box ───────────────────────────────────────────────────────
     // The layer's rest rect on the canvas (canvas-normalized top-left + size),
@@ -2121,17 +2079,12 @@ struct FullscreenLayer {
     float boxX = 0.0f, boxY = 0.0f, boxW = 1.0f, boxH = 1.0f;
 
     // ── Reserved seam: snapshot-scoped procedural actions (future phase) ──────
-    // Mirror of GridSlot::eventActions for fullscreen layers. Always empty today;
-    // persisted verbatim as opaque JSON for forward compatibility; unread by the
+    // Always empty today; persisted verbatim as opaque JSON for forward compatibility; unread by the
     // engine and absent from the getGridLayout IPC DTO.
     std::vector<nlohmann::json> eventActions;
 };
 
 // ─── GridLayout ───────────────────────────────────────────────────────────────
-// Project-level video grid configuration. Each track can be assigned to one
-// slot in the N×M grid. Any number of fullscreen layers can be stacked behind
-// or in front of the grid via fullscreenLayers.
-//
 // The one arrangement of the project: what the engine draws at every tick and
 // the shape exchanged over IPC (getGridLayout/setGridLayout). On disk
 // columns/rows/gapScale and the layers sit inside the single entry of
@@ -2141,7 +2094,6 @@ struct FullscreenLayer {
 struct GridLayout {
     int   columns       = 3;       // N (1-8)
     int   rows          = 3;       // M (1-8)
-    std::vector<GridSlot> slots;
     std::vector<FullscreenLayer> fullscreenLayers;
     int   previewFps    = 30;      // 1-120 — this IS the project frame rate (export + preview default)
 
@@ -2443,31 +2395,16 @@ inline std::string generateSnapshotId() {
 
 // ─── assignCanonicalFullscreenZOrders ─────────────────────────────────────────
 // Assign globally-comparable compositing zOrders to fullscreen layers purely
-// from their placement + array position, relative to the current grid slots.
-// This reproduces the legacy fixed "behind < grid < front" banding EXACTLY:
-//   • BehindGrid layers get values strictly below the minimum grid-slot zOrder,
-//     with array index 0 = most-negative = furthest back.
-//   • InFrontOfGrid layers get values strictly above the maximum grid-slot
-//     zOrder, preserving array order (index 0 = bottom of the front stack).
-// When there are no grid slots the grid min/max default to 0.
+// from their placement + array position: BehindGrid layers sit strictly below
+// `gridMin` and InFrontOfGrid layers strictly above `gridMax`, each keeping its
+// array order (index 0 = furthest back). The bounds are the lowest and highest
+// zOrder of a pre-v11 project's grid cells (model/LegacyGrid.h), else 0.
 //
-// Used in exactly two places, both of which have ONLY placement + array order as
-// their ordering signal (no per-layer zOrder yet):
-//   1. Project-load migration for old files whose fullscreenLayers carry no
-//      zOrder — guarantees loading an old project renders pixel-identically.
-//   2. The legacy bulk setFullscreenLayers bridge path (the current UI has no
-//      per-layer zOrder concept). The future UI phase will pass explicit zOrders
-//      and bypass this canonicalization to enable true interleaving.
-// trackId / placement / opacity are untouched.
+// Used where placement + array order are the only ordering signal: the load of
+// old files whose layers carry no zOrder, and a bulk layer replace over the
+// bridge without explicit zOrders. trackId / placement / opacity are untouched.
 inline void assignCanonicalFullscreenZOrders(std::vector<FullscreenLayer>& layers,
-                                             const std::vector<GridSlot>& slots) {
-    int  gridMin = 0, gridMax = 0;
-    bool hasSlot = false;
-    for (const auto& s : slots) {
-        if (!hasSlot) { gridMin = gridMax = s.zOrder; hasSlot = true; }
-        else          { gridMin = std::min(gridMin, s.zOrder);
-                        gridMax = std::max(gridMax, s.zOrder); }
-    }
+                                             int gridMin = 0, int gridMax = 0) {
     int behindCount = 0;
     for (const auto& fl : layers)
         if (fl.placement == FullscreenLayerPlacement::BehindGrid) ++behindCount;

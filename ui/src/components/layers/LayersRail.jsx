@@ -5,7 +5,7 @@ import useTrackIdentityColors from '../inspector/useTrackIdentityColors.js'
 import VideoTrackList from '../timeline/VideoTrackList.jsx'
 import styles from './LayersRail.module.css'
 
-const EMPTY_LAYOUT = { slots: [], fullscreenLayers: [] }
+const EMPTY_LAYOUT = { fullscreenLayers: [] }
 
 /**
  * The layer rail beside the picture: every track that is in the video, frontmost

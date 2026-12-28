@@ -17,7 +17,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const ROAM = { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0, bounds: 'Clip', layer: 'GridOrder' }
 const LAYOUT = {
   columns: 3, rows: 3, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0,
-  slots: [], fullscreenLayers: [{ trackId: 7, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 1 / 3, y: 1 / 3, w: 1 / 3, h: 1 / 3 } }],
+  fullscreenLayers: [{ trackId: 7, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 1 / 3, y: 1 / 3, w: 1 / 3, h: 1 / 3 } }],
 }
 const K = (channel, pos, value, interp = 'Linear') => ({ channel, anchor: 'Origin', pos, value, interp })
 const BAR = 3840

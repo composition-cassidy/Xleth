@@ -46,7 +46,7 @@ beforeEach(() => {
   }
   timeline = {
     getTracks: vi.fn(async () => [track]),
-    getGridLayout: vi.fn(async () => ({ slots: [] })),
+    getGridLayout: vi.fn(async () => ({ fullscreenLayers: [] })),
     setTrackBounceSettings: vi.fn(async () => true),
     setTrackPingPongSettings: vi.fn(async () => true),
     setTrackNoteFade: vi.fn(async () => true),

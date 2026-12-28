@@ -22,7 +22,7 @@ using namespace xleth::svc;
 
 // ─── Grid Layout bridge functions ─────────────────────────────────────────────
 
-// timeline_getGridLayout() → { columns, rows, slots, fullscreenLayers, previewFps, gapScale }
+// timeline_getGridLayout() → { columns, rows, fullscreenLayers, previewFps, gapScale }
 JsonApi::Value Timeline_GetGridLayout(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
@@ -81,12 +81,12 @@ void Timeline_SetFullscreenLayers(const JsonApi::CallbackInfo& info)
         layers.push_back(jsToFullscreenLayer(arr.Get(i).As<JsonApi::Object>()));
     }
     // The current UI has no per-layer zOrder concept — its only ordering signal
-    // is placement + array position. Derive canonical zOrders (behind<grid<front)
-    // relative to the current grid so setFullscreenLayers stores a valid global
+    // is placement + array position. Derive canonical zOrders (behind<front)
+    // so setFullscreenLayers stores a valid global
     // ordering; the command/undo then preserve those exact values verbatim. A
     // future interleaving UI will pass explicit zOrders and skip this.
     if (!jsFullscreenLayersHaveZOrder(arr))
-        assignCanonicalFullscreenZOrders(layers, g_timeline->getGridLayout().slots);
+        assignCanonicalFullscreenZOrders(layers);
 
     BridgeCallLog log("timeline.setFullscreenLayers");
     {
@@ -100,8 +100,8 @@ void Timeline_SetFullscreenLayers(const JsonApi::CallbackInfo& info)
     // for clips on every referenced track. Dedup by (trackId, regionId) so a
     // shared track or shared region isn't invalidated multiple times.
     std::unordered_set<int> referencedTracks;
-    // A boxed (free) layer is cell-sized: it keeps its region proxies like a
-    // grid cell did, so moving or arranging layers never churns them.
+    // A boxed (free) layer is cell-sized: it keeps its region proxies, so moving
+    // or arranging layers never churns them.
     for (const auto& fl : layers) {
         if (fl.trackId >= 0 && !fl.hasBox) referencedTracks.insert(fl.trackId);
     }

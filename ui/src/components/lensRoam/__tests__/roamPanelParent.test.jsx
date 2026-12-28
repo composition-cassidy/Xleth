@@ -19,7 +19,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const ROAM = { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0, bounds: 'Clip', layer: 'GridOrder' }
 const LAYOUT = {
   columns: 3, rows: 3, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0,
-  slots: [{ trackId: 7, gridX: 8, gridY: 8, spanX: 8, spanY: 8 }], fullscreenLayers: [],
+  fullscreenLayers: [{ trackId: 7, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 1 / 3, y: 1 / 3, w: 1 / 3, h: 1 / 3 } }],
 }
 
 let container

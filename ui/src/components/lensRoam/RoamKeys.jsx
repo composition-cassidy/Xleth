@@ -49,7 +49,7 @@ function valueProps(channel) {
  * @param {object} props
  * @param {number} props.trackId
  * @param {object} props.roam        useRoamValue(trackId)
- * @param {boolean} props.placed     the track has a cell (a grid slot or a fullscreen layer)
+ * @param {boolean} props.placed     the track has a layer
  * @param {string[]} [props.channels] the Roam channels offered (a Trail clone's added
  *                                    Roam: Offset X and Y only); default every channel
  */

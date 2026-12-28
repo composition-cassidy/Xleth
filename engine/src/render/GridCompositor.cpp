@@ -1,7 +1,6 @@
 #include "GridCompositor.h"
 #include "render/VisualEchoTypes.h"
 #include "render/LensRoamMath.h"   // the ONE Lens/Roam evaluator (preview + export)
-#include "render/GridRectMath.h"   // the ONE slot -> canvas rect
 #include "XlethDebug.h"
 
 #include <algorithm>
@@ -134,41 +133,19 @@ struct QuadVertex {
 // ===========================================================================
 namespace {
 
-// The home rect of one placement in canvas-UV, and its Roam unit. The ONE code
-// path for a request's own home and for every Parent ancestor's (design 3.4):
-//   grid slot          its placement after the gap; the unit is the placement
-//                      before the gap (half-grid spans included)
-//   fullscreen layer   the canvas (unit = canvas)
-// Bounce is NOT part of it (grid-only, applied by the caller; a parent's pivot
-// is its home without bounce, R7).
+// The home rect of one layer in canvas-UV. The ONE code path for a request's
+// own home and for every Parent ancestor's (design 3.4): its box, else the
+// canvas. Roam offsets are canvas fractions either way. Bounce is NOT part of it
+// (applied by the caller; a parent's pivot is its home without bounce, R7).
+constexpr float kRoamUnit = 1.0f;
+
 inline void placementHome(bool hasBox, const float* box,
-                          bool isGrid, int cellCol, int cellRow, int spanX, int spanY,
-                          int gridCols, int gridRows, float gapScale, float gapScaleOverride,
-                          float& rx, float& ry, float& rw, float& rh,
-                          float& roamUnitW, float& roamUnitH)
+                          float& rx, float& ry, float& rw, float& rh)
 {
-    if (isGrid) {
-        float unitX, unitY;
-        xleth::slotCellRect(cellCol, cellRow, spanX, spanY,
-                            gridCols, gridRows, unitX, unitY, roamUnitW, roamUnitH);
-        // Placement, then the gap: shrink the rect symmetrically, creating
-        // inter-cell padding. GRID-ONLY, deliberately: a gap is the space
-        // BETWEEN cells, and a fullscreen layer has no neighbours to be
-        // spaced from — inset-ing it would just letterbox the backdrop for
-        // no reason.
-        xleth::slotCanvasRect(cellCol, cellRow, spanX, spanY,
-                              gridCols, gridRows,
-                              xleth::effectiveSlotGap(gapScale, gapScaleOverride),
-                              rx, ry, rw, rh);
-    } else if (hasBox) {
-        // A free layer: its box is the home; offsets stay canvas fractions.
+    if (hasBox) {
         rx = box[0]; ry = box[1]; rw = box[2]; rh = box[3];
-        roamUnitW = 1.0f;
-        roamUnitH = 1.0f;
     } else {
         rx = 0.0f; ry = 0.0f; rw = 1.0f; rh = 1.0f;
-        roamUnitW = rw;
-        roamUnitH = rh;
     }
 }
 
@@ -192,18 +169,15 @@ inline void parentHomes(const ParentChain& pc, const OutputMap& m,
         const ParentAncestor& a = pc.ancestors[k];
         homes[k] = parentmath::Home{};
         if (!a.placed) continue;
-        float hx, hy, hw, hh, uw, uh;
-        placementHome(a.hasBox, a.box, !a.fullscreen,
-                      a.cellCol, a.cellRow, a.spanX, a.spanY,
-                      pc.gridCols, pc.gridRows, pc.gapScale, a.gapScaleOverride,
-                      hx, hy, hw, hh, uw, uh);
+        float hx, hy, hw, hh;
+        placementHome(a.hasBox, a.box, hx, hy, hw, hh);
         const parentmath::Vec2 o = m.toPx(hx, hy);
         homes[k].x = o.x;
         homes[k].y = o.y;
         homes[k].w     = static_cast<double>(hw) * m.fitW * m.outW;
         homes[k].h     = static_cast<double>(hh) * m.fitH * m.outH;
-        homes[k].unitW = static_cast<double>(uw) * m.fitW * m.outW;
-        homes[k].unitH = static_cast<double>(uh) * m.fitH * m.outH;
+        homes[k].unitW = static_cast<double>(kRoamUnit) * m.fitW * m.outW;
+        homes[k].unitH = static_cast<double>(kRoamUnit) * m.fitH * m.outH;
     }
 }
 
@@ -817,9 +791,7 @@ static const bool kRoamDevLog = std::getenv("XLETH_DEV_ROAM_LOG") != nullptr
 
 void GridCompositor::compositeFrame(const std::vector<CellFrameRequest>& requests,
                                      RenderFrameCache& cache,
-                                     int gridCols, int gridRows,
-                                     float time,
-                                     float gapScale)
+                                     float time)
 {
     if (!initialized_) return;
 
@@ -876,18 +848,17 @@ void GridCompositor::compositeFrame(const std::vector<CellFrameRequest>& request
 #endif
 
     // Count layers for logging
-    int behindCount = 0, gridCount = 0, frontCount = 0;
+    int behindCount = 0, frontCount = 0;
     for (const auto& req : requests) {
         switch (req.layerKind) {
             case CellLayerKind::FullscreenBehind:  ++behindCount; break;
             case CellLayerKind::FullscreenInFront: ++frontCount;  break;
-            case CellLayerKind::Grid:              ++gridCount;   break;
         }
     }
 
     if (kRenderLog) {
-        std::fprintf(stderr, "[Compositor] Frame composite: %d behind, %d grid cells, %d front, %d total requests\n",
-                     behindCount, gridCount, frontCount, static_cast<int>(requests.size()));
+        std::fprintf(stderr, "[Compositor] Frame composite: %d behind, %d front, %d total requests\n",
+                     behindCount, frontCount, static_cast<int>(requests.size()));
     }
 
     // ── Set up pipeline state ────────────────────────────────────────────────
@@ -951,22 +922,11 @@ void GridCompositor::compositeFrame(const std::vector<CellFrameRequest>& request
 
     // ── Single global-order compositing pass ─────────────────────────────────
     // `requests` arrives pre-sorted by FrameCollector's one global stable_sort on
-    // zOrder, with grid cells and fullscreen layers interleaved. Drawing them in
-    // exactly this order is what lets a fullscreen layer composite BETWEEN two
-    // grid cells. Every request — grid cell OR fullscreen layer — runs the SAME
-    // per-cell path (effect chain / ZPR / ping-pong / companion FX / outline /
-    // drop shadow / corner radius). layerKind decides exactly two things: which
-    // destination rect the path starts from, and whether the two grid-GEOMETRY
-    // stages (gap and bounce, both expressed as fractions of a grid cell) apply.
-    // The old dedicated fullscreen branch existed because the retired three-pass
-    // banding made it convenient, not because those stages are cell-specific —
-    // they are all rect-agnostic. There is no longer any band-based re-grouping;
-    // request order IS draw order.
+    // zOrder; request order IS draw order. Every request runs the SAME per-cell
+    // path (effect chain / ZPR / ping-pong / companion FX / outline / drop
+    // shadow / corner radius); only bounce depends on the layer having a box.
     for (const auto& req : requests) {
-        const bool  isGrid = (req.layerKind == CellLayerKind::Grid);
-        const char* band   = isGrid ? "grid"
-                           : (req.layerKind == CellLayerKind::FullscreenBehind) ? "behind"
-                                                                                : "front";
+        const char* band = (req.layerKind == CellLayerKind::FullscreenBehind) ? "behind" : "front";
 
         FrameCacheKey key;
         key.sourcePath = req.sourcePath;
@@ -982,37 +942,17 @@ void GridCompositor::compositeFrame(const std::vector<CellFrameRequest>& request
             // reported by the decoder, so this line only ever repeated that.
             // Unconditional, it was one stderr write per such cell per tick on
             // exactly the machines that defer the most.
-            if (kRenderLog) {
-                if (isGrid) {
-                    std::fprintf(stderr, "[Compositor] Skipping cell [%d,%d] — texture not decoded yet\n",
-                                 req.cellCol, req.cellRow);
-                } else {
-                    std::fprintf(stderr, "[Compositor] Skipping FS-%s — texture not decoded yet\n", band);
-                }
-            }
+            if (kRenderLog)
+                std::fprintf(stderr, "[Compositor] Skipping FS-%s — texture not decoded yet\n", band);
             continue;
         }
 
         // ── Destination rect, in canvas-UV ──────────────────────────────────
-        // A grid cell occupies its slot; a fullscreen layer occupies the whole
-        // authoring canvas. The canvas-fit mapping further down turns (0,0,1,1)
-        // into exactly (canvasFitX_, canvasFitY_, canvasFitW_, canvasFitH_) —
-        // the identical rect the old fullscreen branch drew into — so one path
-        // serves both with no geometry special-case at the draw call.
-        // Deliberately NOT gridCellToUV(0,0,spanX,spanY): a fullscreen request
-        // is not obliged to carry full-canvas span fields (test_compositor's
-        // Test 10 leaves them at the struct defaults).
-        //
-        // The slot -> rect arithmetic lives in render/GridRectMath.h.
-        float rx, ry, rw, rh;
-        // One Roam cell unit: this placement before the gap (half-grid spans
-        // included), or the canvas for a fullscreen layer. The same helper
+        // The canvas-fit mapping further down turns (0,0,1,1) into exactly
+        // (canvasFitX_, canvasFitY_, canvasFitW_, canvasFitH_). The same helper
         // gives every Parent ancestor its home (Motion view, design 3.4).
-        float roamUnitW, roamUnitH;
-        placementHome(req.hasBox, req.box, isGrid,
-                      req.cellCol, req.cellRow, req.spanX, req.spanY,
-                      gridCols, gridRows, gapScale, req.gapScaleOverride,
-                      rx, ry, rw, rh, roamUnitW, roamUnitH);
+        float rx, ry, rw, rh;
+        placementHome(req.hasBox, req.box, rx, ry, rw, rh);
 
         // The Lens framing box keeps THIS rect's aspect (the cell as laid out,
         // before the per-note bounce squashes it; a squash then squashes the
@@ -1025,21 +965,17 @@ void GridCompositor::compositeFrame(const std::vector<CellFrameRequest>& request
         const float lensFrameW = rw * req.roam.scaleXEff() * canvasFitW_ * static_cast<float>(width_);
         const float lensFrameH = rh * req.roam.scaleYEff() * canvasFitH_ * static_cast<float>(height_);
 
-        // Apply bounce: offset (fraction of post-gap cell size) then scale-from-center.
-        // GRID-ONLY, deliberately: bounce displacement is authored as a fraction
-        // of a CELL, so on a full-canvas rect the same numbers would read as a
-        // wildly larger throw. A fullscreen layer that wants to move uses ZPR,
-        // which is normalized to its own rect. (A fullscreen request may still
-        // CARRY bounce fields — the collector takes one animation snapshot per
-        // track — they are simply not consumed here.)
-        // A free layer's box is a cell-sized rect too, so it bounces the same.
-        if (isGrid || req.hasBox) {
-            // A free layer's throw follows the size Track Motion gives it, so
-            // a layer scaled down from a canvas-sized box does not fly off.
-            const float throwX = isGrid ? 1.0f : req.roam.scaleXEff();
-            const float throwY = isGrid ? 1.0f : req.roam.scaleYEff();
-            rx += req.bounceOffsetX * rw * throwX;
-            ry += req.bounceOffsetY * rh * throwY;
+        // Apply bounce: offset (fraction of the box) then scale-from-center.
+        // BOXED LAYERS ONLY, deliberately: on a full-canvas rect the same numbers
+        // would read as a wildly larger throw. A whole-canvas layer that wants to
+        // move uses ZPR, which is normalized to its own rect. (Its request may
+        // still CARRY bounce fields — the collector takes one animation snapshot
+        // per track — they are simply not consumed here.)
+        if (req.hasBox) {
+            // The throw follows the size Track Motion gives the layer, so one
+            // scaled down from a canvas-sized box does not fly off.
+            rx += req.bounceOffsetX * rw * req.roam.scaleXEff();
+            ry += req.bounceOffsetY * rh * req.roam.scaleYEff();
             if (req.bounceScaleX != 1.0f || req.bounceScaleY != 1.0f) {
                 float cx = rx + rw * 0.5f;
                 float cy = ry + rh * 0.5f;
@@ -1051,7 +987,7 @@ void GridCompositor::compositeFrame(const std::vector<CellFrameRequest>& request
         }
 
         // ── Roam: move the cell itself ──────────────────────────────────────
-        // Spec order: grid rect -> (gap, per-note bounce: today's cell) ->
+        // Spec order: home rect -> (per-note bounce: today's cell) ->
         // Roam offset -> scale -> rotation about the cell centre. Applied here,
         // before any content stage sizes its target from rw/rh, so effects,
         // outline, echo and shadow all follow the moved cell. Rotation cannot
@@ -1061,7 +997,7 @@ void GridCompositor::compositeFrame(const std::vector<CellFrameRequest>& request
         float roamRotRad = 0.0f;
         if (lensroam::roamMovesCell(req.roam)) {
             const lensroam::UvRect q =
-                lensroam::roamCellRect(req.roam, roamHome, roamUnitW, roamUnitH, roamRotRad);
+                lensroam::roamCellRect(req.roam, roamHome, kRoamUnit, kRoamUnit, roamRotRad);
             rx = q.x; ry = q.y; rw = q.w; rh = q.h;
             ++roamCells;
         }
@@ -1137,16 +1073,9 @@ void GridCompositor::compositeFrame(const std::vector<CellFrameRequest>& request
         const lensroam::UvRect roamRectCanvas{ rx, ry, rw, rh };
 
         if (kRenderLog) {
-            if (isGrid) {
-                std::fprintf(stderr, "[Compositor] Cell [%d,%d]: '%s' frame=%lld opacity=%.2f orient=%d\n",
-                             req.cellCol, req.cellRow,
-                             req.sourcePath.c_str(), (long long)req.sourceFrameIndex,
-                             req.opacity, req.orientation);
-            } else {
-                std::fprintf(stderr, "[Compositor] FS-%s: '%s' frame=%lld opacity=%.2f zOrder=%d\n",
-                             band, req.sourcePath.c_str(),
-                             (long long)req.sourceFrameIndex, req.opacity, req.zOrder);
-            }
+            std::fprintf(stderr, "[Compositor] FS-%s: '%s' frame=%lld opacity=%.2f zOrder=%d\n",
+                         band, req.sourcePath.c_str(),
+                         (long long)req.sourceFrameIndex, req.opacity, req.zOrder);
         }
 
         // Process visual effect chain (if any). The final orientation transform
@@ -1624,7 +1553,7 @@ void GridCompositor::compositeFrame(const std::vector<CellFrameRequest>& request
                 float subRot = 0.0f;
                 lensroam::UvRect sub = lensroam::roamCellRect(
                     req.roamMotionCount > 0 ? req.roamMotion[i] : req.roam,
-                    roamHomeCanvas, roamUnitW, roamUnitH, subRot);
+                    roamHomeCanvas, kRoamUnit, kRoamUnit, subRot);
                 if (req.parent.depth > 0) {
                     const parentmath::Similarity Si = parentChainAt(req.parent, parentHome, i);
                     if (!Si.isIdentity()) carryRect(Si, outMap, sub, subRot);
@@ -2835,22 +2764,6 @@ const ReadbackBuffer& GridCompositor::readback(ReadbackMode mode,
             return buf;
         }
     }
-}
-
-// ===========================================================================
-// Grid cell → UV mapping
-// ===========================================================================
-
-void GridCompositor::gridCellToUV(int cellCol, int cellRow, int spanX, int spanY,
-                                   int gridCols, int gridRows,
-                                   float& outX, float& outY, float& outW, float& outH)
-{
-    // Fine-grid: an NxM grid has (N*kGridSubUnitsPerColumn) x
-    // (M*kGridSubUnitsPerRow) sub-grid positions. cellCol/cellRow are in
-    // sub-grid coords; spanX/spanY are in sub-grid units (kGridSubUnitsPerColumn
-    // = full column). The arithmetic is render/GridRectMath.h's.
-    xleth::slotCellRect(cellCol, cellRow, spanX, spanY, gridCols, gridRows,
-                        outX, outY, outW, outH);
 }
 
 // ===========================================================================

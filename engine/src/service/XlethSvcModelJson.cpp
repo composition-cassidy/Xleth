@@ -1363,26 +1363,13 @@ TrackInfo jsToTrack(const JsonApi::Object& o) {
 
 // ─── GridLayout JS bridge helpers ─────────────────────────────────────────────
 
-static JsonApi::Object gridSlotToJs(JsonApi::Env env, const GridSlot& s) {
-    JsonApi::Object o = JsonApi::Object::New(env);
-    o.Set("trackId", JsonApi::Number::New(env, s.trackId));
-    o.Set("gridX",   JsonApi::Number::New(env, s.gridX));
-    o.Set("gridY",   JsonApi::Number::New(env, s.gridY));
-    o.Set("spanX",   JsonApi::Number::New(env, s.spanX));
-    o.Set("spanY",   JsonApi::Number::New(env, s.spanY));
-    o.Set("opacity", JsonApi::Number::New(env, s.opacity));
-    o.Set("zOrder",  JsonApi::Number::New(env, s.zOrder));
-    return o;
-}
-
 static JsonApi::Object fullscreenLayerToJs(JsonApi::Env env, const FullscreenLayer& fl) {
     JsonApi::Object o = JsonApi::Object::New(env);
     o.Set("trackId",   JsonApi::Number::New(env, fl.trackId));
     o.Set("placement", JsonApi::String::New(env,
         fl.placement == FullscreenLayerPlacement::BehindGrid ? "behind" : "front"));
     o.Set("opacity",   JsonApi::Number::New(env, fl.opacity));
-    // zOrder: the global compositing key shared with grid slots. Exposed so a
-    // future Video-tab reorder UI can read/round-trip it.
+    // zOrder: the global compositing key.
     o.Set("zOrder",    JsonApi::Number::New(env, fl.zOrder));
     // Free layer box {x, y, w, h}, canvas-normalized; absent = the whole canvas.
     if (fl.hasBox) {
@@ -1456,34 +1443,11 @@ JsonApi::Object gridLayoutToJs(JsonApi::Env env, const GridLayout& g) {
     o.Set("canvasHeight",      JsonApi::Number::New(env, g.canvasHeight));
     o.Set("canvasAspectRatio", JsonApi::String::New(env, g.canvasAspectRatio));
     o.Set("gapScale",      JsonApi::Number::New(env, g.gapScale));
-    JsonApi::Array slotsArr = JsonApi::Array::New(env, g.slots.size());
-    for (size_t i = 0; i < g.slots.size(); ++i)
-        slotsArr.Set((uint32_t)i, gridSlotToJs(env, g.slots[i]));
-    o.Set("slots", slotsArr);
     JsonApi::Array layersArr = JsonApi::Array::New(env, g.fullscreenLayers.size());
     for (size_t i = 0; i < g.fullscreenLayers.size(); ++i)
         layersArr.Set((uint32_t)i, fullscreenLayerToJs(env, g.fullscreenLayers[i]));
     o.Set("fullscreenLayers", layersArr);
     return o;
-}
-
-static GridSlot jsToGridSlot(const JsonApi::Object& o) {
-    GridSlot s;
-    if (o.Has("trackId") && o.Get("trackId").IsNumber())
-        s.trackId = o.Get("trackId").As<JsonApi::Number>().Int32Value();
-    if (o.Has("gridX")   && o.Get("gridX").IsNumber())
-        s.gridX   = o.Get("gridX").As<JsonApi::Number>().Int32Value();
-    if (o.Has("gridY")   && o.Get("gridY").IsNumber())
-        s.gridY   = o.Get("gridY").As<JsonApi::Number>().Int32Value();
-    if (o.Has("spanX")   && o.Get("spanX").IsNumber())
-        s.spanX   = o.Get("spanX").As<JsonApi::Number>().Int32Value();
-    if (o.Has("spanY")   && o.Get("spanY").IsNumber())
-        s.spanY   = o.Get("spanY").As<JsonApi::Number>().Int32Value();
-    if (o.Has("opacity") && o.Get("opacity").IsNumber())
-        s.opacity = o.Get("opacity").As<JsonApi::Number>().FloatValue();
-    if (o.Has("zOrder")  && o.Get("zOrder").IsNumber())
-        s.zOrder  = o.Get("zOrder").As<JsonApi::Number>().Int32Value();
-    return s;
 }
 
 GridLayout jsToGridLayout(const JsonApi::Object& o) {
@@ -1513,13 +1477,6 @@ GridLayout jsToGridLayout(const JsonApi::Object& o) {
         if (v > 0.5f) v = 0.5f;
         g.gapScale      = v;
     }
-    if (o.Has("slots") && o.Get("slots").IsArray()) {
-        JsonApi::Array arr = o.Get("slots").As<JsonApi::Array>();
-        for (uint32_t i = 0; i < arr.Length(); ++i) {
-            if (arr.Get(i).IsObject())
-                g.slots.push_back(jsToGridSlot(arr.Get(i).As<JsonApi::Object>()));
-        }
-    }
     if (o.Has("fullscreenLayers") && o.Get("fullscreenLayers").IsArray()) {
         JsonApi::Array arr = o.Get("fullscreenLayers").As<JsonApi::Array>();
         for (uint32_t i = 0; i < arr.Length(); ++i) {
@@ -1527,9 +1484,9 @@ GridLayout jsToGridLayout(const JsonApi::Object& o) {
                 g.fullscreenLayers.push_back(jsToFullscreenLayer(arr.Get(i).As<JsonApi::Object>()));
         }
         // Derive canonical placement-based zOrders when the UI omitted them, so
-        // the full-replace path preserves the legacy behind<grid<front banding.
+        // the full-replace path preserves the legacy behind<front banding.
         if (!jsFullscreenLayersHaveZOrder(arr))
-            assignCanonicalFullscreenZOrders(g.fullscreenLayers, g.slots);
+            assignCanonicalFullscreenZOrders(g.fullscreenLayers);
     }
     return g;
 }

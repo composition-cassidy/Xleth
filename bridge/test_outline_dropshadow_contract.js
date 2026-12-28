@@ -14,7 +14,7 @@
 // is invisible" or "the cell moved", neither of which a unit test would catch.
 //
 // Scene: a 640x360 clip that is chroma-key green (#00B140) with a solid RED
-// square in the middle, placed as a 1x1 grid cell with gapScale 0.4 — so the
+// square in the middle, placed as a layer over the middle 60% (GAP 0.4) — so the
 // cell occupies the middle 60% of the canvas and there is real estate outside it
 // for the decoration to land in. A solid BLUE fullscreen layer sits behind.
 //
@@ -240,14 +240,15 @@ async function main() {
   addon.timeline_addClip({ trackId: trackBehind, regionId: regBlue,  positionTicks: 0, durationTicks: 16 * PPQ, velocity: 1.0 });
   addon.timeline_addClip({ trackId: trackGrey,   regionId: regGrey,  positionTicks: 0, durationTicks: 16 * PPQ, velocity: 1.0 });
 
-  const FULL = 8;
-  // gapScale 0.4 shrinks the single cell to the middle 60% of the canvas. That
+  // GAP 0.4 leaves the layer the middle 60% of the canvas. That
   // margin is the whole point: it is where an outline or an offset shadow has to
   // land, and with gap 0 there would be nowhere for either to show.
   const baseLayout = (behindTrackId) => ({
-    columns: 1, rows: 1, previewFps: 30, gapScale: GAP,
-    slots: [{ trackId: trackCell, gridX: 0, gridY: 0, spanX: FULL, spanY: FULL, opacity: 1.0, zOrder: 0 }],
-    fullscreenLayers: [{ trackId: behindTrackId, opacity: 1.0, placement: 'behind' }],
+    columns: 1, rows: 1, previewFps: 30, gapScale: 0,
+    fullscreenLayers: [
+      { trackId: behindTrackId, opacity: 1.0, placement: 'behind', zOrder: -1 },
+      { trackId: trackCell, opacity: 1.0, placement: 'behind', zOrder: 0, box: { x: GAP / 2, y: GAP / 2, w: 1 - GAP, h: 1 - GAP } },
+    ],
   });
   addon.timeline_setGridLayout(baseLayout(trackBehind));
 

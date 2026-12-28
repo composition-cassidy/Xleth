@@ -22,8 +22,7 @@
 //   * PURE (header-only, no allocation, lock or log; safe on the render
 //     thread): Similarity / compose / apply / inverse, the parent similarity
 //     from a home rect + unit + RoamParams, a child's Roamed pose, carrying a
-//     pose through a chain, the layout -> home-rect lookup (GridRectMath, the
-//     compositor's own arithmetic) and the keep-on-screen SOLVE.
+//     pose through a chain, the layout -> home-rect lookup and the keep-on-screen SOLVE.
 //   * TIMELINE glue (ParentMath.cpp, message thread; allocates): validation
 //     for an attach (self / cycle / too deep / unknown track) and
 //     keepOnScreen(), which evaluates the old and new chains at a tick with the
@@ -37,7 +36,6 @@
 #include "model/LensRoam.h"
 #include "model/MotionSchema.h"
 #include "model/TimelineTypes.h"
-#include "render/GridRectMath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -190,29 +188,20 @@ inline Pose carry(const Similarity& S, const Pose& p) {
 
 // ── Layout -> home (the compositor's own float arithmetic) ──────────────────
 
+// Where a track sits: its first layer in the layout, or not placed. The home is
+// the layer's box (FullscreenLayer::hasBox), else the whole canvas; the Roam
+// unit is the canvas either way.
 struct Placement {
-    bool placed     = false;
-    bool fullscreen = false;   // a FullscreenLayer (BehindGrid "Chorus" or InFrontOfGrid)
-    int  cellCol = 0, cellRow = 0, spanX = 0, spanY = 0;   // grid only (fine sub-units)
-    // A free layer's box (FullscreenLayer::hasBox): its home; the unit stays the canvas.
+    bool  placed = false;
     bool  hasBox = false;
     float boxX = 0.0f, boxY = 0.0f, boxW = 1.0f, boxH = 1.0f;
 };
 
-// Where `trackId` sits in `layout` (R7): the FIRST grid slot in layout.slots
-// order, else the first fullscreen layer, else not placed.
 inline Placement findPlacement(const GridLayout& layout, int trackId) {
     Placement p;
-    for (const GridSlot& s : layout.slots) {
-        if (s.trackId != trackId) continue;
-        p.placed = true;
-        p.cellCol = s.gridX; p.cellRow = s.gridY; p.spanX = s.spanX; p.spanY = s.spanY;
-        return p;
-    }
     for (const FullscreenLayer& f : layout.fullscreenLayers) {
         if (f.trackId != trackId) continue;
         p.placed = true;
-        p.fullscreen = true;
         p.hasBox = f.hasBox;
         p.boxX = f.boxX; p.boxY = f.boxY; p.boxW = f.boxW; p.boxH = f.boxH;
         return p;
@@ -221,29 +210,16 @@ inline Placement findPlacement(const GridLayout& layout, int trackId) {
 }
 
 // Home rect and Roam unit in canvas-UV (0..1, y down), exactly as
-// GridCompositor computes them before bounce: a grid slot's unit is its
-// placement before the gap (slotCellRect) and its rect the drawn rect after the
-// track's effective gap (slotCanvasRect); a fullscreen layer is the canvas.
-// False when not placed.
+// GridCompositor computes them before bounce. False when not placed.
 struct HomeUv {
     float x = 0.0f, y = 0.0f, w = 1.0f, h = 1.0f;
     float unitW = 1.0f, unitH = 1.0f;
 };
 
-inline bool homeRectUv(const GridLayout& layout, const Placement& pl, float trackGapScaleOverride,
-                       HomeUv& out) {
+inline bool homeRectUv(const Placement& pl, HomeUv& out) {
     if (!pl.placed) return false;
-    if (pl.fullscreen) {
-        out = HomeUv{};
-        if (pl.hasBox) { out.x = pl.boxX; out.y = pl.boxY; out.w = pl.boxW; out.h = pl.boxH; }
-        return true;
-    }
-    float ux, uy;
-    xleth::slotCellRect(pl.cellCol, pl.cellRow, pl.spanX, pl.spanY,
-                        layout.columns, layout.rows, ux, uy, out.unitW, out.unitH);
-    xleth::slotCanvasRect(pl.cellCol, pl.cellRow, pl.spanX, pl.spanY, layout.columns, layout.rows,
-                          xleth::effectiveSlotGap(layout.gapScale, trackGapScaleOverride),
-                          out.x, out.y, out.w, out.h);
+    out = HomeUv{};
+    if (pl.hasBox) { out.x = pl.boxX; out.y = pl.boxY; out.w = pl.boxW; out.h = pl.boxH; }
     return true;
 }
 

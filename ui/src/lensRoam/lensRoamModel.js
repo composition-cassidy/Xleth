@@ -15,7 +15,6 @@
 //   * Roam: a rect in canvas-UV (the authoring canvas), rotated about its
 //     centre in true PIXEL space so a rotated cell is never sheared.
 
-export const GRID_SUBUNITS = 8
 
 export const LENS_FITS = ['Stretch', 'Cover', 'Contain']
 export const LENS_FLIPS = ['FollowTrack', 'None', 'Horizontal', 'Vertical']
@@ -162,68 +161,41 @@ export function lensZoomFromDrag(startZoom, startDist, nowDist) {
 // ── Grid geometry (shared by the Roam inspector and the viewer overlay) ──────
 
 /**
- * Where a track's cell sits, in canvas-UV, the way GridCompositor computes it.
+ * Where a track's layer sits, in canvas-UV, the way GridCompositor computes it.
  *
- *   unit   one Roam cell: the placement BEFORE the gap (a half-grid span is
- *          half a cell); a fullscreen layer's unit is the whole canvas.
- *   home   the cell after the gap, which is what Roam moves and Lens frames.
- *   aspect the home cell's pixel aspect (Lens keeps this in every fit).
+ *   boxed  the layer has its own box; without one it is the whole canvas.
+ *   unit   what a Roam offset of 1 moves: the canvas.
+ *   home   the box, which is what Roam moves and Lens frames.
+ *   aspect the home's pixel aspect (Lens keeps this in every fit).
  *   cellPx one Roam unit in project-canvas pixels (the "Pixels" display).
  *
- * `layout` is getGridLayout(); `track` supplies its gapScaleOverride. Returns
- * null when the track has no cell (not placed on the grid or as a layer).
+ * `layout` is getGridLayout(). Returns null when the track has no layer.
  */
 export function cellGeometry(layout, track) {
   if (!layout || !track) return null
+  const layer = (layout.fullscreenLayers ?? []).find((l) => l.trackId === track.id)
+  if (!layer) return null
   const canvasW = layout.canvasWidth > 0 ? layout.canvasWidth : 1920
   const canvasH = layout.canvasHeight > 0 ? layout.canvasHeight : 1080
-  const cols = Math.max(1, layout.columns ?? 1)
-  const rows = Math.max(1, layout.rows ?? 1)
 
-  const slot = (layout.slots ?? []).find((s) => s.trackId === track.id)
-  const layer = slot ? null : (layout.fullscreenLayers ?? []).find((l) => l.trackId === track.id)
-  if (!slot && !layer) return null
-
-  let x = 0, y = 0, w = 1, h = 1
-  if (slot) {
-    const fx = cols * GRID_SUBUNITS
-    const fy = rows * GRID_SUBUNITS
-    x = slot.gridX / fx
-    y = slot.gridY / fy
-    w = Math.max(1, slot.spanX) / fx
-    h = Math.max(1, slot.spanY) / fy
-  }
-  // A free layer's box is its home; its offsets stay canvas fractions.
-  const box = layer?.box
+  const box = layer.box
   const boxed = !!box && box.w > 0 && box.h > 0
-  if (boxed) { x = box.x; y = box.y; w = box.w; h = box.h }
-  const unit = boxed ? { w: 1, h: 1 } : { w, h }
-
-  // The gap is the space BETWEEN grid cells; a fullscreen layer has none.
-  const override = Number.isFinite(track.gapScaleOverride) ? track.gapScaleOverride : -1
-  const gap = override >= 0 ? override : (layout.gapScale ?? 0)
-  let home = { x, y, w, h }
-  if (slot && gap > 0) {
-    const sx = w * gap * 0.5
-    const sy = h * gap * 0.5
-    home = { x: x + sx, y: y + sy, w: w - 2 * sx, h: h - 2 * sy }
-  }
+  const home = boxed ? { x: box.x, y: box.y, w: box.w, h: box.h } : { x: 0, y: 0, w: 1, h: 1 }
   return {
     canvasW,
     canvasH,
-    kind: slot ? 'grid' : 'layer',
     boxed,
-    unit,
+    unit: { w: 1, h: 1 },
     home,
     aspect: (home.w * canvasW) / Math.max(1e-6, home.h * canvasH),
-    cellPx: { w: unit.w * canvasW, h: unit.h * canvasH },
+    cellPx: { w: canvasW, h: canvasH },
   }
 }
 
 // ── Roam ─────────────────────────────────────────────────────────────────────
 
 /**
- * The moved cell (LensRoamMath.h roamCellRect): offset in cell units, then scale
+ * The moved cell (LensRoamMath.h roamCellRect): offset in canvas units, then scale
  * about the cell centre, then rotation about that centre in pixel space.
  *   rect     axis-aligned rect before rotation, canvas-UV
  *   corners  TL, TR, BR, BL after rotation, canvas-UV

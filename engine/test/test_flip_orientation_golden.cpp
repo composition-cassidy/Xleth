@@ -182,10 +182,6 @@ int main() {
         // exactly the path the new shader exercises for a fullscreen blit.
         std::vector<CellFrameRequest> requests;
         CellFrameRequest req{};
-        req.cellCol          = 0;
-        req.cellRow          = 0;
-        req.spanX            = 2 * kGridSubUnitsPerColumn;
-        req.spanY            = 2 * kGridSubUnitsPerRow;
         req.sourcePath       = "quad.mp4";
         req.sourceFrameIndex = 0;
         req.opacity          = 1.0f;
@@ -194,7 +190,7 @@ int main() {
         req.orientation      = g.orientation;
         requests.push_back(req);
 
-        compositor.compositeFrame(requests, cache, 2, 2);
+        compositor.compositeFrame(requests, cache);
         ReadbackBuffer buf = compositor.readback();
         assert(buf.valid && buf.width == kRTWidth && buf.height == kRTHeight);
 

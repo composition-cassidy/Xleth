@@ -1750,86 +1750,17 @@ void Timeline::setGridLayout(const GridLayout& layout) {
     keepEventActions(next.fullscreenLayers, m_gridLayout.fullscreenLayers);
     m_gridLayout = std::move(next);
     std::cout << "[Timeline] Set GridLayout " << layout.columns << "x" << layout.rows
-              << " slots=" << layout.slots.size()
               << " fsLayers=" << layout.fullscreenLayers.size()
               << " fps=" << layout.previewFps << "\n";
 }
 
-void Timeline::assignTrackToGrid(int trackId, int gridX, int gridY, int spanX, int spanY) {
-    // Remove any existing slot for this track first (move semantics).
-    m_gridLayout.slots.erase(
-        std::remove_if(m_gridLayout.slots.begin(), m_gridLayout.slots.end(),
-                       [trackId](const GridSlot& s) { return s.trackId == trackId; }),
-        m_gridLayout.slots.end());
-
-    GridSlot s;
-    s.trackId = trackId;
-    s.gridX   = gridX;
-    s.gridY   = gridY;
-    s.spanX   = spanX;
-    s.spanY   = spanY;
-    s.opacity = 1.0f;
-    s.zOrder  = 0;
-    m_gridLayout.slots.push_back(s);
-    std::cout << "[Timeline] Grid assign track " << trackId
-              << " @ (" << gridX << "," << gridY << ") span "
-              << spanX << "x" << spanY << "\n";
-}
-
-void Timeline::assignTrackToGridWithZOrder(int trackId, int gridX, int gridY,
-                                            int spanX, int spanY, int zOrder) {
-    // Same move semantics as assignTrackToGrid — drop any prior slot for the
-    // same track, then insert the new one. The only difference is that
-    // zOrder is supplied by the caller instead of hardcoded to 0.
-    m_gridLayout.slots.erase(
-        std::remove_if(m_gridLayout.slots.begin(), m_gridLayout.slots.end(),
-                       [trackId](const GridSlot& s) { return s.trackId == trackId; }),
-        m_gridLayout.slots.end());
-
-    GridSlot s;
-    s.trackId = trackId;
-    s.gridX   = gridX;
-    s.gridY   = gridY;
-    s.spanX   = spanX;
-    s.spanY   = spanY;
-    s.opacity = 1.0f;
-    s.zOrder  = zOrder;
-    m_gridLayout.slots.push_back(s);
-    std::cout << "[Timeline] Grid assign track " << trackId
-              << " @ (" << gridX << "," << gridY << ") span "
-              << spanX << "x" << spanY << " zOrder " << zOrder << "\n";
-}
-
-void Timeline::removeTrackFromGrid(int trackId) {
-    auto before = m_gridLayout.slots.size();
-    m_gridLayout.slots.erase(
-        std::remove_if(m_gridLayout.slots.begin(), m_gridLayout.slots.end(),
-                       [trackId](const GridSlot& s) { return s.trackId == trackId; }),
-        m_gridLayout.slots.end());
-    std::cout << "[Timeline] Grid remove track " << trackId
-              << " (removed " << (before - m_gridLayout.slots.size()) << " slot(s))\n";
-}
-
-Timeline::PlacementKind Timeline::setPlacementZOrder(int trackId, int zOrder) {
-    // Grid placement wins (a track is grid-slotted OR fullscreen, never both).
-    for (auto& s : m_gridLayout.slots) {
-        if (s.trackId == trackId) {
-            s.zOrder = zOrder;
-            std::cout << "[Timeline] Set placement zOrder track " << trackId
-                      << " (grid) = " << zOrder << "\n";
-            return PlacementKind::Grid;
-        }
-    }
-    bool touched = false;
+void Timeline::setPlacementZOrder(int trackId, int zOrder) {
     for (auto& fl : m_gridLayout.fullscreenLayers) {
-        if (fl.trackId == trackId) { fl.zOrder = zOrder; touched = true; }
-    }
-    if (touched) {
+        if (fl.trackId != trackId) continue;
+        fl.zOrder = zOrder;
         std::cout << "[Timeline] Set placement zOrder track " << trackId
-                  << " (fullscreen) = " << zOrder << "\n";
-        return PlacementKind::Fullscreen;
+                  << " = " << zOrder << "\n";
     }
-    return PlacementKind::None;
 }
 
 void Timeline::setFullscreenLayers(std::vector<FullscreenLayer> layers) {
@@ -2566,20 +2497,7 @@ nlohmann::json Timeline::toJSON() const {
         flj["eventActions"] = fl.eventActions;
         snapJson["fullscreenLayers"].push_back(flj);
     }
-    snapJson["slots"] = nlohmann::json::array();
-    for (const auto& s : m_gridLayout.slots) {
-        nlohmann::json sj;
-        sj["trackId"] = s.trackId;
-        sj["gridX"]   = s.gridX;
-        sj["gridY"]   = s.gridY;
-        sj["spanX"]   = s.spanX;
-        sj["spanY"]   = s.spanY;
-        sj["opacity"] = s.opacity;
-        sj["zOrder"]  = s.zOrder;
-        // Reserved keyframe seam — empty today; round-tripped for forward compat.
-        sj["eventActions"] = s.eventActions;
-        snapJson["slots"].push_back(sj);
-    }
+    snapJson["slots"] = nlohmann::json::array();   // always empty: only pre-v11 projects had cells
     gl["snapshots"] = nlohmann::json::array();
     gl["snapshots"].push_back(std::move(snapJson));
     gl["cues"] = nlohmann::json::array();
@@ -2890,7 +2808,6 @@ bool Timeline::fromJSON(const nlohmann::json& j) {
             m_gridLayout.columns          = active.columns;
             m_gridLayout.rows             = active.rows;
             m_gridLayout.gapScale         = active.gapScale;
-            m_gridLayout.slots            = active.slots;
             m_gridLayout.fullscreenLayers = active.fullscreenLayers;
 
             // Each BehindGrid track keeps its saved videoHoldLastFrame value.

@@ -17,7 +17,6 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const LAYOUT = {
   columns: 2, rows: 2, gapScale: 0,
-  slots: [],
   fullscreenLayers: [
     { trackId: 3, placement: 'behind', opacity: 1, zOrder: -1 },
     { trackId: 4, placement: 'front',  opacity: 1, zOrder: 5 },

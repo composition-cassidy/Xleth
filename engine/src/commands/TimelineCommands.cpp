@@ -713,15 +713,7 @@ RemoveTrackCommand::RemoveTrackCommand(int trackId, const Timeline& timeline,
     // Snapshot all pattern-blocks on this track so undo() can restore them
     for (const PatternBlock* b : timeline.getPatternBlocksOnTrack(trackId))
         patternBlocks_.push_back(*b);
-    // Snapshot grid state involving this track so undo() can restore it.
     const GridLayout& gl = timeline.getGridLayout();
-    for (const auto& s : gl.slots) {
-        if (s.trackId == trackId) {
-            hadGridSlot_     = true;
-            removedGridSlot_ = s;
-            break;
-        }
-    }
     // Snapshot every fullscreen layer pointing at this track (with its index)
     // so undo() can restore them in original positions.
     for (size_t i = 0; i < gl.fullscreenLayers.size(); ++i) {
@@ -761,9 +753,6 @@ void RemoveTrackCommand::execute(Timeline& timeline) {
         timeline.removePatternBlock(b.id);
     }
     timeline.removeTrack(track_.id);
-    // Grid cascade: remove track's slot, strip any fullscreen layers referencing it.
-    if (hadGridSlot_)
-        timeline.removeTrackFromGrid(track_.id);
     if (!removedFullscreenLayers_.empty())
         timeline.removeFullscreenLayersForTrack(track_.id);
     // Automation cascade (removeAutomationLane also drops the lane's clips).
@@ -795,12 +784,6 @@ void RemoveTrackCommand::undo(Timeline& timeline) {
         timeline.restoreClip(c);
     for (const auto& b : patternBlocks_)
         timeline.restorePatternBlock(b);
-    // Grid restore.
-    if (hadGridSlot_) {
-        timeline.assignTrackToGrid(removedGridSlot_.trackId,
-                                   removedGridSlot_.gridX, removedGridSlot_.gridY,
-                                   removedGridSlot_.spanX, removedGridSlot_.spanY);
-    }
     // Re-insert fullscreen layers in their original positions.
     for (const auto& [idx, layer] : removedFullscreenLayers_) {
         timeline.restoreFullscreenLayer(idx, layer);
@@ -900,7 +883,6 @@ void AddCloneCommand::execute(Timeline& timeline) {
                     layer_.boxW = l.boxW; layer_.boxH = l.boxH;
                 }
             }
-            for (const GridSlot& sl : g.slots) layer_.zOrder = std::max(layer_.zOrder, sl.zOrder + 1);
             placed_ = true;
         }
         firstExecute_ = false;
@@ -1867,17 +1849,8 @@ SetPlacementZOrderCommand::SetPlacementZOrderCommand(int trackId, int newZOrder,
                                                      const Timeline& timeline)
     : trackId_(trackId), newZOrder_(newZOrder)
 {
-    // Snapshot the current placement zOrder for undo (grid slot wins; a track is
-    // grid-slotted OR fullscreen by construction).
-    const GridLayout& gl = timeline.getGridLayout();
-    for (const auto& s : gl.slots) {
-        if (s.trackId == trackId) {
-            hadPlacement_ = true;
-            oldZOrder_    = s.zOrder;
-            return;
-        }
-    }
-    for (const auto& fl : gl.fullscreenLayers) {
+    // Snapshot the current placement zOrder for undo.
+    for (const auto& fl : timeline.getGridLayout().fullscreenLayers) {
         if (fl.trackId == trackId) {
             hadPlacement_ = true;
             oldZOrder_    = fl.zOrder;

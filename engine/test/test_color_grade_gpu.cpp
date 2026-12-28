@@ -15,6 +15,7 @@
 //
 // Output prefix: [TEST:ColorGradeGPU].
 
+#include "cell_layers.h"
 #include "render/GridCompositor.h"
 #include "render/GpuDeviceManager.h"
 #include "render/FrameCache.h"
@@ -126,9 +127,9 @@ static CellFrameRequest fullscreen(const char* path)
 }
 
 static std::vector<uint8_t> render(GridCompositor& c, const std::vector<CellFrameRequest>& reqs,
-                                   RenderFrameCache& cache, int cols = 1, int rows = 1)
+                                   RenderFrameCache& cache)
 {
-    c.compositeFrame(reqs, cache, cols, rows);
+    c.compositeFrame(reqs, cache);
     const ReadbackBuffer& buf = c.readback();
     if (!buf.valid) {
         std::fprintf(stderr, "[TEST:ColorGradeGPU] readback failed\n");
@@ -337,13 +338,12 @@ int main()
 
         // Empty areas: one red cell in a 2x2 grid, the rest of the frame empty.
         CellFrameRequest cell{};
-        cell.cellCol = 0; cell.cellRow = 0;
-        cell.spanX = kGridSubUnitsPerColumn; cell.spanY = kGridSubUnitsPerRow;
+        placeInCell(cell, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 2, 2);
         cell.sourcePath = "red.mp4"; cell.sourceFrameIndex = 0;
-        cell.opacity = 1.0f; cell.layerKind = CellLayerKind::Grid; cell.zOrder = 0;
+        cell.opacity = 1.0f; cell.zOrder = 0;
 
         c.setMasterGrade(nullptr);
-        const std::vector<uint8_t> plain = render(c, { cell }, cache, 2, 2);
+        const std::vector<uint8_t> plain = render(c, { cell }, cache);
         const size_t emptyPx = (static_cast<size_t>(kH - 8) * kW + (kW - 8)) * 4;   // bottom-right
         const size_t cellPx  = (static_cast<size_t>(8) * kW + 8) * 4;               // top-left
         CHECK(plain[emptyPx] == 0 && plain[emptyPx + 1] == 0 && plain[emptyPx + 2] == 0,
@@ -353,7 +353,7 @@ int main()
         lifted.lift.lum = 0.6f;      // lifts black to a visible grey
         const auto bLift = bakeColorGrade(lifted, nullptr);
         c.setMasterGrade(bLift);
-        const std::vector<uint8_t> graded = render(c, { cell }, cache, 2, 2);
+        const std::vector<uint8_t> graded = render(c, { cell }, cache);
         float black[3] = { 0.0f, 0.0f, 0.0f };
         applyBakedGrade(*bLift, black);
         const int wantGrey = static_cast<int>(std::lround(black[0] * 255.0f));
@@ -374,7 +374,7 @@ int main()
 
         // Removing the master grade restores the exact prior frame.
         c.setMasterGrade(nullptr);
-        CHECK(render(c, { cell }, cache, 2, 2) == plain, "master bypass restores the prior picture exactly (A7)");
+        CHECK(render(c, { cell }, cache) == plain, "master bypass restores the prior picture exactly (A7)");
 
         // Survives a resize (shutdown + init), as the preview does on a
         // resolution change.
@@ -382,7 +382,7 @@ int main()
         c.shutdown();
         CHECK(c.init(g_device, g_deviceCtx, kW, kH), "re-init after a resize");
         CHECK(c.hasMasterGrade(), "the master grade is a setting: a resize keeps it");
-        CHECK(render(c, { cell }, cache, 2, 2) == graded, "and it renders the same after the resize");
+        CHECK(render(c, { cell }, cache) == graded, "and it renders the same after the resize");
         c.shutdown();
     }
 
@@ -417,11 +417,11 @@ int main()
         preview.setMasterGrade(bCrush);
         exporter.setMasterGrade(bCrush);
 
-        preview.compositeFrame({ r }, cache, 1, 1);
+        preview.compositeFrame({ r }, cache);
         const std::vector<uint8_t> p = preview.readback(ReadbackMode::PreviewRing).pixels;
         // The export reads straight into the encoder's buffer.
         std::vector<uint8_t> dst(static_cast<size_t>(kW) * kH * 4);
-        exporter.compositeFrame({ r }, cache, 1, 1);
+        exporter.compositeFrame({ r }, cache);
         const ReadbackBuffer& e = exporter.readback(ReadbackMode::Immediate, dst.data(), dst.size());
         CHECK(e.valid && e.intoDestination, "export readback into its own buffer");
         CHECK(p == dst, "preview frame == export frame, byte for byte, with all four levels");
@@ -431,9 +431,9 @@ int main()
         next.exposure = -0.3f;
         const auto bNext = bakeColorGrade(next, nullptr);
         r.gradeSource = bNext;
-        preview.compositeFrame({ r }, cache, 1, 1);
+        preview.compositeFrame({ r }, cache);
         const std::vector<uint8_t> p2 = preview.readback(ReadbackMode::PreviewRing).pixels;
-        exporter.compositeFrame({ r }, cache, 1, 1);
+        exporter.compositeFrame({ r }, cache);
         exporter.readback(ReadbackMode::Immediate, dst.data(), dst.size());
         CHECK(p2 == dst && p2 != p, "and again after the grade changes");
         preview.shutdown();
@@ -575,7 +575,7 @@ int main()
         CHECK(c.gradeTextureCount() > 2, "a drag uploads as it goes");
         CellFrameRequest plain = fullscreen("ramp.mp4");
         for (uint64_t i = 0; i < GradeGpuCache::kKeepPasses + 4; ++i)
-            c.compositeFrame({ plain }, cache, 1, 1);
+            c.compositeFrame({ plain }, cache);
         CHECK(c.gradeTextureCount() == 0, "unused grade textures are evicted");
         c.shutdown();
     }
@@ -591,10 +591,10 @@ int main()
         for (int row = 0; row < 4; ++row) {
             for (int col = 0; col < 4; ++col) {
                 CellFrameRequest q{};
-                q.cellCol = col * kGridSubUnitsPerColumn; q.cellRow = row * kGridSubUnitsPerRow;
-                q.spanX = kGridSubUnitsPerColumn; q.spanY = kGridSubUnitsPerRow;
+                placeInCell(q, col * kGridSubUnitsPerColumn, row * kGridSubUnitsPerRow,
+                            kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 4, 4);
                 q.sourcePath = "big.mp4"; q.sourceFrameIndex = 0;
-                q.opacity = 1.0f; q.layerKind = CellLayerKind::Grid; q.zOrder = row * 4 + col;
+                q.opacity = 1.0f; q.zOrder = row * 4 + col;
                 plain.push_back(q);
                 q.gradeSource = bakedRich; q.gradeClip = bWash; q.gradeLayer = bWarm;
                 graded.push_back(q);
@@ -602,17 +602,17 @@ int main()
         }
         auto timeIt = [&](const std::vector<CellFrameRequest>& reqs, bool master) {
             c.setMasterGrade(master ? bCrush : nullptr);
-            for (int i = 0; i < 5; ++i) { c.compositeFrame(reqs, cache, 4, 4); c.readback(); }   // settle
+            for (int i = 0; i < 5; ++i) { c.compositeFrame(reqs, cache); c.readback(); }   // settle
             const auto t0 = std::chrono::high_resolution_clock::now();
             const int n = 40;
-            for (int i = 0; i < n; ++i) { c.compositeFrame(reqs, cache, 4, 4); c.readback(); }
+            for (int i = 0; i < n; ++i) { c.compositeFrame(reqs, cache); c.readback(); }
             const double ms = std::chrono::duration<double, std::milli>(
                 std::chrono::high_resolution_clock::now() - t0).count();
             return ms / n;
         };
         // Alternate the two and keep each one's best run: a single ordered pair
         // mostly measures the GPU waking up, not the grade.
-        for (int i = 0; i < 20; ++i) { c.compositeFrame(plain, cache, 4, 4); c.readback(); }
+        for (int i = 0; i < 20; ++i) { c.compositeFrame(plain, cache); c.readback(); }
         double msPlain = 1e9, msGraded = 1e9;
         for (int round = 0; round < 4; ++round) {
             msPlain  = std::min(msPlain,  timeIt(plain, false));
@@ -623,7 +623,7 @@ int main()
             "    Source+Clip+Layer on 16 cells and a Master grade (%+.2f ms). THIS machine's GPU only;\n"
             "    it says nothing about the low-end laptop.\n",
             msPlain, msGraded, msGraded - msPlain);
-        c.compositeFrame(graded, cache, 4, 4);
+        c.compositeFrame(graded, cache);
         CHECK(c.lastGradePassCount() == 16, "sixteen graded cells -> sixteen passes (one each, three levels)");
         c.shutdown();
     }

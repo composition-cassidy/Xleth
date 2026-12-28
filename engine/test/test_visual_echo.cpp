@@ -24,6 +24,7 @@
 //   6. Cost: composite time at max tap count, measured against the Phase 0
 //      0.25 ms GPU composite floor.
 
+#include "cell_layers.h"
 #include "render/GridCompositor.h"
 #include "render/GpuDeviceManager.h"
 #include "render/FrameCache.h"
@@ -261,8 +262,7 @@ int main()
         req.sourceFrameIndex = frame;
         std::vector<CellFrameRequest> reqs{ req };
         // `time` is what the ring uses to tell one output frame from the next.
-        comp.compositeFrame(reqs, cache, 1, 1,
-                            static_cast<float>(frame) / 30.0f, 0.0f);
+        comp.compositeFrame(reqs, cache, static_cast<float>(frame) / 30.0f);
         return comp.readback();
     };
 
@@ -297,11 +297,9 @@ int main()
         // Simplest reliable probe: give the live frame a corner-radius-free
         // half-size rect by using a grid cell, and read the region the tap
         // covers but the live cell does not. Do that by switching this request
-        // to a GRID cell occupying the left half.
+        // to a cell occupying the left half.
         CellFrameRequest half = req;
-        half.layerKind = CellLayerKind::Grid;
-        half.cellCol = 0; half.cellRow = 0;
-        half.spanX = kGridSubUnitsPerColumn; half.spanY = kGridSubUnitsPerRow;
+        placeInCell(half, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 2, 1);
 
         // Keep it simple and deterministic instead: verify through the stats and
         // through a dedicated no-live-cell probe below.
@@ -388,19 +386,14 @@ int main()
                                                /*gain=*/1.0f, /*scaleTrail=*/0.0f,
                                                /*additive=*/false, /*flipMode=*/0,
                                                /*drift=*/1.0f);
-        req.layerKind = CellLayerKind::Grid;
-        req.cellCol   = 0;
-        req.cellRow   = 0;
-        req.spanX     = kGridSubUnitsPerColumn;   // left half of a 2x1 grid
-        req.spanY     = kGridSubUnitsPerRow;
+        placeInCell(req, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 2, 1);   // left half
         req.echo.ringKey = 0xE1E1u;
 
         auto runGrid = [&](int frame) -> ReadbackBuffer {
             CellFrameRequest r = req;
             r.sourceFrameIndex = frame;
             std::vector<CellFrameRequest> reqs{ r };
-            comp.compositeFrame(reqs, cache, /*cols=*/2, /*rows=*/1,
-                                static_cast<float>(frame) / 30.0f, 0.0f);
+            comp.compositeFrame(reqs, cache, static_cast<float>(frame) / 30.0f);
             return comp.readback();
         };
 
@@ -453,9 +446,7 @@ int main()
                                                /*gain=*/1.0f, /*scaleTrail=*/0.0f,
                                                /*additive=*/false, /*flipMode=*/0,
                                                /*drift=*/1.0f);
-        req.layerKind = CellLayerKind::Grid;
-        req.spanX     = kGridSubUnitsPerColumn;
-        req.spanY     = kGridSubUnitsPerRow;
+        placeInCell(req, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 2, 1);
         req.echo.ringKey = 0xE2E2u;
 
         ReadbackBuffer rb;
@@ -464,7 +455,7 @@ int main()
             CellFrameRequest r = req;
             r.sourceFrameIndex = f;
             std::vector<CellFrameRequest> reqs{ r };
-            comp.compositeFrame(reqs, cache, 2, 1, static_cast<float>(f) / 30.0f, 0.0f);
+            comp.compositeFrame(reqs, cache, static_cast<float>(f) / 30.0f);
             rb = comp.readback();
         }
 
@@ -518,7 +509,7 @@ int main()
         // wrap and confirm the trail never went away.
         std::vector<CellFrameRequest> reqs{ req };
         reqs[0].sourceFrameIndex = 0;
-        comp.compositeFrame(reqs, cache, 1, 1, /*time=*/0.0f, 0.0f);
+        comp.compositeFrame(reqs, cache);
         check(comp.getEchoStats().lastTapDraws > 0,
               "taps survive a loop wrap (no flush, history retained)");
     }
@@ -589,7 +580,7 @@ int main()
         // .echo left default-constructed: active == false
 
         std::vector<CellFrameRequest> reqs{ plain };
-        comp.compositeFrame(reqs, cache, 1, 1, 99.0f, 0.0f);
+        comp.compositeFrame(reqs, cache, 99.0f);
 
         const EchoStats& st = comp.getEchoStats();
         check(st.lastPushes == 0,   "no ring push for a cell with no echo");

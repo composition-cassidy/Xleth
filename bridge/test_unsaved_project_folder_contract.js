@@ -159,8 +159,7 @@ async function main() {
     addon.timeline_addClip({ trackId, regionId, positionTicks: 0, durationTicks: 8 * PPQ, velocity: 1.0 });
     addon.timeline_setGridLayout({
       columns: 1, rows: 1, previewFps: 30, gapScale: 0,
-      slots: [{ trackId, gridX: 0, gridY: 0, spanX: 8, spanY: 8, opacity: 1.0, zOrder: 0 }],
-      fullscreenLayers: [],
+      fullscreenLayers: [{ trackId, opacity: 1.0, zOrder: 0, placement: 'behind', box: { x: 0, y: 0, w: 1, h: 1 } }],
     });
     return { sourceId, regionId };
   }

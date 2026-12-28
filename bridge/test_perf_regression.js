@@ -167,12 +167,11 @@ async function main() {
     });
     ok(Number.isInteger(regionId) && regionId >= 0, `created shared region (regionId=${regionId})`);
 
-    const FULL = 8; // kGridSubUnitsPerColumn/Row — a full-size single cell
     const COLUMNS = 6, ROWS = 5; // 30 cells for 30 active tracks
     ok(COLUMNS * ROWS >= N_ACTIVE_TRACKS, `grid ${COLUMNS}x${ROWS} has a cell for every active track`);
 
     const trackIds = [];
-    const slots = [];
+    const fullscreenLayers = [];
     let totalClips = 0;
     for (let i = 0; i < N_ACTIVE_TRACKS; i++) {
       const trackId = addon.timeline_addTrack({ name: `T${i}`, volume: 1.0, order: i });
@@ -202,12 +201,13 @@ async function main() {
       }
 
       const col = i % COLUMNS, row = Math.floor(i / COLUMNS);
-      slots.push({ trackId, gridX: col * FULL, gridY: row * FULL, spanX: FULL, spanY: FULL, opacity: 1.0, zOrder: i });
+      fullscreenLayers.push({ trackId, opacity: 1.0, zOrder: i, placement: 'behind',
+        box: { x: col / COLUMNS, y: row / ROWS, w: 1 / COLUMNS, h: 1 / ROWS } });
     }
     ok(totalClips >= 1000, `registered ${totalClips} total clips (target >= 1000)`);
 
     addon.timeline_setGridLayout({
-      columns: COLUMNS, rows: ROWS, previewFps: PREVIEW_FPS_CAP, gapScale: 0, slots,
+      columns: COLUMNS, rows: ROWS, previewFps: PREVIEW_FPS_CAP, gapScale: 0, fullscreenLayers,
     });
     const rawLayout = addon.timeline_getGridLayout();
     const layout = typeof rawLayout === 'string' ? JSON.parse(rawLayout) : rawLayout;

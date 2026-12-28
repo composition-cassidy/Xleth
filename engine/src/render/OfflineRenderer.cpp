@@ -373,7 +373,6 @@ public:
 
         const int64_t projectFrameTick = RenderClock::sampleToPPQ(
             projectFrameSample, sampleRate_, bpm_);
-        const GridLayout& frameGrid = timeline_.getGridLayout();
 
         dispatchSlideEvents(projectFrameTick);
 
@@ -381,7 +380,7 @@ public:
         // timeline's clock, not the wall clock (see setPresentationClock).
         decoder_.setPresentationClock(projectSeconds);
 
-        // Collect what each grid cell needs for this output frame. Export
+        // Collect what each layer needs for this output frame. Export
         // honors settings.useSourceMedia: full quality → originals (proxyPlan_
         // null, allowProxy false); fast export → resolution-aware render proxies.
         auto& requests = collector_.collectRequests(
@@ -430,9 +429,7 @@ public:
         // Global shader time drives visual-state evaluation, so subrange
         // exports must sample it in absolute project time even while
         // encoded frame numbers stay local from zero.
-        compositor_.compositeFrame(requests, cache_,
-                                   frameGrid.columns, frameGrid.rows,
-                                   static_cast<float>(projectSeconds), frameGrid.gapScale);
+        compositor_.compositeFrame(requests, cache_, static_cast<float>(projectSeconds));
         // Master video channel: over the finished picture (the preview runs this same call).
         xleth::renderMasterFx(
             xleth::resolveMasterFx(timeline_.getMasterFx(), static_cast<double>(projectFrameTick)),
@@ -846,13 +843,10 @@ std::unordered_map<int, std::string> OfflineRenderer::buildRenderProxyPlan(
 
     const GridLayout& grid = timeline_.getGridLayout();
     const int H_out = settings.height;
-    const int fullH = std::max(1, grid.rows * kGridSubUnitsPerRow);
 
     // ── Per-track base footprint height (pixels) at the OUTPUT resolution ──────
-    // Fullscreen layer → full output height; grid slot → output height × the
-    // slot's vertical span fraction. A track present in several placements takes
-    // the largest. (Gaps/gapScale only shrink cells, so ignoring them is safe —
-    // it can only over-size, never under-size.)
+    // The full output height, or a boxed layer's share of it. A track in several
+    // layers takes the largest.
     std::unordered_map<int, double> baseHeightByTrack;
     // A free layer (boxed): its box height times the largest Track Motion scale
     // it reaches (base and keys; a layout switch keyed on scale can outgrow
@@ -872,12 +866,6 @@ std::unordered_map<int, std::string> OfflineRenderer::buildRenderProxyPlan(
         }
         double& b = baseHeightByTrack[fl.trackId];
         b = std::max(b, h);
-    }
-    for (const auto& slot : grid.slots) {
-        if (slot.trackId < 0) continue;
-        const double cellH = static_cast<double>(H_out) * slot.spanY / fullH;
-        double& b = baseHeightByTrack[slot.trackId];
-        b = std::max(b, cellH);
     }
 
     // ── Per-source peak footprint + reference count across the whole timeline ──

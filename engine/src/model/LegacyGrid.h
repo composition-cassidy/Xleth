@@ -29,6 +29,74 @@
 
 namespace xleth::legacy {
 
+// ─── GridSlot ─────────────────────────────────────────────────────────────────
+// One track's cell. Coordinates run on a fine sub-unit grid: each column is
+// kGridSubUnitsPerColumn equal pieces, each row kGridSubUnitsPerRow, so a full
+// column spans kGridSubUnitsPerColumn. Projects before gridLayoutVersion 2 used
+// HALF units (2 per axis); readSavedGrid scales them by kGridLegacyToFineScale.
+constexpr int kGridSubUnitsPerColumn = 8;
+constexpr int kGridSubUnitsPerRow    = 8;
+constexpr int kGridLegacyToFineScale = 4;
+
+struct GridSlot {
+    int   trackId = -1;
+    int   gridX   = 0;     // 0 .. columns*kGridSubUnitsPerColumn - 1
+    int   gridY   = 0;     // 0 .. rows   *kGridSubUnitsPerRow    - 1
+    int   spanX   = kGridSubUnitsPerColumn;
+    int   spanY   = kGridSubUnitsPerRow;
+    float opacity = 1.0f;
+    int   zOrder  = 0;     // shared with FullscreenLayer::zOrder
+    std::vector<nlohmann::json> eventActions;   // always empty
+};
+
+// ─── Slot -> canvas rect ──────────────────────────────────────────────────────
+// The compositor's original expressions, kept operation for operation so a
+// converted project draws where it always did (test_grid_rect_math checks this
+// against a frozen copy). Rects are canvas-normalized (0..1, y down).
+
+// The slot's rect BEFORE the gap: its placement on the fine grid. This is also
+// the unit a Roam offset is measured in.
+inline void slotCellRect(int cellCol, int cellRow, int spanX, int spanY,
+                         int gridCols, int gridRows,
+                         float& x, float& y, float& w, float& h) noexcept
+{
+    const float subCellW = 1.0f / (gridCols * static_cast<float>(kGridSubUnitsPerColumn));
+    const float subCellH = 1.0f / (gridRows * static_cast<float>(kGridSubUnitsPerRow));
+
+    x = cellCol * subCellW;
+    y = cellRow * subCellH;
+    w = spanX  * subCellW;
+    h = spanY  * subCellH;
+}
+
+// Shrink a rect symmetrically by the gap. gapScale <= 0 leaves it untouched.
+inline void insetSlotGap(float gapScale, float& x, float& y, float& w, float& h) noexcept
+{
+    if (gapScale > 0.0f) {
+        const float sx = w * gapScale * 0.5f;
+        const float sy = h * gapScale * 0.5f;
+        x += sx;  y += sy;
+        w -= sx * 2.0f;  h -= sy * 2.0f;
+    }
+}
+
+// The gap a track is drawn with: its own override when it has one (>= 0),
+// otherwise the layout's.
+inline float effectiveSlotGap(float layoutGapScale, float trackGapScaleOverride) noexcept
+{
+    return (trackGapScaleOverride >= 0.0f) ? trackGapScaleOverride : layoutGapScale;
+}
+
+// The slot's DRAWN rect: placement, then gap. `gapScale` is the effective gap
+// (see effectiveSlotGap).
+inline void slotCanvasRect(int cellCol, int cellRow, int spanX, int spanY,
+                           int gridCols, int gridRows, float gapScale,
+                           float& x, float& y, float& w, float& h) noexcept
+{
+    slotCellRect(cellCol, cellRow, spanX, spanY, gridCols, gridRows, x, y, w, h);
+    insetSlotGap(gapScale, x, y, w, h);
+}
+
 // ─── GridSnapshot ─────────────────────────────────────────────────────────────
 // One arrangement: the grid's geometry and where it places every track.
 struct GridSnapshot {

@@ -336,8 +336,6 @@ private:
     std::vector<Clip>         clips_;         // all clips on the track
     std::vector<PatternBlock> patternBlocks_; // all pattern-blocks on the track
     // Grid cascade snapshots — restored in undo().
-    bool              hadGridSlot_      = false;
-    GridSlot          removedGridSlot_;
     // Every fullscreen layer that referenced the removed track, paired with
     // its index in the layer vector at construction time. Restored in original
     // order so undo() preserves the relative stacking.
@@ -806,11 +804,9 @@ private:
 };
 
 // ─── SetPlacementZOrderCommand ────────────────────────────────────────────────
-// Sets the single, globally-comparable compositing zOrder for a track's video
-// placement — grid slot OR fullscreen layer — through one undo-tracked command.
-// This is the entry point a future Video-tab reorder UI calls to slide a
-// fullscreen layer between two grid cells (or vice versa). The constructor
-// snapshots the current placement kind + zOrder so undo() restores it exactly.
+// Sets the single, globally-comparable compositing zOrder of a track's video
+// layer through one undo-tracked command. The constructor snapshots the current
+// zOrder so undo() restores it exactly.
 // NOTE: this is compositing order only — it is completely independent of
 // SetTrackOrderCommand / TrackInfo::order, which is the audio/mixer arrangement
 // order.

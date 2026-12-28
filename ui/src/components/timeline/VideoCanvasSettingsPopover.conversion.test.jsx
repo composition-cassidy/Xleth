@@ -8,7 +8,7 @@
 // Canvas (aspect/resolution/FPS) lives in VideoCanvasSettingsPopover; grid size
 // lives in the Preview's Edit Grid row (see grid/GridEditToolbar.test.jsx for the
 // grid-shrink regressions). The
-// slot-preservation logic (confirmGridResize keeps out-of-bounds placements;
+// layer-preservation logic (confirmGridResize keeps out-of-bounds placements;
 // persistCanvas re-reads the engine layout as its base) moved verbatim, so the
 // same regression assertions apply.
 import React, { act } from 'react'
@@ -18,35 +18,33 @@ import VideoCanvasSettingsPopover from './VideoCanvasSettingsPopover.jsx'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-// Mirrors the real project's destructive structure: trackId 346 sits at
-// gridX=16,spanX=8 (reaches x=24, the max for 3 columns) so a column shrink
-// would push it out of bounds — the exact slot that used to vanish.
+// Mirrors a real project: boxed layers over a whole-canvas one. trackId 346
+// touches the right edge — the exact placement that used to vanish.
 const REAL_LAYOUT = {
   columns: 3, rows: 3, previewFps: 30, gapScale: 0,
   canvasWidth: 1024, canvasHeight: 768, canvasAspectRatio: '4:3',
-  fullscreenLayers: [{ trackId: 700, placement: 'behind', opacity: 1 }],
-  slots: [
-    { gridX: 8,  gridY: 8, opacity: 1, spanX: 8, spanY: 8, trackId: 106, zOrder: 0 },
-    { gridX: 0,  gridY: 8, opacity: 1, spanX: 8, spanY: 8, trackId: 195, zOrder: 1 },
-    { gridX: 16, gridY: 8, opacity: 1, spanX: 8, spanY: 8, trackId: 346, zOrder: 2 },
-    { gridX: 4,  gridY: 4, opacity: 1, spanX: 4, spanY: 4, trackId: 668, zOrder: 3 },
-    { gridX: 12, gridY: 4, opacity: 1, spanX: 4, spanY: 4, trackId: 972, zOrder: 4 },
+  fullscreenLayers: [
+    { trackId: 700, placement: 'behind', opacity: 1 },
+    { trackId: 106, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 1 / 3, y: 1 / 3, w: 1 / 3, h: 1 / 3 } },
+    { trackId: 195, placement: 'behind', opacity: 1, zOrder: 1, box: { x: 0, y: 1 / 3, w: 1 / 3, h: 1 / 3 } },
+    { trackId: 346, placement: 'behind', opacity: 1, zOrder: 2, box: { x: 2 / 3, y: 1 / 3, w: 1 / 3, h: 1 / 3 } },
+    { trackId: 668, placement: 'behind', opacity: 1, zOrder: 3, box: { x: 1 / 6, y: 1 / 6, w: 1 / 6, h: 1 / 6 } },
+    { trackId: 972, placement: 'behind', opacity: 1, zOrder: 4, box: { x: 0.5, y: 1 / 6, w: 1 / 6, h: 1 / 6 } },
   ],
 }
 
 const SIXTEEN_NINE = {
   columns: 3, rows: 3, previewFps: 30, gapScale: 0,
   canvasWidth: 1920, canvasHeight: 1080, canvasAspectRatio: '16:9',
-  fullscreenLayers: [{ trackId: 700, placement: 'behind', opacity: 0.7 }],
-  slots: [
-    { gridX: 0,  gridY: 0, opacity: 1, spanX: 8, spanY: 8, trackId: 10, zOrder: 0 },
-    { gridX: 16, gridY: 8, opacity: 1, spanX: 8, spanY: 8, trackId: 11, zOrder: 1 },
+  fullscreenLayers: [
+    { trackId: 700, placement: 'behind', opacity: 0.7 },
+    { trackId: 10, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 0, y: 0, w: 1 / 3, h: 1 / 3 } },
+    { trackId: 11, placement: 'behind', opacity: 1, zOrder: 1, box: { x: 2 / 3, y: 1 / 3, w: 1 / 3, h: 1 / 3 } },
   ],
 }
 
 const trackList = (layout) => [
-  ...(layout.slots ?? []).map(s => ({ id: s.trackId, name: 'T' + s.trackId })),
-  ...(layout.fullscreenLayers ?? []).map(l => ({ id: l.trackId, name: 'FS' + l.trackId })),
+  ...(layout.fullscreenLayers ?? []).map(l => ({ id: l.trackId, name: 'T' + l.trackId })),
 ]
 
 let container, root, setGridLayout, setFullscreenLayers, setPreviewFps, getGridLayout, getTracks
@@ -88,7 +86,8 @@ async function changeInput(input, value) {
 }
 
 const lastGridLayout = () => setGridLayout.mock.calls.at(-1)?.[0]
-const ids = (slots) => (slots ?? []).map(s => s.trackId).sort((a, b) => a - b)
+const boxed = (layout) => (layout?.fullscreenLayers ?? []).filter(l => l.box)
+const ids = (layers) => layers.map(l => l.trackId).sort((a, b) => a - b)
 const canvasSelects = () => Array.from(container.querySelectorAll('.gsp-canvas-select'))
 
 describe('Video tab — canvas conversion never loses placements', () => {
@@ -105,34 +104,34 @@ describe('Video tab — canvas conversion never loses placements', () => {
   afterEach(() => { act(() => root.unmount()); container.remove(); vi.restoreAllMocks() })
 
   // ── The reported regression ────────────────────────────────────────────────
-  it('aspect 16:9 -> 9:16 preserves every slot (count, IDs, geometry) and fullscreen layers', async () => {
+  it('aspect 16:9 -> 9:16 preserves every layer (count, IDs, geometry)', async () => {
     await renderPopover(SIXTEEN_NINE)
     await changeSelect(canvasSelects()[0], '9:16')
 
     const p = lastGridLayout()
     expect(p.canvasAspectRatio).toBe('9:16')
-    expect(p.slots).toHaveLength(2)
-    expect(ids(p.slots)).toEqual([10, 11])
+    expect(boxed(p)).toHaveLength(2)
+    expect(ids(boxed(p))).toEqual([10, 11])
     // Geometry (fine-grid coords) is canvas-independent: identical before/after.
-    expect(p.slots).toEqual(SIXTEEN_NINE.slots)
+    expect(boxed(p)).toEqual(boxed(SIXTEEN_NINE))
     expect(p.fullscreenLayers).toEqual(SIXTEEN_NINE.fullscreenLayers)
   })
 
-  it('aspect 4:3 -> 9:16 on the real-project layout keeps all 5 slots + media refs (trackIds)', async () => {
+  it('aspect 4:3 -> 9:16 on the real-project layout keeps all 5 boxed layers + media refs (trackIds)', async () => {
     await renderPopover(REAL_LAYOUT)
     await changeSelect(canvasSelects()[0], '9:16')
 
     const p = lastGridLayout()
-    expect(p.slots).toHaveLength(5)
-    expect(ids(p.slots)).toEqual([106, 195, 346, 668, 972])
-    expect(p.fullscreenLayers).toHaveLength(1)
+    expect(boxed(p)).toHaveLength(5)
+    expect(ids(boxed(p))).toEqual([106, 195, 346, 668, 972])
+    expect(p.fullscreenLayers).toHaveLength(6)
     expect(p.columns).toBe(3)
     expect(p.rows).toBe(3)
   })
 
   // ── Partial / stale React state can't clobber engine truth ──────────────────
-  it('canvas change uses the engine layout as base — slots survive even if the React layout prop is partial', async () => {
-    // The React prop arrives WITHOUT slots/fullscreen (simulating a stale/partial
+  it('canvas change uses the engine layout as base — layers survive even if the React layout prop is partial', async () => {
+    // The React prop arrives WITHOUT layers (simulating a stale/partial
     // render), but the engine still holds the real placements.
     const partial = { columns: 3, rows: 3, previewFps: 30, gapScale: 0,
       canvasWidth: 1024, canvasHeight: 768, canvasAspectRatio: '4:3' }
@@ -141,12 +140,12 @@ describe('Video tab — canvas conversion never loses placements', () => {
 
     const p = lastGridLayout()
     expect(p.canvasAspectRatio).toBe('16:9')
-    expect(p.slots).toHaveLength(5)            // from the engine, not the partial prop
-    expect(p.fullscreenLayers).toHaveLength(1)
+    expect(boxed(p)).toHaveLength(5)            // from the engine, not the partial prop
+    expect(p.fullscreenLayers).toHaveLength(6)
   })
 
   // ── Resolution-only (same aspect) is non-geometric ──────────────────────────
-  it('resolution-only change (same aspect) leaves slot geometry untouched', async () => {
+  it('resolution-only change (same aspect) leaves layer geometry untouched', async () => {
     await renderPopover(REAL_LAYOUT)
     await changeSelect(canvasSelects()[1], '2048x1536') // 4:3 -> 4:3, just bigger
 
@@ -154,7 +153,7 @@ describe('Video tab — canvas conversion never loses placements', () => {
     expect(p.canvasWidth).toBe(2048)
     expect(p.canvasHeight).toBe(1536)
     expect(p.canvasAspectRatio).toBe('4:3')
-    expect(p.slots).toEqual(REAL_LAYOUT.slots) // geometry identical
+    expect(boxed(p)).toEqual(boxed(REAL_LAYOUT)) // geometry identical
   })
 
   // ── FPS is timing-only ──────────────────────────────────────────────────────

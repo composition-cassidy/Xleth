@@ -338,8 +338,7 @@ struct RTPool {
 // is built and consumed inside a single compositeFrame call; this deliberately
 // is not, because an echo is by definition made of frames already drawn.
 //
-// One ring per (trackId, cellCol, cellRow, layerKind) — see the ringKey comment
-// in FrameCollector.cpp for why the cell, not just the track, is part of that.
+// One ring per (trackId, layerKind): the ringKey in FrameCollector.cpp.
 //
 // Storage is a plain circular array of cell-sized RGBA textures. It is real GPU
 // memory (a 480x270 cell is ~518 KB a frame), which is why:
@@ -572,7 +571,7 @@ public:
     }
 
     /** Skip all chainable RT effect passes (desaturation, tint, B&C, TV-sim, ZPR,
-     *  ping-pong crossfade) for faster preview. Gap, bounce, corner-radius and opacity
+     *  ping-pong crossfade) for faster preview. Bounce, corner-radius and opacity
      *  are still applied — they are cheap single-pass or CPU-side operations.
      *
      *  NOT a blanket skip: bypass-EXEMPT effects still run. Chroma Key is
@@ -583,7 +582,7 @@ public:
     void setEffectsBypass(bool bypass) { effectsBypass_ = bypass; }
 
     /** Set the canvas-fit viewport: where the project authoring canvas maps in
-     *  output-UV space. Applied to every grid cell and fullscreen layer in
+     *  output-UV space. Applied to every layer in
      *  compositeFrame so a single call realizes crop / stretch / letterbox
      *  without any shader change. Identity (0,0,1,1) — the default — is the
      *  legacy full-frame fill. See render/CanvasFit.h for how the viewport is
@@ -629,14 +628,10 @@ public:
      *
      * @param requests    Cell requests from FrameCollector::collectRequests
      * @param cache       Frame cache containing decoded textures
-     * @param gridCols    Grid columns (from GridLayout)
-     * @param gridRows    Grid rows (from GridLayout)
      */
     void compositeFrame(const std::vector<CellFrameRequest>& requests,
                         RenderFrameCache& cache,
-                        int gridCols, int gridRows,
-                        float time = 0.0f,
-                        float gapScale = 0.0f);
+                        float time = 0.0f);
 
     // ── Visual Echo ────────────────────────────────────────────────────────
 
@@ -1046,11 +1041,6 @@ private:
     bool createShaders();
     bool createGeometry();
     bool createPipelineState();
-
-    /** Convert fine-grid cell position to UV rect {x, y, w, h}. */
-    static void gridCellToUV(int cellCol, int cellRow, int spanX, int spanY,
-                              int gridCols, int gridRows,
-                              float& outX, float& outY, float& outW, float& outH);
 
     /** Draw one cell: set constants, bind texture, draw quad.
      *  `orientation` is the flip-v2 enum (0..5 — see GridComposite.hlsl). */

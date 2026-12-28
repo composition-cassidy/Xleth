@@ -6,6 +6,7 @@
 
 #include "model/Timeline.h"
 #include "commands/TimelineCommands.h"
+#include "cell_layers.h"
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -653,6 +654,12 @@ static void testGraphStateOpaquePersistence() {
     }
 }
 
+// A cell as projects saved before schema v11 wrote it.
+static nlohmann::json savedSlot(int trackId, int x, int y, int spanX, int spanY, float opacity, int zOrder) {
+    return { {"trackId", trackId}, {"gridX", x}, {"gridY", y}, {"spanX", spanX}, {"spanY", spanY},
+             {"opacity", opacity}, {"zOrder", zOrder} };
+}
+
 // ─── Fullscreen layer zOrder (unified compositing order) ──────────────────────
 // Proves: (1) an old-format project — fullscreenLayers with NO per-layer zOrder —
 // migrates on load to canonical zOrders that reproduce the legacy behind<grid<front
@@ -670,8 +677,6 @@ static void testFullscreenZOrderMigration() {
     const int FCOL = kGridSubUnitsPerColumn;
     const int FROW = kGridSubUnitsPerRow;
     GridLayout gl; gl.columns = 2; gl.rows = 1;
-    gl.slots.push_back({tA, 0,    0, FCOL, FROW, 1.0f, 0});    // grid zOrder 0
-    gl.slots.push_back({tB, FCOL, 0, FCOL, FROW, 1.0f, 10});   // grid zOrder 10
     gl.fullscreenLayers.push_back({tBG, FullscreenLayerPlacement::BehindGrid,   1.0f, 0});
     gl.fullscreenLayers.push_back({tFG, FullscreenLayerPlacement::InFrontOfGrid, 0.7f, 0});
     tl.setGridLayout(gl);
@@ -683,6 +688,10 @@ static void testFullscreenZOrderMigration() {
     nlohmann::json oldJson = tl.toJSON();
     for (auto& flj : oldJson["gridLayout"]["snapshots"][0]["fullscreenLayers"])
         flj.erase("zOrder");
+    oldJson["gridLayout"]["snapshots"][0]["slots"] = {
+        savedSlot(tA, 0,    0, FCOL, FROW, 1.0f, 0),     // grid zOrder 0
+        savedSlot(tB, FCOL, 0, FCOL, FROW, 1.0f, 10),    // grid zOrder 10
+    };
 
     Timeline loadedOld(140.0, 48000.0);
     CHECK(loadedOld.fromJSON(oldJson), "load old-format project (no fullscreen zOrder)");
@@ -736,19 +745,13 @@ static bool gridLayoutDtoEqual(const GridLayout& a, const GridLayout& b) {
     if (a.canvasWidth != b.canvasWidth || a.canvasHeight != b.canvasHeight) return false;
     if (a.canvasAspectRatio != b.canvasAspectRatio) return false;
     if (std::abs(a.gapScale - b.gapScale) > 1e-6f) return false;
-    if (a.slots.size() != b.slots.size()) return false;
-    for (size_t i = 0; i < a.slots.size(); ++i) {
-        const GridSlot& x = a.slots[i];
-        const GridSlot& y = b.slots[i];
-        if (x.trackId != y.trackId || x.gridX != y.gridX || x.gridY != y.gridY
-            || x.spanX != y.spanX || x.spanY != y.spanY || x.zOrder != y.zOrder
-            || std::abs(x.opacity - y.opacity) > 1e-6f) return false;
-    }
     if (a.fullscreenLayers.size() != b.fullscreenLayers.size()) return false;
     for (size_t i = 0; i < a.fullscreenLayers.size(); ++i) {
         const FullscreenLayer& x = a.fullscreenLayers[i];
         const FullscreenLayer& y = b.fullscreenLayers[i];
         if (x.trackId != y.trackId || x.placement != y.placement || x.zOrder != y.zOrder
+            || x.hasBox != y.hasBox || x.boxX != y.boxX || x.boxY != y.boxY
+            || x.boxW != y.boxW || x.boxH != y.boxH
             || std::abs(x.opacity - y.opacity) > 1e-6f) return false;
     }
     return true;
@@ -778,8 +781,8 @@ static void testGridSnapshotContainerMigration() {
     gl.columns = 2; gl.rows = 1; gl.gapScale = 0.25f;
     gl.canvasWidth = 1280; gl.canvasHeight = 720; gl.canvasAspectRatio = "16:9";
     gl.previewFps = 24;
-    gl.slots.push_back({tA, 0,    0, FCOL, FROW, 1.0f, 0});
-    gl.slots.push_back({tB, FCOL, 0, FCOL, FROW, 0.5f, 3});
+    gl.fullscreenLayers.push_back(cellLayer(gl, tA, 0,    0, FCOL, FROW, 1.0f, 0));
+    gl.fullscreenLayers.push_back(cellLayer(gl, tB, FCOL, 0, FCOL, FROW, 0.5f, 3));
     gl.fullscreenLayers.push_back({tBG, FullscreenLayerPlacement::BehindGrid, 0.8f, -1});
     tl.setGridLayout(gl);
 
@@ -806,13 +809,9 @@ static void testGridSnapshotContainerMigration() {
     // ... while the arrangement nests inside the snapshot.
     CHECK(sgl["snapshots"][0]["columns"] == 2 && sgl["snapshots"][0]["rows"] == 1,
           "snapshot carries the grid geometry");
-    CHECK(sgl["snapshots"][0]["slots"].size() == 2
-          && sgl["snapshots"][0]["fullscreenLayers"].size() == 1,
-          "snapshot carries the slots + fullscreen layers");
-    CHECK(sgl["snapshots"][0]["slots"][0].contains("eventActions")
-          && sgl["snapshots"][0]["slots"][0]["eventActions"].is_array()
-          && sgl["snapshots"][0]["slots"][0]["eventActions"].empty(),
-          "slot reserves an empty eventActions array");
+    CHECK(sgl["snapshots"][0]["slots"].is_array() && sgl["snapshots"][0]["slots"].empty()
+          && sgl["snapshots"][0]["fullscreenLayers"].size() == 3,
+          "snapshot carries the fullscreen layers, and an empty slots array");
     CHECK(sgl["snapshots"][0]["fullscreenLayers"][0].contains("eventActions"),
           "fullscreen layer reserves an eventActions array");
 
@@ -837,14 +836,8 @@ static void testGridSnapshotContainerMigration() {
     flat["canvasWidth"]       = 1280;
     flat["canvasHeight"]      = 720;
     flat["canvasAspectRatio"] = "16:9";
-    flat["slots"]             = nlohmann::json::array();
-    for (const GridSlot& s : before.slots) {
-        nlohmann::json sj;
-        sj["trackId"] = s.trackId; sj["gridX"] = s.gridX; sj["gridY"] = s.gridY;
-        sj["spanX"] = s.spanX; sj["spanY"] = s.spanY;
-        sj["opacity"] = s.opacity; sj["zOrder"] = s.zOrder;
-        flat["slots"].push_back(sj);
-    }
+    flat["slots"]             = { savedSlot(tA, 0,    0, FCOL, FROW, 1.0f, 0),
+                                  savedSlot(tB, FCOL, 0, FCOL, FROW, 0.5f, 3) };
     flat["fullscreenLayers"] = nlohmann::json::array();
     for (const FullscreenLayer& fl : before.fullscreenLayers) {
         nlohmann::json flj;
@@ -853,6 +846,7 @@ static void testGridSnapshotContainerMigration() {
                              ? "behind" : "front";
         flj["opacity"]   = fl.opacity;
         flj["zOrder"]    = fl.zOrder;
+        if (fl.hasBox) flj["box"] = { fl.boxX, fl.boxY, fl.boxW, fl.boxH };
         flat["fullscreenLayers"].push_back(flj);
     }
     legacy["gridLayout"] = flat;
@@ -861,6 +855,12 @@ static void testGridSnapshotContainerMigration() {
     CHECK(legacyTl.fromJSON(legacy), "legacy flat gridLayout loads");
     CHECK(gridLayoutDtoEqual(legacyTl.getGridLayout(), before),
           "legacy flat layout migrates to an identical flat getGridLayout DTO");
+    const xleth::legacy::SavedGrid read = xleth::legacy::readSavedGrid(flat, [](int) { return true; });
+    const std::vector<xleth::legacy::GridSlot>& cells = read.active()->slots;
+    CHECK(cells.size() == 2 && cells[0].trackId == tA && cells[0].gridX == 0 && cells[0].spanX == FCOL
+          && cells[1].trackId == tB && cells[1].gridX == FCOL && cells[1].spanY == FROW
+          && cells[1].opacity == 0.5f && cells[1].zOrder == 3,
+          "legacy flat cells are read for the converter");
 
     // Re-saving the migrated project produces the nested container form.
     nlohmann::json resaved = legacyTl.toJSON();
@@ -889,12 +889,13 @@ static void testSyllableQuickOffsetRoundTrip() {
                "legacy syllable (no field) loads at 50%");
 }
 
-// Adds one more snapshot, with this arrangement, to a saved `gridLayout`.
-static void addOldSnapshot(nlohmann::json& saved, const char* id, const GridLayout& gl) {
+// Adds one more snapshot, with this arrangement and these cells, to a saved `gridLayout`.
+static void addOldSnapshot(nlohmann::json& saved, const char* id, const GridLayout& gl, const nlohmann::json& slots) {
     Timeline scratch;
     scratch.setGridLayout(gl);
     nlohmann::json snap = scratch.toJSON()["gridLayout"]["snapshots"][0];
     snap["id"] = id;
+    snap["slots"] = slots;
     saved["snapshots"].push_back(snap);
 }
 
@@ -906,21 +907,17 @@ static void testCueTransitionMigration() {
     TrackInfo a; a.name = "A"; const int tA = tl.addTrack(a);
     TrackInfo b; b.name = "B"; const int tB = tl.addTrack(b);
     auto slot = [](int trackId, int col) {
-        GridSlot s;
-        s.trackId = trackId;
-        s.gridX = col * kGridSubUnitsPerColumn;  s.gridY = 0;
-        s.spanX = kGridSubUnitsPerColumn;        s.spanY = kGridSubUnitsPerRow;
-        return s;
+        return savedSlot(trackId, col * kGridSubUnitsPerColumn, 0,
+                         kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0);
     };
     GridLayout gl = tl.getGridLayout();
     gl.columns = 3;  gl.rows = 1;  gl.gapScale = 0.0f;
-    gl.slots = { slot(tA, 0), slot(tB, 1) };
     gl.fullscreenLayers.clear();
     tl.setGridLayout(gl);
     nlohmann::json old = tl.toJSON()["gridLayout"];
+    old["snapshots"][0]["slots"] = nlohmann::json::array({ slot(tA, 0), slot(tB, 1) });
     const nlohmann::json baseId = old["activeSnapshotId"];
-    gl.slots = { slot(tA, 2) };                                      // A moves, B goes
-    addOldSnapshot(old, "alt", gl);
+    addOldSnapshot(old, "alt", gl, nlohmann::json::array({ slot(tA, 2) }));   // A moves, B goes
     old["cues"] = {
         { {"tick", 1920}, {"snapshotId", "alt"},
           {"transition", { {"enabled", true}, {"type", "crossfade"},
@@ -989,12 +986,8 @@ static void testFreeLayerMigration() {
     tl.getTrackMutable(tA)->roam.base.offsetX = 1.0f;     // one cell to the right
 
     auto slot = [](int trackId, int col, int row, int z, float opacity) {
-        GridSlot s;
-        s.trackId = trackId;
-        s.gridX = col * kGridSubUnitsPerColumn;  s.gridY = row * kGridSubUnitsPerRow;
-        s.spanX = kGridSubUnitsPerColumn;        s.spanY = kGridSubUnitsPerRow;
-        s.zOrder = z;  s.opacity = opacity;
-        return s;
+        return savedSlot(trackId, col * kGridSubUnitsPerColumn, row * kGridSubUnitsPerRow,
+                         kGridSubUnitsPerColumn, kGridSubUnitsPerRow, opacity, z);
     };
     FullscreenLayer back;
     back.trackId = tC;  back.zOrder = -1;
@@ -1002,14 +995,13 @@ static void testFreeLayerMigration() {
     // Base: A top-left, B top-right at half opacity, C behind everything.
     GridLayout gl = tl.getGridLayout();
     gl.columns = 2;  gl.rows = 2;  gl.gapScale = 0.0f;
-    gl.slots = { slot(tA, 0, 0, 0, 1.0f), slot(tB, 1, 0, 1, 0.5f) };
     gl.fullscreenLayers = { back };
     tl.setGridLayout(gl);
     nlohmann::json old = tl.toJSON()["gridLayout"];
+    old["snapshots"][0]["slots"] = nlohmann::json::array({ slot(tA, 0, 0, 0, 1.0f), slot(tB, 1, 0, 1, 0.5f) });
 
     // Alt: A bottom-right, B gone, C still behind.
-    gl.slots = { slot(tA, 1, 1, 0, 1.0f) };
-    addOldSnapshot(old, "alt", gl);
+    addOldSnapshot(old, "alt", gl, nlohmann::json::array({ slot(tA, 1, 1, 0, 1.0f) }));
     old["cues"] = nlohmann::json::array({
         { {"tick", 1920}, {"snapshotId", "alt"},
           {"landings", nlohmann::json::array({
@@ -1020,7 +1012,7 @@ static void testFreeLayerMigration() {
     const nlohmann::json savedGrid = tl.toJSON()["gridLayout"];
     CHECK(savedGrid["snapshots"].size() == 1 && savedGrid["cues"].empty(), "one snapshot, no cues");
     const GridLayout& out = tl.getGridLayout();
-    CHECK(out.slots.empty() && out.fullscreenLayers.size() == 3, "no slots, three layers");
+    CHECK(savedGrid["snapshots"][0]["slots"].empty() && out.fullscreenLayers.size() == 3, "no slots, three layers");
 
     auto layerOf = [&](int trackId) -> const FullscreenLayer* {
         for (const FullscreenLayer& fl : out.fullscreenLayers) if (fl.trackId == trackId) return &fl;

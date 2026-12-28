@@ -246,24 +246,9 @@ public:
     // The one arrangement: what is drawn at every tick, and what the UI edits.
     const GridLayout& getGridLayout() const { return m_gridLayout; }
     void   setGridLayout(const GridLayout& layout);
-    void   assignTrackToGrid(int trackId, int gridX, int gridY, int spanX, int spanY);
-    // Same as assignTrackToGrid but stores the supplied zOrder on the slot
-    // instead of resetting to 0. Used by the grid editor's drag-to-place flow
-    // so that a fresh placement landing on top is a single atomic command.
-    void   assignTrackToGridWithZOrder(int trackId, int gridX, int gridY,
-                                       int spanX, int spanY, int zOrder);
-    void   removeTrackFromGrid(int trackId);
-
-    // Which kind of video placement a track currently holds. A track is either
-    // grid-slotted OR fullscreen (never both, by construction), or has no video
-    // placement at all.
-    enum class PlacementKind { None, Grid, Fullscreen };
-    // Set the single, globally-comparable compositing zOrder for a track's video
-    // placement (see GridSlot::zOrder / FullscreenLayer::zOrder). Updates the
-    // track's grid slot if it is grid-placed; otherwise every fullscreen layer
-    // that references the track. Returns which placement was affected (None if
-    // the track has no video placement). Undo-tracked via SetPlacementZOrderCommand.
-    PlacementKind setPlacementZOrder(int trackId, int zOrder);
+    // Set the single, globally-comparable compositing zOrder of every layer of a
+    // track. Undo-tracked via SetPlacementZOrderCommand.
+    void   setPlacementZOrder(int trackId, int zOrder);
     // Bulk-replace the fullscreen layer stack. Leaves every track's
     // videoHoldLastFrame as it is.
     void   setFullscreenLayers(std::vector<FullscreenLayer> layers);

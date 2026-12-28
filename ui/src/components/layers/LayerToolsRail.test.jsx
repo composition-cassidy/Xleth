@@ -13,7 +13,7 @@ import { resetSharedUndoGrouper } from '../timeline/undoGroup.js'
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const LAYOUT = {
-  columns: 3, rows: 3, canvasWidth: 1920, canvasHeight: 1080, previewFps: 30, slots: [],
+  columns: 3, rows: 3, canvasWidth: 1920, canvasHeight: 1080, previewFps: 30,
   fullscreenLayers: [
     { trackId: 1, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 0, y: 0, w: 1, h: 1 } },
     { trackId: 2, placement: 'behind', opacity: 1, zOrder: 1, box: { x: 0, y: 0, w: 1, h: 1 } },

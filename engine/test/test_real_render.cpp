@@ -5,6 +5,7 @@
 // (64 beats) at 1920x1080 60fps H.264+AAC, then verifies the output MP4.
 // The file is left in place for manual playback.
 
+#include "cell_layers.h"
 #include "render/OfflineRenderer.h"
 #include "render/RenderClock.h"
 #include "render/GpuDeviceManager.h"
@@ -203,13 +204,12 @@ static std::string createProject()
     grid.columns = 2;
     grid.rows    = 1;
     for (int trackId : { kickTrack, leadTrack }) {
-        GridSlot slot;
-        slot.trackId = trackId;
-        slot.gridX   = static_cast<int>(grid.slots.size()) * kGridSubUnitsPerColumn;
-        grid.slots.push_back(slot);
+        const int x = static_cast<int>(grid.fullscreenLayers.size()) * kGridSubUnitsPerColumn;
+        grid.fullscreenLayers.push_back(cellLayer(grid, trackId, x, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0));
     }
     FullscreenLayer behind;
     behind.trackId = chorusTrack;
+    behind.zOrder  = -1;
     grid.fullscreenLayers.push_back(behind);
     tl.setGridLayout(grid);
 
@@ -316,9 +316,7 @@ int main(int argc, char* argv[])
                  (int)allTracks.size(), timeline.getBPM(),
                  (int)allClips.size(), (int)allBlocks.size(),
                  (int)allSources.size(), (int)allRegions.size());
-    std::fprintf(stderr, "[TEST:RealRender] Grid layout: %dx%d, %d cells assigned\n",
-                 grid.columns, grid.rows, (int)grid.slots.size());
-    std::fprintf(stderr, "[TEST:RealRender] Fullscreen layers: %d\n",
+    std::fprintf(stderr, "[TEST:RealRender] Layers: %d\n",
                  (int)grid.fullscreenLayers.size());
 
     // Log sources and check file existence

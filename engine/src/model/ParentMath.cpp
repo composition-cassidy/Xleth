@@ -101,7 +101,7 @@ Similarity chainAt(const Timeline& tl, const GridLayout& layout, int childId, in
         if (!t) break;                                     // dangling: the chain ends
         seen[seenCount++] = cur;
         HomeUv h;
-        if (homeRectUv(layout, findPlacement(layout, cur), t->gapScaleOverride, h)) {
+        if (homeRectUv(findPlacement(layout, cur), h)) {
             sims[n] = parentSimilarity(toPixels(h, pxW, pxH), lensroam::roamAtTick(t->roam, tick));
         } else {
             sims[n] = Similarity{};                        // not placed: identity, keep climbing
@@ -123,7 +123,7 @@ KeepOnScreen keepOnScreen(const Timeline& tl, int childId, int newParentId, doub
     const double t = std::isfinite(tick) && tick > 0.0 ? std::min(tick, kMaxTick) : 0.0;
     const GridLayout& layout = tl.getGridLayout();
     HomeUv hu;
-    if (!homeRectUv(layout, findPlacement(layout, childId), child->gapScaleOverride, hu)) return out;
+    if (!homeRectUv(findPlacement(layout, childId), hu)) return out;
     out.placed = true;
     const double pxW = layout.canvasWidth  > 0 ? layout.canvasWidth  : 1920;
     const double pxH = layout.canvasHeight > 0 ? layout.canvasHeight : 1080;

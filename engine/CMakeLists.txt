@@ -758,8 +758,8 @@ target_link_libraries(test_legacy_grid PRIVATE
 )
 
 # ── test_grid_rect_math ───────────────────────────────────────────────────────
-# Rect parity for render/GridRectMath.h (Landing spec §6.1): the promoted
-# slot -> canvas rect function against a frozen copy of the compositor's old
+# Rect parity for model/LegacyGrid.h: the slot -> canvas rect the converter
+# turns an old project's cells into boxes with, against a frozen copy of the compositor's old
 # arithmetic, bit for bit, across every grid size, placement and gap. Header-
 # only maths; links the model tier only for TimelineTypes.h's include path.
 add_executable(test_grid_rect_math

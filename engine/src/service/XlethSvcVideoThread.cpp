@@ -861,9 +861,7 @@ static void videoThreadBody()
                             }
                         }
                         g_previewCompositor->compositeFrame(
-                            requests, *g_previewRenderCache,
-                            layout.columns, layout.rows,
-                            currentTime, layout.gapScale);
+                            requests, *g_previewRenderCache, currentTime);
                         // Master video channel: over the finished picture.
                         xleth::renderMasterFx(previewMasterFx, *g_previewCompositor);
                         s_compositeTimer.record(

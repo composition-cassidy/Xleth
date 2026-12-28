@@ -46,13 +46,12 @@ class AnimationManager;
 struct CellAnimation;
 
 // ---------------------------------------------------------------------------
-// CellLayerKind — distinguishes which compositor pass a request belongs to.
-// Replaces the previous (isChorus, isCrash) bool pair.
+// CellLayerKind — the placement label of the layer a request came from
+// (FullscreenLayer::placement). Draw order is zOrder alone.
 // ---------------------------------------------------------------------------
 enum class CellLayerKind : uint8_t {
-    Grid              = 0,  // normal grid cell (Pass 2)
-    FullscreenBehind  = 1,  // fullscreen layer drawn before grid (Pass 1)
-    FullscreenInFront = 2,  // fullscreen layer drawn after grid (Pass 3)
+    FullscreenBehind  = 1,  // holds its last frame through gaps
+    FullscreenInFront = 2,  // transient
 };
 
 // ClipCompanionFxSnapshot lives in model/ClipCompanionFxSnapshot.h so the data
@@ -72,12 +71,6 @@ enum class CellLayerKind : uint8_t {
 struct ParentAncestor {
     int        trackId          = -1;
     bool       placed           = false;  // false: not placed at this tick -> identity
-    bool       fullscreen       = false;  // a fullscreen layer: home = unit = the canvas
-    int        cellCol          = 0;      // grid placement, fine sub-units (first slot)
-    int        cellRow          = 0;
-    int        spanX            = 0;
-    int        spanY            = 0;
-    float      gapScaleOverride = -1.0f;  // the ancestor track's own gap override
     // A free layer's box (FullscreenLayer::hasBox): its home, canvas-normalized
     // x, y, w, h. The Roam unit stays the canvas.
     bool       hasBox           = false;
@@ -88,10 +81,6 @@ struct ParentAncestor {
 struct ParentChain {
     // Ancestors in use, NEAREST FIRST (0 = no parent: today's path, untouched).
     int depth = 0;
-    // The layout's grid geometry, which every ancestor's home is computed on.
-    int   gridCols = 0;
-    int   gridRows = 0;
-    float gapScale = 0.0f;
     std::array<ParentAncestor, motionschema::kMaxParentDepth> ancestors{};
     // Motion blur: every ancestor's Roam at the SAME dense sub-frame ticks as
     // the child's roamMotion, taken when ANY placed ancestor moves inside the
@@ -102,26 +91,21 @@ struct ParentChain {
 };
 
 // ---------------------------------------------------------------------------
-// CellFrameRequest — what one grid cell needs for this output frame
+// CellFrameRequest — what one layer needs for this output frame
 // ---------------------------------------------------------------------------
 struct CellFrameRequest {
-    int         cellRow          = 0;   // fine-grid Y (kGridSubUnitsPerRow per row)
-    int         cellCol          = 0;   // fine-grid X (kGridSubUnitsPerColumn per col)
-    int         spanX            = 8;   // fine-grid units wide (default = full column)
-    int         spanY            = 8;   // fine-grid units tall (default = full row)
     InternedPath sourcePath;            // resolved source path, interned (see FrameCache.h)
     int         sourceId         = -1;  // SourceMedia ID (for decoder lookup)
     int64_t     sourceFrameIndex = 0;   // frame number in source file
-    float       opacity          = 1.0f;// slot.opacity * event.opacity
+    float       opacity          = 1.0f;// layer.opacity * event.opacity
     // ── Flip v2 (sent to the GPU as `orientation` in CellConstants) ───────
     // Populated from VideoEvent.stateIndex / VideoEvent.orientation, which
     // VideoFlipApplier wrote during the build pass.
     int         stateIndex       = 0;   // resolved state machine index (analytics; not on GPU)
     int         orientation      = 0;   // Orientation enum as int — drives the shader UV transform
     int         trackId          = -1;  // originating track
-    CellLayerKind layerKind      = CellLayerKind::Grid;
-    int         zOrder           = 0;   // from GridSlot
-    float       gapScaleOverride = -1.0f; // -1 = use global, >=0 = per-track override
+    CellLayerKind layerKind      = CellLayerKind::FullscreenBehind;
+    int         zOrder           = 0;   // from FullscreenLayer
 
     // Animation state snapshot (set by FrameCollector from AnimationManager)
     float cornerRadius    = 0.0f;
@@ -206,8 +190,7 @@ struct CellFrameRequest {
     std::shared_ptr<const xleth::grade::BakedGrade> gradeLayer;
 
     // ── Free layer box (FullscreenLayer::hasBox) ──────────────────────────
-    // The home rect of a layer that is not a grid cell and not the whole
-    // canvas: canvas-normalized x, y, w, h. Roam offsets are canvas fractions,
+    // The home rect of a layer that is not the whole canvas: canvas-normalized x, y, w, h. Roam offsets are canvas fractions,
     // bounce is a fraction of this box.
     bool  hasBox = false;
     float box[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
@@ -440,13 +423,13 @@ private:
         float&                  outBlendFactor);
 
     // Per-track hold-frame state, shared by every placement that can hold: a
-    // fullscreen BehindGrid layer and a grid cell. When such a placement has a
+    // BehindGrid layer. When such a placement has a
     // gap (and its track has videoHoldLastFrame on), we redraw the last known
     // frame so it never goes black. Keyed by track, not by cell: every cell a
     // track occupies shows the same event, hence the same held frame; only the
     // cell geometry differs and that comes from the placement at draw time.
-    // GC'd each frame against the trackIds still placed as a BehindGrid layer
-    // or a grid slot, so the map is bounded by the live layout, not by all
+    // GC'd each frame against the trackIds still placed as a BehindGrid
+    // layer, so the map is bounded by the live layout, not by all
     // tracks ever assigned. FullscreenInFront is transient and never holds.
     struct HoldState {
         int64_t      lastFrame       = -1;

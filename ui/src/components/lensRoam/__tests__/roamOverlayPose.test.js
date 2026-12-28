@@ -15,12 +15,11 @@ const K = (channel, pos, value, interp = 'Linear') => ({ channel, anchor: 'Origi
 // 3 x 3 on 1920 x 1080: Bass (3) top-left, Chorus (7) middle-right, Keys (9) middle.
 const LAYOUT = {
   columns: 3, rows: 3, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0,
-  slots: [
-    { trackId: 3, gridX: 0, gridY: 0, spanX: 8, spanY: 8 },
-    { trackId: 7, gridX: 16, gridY: 8, spanX: 8, spanY: 8 },
-    { trackId: 9, gridX: 8, gridY: 8, spanX: 8, spanY: 8 },
+  fullscreenLayers: [
+    { trackId: 3, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 0, y: 0, w: 1 / 3, h: 1 / 3 } },
+    { trackId: 7, placement: 'behind', opacity: 1, zOrder: 1, box: { x: 2 / 3, y: 1 / 3, w: 1 / 3, h: 1 / 3 } },
+    { trackId: 9, placement: 'behind', opacity: 1, zOrder: 2, box: { x: 1 / 3, y: 1 / 3, w: 1 / 3, h: 1 / 3 } },
   ],
-  fullscreenLayers: [],
 }
 const TRACKS = [
   { id: 3, name: 'Bass', parentTrackId: -1 },
@@ -51,10 +50,10 @@ describe('pose through the chain', () => {
   })
 
   it('a parent with offset, scale 2 and 90 degrees carries the child about its home centre (R7, numbers)', () => {
-    const parent = { ...ROAM, offsetX: 0.5, scale: 2, rotationDeg: 90 }
+    const parent = { ...ROAM, offsetX: 1 / 6, scale: 2, rotationDeg: 90 }
     const { poseAt } = setup(new Map([[3, { base: parent, keys: [] }]]))
     const pose = poseAt(0, ROAM)
-    // Parent home centre c = (320, 180) px; moved centre cp = (320 + 0.5 * 640, 180) = (640, 180) px.
+    // Parent home centre c = (320, 180) px; moved centre cp = (320 + 1920 / 6, 180) = (640, 180) px.
     // Child home centre (1600, 540) px. p - c = (1280, 360); Rot 90 cw: (-360, 1280); x2: (-720, 2560).
     expect(pose.center.x * W).toBeCloseTo(640 - 720, 6)
     expect(pose.center.y * H).toBeCloseTo(180 + 2560, 6)
@@ -105,7 +104,7 @@ describe('drags map back through the inverse chain', () => {
     const { poseAt, geo } = setup(new Map([[3, { base: { ...ROAM, scale: 2 }, keys: [] }]]))
     const pose = poseAt(0, ROAM)
     const off = moveOffsetOnScreen(pose, geo, ROAM, 1 / 15, 0)
-    expect(off.offsetX).toBeCloseTo((1 / 15 / 2) / (1 / 3), 12)    // 0.1 cells, not 0.2
+    expect(off.offsetX).toBeCloseTo(1 / 15 / 2, 12)
     expect(off.offsetY).toBeCloseTo(0, 12)
   })
 
@@ -155,12 +154,12 @@ describe('motion path and home box', () => {
   })
 
   it('a keyed parent: the line spans every key that moves the cell, even with no position key of its own', () => {
-    const anc = new Map([[3, { base: ROAM, keys: [K('offsetX', 960, 0), K('offsetX', 4800, 1)] }]])
+    const anc = new Map([[3, { base: ROAM, keys: [K('offsetX', 960, 0), K('offsetX', 4800, 1 / 3)] }]])
     const { poseAt, geo } = setup(anc)
     const path = chainMotionPath({ base: ROAM, keys: [], geo, ancestors: anc, poseAt, parented: true })
     expect(path.dots).toEqual([])
     expect(path.line.length).toBeGreaterThan(10)
-    // From the parent's first key to its last: one cell of the parent (640 px) to the right.
+    // From the parent's first key to its last: a third of the canvas (640 px) to the right.
     const first = path.line[0]
     const last = path.line[path.line.length - 1]
     expect((last.x - first.x) * W).toBeCloseTo(640, 6)

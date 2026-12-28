@@ -28,7 +28,7 @@ const noopCtx = () => new Proxy({}, {
 
 // Mirrors ZprViewport's own layout math so the test can aim at real geometry.
 // width falls back to the component's 360 default (the ResizeObserver stub in
-// test-setup.js never fires), cellAspect to 16/9 (no grid slot in the stub).
+// test-setup.js never fires), cellAspect to 16/9 (the stub canvas).
 const W = 360
 const CELL_ASPECT = 16 / 9
 const H = Math.round(Math.min(340, Math.max(190, W / CELL_ASPECT * 1.3)))
@@ -65,7 +65,7 @@ function installXleth() {
     getTransportState: async () => ({ bpm: 120, isPlaying: false, positionBeats: 0 }),
     timeline: {
       getGridLayout: async () => ({
-        columns: 2, rows: 2, canvasWidth: 1920, canvasHeight: 1080, slots: [],
+        columns: 2, rows: 2, canvasWidth: 1920, canvasHeight: 1080,
       }),
       getClipsOnTrack: async () => [],
       getRegions: async () => [],
