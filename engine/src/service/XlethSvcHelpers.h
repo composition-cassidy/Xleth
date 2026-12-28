@@ -19,3 +19,11 @@ xleth::svc::ProbedAudioInfo probeAudioInfo(const std::string& filePath);
 void refreshSamplerForRegion(int regionId);
 
 void triggerMipmapGeneration(int sampleBankId, const std::string& sourcePath, bool saveXlpeak);
+
+// Output canvas size, defined in XlethEngineService.cpp.
+extern const int CANVAS_W;
+extern const int CANVAS_H;
+
+void rebuildAllSamplers();
+
+void syncMixerTrackSlots(bool snapVolumeSmoothers = false);
