@@ -21,6 +21,13 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+### Added
+
+- **Exports can use NVIDIA's hardware encoder (NVENC).** The bundled FFmpeg was
+  built without it, so H.264 always went through Windows' own encoder, H.265
+  could fail and AV1 could not be exported at all. Needs an NVIDIA card and a
+  recent driver; other PCs export as before.
+
 ### Changed
 
 - **The Piano Roll has no end.** The pattern-end line and the dimmed area past

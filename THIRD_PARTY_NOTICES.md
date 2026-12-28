@@ -19,6 +19,7 @@ Source code for XLETH: https://github.com/composition-cassidy/Xleth
 |---|---|---|---|
 | JUCE | 8.0.6 | AGPL-3.0 (dual-licensed with the commercial JUCE 8 licence; used here under the AGPLv3) | Raw Material Software Limited, https://github.com/juce-framework/JUCE |
 | FFmpeg libraries (`avcodec`, `avformat`, `avutil`, `swscale`, `swresample`, `avdevice`, `avfilter`), via vcpkg | FFmpeg 8.x (libavcodec 62), vcpkg baseline `4497409a47f19db373a410a0efb84eca4747adbf` | LGPL-2.1-or-later (built without `--enable-gpl` or `--enable-nonfree`) | FFmpeg developers, https://ffmpeg.org |
+| NVIDIA codec headers (`ffnvcodec`, compiled into `avcodec` for NVENC; the encoder itself is in the user's NVIDIA driver and is not shipped), via vcpkg | 13.0.19.0 | MIT | Copyright (c) 2010-2024 NVIDIA Corporation, https://github.com/FFmpeg/nv-codec-headers |
 | Rubber Band Library | 4.0.0 | GPL-2.0-or-later (used here under the GPL; a commercial licence also exists) | Particular Programs Ltd, https://github.com/breakfastquay/rubberband |
 | WORLD vocoder | 1.0.1 | Modified BSD (3-clause) | Copyright (c) 2010 M. Morise, https://github.com/mmorise/World |
 | xxHash | 0.8.2 | BSD-2-Clause | Copyright (c) 2012-2021 Yann Collet, https://github.com/Cyan4973/xxHash |
