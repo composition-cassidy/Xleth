@@ -58,5 +58,3 @@ bool regionAudioOriginFor(const SampleRegion& region, double sampleRate, xleth::
 SamplerSettings samplerSettingsFromRegion(const SampleRegion& r);
 
 uint64_t requestStoppedPreview(int64_t sample);
-
-bool posterFileExists(const std::string& path);

@@ -18,6 +18,7 @@
 #include "service/XlethSvcGlobals.h"
 #include "service/XlethSvcShared.h"
 #include "service/XlethSvcHelpers.h"
+#include "service/XlethSvcPoster.h"
 #include "service/XlethSvcProxy.h"
 
 using namespace xleth::svc;
