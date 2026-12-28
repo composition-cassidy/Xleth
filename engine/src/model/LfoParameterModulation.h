@@ -110,8 +110,7 @@ struct LfoShape {
 // is 'sync' only for the literal string "sync" (anything else, including
 // missing, is 'free'). The waveform array is read from "waveform": [{t,v},...];
 // each point's t/v default to 0.0 when missing/non-numeric/non-finite (matching
-// the existing "t"/"v" breakpoint codec convention in XlethEngineService.cpp's
-// parseLfoWaveform, rather than dropping the point). A wholly missing/non-array
+// the saved "t"/"v" breakpoint convention, rather than dropping the point). A wholly missing/non-array
 // waveform yields an empty vector (the caller-facing sine fallback).
 LfoShape normalizeLfoShape(const nlohmann::json& rawData);
 

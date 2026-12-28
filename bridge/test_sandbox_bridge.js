@@ -699,7 +699,7 @@ async function main() {
 
     // Same undo/redo tombstone/restore contract as bakeComposite — both share
     // BakeSandboxCompositeCommand (see Sandbox_ExtractSelection's own comment
-    // in XlethEngineService.cpp for why).
+    // in XlethSvcSandbox.cpp for why).
     const undone = addon.undo_undo();
     ok(undone === true, `undo_undo() undoes the extraction (${undone})`);
     const reopenAfterUndo = fn.sandbox_open(extracted.sampleId, 'reopen-after-undo');

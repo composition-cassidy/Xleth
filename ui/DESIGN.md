@@ -1036,7 +1036,7 @@ width, so a 10 ms release and a 5 s one drew the same line. Time now has a scale
 
 **Auto loop** keeps its single result: `autoLoopForSelection` returns one loop, not a ranked list (the candidate list was Loop
 Lab's, removed in Phase 8). The Auto button's hint carries the result fields the engine returns (periods, spans kept of
-those considered, pitch drift, crossfade); telemetry (apply, 30 s nudge) is unchanged.
+those considered, pitch drift, crossfade).
 
 **The tab never dead-ends (round 3).** Opened with no region handed to it (`openPanel('sampler')` with no props: the
 dock tab clicked cold, which now opens the window), the Sampler shows **the open pattern's sampler, else the last open pattern's, else the first

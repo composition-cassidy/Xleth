@@ -27,7 +27,7 @@ using namespace xleth::svc;
 // The render thread never reads a ColorGrade from the Timeline. It reads this
 // immutable snapshot of BAKED grades; FrameCollector hands each cell shared
 // pointers to the ones it needs. Same life cycle as the Lens/Roam snapshot
-// above: built and swapped on the message thread under syncEventsMutex,
+// (XlethSvcLensRoam.cpp): built and swapped on the message thread under syncEventsMutex,
 // published after every UndoManager mutation and wherever the whole timeline
 // is replaced, the previous one released here and never by the video thread.
 //

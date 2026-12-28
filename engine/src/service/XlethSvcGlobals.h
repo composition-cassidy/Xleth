@@ -109,7 +109,7 @@ extern std::unique_ptr<Timeline>       g_timeline;
 extern std::unique_ptr<UndoManager>    g_undoManager;
 extern std::unique_ptr<ProjectManager> g_projectManager;
 
-// Sample Sandbox (SB-1 model/renderer; SB-2 bridge below). Mirrors g_timeline's
+// Sample Sandbox (SB-1 model/renderer; SB-2 bridge in XlethSvcSandbox.cpp). Mirrors g_timeline's
 // lifetime — constructed alongside it, torn down alongside it.
 extern std::unique_ptr<xleth::sandbox::SandboxCore>     g_sandboxCore;
 extern std::unique_ptr<xleth::sandbox::SandboxRenderer> g_sandboxRenderer;
@@ -570,7 +570,7 @@ extern std::unordered_map<int, RegionAudioOrigin> g_regionAudioOrigin;
 // open, or until it is rebuilt. Guarded by syncEventsMutex.
 extern std::unordered_set<std::string> g_unopenableProxyPaths;
 
-// Lens/Roam snapshot. See publishLensRoamSnapshot in XlethEngineService.cpp.
+// Lens/Roam snapshot. See publishLensRoamSnapshot in XlethSvcLensRoam.cpp.
 extern std::shared_ptr<const LensRoamSnapshot> g_lensRoamSnapshot;   // guarded by syncEventsMutex
 extern LensRoamSnapshot::Counts                g_lensRoamLoggedCounts;
 extern bool                                    g_lensRoamEverLogged;
@@ -581,7 +581,7 @@ extern bool                                    g_lensRoamEverLogged;
 // replaced by every successful project_load.
 extern nlohmann::json                          g_motionViewState;
 
-// Color Grade snapshot. See publishColorGradeSnapshot in XlethEngineService.cpp.
+// Color Grade snapshot. See publishColorGradeSnapshot in XlethSvcColorGrade.cpp.
 extern std::shared_ptr<const xleth::grade::ColorGradeSnapshot> g_colorGradeSnapshot;   // guarded by syncEventsMutex
 extern xleth::grade::Lut3DLibrary g_gradeLuts;          // RPC thread, under syncEventsMutex
 // Hold-to-compare (preview only): the picture with every grade off. Read by
@@ -615,7 +615,7 @@ struct CachedGradeAnalysis {
 };
 extern std::unordered_map<int, CachedGradeAnalysis> g_gradeAnalysisBySource;
 
-// Superseded-proxy retirement. See tryDeleteProxyFile in XlethEngineService.cpp.
+// Superseded-proxy retirement. See tryDeleteProxyFile in XlethSvcProxy.cpp.
 extern std::mutex               g_retiredProxyMtx;
 extern std::vector<std::string> g_retiredProxyPending;   // guarded by g_retiredProxyMtx
 

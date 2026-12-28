@@ -3,7 +3,7 @@ import useApexStore, { unityCurve, curveToJSON } from './apexStore.js'
 
 // Verifies the APEX store's curve undo/redo contract and solo exclusivity
 // against a stubbed bridge. The engine author's documented undo model is
-// "capture before the gesture, replay on undo" (XlethEngineService.cpp) — these
+// "capture before the gesture, replay on undo" (XlethSvcEqWs.cpp) — these
 // tests pin that an edit → undo → redo cycle restores the exact node state and
 // that the bridge is called with the right JSON at each step.
 

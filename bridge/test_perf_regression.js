@@ -20,7 +20,7 @@
 // per-event work on the frame-pacing thread, whatever shape it takes.
 //
 // This is NOT a functional-correctness test — it drives the real preview
-// path (XlethEngineService::videoThreadBody) against a synthetic project
+// path (videoThreadBody, XlethSvcVideoThread.cpp) against a synthetic project
 // built at gate time, then asserts hard performance budgets using the
 // engine's own diagnostics (diag_getVisualPreviewDiagnostic). No user
 // files, no checked-in binaries, no network: the test video is generated

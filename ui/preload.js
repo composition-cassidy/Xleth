@@ -574,15 +574,6 @@ window.xleth = ({
     openLutDialog: () => invoke('xleth:dialog:openLut'),
   },
 
-  // ── AUTO-loop telemetry (local JSONL, no network) ─────────────────────────
-  // append() records one event (apply or nudge) beside the current project (or
-  // in userData when unsaved); export() saves the whole log via a dialog. See
-  // ui/electron-main/loopTelemetry.js.
-  loopTelemetry: {
-    append: (event)     => invoke('xleth:loopTelemetry:append', event),
-    export: ()          => invoke('xleth:loopTelemetry:export'),
-  },
-
   // ── Source separation sidecar (P4) ───────────────────────────────────────
   // Hand-written rather than manifest-generated: the manifest wires channels
   // through to C++ engine handlers, and separation never touches the engine —

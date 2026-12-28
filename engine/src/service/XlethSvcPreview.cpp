@@ -290,7 +290,7 @@ void Timeline_SetPreviewResolutionScale(const JsonApi::CallbackInfo& info)
     if (info.Length() < 1 || !info[0].IsNumber()) return;
     const float scale = info[0].As<JsonApi::Number>().FloatValue();
     // An explicit manual pick always wins over the governor — see the
-    // g_previewResolutionAutoMode comment above applyPreviewResolutionScaleInternal.
+    // g_previewResolutionAutoMode comment in XlethSvcGlobals.h.
     // Cleared here (JS-facing entry point) rather than inside the shared apply
     // function, which the governor itself also calls and must not affect this flag.
     g_previewResolutionAutoMode.store(false, std::memory_order_relaxed);

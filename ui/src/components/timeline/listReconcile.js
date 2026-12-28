@@ -18,7 +18,7 @@
  *
  * The engine now answers each batch/single mutation with the post-state of the
  * records it touched (see clipsByIdToJs / patternBlocksByIdToJs in
- * XlethEngineService.cpp), so the renderer can splice that bounded set in. This
+ * XlethSvcModelJson.cpp), so the renderer can splice that bounded set in. This
  * module does the splice, and it is deliberately conservative about identity:
  *
  *   • a record whose fields are all unchanged keeps its EXISTING object — memos

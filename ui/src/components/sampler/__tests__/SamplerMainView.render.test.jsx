@@ -287,7 +287,6 @@ describe('Sample view wiring (one commit per gesture, same payload as before)', 
     await h.click(h.container.querySelector('[data-field="autoLoop"]'))
     const call = h.calls.find((c) => c.name === 'autoLoopForSelection')
     expect(call.args).toEqual([7, 0, 48000, 0])
-    expect(h.calls.some((c) => c.name === 'loopTelemetry.append')).toBe(true)
     expect(h.container.querySelector('[data-field="autoLoop"]').getAttribute('data-hint')).toContain('3 of 12 candidate spans kept')
   })
 

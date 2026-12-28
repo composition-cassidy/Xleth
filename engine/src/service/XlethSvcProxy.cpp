@@ -181,8 +181,8 @@ void invalidateRegionProxy(int regionId) {
 // non-Chorus/non-Crash cell. No-op if:
 //   • region has no video source
 //   • a usable proxy file is already on disk
-// Does NOT take syncEventsMutex — reads region data lock-free and delegates
-// the actual enqueue to ProxyManager (which has its own internal mutex).
+// Takes syncEventsMutex (recursive) while it reads and edits the region; the
+// enqueue itself goes to ProxyManager (which has its own internal mutex).
 // forceRetranscode: set when the region's INPUT video changed (swap/revert) so
 // an existing region proxy — which then holds the PREVIOUS video — is
 // re-transcoded instead of being accepted as an already-good proxy.
@@ -347,9 +347,8 @@ void maybeEnqueueRegionProxy(int regionId, int trackId,
 // Same batch pattern used by Timeline_AssignTrackToGrid, minus the per-track
 // filter — here we want every region, grid and fullscreen alike.
 // maybeEnqueueRegionProxy is idempotent (skips chorus/crash layers and regions
-// whose proxy is already on disk) and reads region data lock-free (it does
-// NOT take syncEventsMutex), so this is safe to call from the main thread
-// without blocking audio/video. The lazy video-tick trigger remains as a
+// whose proxy is already on disk). It takes syncEventsMutex once per region,
+// and the transcodes run off-thread. The lazy video-tick trigger remains as a
 // fallback for clips added afterward.
 //
 // allowMigration=true only from project open: see maybeEnqueueRegionProxy.

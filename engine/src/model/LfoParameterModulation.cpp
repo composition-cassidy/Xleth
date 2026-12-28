@@ -36,8 +36,7 @@ LfoShape normalizeLfoShape(const nlohmann::json& rawData)
     out.phaseOffset = clampUnitField(rawData, "phaseOffset", defaults.phaseOffset);
 
     // Each point's t/v default to 0.0 when missing/non-numeric/non-finite,
-    // matching the existing "t"/"v" breakpoint codec convention in
-    // XlethEngineService.cpp's parseLfoWaveform (points are kept, never
+    // matching the saved "t"/"v" breakpoint convention (points are kept, never
     // dropped, even when malformed).
     const nlohmann::json* waveform = findArray(rawData, "waveform");
     if (waveform != nullptr) {

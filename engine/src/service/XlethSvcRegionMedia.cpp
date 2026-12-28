@@ -462,7 +462,7 @@ JsonApi::Value Audio_ProbeAudioDuration(const JsonApi::CallbackInfo& info)
 
 // Find a clip referencing regionId on a non-fullscreen track and (re)schedule
 // its proxy transcode. Same clip-selection logic as timeline_modifyRegion's
-// trim-change branch (XlethEngineService.cpp, Timeline_ModifyRegion) — kept as
+// trim-change branch (XlethSvcRegions.cpp, Timeline_ModifyRegion) — kept as
 // a private helper here since both Swap and Revert Video need it.
 static void reenqueueRegionProxy(int regionId, bool forceRetranscode = false) {
     if (!g_timeline) return;

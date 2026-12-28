@@ -17,7 +17,7 @@ using namespace xleth::svc;
 // first execute() rejects the edit (shouldRecordInUndoHistory() == false),
 // the Command is destroyed before execute() returns — it was never moved onto
 // the undo stack. A raw pointer kept to read the command's result back (the
-// pattern used elsewhere in this file, e.g. AddClipsBatchCommand::cmdPtr)
+// pattern used in XlethSvcClips.cpp, e.g. AddClipsBatchCommand::cmdPtr)
 // would dangle in that case. Every handler below instead re-checks SandboxCore's
 // OWN rejection condition — unknown layer, unknown op, out-of-range index, a
 // value already at the target — via its read accessors first, and returns an

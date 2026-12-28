@@ -85,7 +85,7 @@ const warnedMissingMethods = new Set();
 // ── Waveform methods: deferred, never parallelised ──────────────────────────
 // The four waveform_* RPCs (getRegionPeaks/getRawSamples/getFilePeaks/
 // getClipPeaks) read g_timeline/sampleBank/audioEngine — globals nearly every
-// other RPC in XlethEngineService.cpp also touches. Only the mipmap cache
+// other engine service RPC also touches. Only the mipmap cache
 // itself (WaveformMipmap.cpp) has its own internal mutex; those three globals
 // have no general-purpose lock anywhere in the engine. The engine's whole
 // correctness model currently rests on this process handling exactly one

@@ -457,7 +457,7 @@ struct SampleRegion {
     // file (copied into the project's swapped/ dir) while audioFilePath/
     // swappedAudioPath are left completely untouched. The replacement is run
     // through the normal proxy transcode path (see maybeEnqueueRegionProxy in
-    // XlethEngineService.cpp) exactly like a freshly-imported source.
+    // XlethSvcProxy.cpp) exactly like a freshly-imported source.
     // getDuration() (the clip's timeline duration) is NEVER changed by a swap —
     // if the replacement's own duration differs from getDuration() by more than
     // one frame, playback is clamped to the ORIGINAL duration and

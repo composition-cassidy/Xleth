@@ -20,7 +20,7 @@
 //          integral   += 0.5 * (ra + rb) * (tb - ta);
 //
 //   2. ScratchPoint::curve IS NEVER READ. It round-trips through Clip.cpp and
-//      XlethEngineService.cpp (and is NaN-sanitized on the way in), but no
+//      XlethSvcModelJson.cpp (and is NaN-sanitized on the way in), but no
 //      evaluator, reader or compositor consumes it. There is no engine-side
 //      tension semantic to match.
 //
@@ -289,7 +289,7 @@ export function clampScratchTension(x) {
 }
 
 // Drop anything the engine would reject, then order by time. The bridge
-// stable_sorts on the way in anyway (XlethEngineService.cpp), so an unsorted
+// stable_sorts on the way in anyway (XlethSvcModelJson.cpp), so an unsorted
 // list would silently reorder under the editor's feet — normalize up front.
 export function normalizeScratchCurve(raw) {
   if (!Array.isArray(raw)) return []

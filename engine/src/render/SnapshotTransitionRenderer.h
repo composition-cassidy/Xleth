@@ -2,7 +2,7 @@
 
 // ---------------------------------------------------------------------------
 // SnapshotTransitionRenderer — the ONE code path that drives a snapshot
-// transition (Slice 3b). Both the live preview seam (XlethEngineService.cpp)
+// transition (Slice 3b). Both the live preview seam (XlethSvcVideoThread.cpp)
 // and the offline export seam (OfflineRenderer.cpp) call renderSnapshotTransition
 // so that a transition renders IDENTICALLY in preview and export, frame for frame.
 //

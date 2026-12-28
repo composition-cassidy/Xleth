@@ -2545,15 +2545,6 @@ void MixEngine::unloadSamplersForTrack(int trackId)
     });
 }
 
-void MixEngine::unloadSamplersForRegion(int regionId)
-{
-    editSamplerSet([&](SamplerSet& set) {
-        std::erase_if(set.playback, [&](const auto& kv) { return kv.first.regionId == regionId; });
-    });
-    // The region is gone, so its slot→sample registrations are dead too.
-    unmapAllRegionSlots(regionId);
-}
-
 // ── Sampler events (main thread -> audio thread) ─────────────────────────────
 
 void MixEngine::postSamplerEvent(const SamplerEvent& e)
