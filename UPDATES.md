@@ -46,6 +46,11 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **The Zoom/Pan/Rotation viewport matches the picture.** It was drawn in the canvas
+  shape with the whole video stretched into it. It now takes the layer's shape and
+  shows the clip as PanCrop frames it. Saved values are not changed.
+- **"Match Source Aspect" is gone from that viewport.** It zoomed in too far on
+  most layers. PanCrop's Cover fit does its job.
 - **H.265 export works without NVENC.** With Windows' own encoder every H.265 export
   stopped at frame 2. It now uses the graphics card's H.265 encoder through Windows.
   On a PC without one, the export stops at the start and says what to do.

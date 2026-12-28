@@ -5,7 +5,7 @@ import {
   moveRect, resizeFromCorner, resizeFromEdge, rotateRectAboutPivot,
   createAngleAccumulator, pointerAngle, shortestArc,
   opRestore, opCenter, opFlipHorizontal, opFlipVertical,
-  opMatchOutputAspect, opMatchSourceAspect,
+  opMatchOutputAspect,
   sampleMotionPath, motionPathKeyPoints,
   HANDLES, MIN_RECT_SIDE, MAX_RECT_SIDE,
 } from './zprRectMath.js'
@@ -203,17 +203,6 @@ describe('context-menu operations', () => {
 
   it('Match Output Aspect fills the cell', () => {
     expect(opMatchOutputAspect(r)).toMatchObject({ cx: 0.5, cy: 0.5, w: 1, h: 1 })
-  })
-
-  it('Match Source Aspect is a no-op when cell and source already agree', () => {
-    const o = opMatchSourceAspect(r, 16 / 9, 16 / 9)
-    near(o.w, 1, 1e-12)
-  })
-
-  it('Match Source Aspect crops to the letterboxed band otherwise', () => {
-    const o = opMatchSourceAspect(r, 1, 16 / 9)          // 16:9 source in a square cell
-    near(o.w, 9 / 16, 1e-12)
-    expect(o.w).toBe(o.h)
   })
 })
 

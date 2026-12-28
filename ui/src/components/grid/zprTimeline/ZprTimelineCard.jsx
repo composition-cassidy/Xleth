@@ -14,9 +14,11 @@ import {
 import {
   canonicalToRect, rectToCanonical, sampleMotionPath, motionPathKeyPoints,
   opRestore, opCenter, opFlipHorizontal, opFlipVertical,
-  opMatchOutputAspect, opMatchSourceAspect,
+  opMatchOutputAspect,
 } from './zprRectMath.js'
-import { resolveTrackSourceFrame, canvasAspectOf } from './zprSourceFrame.js'
+import { resolveTrackSourceFrame } from './zprSourceFrame.js'
+import { cellGeometry } from '../../../lensRoam/lensRoamModel.js'
+import { REFRESH_EVENTS, useRefreshOn, useTrackGeometry } from '../../../lensRoam/useLensRoam.js'
 import { subscribe as subscribeTransport, getTransportState } from '../../../transportStore.js'
 import { playheadClock } from '../../../services/PlayheadClock.js'
 import { beatsToTicks } from '../../../constants/timeline.js'
@@ -234,8 +236,7 @@ export default function ZprTimelineCard({
   // ── viewport state ──────────────────────────────────────────────────────
   const [aspectLocked, setAspectLocked] = useState(true)
   const [pivot, setPivotState] = useState(() => pivotByTrack.get(trackId) || null)
-  const [cellAspect, setCellAspect] = useState(16 / 9)
-  const [sourceAspect, setSourceAspect] = useState(null)
+  const [lens, setLens] = useState(null)
   const [frameUrl, setFrameUrl] = useState(null)
   const [menu, setMenu] = useState(null)
 
@@ -271,30 +272,30 @@ export default function ZprTimelineCard({
   ), [lengthMs, showPercentRuler])
 
   // ── cell aspect (the shape the viewport draws the unit square at) ────────
-  useEffect(() => {
-    let alive = true
-    ;(async () => {
-      try {
-        const layout = await window.xleth?.timeline?.getGridLayout?.()
-        if (alive && layout) setCellAspect(canvasAspectOf(layout))
-      } catch { /* keep the 16:9 default */ }
-    })()
-    return () => { alive = false }
-  }, [])
+  // The layer's box, else the canvas; follows the track and grid edits.
+  const { layout: gridLayout, track } = useTrackGeometry(trackId)
+  const cellAspect = cellGeometry(gridLayout, track)?.aspect
+    ?? (gridLayout?.canvasWidth > 0 && gridLayout?.canvasHeight > 0
+      ? gridLayout.canvasWidth / gridLayout.canvasHeight
+      : 16 / 9)
 
-  // ── backdrop frame, refreshed when the transport playhead moves ──────────
+  // ── backdrop frame and its PanCrop framing ───────────────────────────────
+  // Refreshed when the playhead moves and when a clip or its framing is edited.
   // Never blocks: the viewport draws its checkerboard until this lands, and a
   // failure just leaves frameUrl null.
+  const [editEpoch, setEditEpoch] = useState(0)
+  const bumpEditEpoch = useCallback(() => setEditEpoch((n) => n + 1), [])
+  useRefreshOn(REFRESH_EVENTS, bumpEditEpoch)
   useEffect(() => {
     let alive = true
     const id = setTimeout(async () => {
       const res = await resolveTrackSourceFrame(trackId, playheadTick, bpm)
       if (!alive) return
       setFrameUrl(res.dataUrl)
-      if (res.sourceAspect) setSourceAspect(res.sourceAspect)
+      setLens(res.lens)
     }, 120)
     return () => { alive = false; clearTimeout(id) }
-  }, [trackId, playheadTick, bpm])
+  }, [trackId, playheadTick, bpm, editEpoch])
 
   // ── keyframe track mutations ────────────────────────────────────────
   const applyLocalTracks = useCallback((next) => {
@@ -510,9 +511,7 @@ export default function ZprTimelineCard({
     { label: 'Flip Vertical',      onClick: () => applyRectOp('Flip Vertical', opFlipVertical) },
     { type: 'separator' },
     { label: 'Match Output Aspect', onClick: () => applyRectOp('Match Output Aspect', opMatchOutputAspect) },
-    { label: 'Match Source Aspect', onClick: () => applyRectOp('Match Source Aspect',
-        (r) => opMatchSourceAspect(r, cellAspect, sourceAspect)) },
-  ]), [applyRectOp, cellAspect, sourceAspect])
+  ]), [applyRectOp])
 
   // ── header scalar config ────────────────────────────────────────────
   const applyScalar = useCallback((patch) => onApplyScalar?.(patch), [onApplyScalar])
@@ -667,7 +666,10 @@ export default function ZprTimelineCard({
       onRectCommit={handleRectCommit}
       onContextMenu={(x, y) => setMenu({ x, y })}
       cellAspect={cellAspect}
+      // The device well is fixed height: a tall layer's shape must not grow past it.
+      maxHeight={layout === 'device' ? 190 : undefined}
       frameUrl={frameUrl}
+      lens={lens}
       aspectLocked={aspectLocked}
       pivot={pivot}
       onPivotChange={setPivot}

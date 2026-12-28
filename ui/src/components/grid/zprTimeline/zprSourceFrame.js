@@ -17,6 +17,10 @@
 
 import { ticksToBeats } from '../../../constants/timeline.js'
 import { sourceTicksForTimelineTicks } from '../../timeline/clipSourceDomain.js'
+import { getLensRoam } from '../../../lensRoam/lensRoamApi.js'
+import { resolveClipLens } from '../../../lensRoam/lensKeyModel.js'
+import { LENS_IDENTITY } from '../../../lensRoam/lensRoamModel.js'
+import { applySweepLayer, sweepLayerAt } from '../../../lensRoam/roamKeyModel.js'
 
 /** Clip covering `tick`, else the nearest earlier clip, else the first. */
 export function pickClipAtTick(clips, tick) {
@@ -61,16 +65,19 @@ export function sourceTimeForClip(clip, region, tick, bpm) {
   return Math.max(region.startTime ?? 0, Math.min(end, t))
 }
 
-/** Aspect ratio of the project canvas: the shape the viewport draws the unit square at. */
-export function canvasAspectOf(layout) {
-  const cw = layout?.canvasWidth
-  const ch = layout?.canvasHeight
-  if (!Number.isFinite(cw) || !Number.isFinite(ch) || cw <= 0 || ch <= 0) return 16 / 9
-  return cw / ch
+/** The clip's PanCrop framing at `tick`: its Lens keys, under the track's Sweep. */
+async function lensAt(trackId, clip, tick) {
+  const start = clip.positionTicks ?? 0
+  const t = Math.max(0, Math.min((tick ?? 0) - start, clip.durationTicks ?? 0))
+  const { resolved } = resolveClipLens({
+    base: { ...LENS_IDENTITY, ...clip.lens?.base }, keys: clip.lens?.keys, t,
+  })
+  const res = await getLensRoam({ trackIds: [trackId] })
+  return applySweepLayer(resolved, sweepLayerAt(res?.tracks?.[0]?.sweep, start + t))
 }
 
 /**
- * Resolve { dataUrl, sourceAspect } for a track at a project tick.
+ * Resolve { dataUrl, lens } for a track at a project tick.
  *
  * Returns { dataUrl: null } rather than throwing whenever anything is missing,
  * so the caller can render the placeholder without a try/catch at every site.
@@ -78,7 +85,7 @@ export function canvasAspectOf(layout) {
 export async function resolveTrackSourceFrame(trackId, tick, bpm, maxW = 640, maxH = 640) {
   const api = typeof window !== 'undefined' ? window.xleth?.timeline : null
   const video = typeof window !== 'undefined' ? window.xleth?.video : null
-  const empty = { dataUrl: null, sourceAspect: null, sourceId: null }
+  const empty = { dataUrl: null, lens: null, sourceId: null }
   if (!api || typeof video?.getFrameAtTime !== 'function') return empty
 
   try {
@@ -102,10 +109,7 @@ export async function resolveTrackSourceFrame(trackId, tick, bpm, maxW = 640, ma
     const dataUrl = await video.getFrameAtTime(region.sourceId, seconds, maxW, maxH)
     if (!dataUrl) return { ...empty, sourceId: region.sourceId }
 
-    const sourceAspect = source.width > 0 && source.height > 0
-      ? source.width / source.height
-      : null
-    return { dataUrl, sourceAspect, sourceId: region.sourceId }
+    return { dataUrl, lens: await lensAt(trackId, clip, tick), sourceId: region.sourceId }
   } catch (e) {
     console.warn('[XformView] source frame resolve failed:', e?.message || e)
     return empty

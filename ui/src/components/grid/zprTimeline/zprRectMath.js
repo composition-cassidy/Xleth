@@ -295,23 +295,6 @@ export const opFlipVertical = (rect) => ({
  */
 export const opMatchOutputAspect = (rect) => ({ ...rect, w: 1, h: 1, cx: 0.5, cy: 0.5 })
 
-/**
- * Match Source Aspect — zoom so the window covers the region a correctly
- * letterboxed source would occupy inside the cell, cropping away the bars the
- * compositor's stretch-to-fill would otherwise show as distortion.
- *
- * Uniform zoom cannot UNDO a non-uniform stretch (again: one size channel), so
- * this crops to the matching band rather than rescaling the axes. When the cell
- * and source already share an aspect it collapses to Match Output Aspect,
- * which is the right answer — there is nothing to correct.
- */
-export function opMatchSourceAspect(rect, cellAspect, sourceAspect) {
-  const ca = Number.isFinite(cellAspect) && cellAspect > 0 ? cellAspect : 1
-  const sa = Number.isFinite(sourceAspect) && sourceAspect > 0 ? sourceAspect : ca
-  const ratio = Math.max(ca / sa, sa / ca)
-  return { ...rect, w: clampSide(1 / ratio), h: clampSide(1 / ratio), cx: 0.5, cy: 0.5 }
-}
-
 // ── Motion path ───────────────────────────────────────────────────────────
 
 /**

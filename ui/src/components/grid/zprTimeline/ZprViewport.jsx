@@ -6,6 +6,7 @@ import {
   moveRect, resizeFromCorner, resizeFromEdge, rotateRectAboutPivot,
   createAngleAccumulator, pointerAngle,
 } from './zprRectMath.js'
+import { LENS_IDENTITY, lensUvMap } from '../../../lensRoam/lensRoamModel.js'
 
 import { useThemeEpoch } from '../../../theming/useThemeEpoch.js'
 // ZprViewport — Vegas Pan/Crop-style spatial editor for the ZPR transform.
@@ -17,12 +18,12 @@ import { useThemeEpoch } from '../../../theming/useThemeEpoch.js'
 // hit-tested against absolutely-positioned divs drifts the moment the stage
 // resizes.
 //
-// The stage is the CELL's [0,1]^2. The compositor stretches the decoded source
-// across that square with no letterbox, so the square is drawn at the cell's
-// aspect and the rect is transformed CORNER BY CORNER in UV before being mapped
-// to pixels. That reproduces the shader's rotation exactly, including the shear
-// a non-square cell gives it — using ctx.rotate() on a pixel-space rect would
-// silently draw a different transform than the one being rendered.
+// The stage is the CELL's [0,1]^2, and the picture in it is the source as the
+// clip's PanCrop (Lens) frames it, which is what ZPR acts on. The square is drawn
+// at the cell's aspect and the rect is transformed CORNER BY CORNER in UV before
+// being mapped to pixels. That reproduces the shader's rotation exactly, including
+// the shear a non-square cell gives it — using ctx.rotate() on a pixel-space rect
+// would silently draw a different transform than the one being rendered.
 //
 // Drags are local-only: every pointermove calls onRectLive, and only pointerup
 // calls onRectCommit. Nothing here does IPC while the pointer is down.
@@ -56,7 +57,9 @@ export default function ZprViewport({
   onRectCommit,
   onContextMenu,
   cellAspect = 16 / 9,
+  maxHeight = MAX_H,
   frameUrl = null,
+  lens = null,
   aspectLocked = true,
   pivot,
   onPivotChange,
@@ -96,7 +99,7 @@ export default function ZprViewport({
   }, [frameUrl])
 
   const height = Math.round(
-    Math.min(MAX_H, Math.max(MIN_H, width / Math.max(0.2, cellAspect) * (1 + STAGE_INSET)))
+    Math.min(maxHeight, Math.max(MIN_H, width / Math.max(0.2, cellAspect) * (1 + STAGE_INSET)))
   )
 
   // Where the cell's unit square lands, letterboxed inside the canvas with a
@@ -154,17 +157,34 @@ export default function ZprViewport({
       ctx.closePath()
     }
 
-    // Backdrop: stretched across the stage, exactly as the compositor stretches
-    // the source across the cell. Dimmed outside the camera window.
+    // The source as the compositor's Lens pass frames it in the cell: the pass
+    // maps cell UV to source UV, so the image is placed through the inverse map.
+    // No Lens is Stretch: the source fills the cell.
+    const drawFrame = () => {
+      const m = lensUvMap(lens ?? LENS_IDENTITY, cellAspect, 1, image.naturalWidth, image.naturalHeight)
+      const det = m.m00 * m.m11 - m.m01 * m.m10
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(stage.x, stage.y, stage.w, stage.h)
+      ctx.clip()
+      ctx.translate(stage.x, stage.y)
+      ctx.scale(stage.w, stage.h)
+      ctx.transform(m.m11 / det, -m.m10 / det, -m.m01 / det, m.m00 / det,
+        (m.m01 * m.ty - m.m11 * m.tx) / det, (m.m10 * m.tx - m.m00 * m.ty) / det)
+      ctx.drawImage(image, 0, 0, 1, 1)
+      ctx.restore()
+    }
+
+    // Backdrop, dimmed outside the camera window.
     if (image) {
       ctx.save()
       ctx.globalAlpha = 0.30
-      ctx.drawImage(image, stage.x, stage.y, stage.w, stage.h)
+      drawFrame()
       ctx.restore()
       ctx.save()
       tracePath()
       ctx.clip()
-      ctx.drawImage(image, stage.x, stage.y, stage.w, stage.h)
+      drawFrame()
       ctx.restore()
     } else {
       ctx.save()
@@ -274,7 +294,7 @@ export default function ZprViewport({
     ctx.moveTo(pv.x - PIVOT_PX - 3, pv.y); ctx.lineTo(pv.x + PIVOT_PX + 3, pv.y)
     ctx.moveTo(pv.x, pv.y - PIVOT_PX - 3); ctx.lineTo(pv.x, pv.y + PIVOT_PX + 3)
     ctx.stroke()
-  }, [rect, width, height, stage, uvToPx, image, aspectLocked, hoverId,
+  }, [rect, width, height, stage, uvToPx, image, lens, cellAspect, aspectLocked, hoverId,
       motionPath, motionKeys, scrubT, stemUv, livePivot.x, livePivot.y, dprEpoch])
 
   // ── hit testing ─────────────────────────────────────────────────────────
