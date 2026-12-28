@@ -7,6 +7,7 @@
 #pragma once
 
 #include <string>
+#include <juce_core/juce_core.h>
 #include <functional>
 #include "XlethServiceJsonApi.h"
 #include <nlohmann/json.hpp>
@@ -41,3 +42,5 @@ void recordMixValue(const std::string& key, const std::string& label, float befo
 JsonApi::Value opaqueJsonToValue(JsonApi::Env env, const nlohmann::json& value);
 
 nlohmann::json valueToJson(const JsonApi::Value& value);
+
+juce::File getThisModuleDir();
