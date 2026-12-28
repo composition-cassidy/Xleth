@@ -440,16 +440,6 @@ SamplerSettings samplerSettingsFromRegion(const SampleRegion& r)
     return s;
 }
 
-// Unload every sampler pair bound to this region, plus its preview sampler.
-// Used when a region is deleted outright.
-static void unloadSamplersForRegion(int regionId)
-{
-    if (!audioEngine || !g_timeline) return;
-    auto& mix = audioEngine->getMixEngine();
-    mix.unloadPreviewSampler(regionId);
-    mix.unloadSamplersForRegion(regionId);
-}
-
 // Rebuild every pattern's Sampler. Used after project_load, undo, redo.
 void rebuildAllSamplers()
 {

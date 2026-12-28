@@ -176,9 +176,6 @@ public:
     // Removes every sampler with this trackId (track deleted / converted to Clip).
     void unloadSamplersForTrack(int trackId);
 
-    // Removes every sampler with this regionId (region deleted).
-    void unloadSamplersForRegion(int regionId);
-
     // Rebuilds samplers from every PatternBlock in the Timeline. For each
     // unique {block.trackId, block.pattern.regionId} pair, ensures a Sampler
     // exists. Prunes any samplers no longer referenced by any block.
