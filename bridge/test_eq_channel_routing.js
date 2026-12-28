@@ -64,7 +64,7 @@ function getNodeId(raw) {
   return -1;
 }
 
-// Master bus effects use trackId -1 (see getEQ in XlethEngineService.cpp).
+// Master bus effects use trackId -1 (see getEQ in XlethSvcEqWs.cpp).
 const TRACK = -1;
 
 function getBands(nodeId) {

@@ -18,7 +18,7 @@
 //   channels — ipcMain.handle channel(s) routed to this method (phase0 legacy
 //              surfaces map two channels to one method, e.g. getFrameRGBA)
 //   api      — window.xleth wrapper path(s) → which channel each invokes
-//   handler  — C++ handler symbol inside engine/src/XlethEngineService.cpp
+//   handler  — C++ handler symbol in engine/src/service/ or XlethEngineService.cpp
 //   returns  — 'value' | 'void': shape of the generated dispatch wrapper
 //   binary   — null | 'frame' | 'midiImport'. Binary transport handling stays
 //              EXPLICIT in ui/addon-worker.js (frames as Buffer sends, ArrayBuffer
@@ -3215,7 +3215,7 @@ const METHODS = [
   },
   {
     // SPC selection's COPY TO NEW LAYER — see Sandbox_ExtractSelection's own
-    // comment (XlethEngineService.cpp) for why this reuses
+    // comment (XlethSvcSandbox.cpp) for why this reuses
     // BakeSandboxCompositeCommand rather than a new command type.
     method: 'sandbox_extractSelection',
     channels: ['xleth:sandbox:extractSelection'],

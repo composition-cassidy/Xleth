@@ -225,14 +225,8 @@ void Timeline_ModifyRegion(const JsonApi::CallbackInfo& info)
         const SampleRegion* now = g_timeline->getRegion(id);
         if (now && (now->startTime != oldStartTime || now->endTime != oldEndTime)) {
             invalidateRegionProxy(id);
-            // NOTE: invalidateRegionProxy releases syncEventsMutex before
-            // returning — safe to call maybeEnqueueRegionProxy after.
-            // maybeEnqueueRegionProxy does NOT take syncEventsMutex today
-            // (reads region data lock-free, delegates to ProxyManager which
-            // has its own internal mutex). If that ever changes, this
-            // ordering will deadlock — keep the two calls sequential and
-            // unlocked, or refactor into one helper that takes the lock
-            // exactly once.
+            // invalidateRegionProxy releases syncEventsMutex before returning,
+            // and maybeEnqueueRegionProxy takes it again itself.
             const GridLayout& gl = g_timeline->getGridLayout();
             std::unordered_set<int> fullscreenTracks;
             for (const auto& fl : gl.fullscreenLayers) {

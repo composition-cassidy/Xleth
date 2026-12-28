@@ -581,7 +581,7 @@ const useSandboxStore = create((set, get) => ({
   // swappedAudioDurationSec? }. Resolves a SampleBank sourceRef via
   // audio.loadSourceRegion, then opens a sandbox layer against it.
   //
-  // Swap-aware (mirrors Audio_LoadRegionAudio in XlethEngineService.cpp): a
+  // Swap-aware (mirrors Audio_LoadRegionAudio in XlethSvcRegionMedia.cpp): a
   // region whose sample has been SWAP-IN'd (from this same panel, or restored
   // via the Sample Selector's Swap/Restore Audio entry) plays from
   // swappedAudioPath, not the region's original audioFilePath — dragging or
@@ -2134,7 +2134,7 @@ const useSandboxStore = create((set, get) => ({
   // instance — every pattern-track sampler and every clip on that region. That
   // is the point of the feature, not a side effect; `lastSwap` records how many
   // so the panel can state it rather than imply it. See sandbox_swapIn's own
-  // header comment in XlethEngineService.cpp for why trackId cannot narrow it.
+  // header comment in XlethSvcSandbox.cpp for why trackId cannot narrow it.
   async swapInLayer(layerId, target = {}) {
     const layer = get().layers.find((l) => l.id === layerId)
     if (!layer) return null

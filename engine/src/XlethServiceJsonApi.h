@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-// A small, structured-value facade used only inside XlethEngineService.cpp.
+// A small, structured-value facade used only inside XlethEngineService.cpp and service/.
 // Its API mirrors the value operations used by the former host bridge so the
 // command bodies can move without changing their engine-side behaviour.
 namespace JsonApi

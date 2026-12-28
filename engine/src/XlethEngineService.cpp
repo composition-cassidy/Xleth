@@ -193,8 +193,8 @@ namespace {
 // three-step rebind note), so a cache keyed by the old id would never hit;
 // layerId round-trips verbatim through SandboxCore::fromJson and is what the
 // load path re-keys against once each layer's new sourceBufferId is known.
-// Defined here, ahead of Project_Save, because this file calls it before the
-// anonymous namespace of small sandbox helpers further down is declared.
+// Defined here, not in service/XlethSvcSandbox.cpp, because only Project_Save
+// and Project_SaveAs in this file call it.
 nlohmann::json buildSandboxPitchTracksJson() {
     nlohmann::json j = nlohmann::json::object();
     j["pitchTrackVersion"] = 1;
@@ -910,7 +910,7 @@ JsonApi::Value Initialize(const JsonApi::CallbackInfo& info)
     }
 
     // 8. Video thread (preview FPS is user-controlled via GridLayout.previewFps)
-    //    Body lives in videoThreadBody(); lifecycle helpers defined above.
+    //    videoThreadBody() and its start/stop helpers are in service/XlethSvcVideoThread.cpp.
     startVideoThread();
 
     // 9. Audio-health diagnostic sampler (no-op unless XLETH_AUDIO_TRACE set).
@@ -2608,7 +2608,7 @@ juce::File getThisModuleDir()
 
 // Probe audio stream info (native sample rate + duration) via FFmpeg.
 // Returns { 44100, 0.0 } on failure.
-// (Struct + forward declaration live above Project_Load — see ~line 2724.)
+// (Struct + declaration are in service/XlethSvcHelpers.h.)
 ProbedAudioInfo probeAudioInfo(const std::string& filePath)
 {
     ProbedAudioInfo out{ 44100, 0.0 };

@@ -430,7 +430,7 @@ int main()
     // Phase 3b: preview==export determinism across a real transition window.
     //
     // Drives renderSnapshotTransition — the SAME helper the preview seam
-    // (XlethEngineService.cpp) and the export seam (OfflineRenderer.cpp) call —
+    // (XlethSvcVideoThread.cpp) and the export seam (OfflineRenderer.cpp) call —
     // over a cue's window, once with PREVIEW framing and once with EXPORT framing
     // for the SAME absolute project sample per frame. A subrange export starting at
     // the project origin (projectStartSample=0, frame=f) and a stopped-preview scrub

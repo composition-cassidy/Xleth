@@ -11,7 +11,7 @@ import { create } from 'zustand'
 // entries — Audio_SetEffectParameter just writes the APVTS and refreshes
 // latency). APEX curves are structured subclass state set through
 // apexSetBandCurve, and the engine author documents the intended undo model
-// verbatim (XlethEngineService.cpp ~16786): "capture via apexGetBandCurve
+// verbatim (XlethSvcEqWs.cpp): "capture via apexGetBandCurve
 // before the gesture, replay via apexSetBandCurve on undo". This store does
 // exactly that — one entry per gesture, before/after captured as the same JSON
 // the engine round-trips, so edit → undo → redo restores the exact node state.

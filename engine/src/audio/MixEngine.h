@@ -1039,7 +1039,7 @@ public:
     // latency-compensation reset. The user-driven RPC path can afford that reset on
     // every write; a continuous modulation source cannot — it would re-run
     // syncSidechainTargetBuses() and the whole PDC recompute at the modulation rate
-    // (the MixEngine.cpp / XlethEngineService.cpp cost this path exists to avoid).
+    // (the MixEngine.cpp / XlethSvcEffects.cpp cost this path exists to avoid).
     //
     // Correctness is preserved rather than traded away: the chain's latency EPOCH is
     // compared across the write, and the reset is requested only when the parameter

@@ -27,7 +27,7 @@ const BASE_CANVAS_H = 540
 
 // The shm surface size the engine's compositor will be running at for a given
 // previewResolutionScale. Must stay in step with
-// applyPreviewResolutionScaleInternal (XlethEngineService.cpp) — the engine
+// applyPreviewResolutionScaleInternal (XlethSvcVideoThread.cpp) — the engine
 // truncates (int)(CANVAS_W * scale) where this rounds, which agree exactly on
 // all four bucket values the engine snaps to (0.25/0.5/0.75/1.0) but would NOT
 // agree on an arbitrary scale. If the engine ever gains a continuous scale,
@@ -282,7 +282,7 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
   // its render target) and the shm surface (resizes frameOutput to match —
   // see Issue 1 in the video-preview audit: the shm used to stay fixed at
   // 960x540 and get CPU-nearest-neighbour-upsampled back up regardless of
-  // scale). The two RPCs are sequential, not atomic; XlethEngineService.cpp's
+  // scale). The two RPCs are sequential, not atomic; XlethSvcVideoThread.cpp's
   // swizzle now skips a frame rather than write past either mapping if it
   // observes them mid-transition. Once the shm resize resolves, pushes the
   // new dimensions into the live canvas/gl/sabWidth closures via the ref the
@@ -393,7 +393,7 @@ export default function VideoPreview({ headerActions = null, headerSlot = null }
   //
   // (2) is the one that matters for correctness. The engine composites at
   // CANVAS_W/H * scale and copies into the shm only when the two agree
-  // exactly (XlethEngineService.cpp shmMatchesCompositor / the rb.width == fw
+  // exactly (XlethSvcVideoThread.cpp shmMatchesCompositor / the rb.width == fw
   // guard); on a mismatch it skips the write. That skip is documented as
   // covering the brief window between the two sequential RPCs a scale change
   // issues, but nothing ever retried the resize — so any failure of the

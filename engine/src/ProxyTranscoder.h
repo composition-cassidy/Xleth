@@ -124,7 +124,7 @@ public:
     // (e.g. green-screen rotoscope) and swap back in. Falls back to DNxHR LB /
     // MJPEG if HQX isn't compiled in (same ladder as the highBitDepth preview
     // proxy). Callers that also need the section's audio must mux it in
-    // separately (see XlethEngineService.cpp's Video_ExportRegion, which reuses
+    // separately (see XlethSvcRegionMedia.cpp's Video_ExportRegion, which reuses
     // SampleBank for the audio decode). BLOCKING, in-process. Returns true on
     // success.
     static bool transcodeSectionHQX(

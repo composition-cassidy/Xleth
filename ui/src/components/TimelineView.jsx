@@ -1023,7 +1023,7 @@ export default function TimelineView({
   // just handed back instead of refetching every clip in the project.
   //
   // Every batch and single-clip mutation RPC now answers with the clips it
-  // touched (see clipsByIdToJs, XlethEngineService.cpp), so the change set is
+  // touched (see clipsByIdToJs, XlethSvcModelJson.cpp), so the change set is
   // known and small — a 200-clip drag no longer drags the whole project across
   // two process boundaries and rebuilds every clip object on arrival. See
   // timeline/clipReconcile.js for the identity rules; unchanged clips keep

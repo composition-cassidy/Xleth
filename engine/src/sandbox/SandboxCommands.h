@@ -359,7 +359,7 @@ public:
 
     // The SampleBank id baked, or -1 if the composite was empty. Valid to read
     // only when accepted_ was true at the time this command was pushed — see
-    // the dangling-cmdPtr note in XlethEngineService.cpp's sandbox section for
+    // the dangling-cmdPtr note at the top of XlethSvcSandbox.cpp for
     // why a caller that cannot guarantee acceptance in advance should capture
     // the id through its OWN closure state instead of reading this back.
     int bakedSampleId() const { return sampleId_; }
@@ -438,8 +438,8 @@ public:
     // rejected. Same caveat as BakeSandboxCompositeCommand::bakedSampleId():
     // a swap CAN legitimately be rejected, so a caller that cannot prove
     // acceptance in advance must read the id back through its OWN closure
-    // state, not through this pointer — see the dangling-cmdPtr note in
-    // XlethEngineService.cpp's sandbox section.
+    // state, not through this pointer — see the dangling-cmdPtr note at the
+    // top of XlethSvcSandbox.cpp.
     int swappedSampleId() const { return sampleId_; }
 
 private:

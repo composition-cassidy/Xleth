@@ -755,8 +755,8 @@ JsonApi::Value Timeline_AddVisualEffect(const JsonApi::CallbackInfo& info)
     BridgeCallLog log("timeline.addVisualEffect");
     // Bug 1 fix: syncEventsMutex now also guards visualEffectChain
     // mutation, matching the pattern already used by grid-layout/
-    // fullscreen-layer bridge functions above (Timeline_SetGridLayout et
-    // al.) — the video thread's FrameCollector copies this same track's
+    // fullscreen-layer bridge functions in XlethSvcGrid.cpp (Timeline_SetGridLayout
+    // et al.) — the video thread's FrameCollector copies this same track's
     // chain under the same lock every tick (see FrameCollector.cpp).
     auto* cmd = new AddVisualEffectCommand(trackId,
         static_cast<VisualEffect::Type>(effectType));

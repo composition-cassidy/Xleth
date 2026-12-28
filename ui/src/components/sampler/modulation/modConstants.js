@@ -2,7 +2,7 @@
 //
 // Every enum index and key name here mirrors engine/src/model/
 // SamplerModulationConfig.h and the JS wire shape produced by
-// modConfigToJs / jsPatchModConfig in engine/src/XlethEngineService.cpp.
+// modConfigToJs / jsPatchModConfig in engine/src/service/XlethSvcModelJson.cpp.
 // The engine persists enums BY INDEX, so these tables are append-only —
 // never reorder them.
 

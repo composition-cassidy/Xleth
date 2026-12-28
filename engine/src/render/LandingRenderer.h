@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 // LandingRenderer — the ONE code path that carries landing tracks
 // (docs/XLETH_LANDING_SPEC.md §6.3). The live preview seam
-// (XlethEngineService.cpp) and the offline export seam (OfflineRenderer.cpp)
+// (XlethSvcVideoThread.cpp) and the offline export seam (OfflineRenderer.cpp)
 // both call it, so a landing renders identically in preview and export.
 //
 // A Landing is one track flying into its slot in a cue's incoming snapshot (B),
