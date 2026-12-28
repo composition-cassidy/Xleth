@@ -33,7 +33,7 @@
 //
 // Skips (exit 0) rather than fails when a hard prerequisite is missing from
 // the environment (no vendored ffmpeg, no GPU preview compositor) — same
-// convention as test_snapshot_transition_preview_contract.js.
+// convention as test_color_grade_contract.js.
 //
 
 const fs = require('fs');
