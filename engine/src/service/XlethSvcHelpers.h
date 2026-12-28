@@ -44,3 +44,5 @@ JsonApi::Value opaqueJsonToValue(JsonApi::Env env, const nlohmann::json& value);
 nlohmann::json valueToJson(const JsonApi::Value& value);
 
 juce::File getThisModuleDir();
+
+void refreshAllClipCaches();

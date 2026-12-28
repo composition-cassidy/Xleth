@@ -632,6 +632,7 @@ add_library(XlethEngineService STATIC
     src/service/XlethSvcEffects.cpp
     src/service/XlethSvcEqWs.cpp
     src/service/XlethSvcPlugins.cpp
+    src/service/XlethSvcExport.cpp
 )
 
 target_include_directories(XlethEngineService

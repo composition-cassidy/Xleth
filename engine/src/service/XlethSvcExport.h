@@ -1,0 +1,14 @@
+// XlethSvcExport.h — Audio and video export, progress, cancel and duration RPC handlers, declared for
+// XlethEngineService::dispatch(). Defined in XlethSvcExport.cpp.
+
+#pragma once
+
+#include "XlethServiceJsonApi.h"
+
+JsonApi::Value Audio_ExportStart(const JsonApi::CallbackInfo& info);
+JsonApi::Value Audio_ExportGetProgress(const JsonApi::CallbackInfo& info);
+JsonApi::Value Audio_ExportCancel(const JsonApi::CallbackInfo& info);
+JsonApi::Value Video_ExportStart(const JsonApi::CallbackInfo& info);
+JsonApi::Value Video_ExportGetProgress(const JsonApi::CallbackInfo& info);
+JsonApi::Value Video_ExportCancel(const JsonApi::CallbackInfo& info);
+JsonApi::Value Video_ComputeDurationSeconds(const JsonApi::CallbackInfo& info);
