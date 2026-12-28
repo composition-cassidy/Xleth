@@ -146,6 +146,10 @@ constexpr int kReuseThreshold = 2;
 // is ~33 MB at 1080p, ~133 MB at 4K.
 constexpr int kDefaultExportEncodeQueueDepth = 3;
 
+constexpr const char* kNoH265Encoder =
+    "No H.265 encoder could be opened. H.265 export needs a graphics card with an H.265 "
+    "encoder and Encoder mode set to Auto or Hardware. Otherwise choose H.264.";
+
 inline int exportEncodeQueueDepth() {
     if (const char* env = std::getenv("XLETH_EXPORT_ENCODE_QUEUE")) {
         char* end = nullptr;
@@ -1273,7 +1277,9 @@ void OfflineRenderer::renderImpl(int64_t startSample, int64_t endSample,
             modeStr, wouldBeDec, reason);
 
         progress_.setError(
-            settings.videoMode == VM::Hardware
+            muxer.noVideoEncoder() && settings.videoCodec == ExportSettings::VideoCodec::H265
+            ? kNoH265Encoder
+            : settings.videoMode == VM::Hardware
             ? "Hardware video mode selected, but no compatible hardware encoder could be "
               "opened. Switch Video mode to Auto or Software in Settings."
             : "Failed to initialize video encoder");
@@ -1698,7 +1704,9 @@ void OfflineRenderer::renderImplWrap(int64_t startSample, int64_t endSample,
 
     FFmpegMuxer muxer;
     if (!muxer.init(muxSettings)) {
-        progress_.setError("Failed to initialize video encoder");
+        progress_.setError(
+            muxer.noVideoEncoder() && settings.videoCodec == ExportSettings::VideoCodec::H265
+            ? kNoH265Encoder : "Failed to initialize video encoder");
         progress_.failed.store(true);
         return;
     }

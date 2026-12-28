@@ -343,6 +343,7 @@ bool FFmpegMuxer::init(const ExportSettings& settings)
 {
     cleanup();
     settings_ = settings;
+    noVideoEncoder_ = false;
 
     // 1. Allocate output format context
     int ret = avformat_alloc_output_context2(&fmtCtx_, nullptr, "mp4",
@@ -414,6 +415,7 @@ bool FFmpegMuxer::initVideoStream(const ExportSettings& s)
 {
     auto candidates = buildVideoEncoderCandidates(s.videoCodec, s.hwEncoderName, s.videoMode);
     if (candidates.empty()) {
+        noVideoEncoder_ = true;
         std::fprintf(stderr,
             "[Muxer] ERROR: No video encoder candidates for mode=%s codec (no matching encoder compiled in)\n",
             s.videoMode == ExportSettings::VideoMode::Hardware ? "hardware" :
@@ -463,6 +465,17 @@ bool FFmpegMuxer::initVideoStream(const ExportSettings& s)
                     if (pixFmts[i] == AV_PIX_FMT_YUV420P) { found420 = true; break; }
                 if (!found420) videoCodecCtx_->pix_fmt = pixFmts[0];
             }
+        }
+
+        // FFmpeg cannot drive Windows' own software HEVC encoder: it sets the output
+        // type again after the input type (mf_negotiate_types), and that encoder then
+        // refuses every frame with E_FAIL. The graphics card's encoder, also reached
+        // through Media Foundation, works; it takes NV12 only. With no such encoder
+        // the open below fails, so the export stops here instead of at frame 2.
+        // Keep in step with HwEncoderDetector::testEncoder.
+        if (std::strcmp(codec->name, "hevc_mf") == 0) {
+            av_opt_set_int(videoCodecCtx_->priv_data, "hw_encoding", 1, 0);
+            videoCodecCtx_->pix_fmt = AV_PIX_FMT_NV12;
         }
 
         // Say what the YUV means. The frames arrive as full-range sRGB and are
@@ -532,6 +545,7 @@ bool FFmpegMuxer::initVideoStream(const ExportSettings& s)
     }
 
     if (!chosenCodec || !videoCodecCtx_) {
+        noVideoEncoder_ = true;
         if (s.videoMode == ExportSettings::VideoMode::Hardware) {
             std::fprintf(stderr, "[Muxer] ERROR: Hardware video mode required but no hardware encoder succeeded\n");
         } else {
