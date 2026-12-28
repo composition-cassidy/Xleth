@@ -1,4 +1,5 @@
-# Xleth CI — builds all three layers on every PR and push to main.
+# Xleth CI — builds all three layers. Runs only by hand (Actions > CI > Run
+# workflow, or `gh workflow run ci.yml --ref <branch>`) and on v* release tags.
 #
 #   native : CMake engine build (engine + scanner + editor-host + test exes),
 #            then the Node-API bridge addon via cmake-js. Both must succeed.
@@ -18,9 +19,9 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
-    branches: [main]
-  pull_request:
+    tags: ['v*']
 
 concurrency:
   group: ci-${{ github.ref }}
