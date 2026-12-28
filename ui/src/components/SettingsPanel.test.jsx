@@ -48,6 +48,30 @@ describe('SettingsPanel consolidated shell', () => {
     }
   })
 
+  it('shows the hardware encoder status in Graphics', async () => {
+    const getAvailableEncoders = vi.fn().mockResolvedValue([
+      { name: 'h264_nvenc', displayName: 'H.264 (NVENC)', isHardware: true, isAvailable: true },
+      { name: 'h264_amf', displayName: 'H.264 (AMF)', isHardware: true, isAvailable: false },
+      { name: 'h264_mf', displayName: 'H.264 (Media Foundation)', isHardware: false, isAvailable: true },
+    ])
+    window.xleth = {
+      gpu: { getAvailableGpus: vi.fn().mockResolvedValue([{ name: 'Test GPU', vendor: 'NVIDIA', vramMB: 8192 }]) },
+      videoExport: { getAvailableEncoders },
+    }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(<SettingsPanel initialCategory="graphics" onClose={() => {}} />)
+    })
+
+    expect(getAvailableEncoders).toHaveBeenCalledWith('h264')
+    const row = document.querySelector('[data-hw-encoder-state]')
+    expect(row.getAttribute('data-hw-encoder-state')).toBe('available')
+    expect(row.textContent).toContain('hardware video encoder available (H.264 (NVENC)).')
+    await act(async () => root.unmount())
+  })
+
   it('renders one nav with both scope groups and marks the open page', () => {
     const projectHtml = renderToStaticMarkup(<SettingsPanel initialCategory="project" onClose={() => {}} />)
 

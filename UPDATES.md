@@ -44,6 +44,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   unavailable. The test also undid a Windows (COM) setting on the engine's main
   thread, the thread that plugin windows and audio devices use, and reported
   Windows' own H.264 encoder as missing.
+- **Settings shows the hardware video encoder again.** Settings > Graphics asked for
+  the encoder list under a name that does not exist, so the status never appeared.
 - **Closing XLETH during a video export no longer crashes the engine.** Closing freed
   the audio engine while the export was still using it, and left a partial
   `.frag.mp4` file behind. Closing now stops the export first, the same way Cancel
