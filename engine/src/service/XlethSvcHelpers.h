@@ -36,16 +36,10 @@ void rebuildAllSamplers();
 
 void syncMixerTrackSlots(bool snapVolumeSmoothers = false);
 
-JsonApi::Value jsonToValue(JsonApi::Env env, const nlohmann::json& value);
-
 std::string mixOwnerName(int trackId);
 
 void recordMixValue(const std::string& key, const std::string& label, float before,
                     std::function<float()> read, std::function<void(const float&)> write);
-
-JsonApi::Value opaqueJsonToValue(JsonApi::Env env, const nlohmann::json& value);
-
-nlohmann::json valueToJson(const JsonApi::Value& value);
 
 juce::File getThisModuleDir();
 

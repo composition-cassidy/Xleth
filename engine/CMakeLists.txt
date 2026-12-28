@@ -641,6 +641,7 @@ add_library(XlethEngineService STATIC
     src/service/XlethSvcVideoThread.cpp
     src/service/XlethSvcPreview.cpp
     src/service/XlethSvcTransport.cpp
+    src/service/XlethSvcModelJson.cpp
 )
 
 target_include_directories(XlethEngineService

@@ -16,6 +16,7 @@
 #include "service/XlethSvcGlobals.h"
 #include "service/XlethSvcShared.h"
 #include "service/XlethSvcHelpers.h"
+#include "service/XlethSvcModelJson.h"
 #include "service/XlethSvcPlugins.h"
 
 using namespace xleth::svc;
