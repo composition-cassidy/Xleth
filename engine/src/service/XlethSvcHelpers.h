@@ -12,9 +12,13 @@
 #include "XlethServiceJsonApi.h"
 #include <nlohmann/json.hpp>
 
+struct SampleRegion;
+struct SamplerSettings;
+
 namespace xleth::svc {
 
 struct ProbedAudioInfo { int sampleRate; double duration; };
+struct RegionAudioOrigin;   // defined in XlethSvcGlobals.h
 
 } // namespace xleth::svc
 
@@ -44,3 +48,19 @@ JsonApi::Value opaqueJsonToValue(JsonApi::Env env, const nlohmann::json& value);
 nlohmann::json valueToJson(const JsonApi::Value& value);
 
 juce::File getThisModuleDir();
+
+void refreshAllClipCaches();
+
+void refreshStaleSamplers();
+
+bool regionAudioOriginFor(const SampleRegion& region, double sampleRate, xleth::svc::RegionAudioOrigin& out);
+
+void invalidateRegionProxy(int regionId);
+
+void maybeEnqueueRegionProxy(int regionId, int trackId,
+                             bool forceRetranscode = false,
+                             bool allowMigration   = false);
+
+SamplerSettings samplerSettingsFromRegion(const SampleRegion& r);
+
+uint64_t requestStoppedPreview(int64_t sample);
