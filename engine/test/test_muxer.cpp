@@ -893,6 +893,49 @@ int main()
         std::fprintf(stderr, "[TEST:Muxer] Test 10: PASSED\n");
     }
 
+    // ── Test 11: H.265 without NVENC, through Media Foundation ───────────────
+    // Every such export used to stop at frame 2. Needs a graphics card encoder.
+    {
+        std::fprintf(stderr, "\n[TEST:Muxer] --- Test 11: hevc_mf ---\n");
+        const std::string path = "test_muxer_hevc_mf.mp4";
+        const int w = 1280, h = 720, frames = 90;
+        for (int crf : { 23, -1 }) {   // constant quality, then bitrate
+            ExportSettings s;
+            s.outputPath    = path;
+            s.videoCodec    = ExportSettings::VideoCodec::H265;
+            s.hwEncoderName = "hevc_mf";
+            s.width = w; s.height = h; s.fpsNum = FPS; s.fpsDen = 1;
+            s.crf = crf; s.videoBitrate = 8000000;
+            s.audioCodec    = ExportSettings::AudioCodec::AAC;
+            s.sampleRate    = SR;
+            FFmpegMuxer muxer;
+            const bool opened = muxer.init(s);
+            assert(opened != muxer.noVideoEncoder());
+            if (!opened || std::string(muxer.videoEncoderName()) != "hevc_mf") {
+                std::fprintf(stderr, "SKIP: Test 11, no H.265 encoder opens through Media Foundation on this PC\n");
+                break;
+            }
+            std::vector<uint8_t> bgra(static_cast<size_t>(w) * h * 4);
+            std::vector<float> silence(SR / FPS, 0.0f);
+            for (int f = 0; f < frames; ++f) {
+                for (size_t i = 0; i < bgra.size(); ++i)
+                    bgra[i] = static_cast<uint8_t>(i / 4 + f * 3);
+                assert(muxer.writeVideo(bgra.data(), w * 4, f));
+                const float* ch[2] = { silence.data(), silence.data() };
+                assert(muxer.writeAudio(ch, SR / FPS, static_cast<int64_t>(f) * (SR / FPS)));
+            }
+            assert(muxer.finalize());
+            int written = 0;
+            for (const auto& p : probePackets(path)) written += (p.streamIndex == 0);
+            std::fprintf(stderr, "[TEST:Muxer] hevc_mf %s: %d of %d frames in the file\n",
+                         crf >= 0 ? "quality" : "bitrate", written, frames);
+            assert(written == frames);
+        }
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+        std::fprintf(stderr, "[TEST:Muxer] Test 11: done\n");
+    }
+
     // ── Cleanup ─────────────────────────────────────────────────────────────
     std::filesystem::remove(outPath);
     std::filesystem::remove(fragPath);

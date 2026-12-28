@@ -39,6 +39,13 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **H.265 export works without NVENC.** With Windows' own encoder every H.265 export
+  stopped at frame 2. It now uses the graphics card's H.265 encoder through Windows.
+  On a PC without one, the export stops at the start and says what to do.
+- **A stuck plugin scan leaves nothing behind.** A plugin that opened its own message
+  box during a scan kept `xleth-plugin-scanner.exe` and the box running after the scan
+  ended, and even after XLETH closed. The scanner now always ends with its scan, also
+  if XLETH crashes. Cancelling a scan works at once, even inside a stuck plugin.
 - **Hardware encoders are no longer missed.** XLETH tested each video encoder with
   a 64x64 picture, which NVIDIA cards refuse, so NVENC would have shown as
   unavailable. The test also undid a Windows (COM) setting on the engine's main

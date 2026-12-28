@@ -275,6 +275,10 @@ public:
      *  avcodec_open2 before falling back to the selected one. */
     bool isVideoEncoderFallback() const;
 
+    /** After a failed init(): true when it failed because no encoder for the
+     *  requested video codec could be opened. */
+    bool noVideoEncoder() const { return noVideoEncoder_; }
+
     /** Name of the audio encoder actually selected. */
     const char* audioEncoderName() const;
 
@@ -363,6 +367,7 @@ private:
     // Names and fallback flag cached after encoder selection
     const char* videoEncoderName_     = "none";
     bool        videoEncoderFallback_ = false;
+    bool        noVideoEncoder_       = false;
     const char* audioEncoderName_     = "none";
 
     // ── Internal helpers ───────────────────────────────────────────────────

@@ -108,6 +108,14 @@ void HwEncoderDetector::setGpuVendorId(uint32_t vendorId)
 // testEncoder — attempt real avcodec_open2 with minimal settings
 // ===========================================================================
 
+// The export only uses hevc_mf on the graphics card's encoder (see
+// FFmpegMuxer::initVideoStream), so that is what has to open here.
+static void applyExportOptions(AVCodecContext* ctx, const AVCodec* codec)
+{
+    if (std::strcmp(codec->name, "hevc_mf") == 0)
+        av_opt_set_int(ctx->priv_data, "hw_encoding", 1, 0);
+}
+
 bool HwEncoderDetector::testEncoder(const char* encoderName)
 {
     const AVCodec* codec = avcodec_find_encoder_by_name(encoderName);
@@ -183,6 +191,7 @@ bool HwEncoderDetector::testEncoder(const char* encoderName)
 
         // Some encoders need a bitrate to avoid error
         ctx->bit_rate = 500000;
+        applyExportOptions(ctx, codec);
 
         int ret = avcodec_open2(ctx, codec, nullptr);
         if (ret >= 0) {
@@ -269,6 +278,7 @@ void HwEncoderDetector::probeEncoders()
                 } else {
                     ctx->pix_fmt = AV_PIX_FMT_NV12;
                     ctx->bit_rate = 500000;
+                    applyExportOptions(ctx, codec);
                 }
                 int ret = avcodec_open2(ctx, codec, nullptr);
                 std::fprintf(stderr, "[HwDetect] '%s' test-open failed: avcodec_open2 returned %d\n",

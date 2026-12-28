@@ -159,7 +159,7 @@ public:
     juce::String retryFailed(const juce::File& scannerExe, const juce::StringArray& paths,
                              bool all, int& removedOut);
 
-    // Signals a running scan to stop after the current plugin finishes. The
+    // Signals a running scan to stop at once, also in the middle of a plugin. The
     // partial results are MERGED into the previous list (never a wipe).
     void cancelScan();
 
