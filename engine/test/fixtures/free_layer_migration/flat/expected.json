@@ -1,0 +1,129 @@
+{
+ "gridLayout": {
+  "activeSnapshotId": "the-snapshot",
+  "canvasAspectRatio": "16:9",
+  "canvasHeight": 1080,
+  "canvasWidth": 1920,
+  "cues": [],
+  "defaultSnapshotId": "the-snapshot",
+  "gridLayoutVersion": 3,
+  "previewFps": 24,
+  "snapshots": [
+   {
+    "columns": 2,
+    "fullscreenLayers": [
+     {
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "behind",
+      "trackId": 3,
+      "zOrder": 0
+     },
+     {
+      "box": [
+       0.0,
+       0.0,
+       0.5,
+       0.5
+      ],
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "behind",
+      "trackId": 1,
+      "zOrder": 1
+     },
+     {
+      "box": [
+       0.75,
+       0.25,
+       0.25,
+       0.5
+      ],
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "behind",
+      "trackId": 2,
+      "zOrder": 2
+     },
+     {
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "front",
+      "trackId": 4,
+      "zOrder": 3
+     }
+    ],
+    "gapScale": 0.0,
+    "id": "the-snapshot",
+    "name": "Base",
+    "rows": 2,
+    "slots": []
+   }
+  ]
+ },
+ "masterFx": [],
+ "tracks": [
+  {
+   "id": 1,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "rotationDeg": 0.0,
+     "scale": 1.0
+    },
+    "keys": []
+   },
+   "videoHoldLastFrame": false
+  },
+  {
+   "id": 2,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "opacity": 0.5,
+     "rotationDeg": 0.0,
+     "scale": 1.0
+    },
+    "keys": []
+   },
+   "videoHoldLastFrame": false
+  },
+  {
+   "id": 3,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "rotationDeg": 0.0,
+     "scale": 1.0
+    },
+    "keys": []
+   },
+   "videoHoldLastFrame": true
+  },
+  {
+   "id": 4,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "opacity": 0.699999988079071,
+     "rotationDeg": 0.0,
+     "scale": 1.0
+    },
+    "keys": []
+   },
+   "videoHoldLastFrame": false
+  }
+ ]
+}

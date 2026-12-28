@@ -1,0 +1,692 @@
+{
+ "project_name": "Pre-v11 snapshots",
+ "schema_version": 10,
+ "created_at": "2026-01-01T00:00:00Z",
+ "bpm": 120.0,
+ "sample_rate": 48000.0,
+ "time_signature": [
+  4,
+  4
+ ],
+ "sources": [],
+ "regions": [],
+ "tracks": [
+  {
+   "id": 1,
+   "name": "Cell",
+   "type": "Clip",
+   "order": 0,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0
+  },
+  {
+   "id": 2,
+   "name": "Half cell",
+   "type": "Clip",
+   "order": 1,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0,
+   "roam": {
+    "base": {
+     "offsetX": 0.5,
+     "offsetY": -0.25,
+     "scale": 1.25,
+     "rotationDeg": 10.0,
+     "bounds": "Float",
+     "layer": "GridOrder"
+    },
+    "keys": []
+   }
+  },
+  {
+   "id": 3,
+   "name": "Front layer",
+   "type": "Clip",
+   "order": 2,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0
+  },
+  {
+   "id": 4,
+   "name": "Behind layer",
+   "type": "Clip",
+   "order": 3,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0,
+   "videoHoldLastFrame": true
+  },
+  {
+   "id": 5,
+   "name": "Own gap",
+   "type": "Clip",
+   "order": 4,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0,
+   "gapScaleOverride": 0.3
+  },
+  {
+   "id": 6,
+   "name": "Only in Alt",
+   "type": "Clip",
+   "order": 5,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0
+  },
+  {
+   "id": 7,
+   "name": "Keyed",
+   "type": "Clip",
+   "order": 6,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0,
+   "roam": {
+    "base": {
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "scale": 1.0,
+     "rotationDeg": 0.0,
+     "bounds": "Clip",
+     "layer": "GridOrder"
+    },
+    "keys": [
+     {
+      "channel": "offsetX",
+      "anchor": "Origin",
+      "pos": 0,
+      "value": 0.0,
+      "interp": "Linear"
+     },
+     {
+      "channel": "offsetX",
+      "anchor": "Origin",
+      "pos": 3000,
+      "value": 1.0,
+      "interp": "Bezier",
+      "bez": [
+       0.42,
+       0.0,
+       0.58,
+       1.0
+      ]
+     },
+     {
+      "channel": "offsetX",
+      "anchor": "Origin",
+      "pos": 9000,
+      "value": -0.5,
+      "interp": "Linear"
+     },
+     {
+      "channel": "scale",
+      "anchor": "Origin",
+      "pos": 1000,
+      "value": 1.0,
+      "interp": "EaseOut"
+     },
+     {
+      "channel": "scale",
+      "anchor": "Origin",
+      "pos": 8000,
+      "value": 1.5,
+      "interp": "Linear"
+     },
+     {
+      "channel": "opacity",
+      "anchor": "Origin",
+      "pos": 0,
+      "value": 1.0,
+      "interp": "Linear"
+     },
+     {
+      "channel": "opacity",
+      "anchor": "Origin",
+      "pos": 6000,
+      "value": 0.5,
+      "interp": "Hold"
+     }
+    ]
+   }
+  },
+  {
+   "id": 8,
+   "name": "Child",
+   "type": "Clip",
+   "order": 7,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0,
+   "parentTrackId": 1
+  },
+  {
+   "id": 9,
+   "name": "Trail of Half cell",
+   "type": "Clip",
+   "order": 8,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0,
+   "cloneOf": 2,
+   "cloneKind": "Trail",
+   "delayTicks": 240,
+   "opacity": 0.5,
+   "tint": "#ff0000",
+   "roam": {
+    "base": {
+     "offsetX": 0.25,
+     "offsetY": 0.5,
+     "scale": 1.0,
+     "rotationDeg": 0.0,
+     "bounds": "Clip",
+     "layer": "GridOrder"
+    },
+    "keys": []
+   }
+  },
+  {
+   "id": 10,
+   "name": "Boxed layer",
+   "type": "Clip",
+   "order": 9,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0
+  },
+  {
+   "id": 11,
+   "name": "Never placed",
+   "type": "Clip",
+   "order": 10,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0
+  },
+  {
+   "id": 12,
+   "name": "Unlinked",
+   "type": "Clip",
+   "order": 11,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0,
+   "roam": {
+    "base": {
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "scale": 0.8,
+     "rotationDeg": 0.0,
+     "bounds": "Clip",
+     "layer": "GridOrder",
+     "scaleY": 1.1,
+     "scaleLinked": false
+    },
+    "keys": [
+     {
+      "channel": "scaleY",
+      "anchor": "Origin",
+      "pos": 0,
+      "value": 1.0,
+      "interp": "Linear"
+     },
+     {
+      "channel": "scaleY",
+      "anchor": "Origin",
+      "pos": 12000,
+      "value": 0.6,
+      "interp": "Linear"
+     }
+    ]
+   }
+  }
+ ],
+ "clips": [],
+ "patterns": [],
+ "patternBlocks": [],
+ "gridLayout": {
+  "gridLayoutVersion": 3,
+  "previewFps": 60,
+  "canvasWidth": 1280,
+  "canvasHeight": 720,
+  "canvasAspectRatio": "16:9",
+  "activeSnapshotId": "snap-alt",
+  "defaultSnapshotId": "snap-base",
+  "snapshots": [
+   {
+    "id": "snap-base",
+    "name": "Base",
+    "columns": 3,
+    "rows": 2,
+    "gapScale": 0.1,
+    "fullscreenLayers": [
+     {
+      "trackId": 4,
+      "placement": "behind",
+      "opacity": 1.0,
+      "zOrder": -2
+     },
+     {
+      "trackId": 3,
+      "placement": "front",
+      "opacity": 0.6,
+      "zOrder": 9
+     },
+     {
+      "trackId": 10,
+      "placement": "front",
+      "opacity": 0.9,
+      "box": [
+       0.1,
+       0.2,
+       0.3,
+       0.4
+      ],
+      "zOrder": 4
+     }
+    ],
+    "slots": [
+     {
+      "trackId": 1,
+      "gridX": 0,
+      "gridY": 0,
+      "spanX": 8,
+      "spanY": 8,
+      "zOrder": 0,
+      "opacity": 1.0
+     },
+     {
+      "trackId": 2,
+      "gridX": 4,
+      "gridY": 4,
+      "spanX": 8,
+      "spanY": 8,
+      "zOrder": 3,
+      "opacity": 0.75
+     },
+     {
+      "trackId": 5,
+      "gridX": 16,
+      "gridY": 0,
+      "spanX": 8,
+      "spanY": 8,
+      "zOrder": 1,
+      "opacity": 1.0
+     },
+     {
+      "trackId": 7,
+      "gridX": 8,
+      "gridY": 8,
+      "spanX": 8,
+      "spanY": 8,
+      "zOrder": 2,
+      "opacity": 1.0
+     },
+     {
+      "trackId": 8,
+      "gridX": 0,
+      "gridY": 8,
+      "spanX": 8,
+      "spanY": 8,
+      "zOrder": 5,
+      "opacity": 1.0
+     },
+     {
+      "trackId": 12,
+      "gridX": 16,
+      "gridY": 8,
+      "spanX": 8,
+      "spanY": 8,
+      "zOrder": 6,
+      "opacity": 1.0
+     }
+    ]
+   },
+   {
+    "id": "snap-alt",
+    "name": "Alt",
+    "columns": 4,
+    "rows": 3,
+    "gapScale": 0.0,
+    "fullscreenLayers": [
+     {
+      "trackId": 4,
+      "placement": "behind",
+      "opacity": 1.0,
+      "zOrder": -1
+     }
+    ],
+    "slots": [
+     {
+      "trackId": 6,
+      "gridX": 0,
+      "gridY": 0,
+      "spanX": 16,
+      "spanY": 8,
+      "zOrder": 0,
+      "opacity": 1.0
+     },
+     {
+      "trackId": 1,
+      "gridX": 8,
+      "gridY": 8,
+      "spanX": 16,
+      "spanY": 16,
+      "zOrder": 1,
+      "opacity": 1.0
+     },
+     {
+      "trackId": 2,
+      "gridX": 24,
+      "gridY": 0,
+      "spanX": 8,
+      "spanY": 8,
+      "zOrder": 2,
+      "opacity": 1.0
+     },
+     {
+      "trackId": 5,
+      "gridX": 0,
+      "gridY": 12,
+      "spanX": 4,
+      "spanY": 4,
+      "zOrder": 3,
+      "opacity": 1.0
+     },
+     {
+      "trackId": 7,
+      "gridX": 16,
+      "gridY": 8,
+      "spanX": 8,
+      "spanY": 16,
+      "zOrder": 4,
+      "opacity": 1.0
+     },
+     {
+      "trackId": 8,
+      "gridX": 0,
+      "gridY": 16,
+      "spanX": 8,
+      "spanY": 8,
+      "zOrder": 5,
+      "opacity": 1.0
+     },
+     {
+      "trackId": 12,
+      "gridX": 24,
+      "gridY": 16,
+      "spanX": 8,
+      "spanY": 8,
+      "zOrder": 6,
+      "opacity": 0.5
+     }
+    ]
+   },
+   {
+    "id": "snap-solo",
+    "name": "Solo",
+    "columns": 1,
+    "rows": 1,
+    "gapScale": 0.25,
+    "fullscreenLayers": [
+     {
+      "trackId": 1,
+      "placement": "behind",
+      "opacity": 1.0,
+      "zOrder": 0
+     },
+     {
+      "trackId": 3,
+      "placement": "front",
+      "opacity": 1.0,
+      "zOrder": 1
+     }
+    ],
+    "slots": [
+     {
+      "trackId": 6,
+      "gridX": 0,
+      "gridY": 0,
+      "spanX": 8,
+      "spanY": 8,
+      "zOrder": 5,
+      "opacity": 1.0
+     }
+    ]
+   }
+  ],
+  "cues": [
+   {
+    "tick": 3840,
+    "snapshotId": "snap-alt",
+    "landings": [
+     {
+      "trackId": 1,
+      "leadInTicks": 960,
+      "from": "whereItWas",
+      "easing": {
+       "x1": 0.65,
+       "y1": 0.0,
+       "x2": 0.35,
+       "y2": 1.0
+      }
+     },
+     {
+      "trackId": 6,
+      "leadInTicks": 480,
+      "from": "edge",
+      "edgeAngleDeg": 270.0,
+      "fromOpacity": 0.25
+     },
+     {
+      "trackId": 2,
+      "leadInTicks": 1200,
+      "from": "grow"
+     },
+     {
+      "trackId": 5,
+      "leadInTicks": 720,
+      "from": "custom",
+      "custom": {
+       "x": 0.05,
+       "y": 0.6,
+       "w": 0.2,
+       "h": 0.3
+      },
+      "fromOpacity": 0.5,
+      "easing": {
+       "x1": 0.0,
+       "y1": 0.0,
+       "x2": 1.0,
+       "y2": 1.0
+      }
+     },
+     {
+      "trackId": 7,
+      "leadInTicks": 960,
+      "from": "edge",
+      "edgeAngleDeg": 45.0
+     },
+     {
+      "trackId": 3,
+      "leadInTicks": 960,
+      "from": "edge"
+     }
+    ]
+   },
+   {
+    "tick": 5000,
+    "snapshotId": "snap-gone"
+   },
+   {
+    "tick": 7680,
+    "snapshotId": "snap-base",
+    "transition": {
+     "enabled": true,
+     "type": "crossfade",
+     "startOffsetTicks": 480,
+     "endOffsetTicks": 960,
+     "easing": {
+      "startToPin": {
+       "x1": 0.42,
+       "y1": 0.0,
+       "x2": 1.0,
+       "y2": 1.0
+      },
+      "pinToEnd": {
+       "x1": 0.0,
+       "y1": 0.0,
+       "x2": 0.58,
+       "y2": 1.0
+      }
+     }
+    }
+   },
+   {
+    "tick": 11520,
+    "snapshotId": "snap-solo",
+    "transition": {
+     "enabled": true,
+     "type": "pixelate",
+     "startOffsetTicks": 240,
+     "endOffsetTicks": 240,
+     "pixelateMaxBlockPx": 48
+    }
+   },
+   {
+    "tick": 15360,
+    "snapshotId": "snap-base",
+    "transition": {
+     "enabled": true,
+     "type": "glitch",
+     "startOffsetTicks": 0,
+     "endOffsetTicks": 960,
+     "glitchIntensity": 0.8,
+     "glitchBlockPx": 16,
+     "effectSeed": 7
+    }
+   },
+   {
+    "tick": 19200,
+    "snapshotId": "snap-alt",
+    "transition": {
+     "enabled": true,
+     "type": "pixelate",
+     "startOffsetTicks": 480,
+     "endOffsetTicks": 0,
+     "pixelateMaxBlockPx": 48
+    }
+   },
+   {
+    "tick": 23040,
+    "snapshotId": "snap-base",
+    "transition": {
+     "enabled": true,
+     "type": "push",
+     "startOffsetTicks": 960,
+     "endOffsetTicks": 1920,
+     "geomAngleDeg": 90.0
+    },
+    "landings": [
+     {
+      "trackId": 1,
+      "leadInTicks": 960,
+      "from": "whereItWas"
+     }
+    ]
+   },
+   {
+    "tick": 24000,
+    "snapshotId": "snap-alt"
+   }
+  ]
+ }
+}

@@ -1080,6 +1080,17 @@ target_link_libraries(test_project PRIVATE
     XlethEngineModel
 )
 
+# ── test_free_layer_migration ─────────────────────────────────────────────────
+# Projects saved before schema v11 (grid cells, snapshots, cues, Landings) still
+# open and convert to the same free layers. Reads test/fixtures/free_layer_migration.
+add_executable(test_free_layer_migration
+    test/test_free_layer_migration.cpp
+)
+
+target_link_libraries(test_free_layer_migration PRIVATE
+    XlethEngineModel
+)
+
 # ── test_regenerable_files ────────────────────────────────────────────────────
 # Safety contract of the regenerable-file registry (purge-on-close, Clean up
 # project, on-open .tmp sweep): only recognised files go, offline-media proxies
@@ -2803,6 +2814,7 @@ set(XLETH_ENGINE_TESTS
     test_video_event_builder
     test_flip_orientation_golden
     test_project
+    test_free_layer_migration
     test_regenerable_files
     test_undo
     test_effect_chain_commands

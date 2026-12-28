@@ -1,0 +1,112 @@
+{
+ "project_name": "Pre-v11 flat",
+ "schema_version": 1,
+ "created_at": "2026-01-01T00:00:00Z",
+ "bpm": 120.0,
+ "sample_rate": 48000.0,
+ "time_signature": [
+  4,
+  4
+ ],
+ "sources": [],
+ "regions": [],
+ "tracks": [
+  {
+   "id": 1,
+   "name": "A",
+   "type": "Clip",
+   "order": 0,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0
+  },
+  {
+   "id": 2,
+   "name": "B",
+   "type": "Clip",
+   "order": 1,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0,
+   "videoFlipMode": "None"
+  },
+  {
+   "id": 3,
+   "name": "Chorus",
+   "type": "Clip",
+   "order": 2,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0
+  },
+  {
+   "id": 4,
+   "name": "Crash",
+   "type": "Clip",
+   "order": 3,
+   "volume": 1.0,
+   "pan": 0.0,
+   "muted": false,
+   "solo": false,
+   "videoX": 0.0,
+   "videoY": 0.0,
+   "videoW": 1.0,
+   "videoH": 1.0,
+   "videoOpacity": 1.0,
+   "videoZOrder": 0
+  }
+ ],
+ "clips": [],
+ "patterns": [],
+ "patternBlocks": [],
+ "gridLayout": {
+  "columns": 2,
+  "rows": 2,
+  "previewFps": 24,
+  "slots": [
+   {
+    "trackId": 1,
+    "gridX": 0,
+    "gridY": 0,
+    "spanX": 2,
+    "spanY": 2,
+    "zOrder": 0,
+    "opacity": 1.0
+   },
+   {
+    "trackId": 2,
+    "gridX": 3,
+    "gridY": 1,
+    "spanX": 1,
+    "spanY": 2,
+    "zOrder": 1,
+    "opacity": 0.5
+   }
+  ],
+  "chorusTrackId": 3,
+  "crashEnabled": true,
+  "crashTrackId": 4,
+  "crashOpacity": 0.7
+ }
+}
