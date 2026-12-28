@@ -88,6 +88,9 @@ private:
     /** Test-open an encoder with minimal settings to verify real availability. */
     static bool testEncoder(const char* encoderName);
 
+    /** The body of detect(). Must run on an MTA thread. */
+    void probeEncoders();
+
 public:
     /**
      * Map a codec name string to its AVCodecID value.

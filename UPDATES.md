@@ -39,6 +39,11 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **Hardware encoders are no longer missed.** XLETH tested each video encoder with
+  a 64x64 picture, which NVIDIA cards refuse, so NVENC would have shown as
+  unavailable. The test also undid a Windows (COM) setting on the engine's main
+  thread, the thread that plugin windows and audio devices use, and reported
+  Windows' own H.264 encoder as missing.
 - **Closing XLETH during a video export no longer crashes the engine.** Closing freed
   the audio engine while the export was still using it, and left a partial
   `.frag.mp4` file behind. Closing now stops the export first, the same way Cancel

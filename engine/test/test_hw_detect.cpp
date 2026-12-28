@@ -1,5 +1,9 @@
 // test_hw_detect.cpp — Verifies HwEncoderDetector probes and reports encoder availability.
 // Runs detection, prints all results, verifies built-in encoders are always available.
+//
+// With --hardware it instead checks that every hardware encoder that opens at
+// 1280x720 is reported as available, and exits 77 (ctest: Skipped) when the
+// machine has none.
 
 #include "render/HwEncoderDetector.h"
 
@@ -11,9 +15,61 @@ extern "C" {
 #undef NDEBUG
 #include <cassert>
 #include <cstdio>
+#include <cstring>
+#include <thread>
 
-int main()
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <objbase.h>
+#pragma comment(lib, "ole32.lib")
+#endif
+
+static bool opensAt720p(const AVCodec* codec)
 {
+    AVCodecContext* ctx = avcodec_alloc_context3(codec);
+    ctx->width     = 1280;
+    ctx->height    = 720;
+    ctx->time_base = { 1, 30 };
+    ctx->framerate = { 30, 1 };
+    ctx->pix_fmt   = AV_PIX_FMT_NV12;   // every NVENC/AMF/QSV encoder takes NV12
+    ctx->bit_rate  = 5000000;
+    const int ret = avcodec_open2(ctx, codec, nullptr);
+    avcodec_free_context(&ctx);
+    return ret >= 0;
+}
+
+static int testHardwareEncodersReported()
+{
+    HwEncoderDetector detector;
+    detector.detect();
+
+    int working = 0, missed = 0;
+    for (int codecId : { AV_CODEC_ID_H264, AV_CODEC_ID_HEVC, AV_CODEC_ID_AV1 }) {
+        for (const auto& e : detector.getAvailableEncoders(codecId)) {
+            if (!e.isHardware) continue;
+            const AVCodec* codec = avcodec_find_encoder_by_name(e.name.c_str());
+            if (!codec || !opensAt720p(codec)) continue;
+            ++working;
+            if (!e.isAvailable) ++missed;
+            std::fprintf(stderr, "[TEST:HwDetect] %s opens at 1280x720, detector says available=%s\n",
+                         e.name.c_str(), e.isAvailable ? "YES" : "NO");
+        }
+    }
+    if (working == 0) {
+        std::fprintf(stderr, "[TEST:HwDetect] SKIPPED: no hardware encoder opens on this machine\n");
+        return 77;
+    }
+    std::fprintf(stderr, "[TEST:HwDetect] %d working hardware encoder(s), %d missed\n", working, missed);
+    return missed == 0 ? 0 : 1;
+}
+
+int main(int argc, char** argv)
+{
+    if (argc > 1 && std::strcmp(argv[1], "--hardware") == 0)
+        std::_Exit(testHardwareEncodersReported());
+
     std::fprintf(stderr, "\n[TEST:HwDetect] Starting hardware encoder detection tests...\n");
 
     // ── Test 1: Run detection ───────────────────────────────────────────────
@@ -193,6 +249,35 @@ int main()
 
         std::fprintf(stderr, "[TEST:HwDetect] Test 6: PASSED\n");
     }
+
+#ifdef _WIN32
+    // ── Test 7: detect() leaves an STA thread STA ───────────────────────────
+    // The app calls detect() on JUCE's message thread, which is STA. FFmpeg's
+    // Media Foundation encoders refuse STA, and their cleanup then releases the
+    // caller's COM initialisation.
+    {
+        std::fprintf(stderr, "\n[TEST:HwDetect] --- Test 7: COM apartment survives detect() ---\n");
+
+        APTTYPE before = APTTYPE_CURRENT, after = APTTYPE_CURRENT;
+        std::thread([&] {
+            APTTYPEQUALIFIER q;
+            CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            CoGetApartmentType(&before, &q);
+            HwEncoderDetector det;
+            det.detect();
+            if (FAILED(CoGetApartmentType(&after, &q))) after = APTTYPE_CURRENT;
+            CoUninitialize();
+        }).join();
+
+        const auto isSta = [](APTTYPE t) { return t == APTTYPE_STA || t == APTTYPE_MAINSTA; };
+        std::fprintf(stderr, "[TEST:HwDetect] apartment before=%d after=%d (0=STA 3=MAINSTA 1=MTA -1=none)\n",
+                     static_cast<int>(before), static_cast<int>(after));
+        assert(isSta(before) && "Test thread should start STA");
+        assert(isSta(after) && "detect() must leave the calling thread STA");
+
+        std::fprintf(stderr, "[TEST:HwDetect] Test 7: PASSED\n");
+    }
+#endif
 
     std::fprintf(stderr, "\n[TEST:HwDetect] ALL TESTS PASSED\n");
     std::_Exit(0);
