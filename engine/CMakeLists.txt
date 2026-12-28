@@ -649,6 +649,7 @@ add_library(XlethEngineService STATIC
     src/service/XlethSvcClips.cpp
     src/service/XlethSvcPatterns.cpp
     src/service/XlethSvcRegions.cpp
+    src/service/XlethSvcTracks.cpp
 )
 
 target_include_directories(XlethEngineService

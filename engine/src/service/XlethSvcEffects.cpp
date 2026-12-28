@@ -14,6 +14,7 @@
 #include "service/XlethSvcShared.h"
 #include "service/XlethSvcHelpers.h"
 #include "service/XlethSvcModelJson.h"
+#include "service/XlethSvcTracks.h"
 #include "service/XlethSvcEffects.h"
 
 using namespace xleth::svc;

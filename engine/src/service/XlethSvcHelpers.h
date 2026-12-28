@@ -36,11 +36,6 @@ void rebuildAllSamplers();
 
 void syncMixerTrackSlots(bool snapVolumeSmoothers = false);
 
-std::string mixOwnerName(int trackId);
-
-void recordMixValue(const std::string& key, const std::string& label, float before,
-                    std::function<float()> read, std::function<void(const float&)> write);
-
 juce::File getThisModuleDir();
 
 void refreshAllClipCaches();

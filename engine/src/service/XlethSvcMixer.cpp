@@ -3,6 +3,7 @@
 #include "service/XlethSvcGlobals.h"
 #include "service/XlethSvcShared.h"
 #include "service/XlethSvcHelpers.h"
+#include "service/XlethSvcTracks.h"
 #include "service/XlethSvcMixer.h"
 
 #include <algorithm>
