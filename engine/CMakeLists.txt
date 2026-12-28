@@ -645,6 +645,7 @@ add_library(XlethEngineService STATIC
     src/service/XlethSvcColorGrade.cpp
     src/service/XlethSvcLensRoam.cpp
     src/service/XlethSvcGrid.cpp
+    src/service/XlethSvcVisualFx.cpp
 )
 
 target_include_directories(XlethEngineService
