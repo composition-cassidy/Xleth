@@ -629,6 +629,7 @@ add_library(XlethEngineService STATIC
     src/service/XlethSvcMidi.cpp
     src/service/XlethSvcPerf.cpp
     src/service/XlethSvcMixer.cpp
+    src/service/XlethSvcEffects.cpp
 )
 
 target_include_directories(XlethEngineService
