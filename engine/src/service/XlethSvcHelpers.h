@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 struct SampleRegion;
+struct SamplerSettings;
 
 namespace xleth::svc {
 
@@ -59,3 +60,5 @@ void invalidateRegionProxy(int regionId);
 void maybeEnqueueRegionProxy(int regionId, int trackId,
                              bool forceRetranscode = false,
                              bool allowMigration   = false);
+
+SamplerSettings samplerSettingsFromRegion(const SampleRegion& r);
