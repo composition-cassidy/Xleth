@@ -1674,6 +1674,35 @@ target_link_libraries(test_plugin_binary_inspector PRIVATE
 )
 add_test(NAME test_plugin_binary_inspector COMMAND test_plugin_binary_inspector)
 
+# ── test_plugin_scan_teardown ───────────────────────────────────────────────
+# A plugin that opens a message box and never returns must not leave a scanner
+# process behind after a timeout, a cancel or the engine's death. The fake plugin
+# is built here, unlike the other tools/test-plugins fixtures, so this runs on
+# every PC. ~15 s: it waits out the real 10 s limit once.
+add_library(XlethTestMessageBox MODULE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/test-plugins/src/XlethTestMessageBox.cpp
+)
+# Own folder: the test scans the whole folder the .dll is in.
+set_target_properties(XlethTestMessageBox PROPERTIES
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scan-teardown-plugin/$<CONFIG>"
+)
+target_link_libraries(XlethTestMessageBox PRIVATE user32)
+add_executable(test_plugin_scan_teardown
+    test/test_plugin_scan_teardown.cpp
+)
+xleth_juce_test(test_plugin_scan_teardown)
+target_link_libraries(test_plugin_scan_teardown PRIVATE user32)
+# xleth-plugin-scanner is defined after engine/; both are resolved at generate time.
+add_dependencies(test_plugin_scan_teardown XlethTestMessageBox xleth-plugin-scanner)
+add_test(NAME test_plugin_scan_teardown COMMAND test_plugin_scan_teardown
+    $<TARGET_FILE:xleth-plugin-scanner> $<TARGET_FILE:XlethTestMessageBox>)
+if(EXISTS "${_VCPKG_INSTALLED}/bin")
+    set_tests_properties(test_plugin_scan_teardown PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_VCPKG_INSTALLED}/bin"
+    )
+endif()
+
 # -- test_plugin_identity ---------------------------------------------------------
 # Family-key normalisation; same vectors as ui/src/plugins/familyKey.test.js.
 add_executable(test_plugin_identity

@@ -17,6 +17,10 @@
 // connection and records the file as `crash` (and a hang as `timeout`) in
 // %APPDATA%\Xleth\plugin-scan-failures.json, then spawns a fresh scanner.
 //
+// Lifetime: before loading anything the process joins the engine's kill-on-close
+// job object (named on the command line), so it cannot outlive its scan or XLETH,
+// however stuck a plugin is. handleConnectionLost() is only the polite way out.
+//
 // Log: scanner-log.txt next to this exe, opened in APPEND mode so a respawn
 // after a crash keeps the crashed process's lines. The engine rotates it to
 // scanner-log.prev.txt once at the start of each scan. Prefix: [PluginScanner].
@@ -31,6 +35,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <exception>
 
 #ifdef _WIN32
@@ -44,7 +49,7 @@
 #endif
 
 // ─── Coordinator command-line ID — must match PluginRegistry ─────────────────
-static const char* const kScannerUID = "XlethPluginScan";
+static const char* const kScannerUID = "XlethPluginScan-";  // followed by the job id
 
 // ─── File-based log ───────────────────────────────────────────────────────────
 // Flushed after every write so output survives a crash mid-scan.
@@ -109,6 +114,35 @@ static LONG WINAPI onUnhandledException(EXCEPTION_POINTERS* info)
 }
 #endif
 
+#ifdef _WIN32
+// Windows itself (csrss) draws a MessageBox with MB_SERVICE_NOTIFICATION. It ignores
+// the error mode set in main() and stays on screen after this process is gone, and
+// nothing ties it to us. Make the system call behind it fail, in this process only:
+// the plugin's MessageBox then returns at once. Ordinary message boxes are untouched.
+static void blockServiceMessageBoxes()
+{
+    static const unsigned char stub[] = { 0xB8, 0x02, 0x00, 0x00, 0xC0, 0xC3 }; // mov eax, STATUS_NOT_IMPLEMENTED; ret
+    auto* fn = reinterpret_cast<void*>(::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "NtRaiseHardError"));
+    DWORD old = 0;
+    if (fn == nullptr || !::VirtualProtect(fn, sizeof(stub), PAGE_EXECUTE_READWRITE, &old))
+        return;
+    std::memcpy(fn, stub, sizeof(stub));
+    ::VirtualProtect(fn, sizeof(stub), old, &old);
+    ::FlushInstructionCache(::GetCurrentProcess(), fn, sizeof(stub));
+}
+
+// See "Lifetime" at the top of this file.
+static void joinEngineJob(const juce::String& name)
+{
+    const HANDLE job = ::OpenJobObjectW(JOB_OBJECT_ASSIGN_PROCESS, FALSE,
+                                        ("Local\\" + name).toWideCharPointer());
+    if (job == nullptr || !::AssignProcessToJobObject(job, ::GetCurrentProcess()))
+        SLOG("Could not join the engine's job object (error %lu)\n", ::GetLastError());
+    if (job != nullptr)
+        ::CloseHandle(job);   // the engine's handle must be the last one
+}
+#endif
+
 // ─── PluginScanner ────────────────────────────────────────────────────────────
 
 class PluginScanner : public juce::ChildProcessWorker
@@ -136,9 +170,11 @@ public:
 
     void handleConnectionLost() override
     {
-        // Normally: the coordinator finished or gave up on a hung plugin and
-        // closed the pipe. If a plugin call is still stuck on the IPC thread,
-        // a normal return from main() would block joining it — exit hard.
+        // The coordinator finished and closed the pipe. If a plugin call is still
+        // stuck on the IPC thread, a normal return from main() would block joining
+        // it — exit hard. JUCE calls this on the main thread, so a plugin stuck
+        // THERE (JUCE creates VST2 instances on it) never gets here: the job
+        // object ends the process instead.
         SLOG("Coordinator disconnected — exiting\n");
         shouldQuit_.store(true);
         hardExit(0);
@@ -322,6 +358,7 @@ int main(int argc, char* argv[])
     // immediately so the coordinator can record it as `crash`.
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     ::SetUnhandledExceptionFilter(onUnhandledException);
+    blockServiceMessageBoxes();
 #endif
 
     // ScopedJuceInitialiser_GUI initialises COM (needed by some VST3s) and
@@ -386,12 +423,24 @@ int main(int argc, char* argv[])
     juce::StringArray argArray(argv + 1, argc - 1);
     const juce::String commandLine = argArray.joinIntoString(" ");
 
+    // JUCE builds the argument as "--<id>:<pipe name>".
+    const auto id = commandLine.fromFirstOccurrenceOf("--", false, false)
+                               .upToFirstOccurrenceOf(":", false, false);
+    if (!id.startsWith(kScannerUID))
+    {
+        SLOG("Unexpected command line: %s\n", commandLine.toRawUTF8());
+        if (g_log) std::fclose(g_log);
+        return 1;
+    }
+#ifdef _WIN32
+    joinEngineJob(id);
+#endif
+
     // Long worker-side timeout: the worker's ping countdown only resets when the
     // IPC thread reads a message, and that thread is the one inside the plugin
     // during a scan. With JUCE's 8 s default a slow (not hung) plugin made the
-    // scanner give up on itself. The coordinator owns the per-file deadline; a
-    // closed pipe still ends this process at once (ping send fails).
-    if (!scanner.initialiseFromCommandLine(commandLine, kScannerUID, 120000))
+    // scanner give up on itself. The coordinator owns the per-file deadline.
+    if (!scanner.initialiseFromCommandLine(commandLine, id, 120000))
     {
         SLOG("IPC init failed (command line: %s)\n", commandLine.toRawUTF8());
         if (g_log) std::fclose(g_log);

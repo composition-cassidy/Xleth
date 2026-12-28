@@ -14,6 +14,15 @@
 #include <set>
 #include <system_error>
 
+// After the JUCE headers: windows.h defines macros that break them.
+#ifndef NOMINMAX
+ #define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+ #define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+
 // Log prefixes (docs/PLUGIN_HOSTING_LOG.md):
 //   [PluginScan]  coordinator + scan loop (scan thread)
 //   [PluginReg]   registry, cache, settings, failure list, dedupe
@@ -40,7 +49,7 @@ constexpr int kSlowScanTimeoutMs    = 60000;
 constexpr int kCoordinatorIpcTimeoutMs = 2000;
 constexpr int kSettingsSchema       = 1;
 constexpr int kFailuresSchema       = 1;
-const char* const kScannerUID       = "XlethPluginScan";   // must match ScannerMain.cpp
+const char* const kScannerUID       = "XlethPluginScan-";  // + job id; must match ScannerMain.cpp
 
 juce::File defaultDataDir()
 {
@@ -122,9 +131,40 @@ struct ScanCoordinator : public juce::ChildProcessCoordinator
     Result                  pending;
     bool                    connected = true; // set false on handleConnectionLost
 
+    // Job object the scanner joins before it loads anything. This is its only
+    // handle, so Windows ends the scanner when we close it, and also when this
+    // process exits or crashes. JUCE's killWorkerProcess() only asks: the scanner
+    // handles that on its main thread, which a hung plugin is blocking.
+    HANDLE job = nullptr;
+
     // JUCE: subclasses must kill the worker in their own destructor so a late
     // handleConnectionLost never hits a half-destroyed object.
-    ~ScanCoordinator() override { killWorkerProcess(); }
+    ~ScanCoordinator() override
+    {
+        killWorkerProcess();
+        if (job != nullptr)
+            ::CloseHandle(job);
+    }
+
+    bool launch(const juce::File& exe)
+    {
+        // The random id makes this job, and so the kill, specific to one scanner.
+        const auto id = kScannerUID + juce::Uuid().toString();
+        job = ::CreateJobObjectW(nullptr, ("Local\\" + id).toWideCharPointer());
+
+        // SILENT_BREAKAWAY: a helper program that a plugin starts (a licence
+        // service, say) stays out of the job and is never ended with the scanner.
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits {};
+        limits.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
+        if (job == nullptr
+            || !::SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
+        {
+            PSCAN_LOG("cannot create the scanner's job object (error %lu)\n", ::GetLastError());
+            return false;
+        }
+        return launchWorkerProcess(exe, id, kCoordinatorIpcTimeoutMs);
+    }
 
     void handleMessageFromWorker(const juce::MemoryBlock& mb) override
     {
@@ -148,8 +188,9 @@ struct ScanCoordinator : public juce::ChildProcessCoordinator
     }
 
     // Sends a message and blocks for a response (or connection-lost) up to
-    // timeoutMs milliseconds. Returns false on timeout or connection loss.
-    bool sendAndWait(const juce::MemoryBlock& msg, juce::MemoryBlock& out, int timeoutMs)
+    // timeoutMs milliseconds. Returns false on timeout, cancel or connection loss.
+    bool sendAndWait(const juce::MemoryBlock& msg, juce::MemoryBlock& out, int timeoutMs,
+                     const std::atomic<bool>& cancel)
     {
         // Reset pending state before sending — the response can't arrive before
         // the message is sent (pipe is FIFO), so this reset is race-free.
@@ -164,15 +205,17 @@ struct ScanCoordinator : public juce::ChildProcessCoordinator
         std::unique_lock<std::mutex> lock(mutex);
         const auto deadline = std::chrono::steady_clock::now()
                             + std::chrono::milliseconds(timeoutMs);
-        const bool got = cv.wait_until(lock, deadline,
-            [&] { return pending.received || pending.connectionLost; });
+        while (!pending.received && !pending.connectionLost && !cancel.load()
+               && std::chrono::steady_clock::now() < deadline)
+            cv.wait_until(lock, std::min(deadline, std::chrono::steady_clock::now()
+                                                       + std::chrono::milliseconds(100)));
 
-        if (got && pending.received)
+        if (pending.received)
         {
             out = pending.data;
             return true;
         }
-        return false; // timeout or connection lost
+        return false; // timeout, cancel or connection lost
     }
 };
 
@@ -1273,7 +1316,7 @@ void PluginRegistry::runScan(juce::File exeFile, ScanOptions options,
             }
             const auto tl = juce::Time::getMillisecondCounterHiRes();
             auto c = std::make_unique<ScanCoordinator>();
-            if (!c->launchWorkerProcess(exeFile, kScannerUID, kCoordinatorIpcTimeoutMs))
+            if (!c->launch(exeFile))
             {
                 PSCAN_LOG("failed to launch %s — aborting scan\n",
                           exeFile.getFullPathName().toRawUTF8());
@@ -1291,10 +1334,14 @@ void PluginRegistry::runScan(juce::File exeFile, ScanOptions options,
 
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
         const bool ok = coord->sendAndWait(msgBlock, response,
-                                           slowRetry ? kSlowScanTimeoutMs : kScanTimeoutMs);
+                                           slowRetry ? kSlowScanTimeoutMs : kScanTimeoutMs,
+                                           cancelFlag_);
         const auto waitedMs = juce::Time::getMillisecondCounterHiRes() - t0;
-        if (!slowRetry)
-            attempted.push_back(item);
+
+        // Cancelled while the plugin was loading: this item was not judged, so it
+        // gets no failure record and keeps its previous entry.
+        if (!ok && coord->isWorkerConnected() && cancelFlag_.load())
+            break;
 
         if (!ok && coord->isWorkerConnected() && !slowRetry)
         {
@@ -1305,12 +1352,13 @@ void PluginRegistry::runScan(juce::File exeFile, ScanOptions options,
                       item->path.toRawUTF8(), waitedMs, kSlowScanTimeoutMs);
             continue; // not counted as done yet
         }
+        attempted.push_back(item);
 
         if (!ok || !coord->isWorkerConnected())
         {
             // Connection lost = the scanner died inside the plugin (crash).
-            // Still connected = no reply within kScanTimeoutMs (hang); destroying
-            // the coordinator disconnects the pipe and the scanner exits itself.
+            // Still connected = no reply within the limit (hang); destroying the
+            // coordinator ends the scanner.
             const bool crashed = !coord->isWorkerConnected();
             const juce::String reason = crashed ? "crash" : "timeout";
             recordFailure(*item, reason);
@@ -1371,7 +1419,7 @@ void PluginRegistry::runScan(juce::File exeFile, ScanOptions options,
         done_.store(++done);
     }
 
-    coord.reset(); // closes the IPC channel; the scanner exits
+    coord.reset(); // ends the scanner
 
     const bool cancelled = cancelFlag_.load() || aborted;
     const bool pruneStale = !cancelled && !restricted;
