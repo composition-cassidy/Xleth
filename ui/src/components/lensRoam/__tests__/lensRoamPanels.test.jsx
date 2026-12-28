@@ -15,7 +15,7 @@ const LENS = { fit: 'Cover', centerX: 0.5, centerY: 0.5, zoom: 1, rotationDeg: 0
 const ROAM = { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0, bounds: 'Clip', layer: 'GridOrder' }
 const LAYOUT = {
   columns: 3, rows: 3, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0,
-  slots: [], fullscreenLayers: [{ trackId: 7, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 0, y: 0, w: 1, h: 1 } }],
+  fullscreenLayers: [{ trackId: 7, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 0, y: 0, w: 1, h: 1 } }],
 }
 
 let container

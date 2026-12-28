@@ -23,11 +23,10 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const ROAM = { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0, bounds: 'Clip', layer: 'GridOrder' }
 const LAYOUT = {
   columns: 3, rows: 3, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0,
-  slots: [
-    { trackId: 3, gridX: 0, gridY: 0, spanX: 8, spanY: 8 },
-    { trackId: 7, gridX: 8, gridY: 8, spanX: 8, spanY: 8 },
+  fullscreenLayers: [
+    { trackId: 3, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 0, y: 0, w: 1 / 3, h: 1 / 3 } },
+    { trackId: 7, placement: 'behind', opacity: 1, zOrder: 1, box: { x: 1 / 3, y: 1 / 3, w: 1 / 3, h: 1 / 3 } },
   ],
-  fullscreenLayers: [],
 }
 const BAR = 3840
 
@@ -570,7 +569,7 @@ describe('parented cell', () => {
     await drag([700, 400], [764, 400])                       // +64 px on screen
     expect(timeline.setTrackRoam).toHaveBeenCalledTimes(1)
     const p = timeline.setTrackRoam.mock.calls[0][1]
-    expect(p.offsetX).toBeCloseTo(0.1, 9)                    // 64 / 960 / 2 / (1/3): halved by the parent's scale
+    expect(p.offsetX).toBeCloseTo(64 / 960 / 2, 9)           // halved by the parent's scale
     expect(p.offsetY ?? 0).toBeCloseTo(0, 9)
   })
 

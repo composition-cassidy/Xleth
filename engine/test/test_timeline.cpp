@@ -6,7 +6,7 @@
 
 #include "model/Timeline.h"
 #include "commands/TimelineCommands.h"
-#include "render/SnapshotTransitionTiming.h"
+#include "cell_layers.h"
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -654,6 +654,12 @@ static void testGraphStateOpaquePersistence() {
     }
 }
 
+// A cell as projects saved before schema v11 wrote it.
+static nlohmann::json savedSlot(int trackId, int x, int y, int spanX, int spanY, float opacity, int zOrder) {
+    return { {"trackId", trackId}, {"gridX", x}, {"gridY", y}, {"spanX", spanX}, {"spanY", spanY},
+             {"opacity", opacity}, {"zOrder", zOrder} };
+}
+
 // ─── Fullscreen layer zOrder (unified compositing order) ──────────────────────
 // Proves: (1) an old-format project — fullscreenLayers with NO per-layer zOrder —
 // migrates on load to canonical zOrders that reproduce the legacy behind<grid<front
@@ -671,8 +677,6 @@ static void testFullscreenZOrderMigration() {
     const int FCOL = kGridSubUnitsPerColumn;
     const int FROW = kGridSubUnitsPerRow;
     GridLayout gl; gl.columns = 2; gl.rows = 1;
-    gl.slots.push_back({tA, 0,    0, FCOL, FROW, 1.0f, 0});    // grid zOrder 0
-    gl.slots.push_back({tB, FCOL, 0, FCOL, FROW, 1.0f, 10});   // grid zOrder 10
     gl.fullscreenLayers.push_back({tBG, FullscreenLayerPlacement::BehindGrid,   1.0f, 0});
     gl.fullscreenLayers.push_back({tFG, FullscreenLayerPlacement::InFrontOfGrid, 0.7f, 0});
     tl.setGridLayout(gl);
@@ -684,6 +688,10 @@ static void testFullscreenZOrderMigration() {
     nlohmann::json oldJson = tl.toJSON();
     for (auto& flj : oldJson["gridLayout"]["snapshots"][0]["fullscreenLayers"])
         flj.erase("zOrder");
+    oldJson["gridLayout"]["snapshots"][0]["slots"] = {
+        savedSlot(tA, 0,    0, FCOL, FROW, 1.0f, 0),     // grid zOrder 0
+        savedSlot(tB, FCOL, 0, FCOL, FROW, 1.0f, 10),    // grid zOrder 10
+    };
 
     Timeline loadedOld(140.0, 48000.0);
     CHECK(loadedOld.fromJSON(oldJson), "load old-format project (no fullscreen zOrder)");
@@ -737,19 +745,13 @@ static bool gridLayoutDtoEqual(const GridLayout& a, const GridLayout& b) {
     if (a.canvasWidth != b.canvasWidth || a.canvasHeight != b.canvasHeight) return false;
     if (a.canvasAspectRatio != b.canvasAspectRatio) return false;
     if (std::abs(a.gapScale - b.gapScale) > 1e-6f) return false;
-    if (a.slots.size() != b.slots.size()) return false;
-    for (size_t i = 0; i < a.slots.size(); ++i) {
-        const GridSlot& x = a.slots[i];
-        const GridSlot& y = b.slots[i];
-        if (x.trackId != y.trackId || x.gridX != y.gridX || x.gridY != y.gridY
-            || x.spanX != y.spanX || x.spanY != y.spanY || x.zOrder != y.zOrder
-            || std::abs(x.opacity - y.opacity) > 1e-6f) return false;
-    }
     if (a.fullscreenLayers.size() != b.fullscreenLayers.size()) return false;
     for (size_t i = 0; i < a.fullscreenLayers.size(); ++i) {
         const FullscreenLayer& x = a.fullscreenLayers[i];
         const FullscreenLayer& y = b.fullscreenLayers[i];
         if (x.trackId != y.trackId || x.placement != y.placement || x.zOrder != y.zOrder
+            || x.hasBox != y.hasBox || x.boxX != y.boxX || x.boxY != y.boxY
+            || x.boxW != y.boxW || x.boxH != y.boxH
             || std::abs(x.opacity - y.opacity) > 1e-6f) return false;
     }
     return true;
@@ -779,8 +781,8 @@ static void testGridSnapshotContainerMigration() {
     gl.columns = 2; gl.rows = 1; gl.gapScale = 0.25f;
     gl.canvasWidth = 1280; gl.canvasHeight = 720; gl.canvasAspectRatio = "16:9";
     gl.previewFps = 24;
-    gl.slots.push_back({tA, 0,    0, FCOL, FROW, 1.0f, 0});
-    gl.slots.push_back({tB, FCOL, 0, FCOL, FROW, 0.5f, 3});
+    gl.fullscreenLayers.push_back(cellLayer(gl, tA, 0,    0, FCOL, FROW, 1.0f, 0));
+    gl.fullscreenLayers.push_back(cellLayer(gl, tB, FCOL, 0, FCOL, FROW, 0.5f, 3));
     gl.fullscreenLayers.push_back({tBG, FullscreenLayerPlacement::BehindGrid, 0.8f, -1});
     tl.setGridLayout(gl);
 
@@ -807,13 +809,9 @@ static void testGridSnapshotContainerMigration() {
     // ... while the arrangement nests inside the snapshot.
     CHECK(sgl["snapshots"][0]["columns"] == 2 && sgl["snapshots"][0]["rows"] == 1,
           "snapshot carries the grid geometry");
-    CHECK(sgl["snapshots"][0]["slots"].size() == 2
-          && sgl["snapshots"][0]["fullscreenLayers"].size() == 1,
-          "snapshot carries the slots + fullscreen layers");
-    CHECK(sgl["snapshots"][0]["slots"][0].contains("eventActions")
-          && sgl["snapshots"][0]["slots"][0]["eventActions"].is_array()
-          && sgl["snapshots"][0]["slots"][0]["eventActions"].empty(),
-          "slot reserves an empty eventActions array");
+    CHECK(sgl["snapshots"][0]["slots"].is_array() && sgl["snapshots"][0]["slots"].empty()
+          && sgl["snapshots"][0]["fullscreenLayers"].size() == 3,
+          "snapshot carries the fullscreen layers, and an empty slots array");
     CHECK(sgl["snapshots"][0]["fullscreenLayers"][0].contains("eventActions"),
           "fullscreen layer reserves an eventActions array");
 
@@ -821,10 +819,8 @@ static void testGridSnapshotContainerMigration() {
     CHECK(reloaded.fromJSON(saved), "reload nested-format project");
     CHECK(gridLayoutDtoEqual(reloaded.getGridLayout(), before),
           "nested round-trip returns an identical flat getGridLayout DTO");
-    CHECK(reloaded.getActiveSnapshotName() == "Base",
-          "reloaded active snapshot is named Base");
-    CHECK(!reloaded.getActiveSnapshotId().empty(),
-          "reloaded active snapshot id is non-empty");
+    CHECK(reloaded.toJSON()["gridLayout"] == sgl,
+          "a reload keeps the snapshot's id and name and saves the same gridLayout");
 
     // ── (B) LEGACY flat gridLayout migrates → Base snapshot → identical DTO ────
     // Rewrite the persisted gridLayout to the pre-snapshot flat shape (arrangement
@@ -840,14 +836,8 @@ static void testGridSnapshotContainerMigration() {
     flat["canvasWidth"]       = 1280;
     flat["canvasHeight"]      = 720;
     flat["canvasAspectRatio"] = "16:9";
-    flat["slots"]             = nlohmann::json::array();
-    for (const GridSlot& s : before.slots) {
-        nlohmann::json sj;
-        sj["trackId"] = s.trackId; sj["gridX"] = s.gridX; sj["gridY"] = s.gridY;
-        sj["spanX"] = s.spanX; sj["spanY"] = s.spanY;
-        sj["opacity"] = s.opacity; sj["zOrder"] = s.zOrder;
-        flat["slots"].push_back(sj);
-    }
+    flat["slots"]             = { savedSlot(tA, 0,    0, FCOL, FROW, 1.0f, 0),
+                                  savedSlot(tB, FCOL, 0, FCOL, FROW, 0.5f, 3) };
     flat["fullscreenLayers"] = nlohmann::json::array();
     for (const FullscreenLayer& fl : before.fullscreenLayers) {
         nlohmann::json flj;
@@ -856,18 +846,21 @@ static void testGridSnapshotContainerMigration() {
                              ? "behind" : "front";
         flj["opacity"]   = fl.opacity;
         flj["zOrder"]    = fl.zOrder;
+        if (fl.hasBox) flj["box"] = { fl.boxX, fl.boxY, fl.boxW, fl.boxH };
         flat["fullscreenLayers"].push_back(flj);
     }
     legacy["gridLayout"] = flat;
 
     Timeline legacyTl(140.0, 48000.0);
     CHECK(legacyTl.fromJSON(legacy), "legacy flat gridLayout loads");
-    CHECK(legacyTl.getActiveSnapshotName() == "Base",
-          "legacy flat layout is wrapped as the Base snapshot");
-    CHECK(!legacyTl.getActiveSnapshotId().empty(),
-          "legacy migration mints a Base snapshot id");
     CHECK(gridLayoutDtoEqual(legacyTl.getGridLayout(), before),
           "legacy flat layout migrates to an identical flat getGridLayout DTO");
+    const xleth::legacy::SavedGrid read = xleth::legacy::readSavedGrid(flat, [](int) { return true; });
+    const std::vector<xleth::legacy::GridSlot>& cells = read.active()->slots;
+    CHECK(cells.size() == 2 && cells[0].trackId == tA && cells[0].gridX == 0 && cells[0].spanX == FCOL
+          && cells[1].trackId == tB && cells[1].gridX == FCOL && cells[1].spanY == FROW
+          && cells[1].opacity == 0.5f && cells[1].zOrder == 3,
+          "legacy flat cells are read for the converter");
 
     // Re-saving the migrated project produces the nested container form.
     nlohmann::json resaved = legacyTl.toJSON();
@@ -875,352 +868,10 @@ static void testGridSnapshotContainerMigration() {
           "re-saving a migrated legacy project produces the snapshot container");
     CHECK(resaved["gridLayout"]["snapshots"][0]["name"] == "Base",
           "re-saved snapshot retains the Base name");
+    CHECK(!resaved["gridLayout"]["activeSnapshotId"].get<std::string>().empty(),
+          "legacy migration mints a Base snapshot id");
 }
 
-static void testLiveGridSnapshotCrudAndRoundTrip() {
-    std::cout << "[SN] Live grid snapshot CRUD + multi-snapshot round-trip\n";
-
-    Timeline source(120.0, 48000.0);
-    TrackInfo track; track.name = "Snapshot track";
-    const int trackId = source.addTrack(track);
-    TrackInfo backdrop; backdrop.name = "Snapshot backdrop";
-    const int backdropId = source.addTrack(backdrop);
-    GridLayout layout = source.getGridLayout();
-    layout.columns = 4;
-    layout.rows = 2;
-    layout.gapScale = 0.2f;
-    layout.canvasWidth = 1280;
-    layout.canvasHeight = 720;
-    layout.previewFps = 24;
-    GridSlot slot;
-    slot.trackId = trackId;
-    slot.gridX = 2;
-    slot.spanX = kGridSubUnitsPerColumn;
-    slot.spanY = kGridSubUnitsPerRow;
-    layout.slots.push_back(slot);
-    FullscreenLayer layer;
-    layer.trackId = backdropId;
-    layer.placement = FullscreenLayerPlacement::BehindGrid;
-    layer.zOrder = -1;
-    layout.fullscreenLayers.push_back(layer);
-    source.setGridLayout(layout);
-
-    // Seed opaque future data through persistence because it is intentionally
-    // absent from the flat GridLayout bridge DTO.
-    nlohmann::json seededJson = source.toJSON();
-    seededJson["gridLayout"]["snapshots"][0]["slots"][0]["eventActions"] =
-        nlohmann::json::array({{{"type", "futureAction"}, {"amount", 0.75}}});
-    seededJson["gridLayout"]["snapshots"][0]["fullscreenLayers"][0]["eventActions"] =
-        nlohmann::json::array({{{"type", "futureLayerAction"}, {"enabled", true}}});
-    Timeline tl;
-    CHECK(tl.fromJSON(seededJson), "seed snapshot with opaque eventActions loads");
-
-    const std::string baseId = tl.getActiveSnapshotId();
-    CHECK(tl.getGridSnapshots().size() == 1, "new/live model starts with one Base");
-    CHECK(!tl.deleteGridSnapshot(baseId), "deleting the last snapshot is blocked");
-
-    GridLayout dtoMutation = tl.getGridLayout();
-    dtoMutation.slots[0].eventActions.clear();
-    dtoMutation.fullscreenLayers[0].eventActions.clear();
-    dtoMutation.gapScale = 0.21f;
-    tl.setGridLayout(dtoMutation);
-    CHECK(tl.getGridSnapshots()[0].slots[0].eventActions.size() == 1
-          && tl.getGridSnapshots()[0].fullscreenLayers[0].eventActions.size() == 1,
-          "flat DTO mutation preserves opaque actions in the authoritative vector");
-
-    const std::string cloneId = tl.createGridSnapshot(true, "Take");
-    CHECK(cloneId != baseId && tl.getActiveSnapshotId() == cloneId,
-          "create clone generates a unique id and activates it");
-    CHECK(tl.getGridLayout().slots.size() == 1,
-          "cloned snapshot materializes the active arrangement");
-    CHECK(tl.getGridSnapshots().back().slots[0].eventActions.size() == 1,
-          "clone deep-copies opaque slot eventActions");
-    CHECK(tl.getGridSnapshots().back().fullscreenLayers[0].eventActions.size() == 1,
-          "clone deep-copies opaque fullscreen eventActions");
-
-    const std::string emptyId = tl.createGridSnapshot(false, "Blank");
-    CHECK(tl.getGridLayout().slots.empty()
-          && tl.getGridLayout().fullscreenLayers.empty(),
-          "empty snapshot has no slots or fullscreen placements");
-    CHECK(tl.getGridLayout().columns == 4 && tl.getGridLayout().rows == 2
-          && std::abs(tl.getGridLayout().gapScale - 0.21f) < 1e-6f,
-          "empty snapshot inherits active geometry");
-    CHECK(tl.renameGridSnapshot(emptyId, "Take"),
-          "rename succeeds and duplicate names are allowed");
-
-    const std::string unknown = "snap-does-not-exist";
-    const size_t beforeUnknown = tl.getGridSnapshots().size();
-    CHECK(!tl.renameGridSnapshot(unknown, "Nope")
-          && !tl.setActiveGridSnapshot(unknown)
-          && !tl.deleteGridSnapshot(unknown)
-          && tl.getGridSnapshots().size() == beforeUnknown,
-          "unknown rename/activate/delete return false with zero mutation");
-
-    CHECK(tl.setActiveGridSnapshot(cloneId), "setActive accepts an existing id");
-    CHECK(tl.deleteGridSnapshot(cloneId), "deleting active snapshot succeeds");
-    CHECK(tl.getActiveSnapshotId() == baseId && tl.getGridLayout().slots.size() == 1,
-          "active deletion selects first survivor and rematerializes it");
-
-    const std::string finalCloneId = tl.createGridSnapshot(true, "RoundTrip Clone");
-    const GridLayout activeBefore = tl.getGridLayout();
-    const auto snapshotsBefore = tl.getGridSnapshots();
-    nlohmann::json saved = tl.toJSON();
-    CHECK(saved["gridLayout"]["snapshots"].size() == snapshotsBefore.size(),
-          "toJSON serializes every live snapshot");
-
-    Timeline loaded;
-    CHECK(loaded.fromJSON(saved), "multi-snapshot project reloads");
-    CHECK(loaded.getGridSnapshots().size() == snapshotsBefore.size(),
-          "multi-snapshot count round-trips");
-    CHECK(loaded.getActiveSnapshotId() == finalCloneId
-          && gridLayoutDtoEqual(loaded.getGridLayout(), activeBefore),
-          "active id and flat active DTO round-trip unchanged");
-    bool metadataAndActionsMatch = true;
-    for (size_t i = 0; i < snapshotsBefore.size(); ++i) {
-        const auto& a = snapshotsBefore[i];
-        const auto& b = loaded.getGridSnapshots()[i];
-        metadataAndActionsMatch = metadataAndActionsMatch
-            && a.id == b.id && a.name == b.name
-            && a.slots.size() == b.slots.size();
-        for (size_t k = 0; metadataAndActionsMatch && k < a.slots.size(); ++k)
-            metadataAndActionsMatch =
-                a.slots[k].eventActions == b.slots[k].eventActions;
-        metadataAndActionsMatch = metadataAndActionsMatch
-            && a.fullscreenLayers.size() == b.fullscreenLayers.size();
-        for (size_t k = 0; metadataAndActionsMatch
-             && k < a.fullscreenLayers.size(); ++k)
-            metadataAndActionsMatch = a.fullscreenLayers[k].eventActions
-                                   == b.fullscreenLayers[k].eventActions;
-    }
-    CHECK(metadataAndActionsMatch,
-          "ids, names, and opaque eventActions round-trip for N snapshots");
-
-    nlohmann::json badActive = saved;
-    badActive["gridLayout"]["activeSnapshotId"] = unknown;
-    Timeline clamped;
-    CHECK(clamped.fromJSON(badActive)
-          && clamped.getActiveSnapshotId() == snapshotsBefore.front().id,
-          "missing persisted activeSnapshotId clamps to first snapshot");
-
-    tl.clear();
-    CHECK(tl.getGridSnapshots().size() == 1
-          && tl.getGridSnapshots()[0].name == "Base"
-          && tl.getActiveSnapshotId() == tl.getGridSnapshots()[0].id,
-          "clear remints exactly one active Base snapshot");
-}
-
-// ─── Grid cue time-based snapshot resolution + round-trip ─────────────────────
-// Proves the render-path resolver (Timeline::gridLayoutAt) picks the right
-// snapshot for a tick, that cue CRUD keeps the sorted-by-tick invariant, that a
-// cue pointing at a deleted/absent snapshot is skipped (and pruned on delete),
-// that the editing read (getGridLayout) is unaffected, and that cues +
-// defaultSnapshotId round-trip through toJSON/fromJSON.
-static void testGridCueResolutionAndRoundTrip() {
-    std::cout << "[CUE] Grid cue resolution + CRUD + round-trip\n";
-
-    auto firstSlotTrack = [](const GridLayout& gl) {
-        return gl.slots.empty() ? -1 : gl.slots[0].trackId;
-    };
-    auto placeSingle = [](Timeline& t, int trackId) {
-        GridLayout gl = t.getGridLayout();
-        gl.slots.clear();
-        GridSlot s;
-        s.trackId = trackId;
-        s.gridX = 0; s.gridY = 0;
-        s.spanX = kGridSubUnitsPerColumn;
-        s.spanY = kGridSubUnitsPerRow;
-        gl.slots.push_back(s);
-        t.setGridLayout(gl);
-    };
-
-    Timeline tl(140.0, 48000.0);
-    TrackInfo a; a.name = "A"; const int tA = tl.addTrack(a);
-    TrackInfo b; b.name = "B"; const int tB = tl.addTrack(b);
-    TrackInfo c; c.name = "C"; const int tC = tl.addTrack(c);
-
-    // Base snapshot shows track A. The default id must be the initial Base.
-    placeSingle(tl, tA);
-    const std::string baseId = tl.getActiveSnapshotId();
-    CHECK(tl.getDefaultSnapshotId() == baseId,
-          "default snapshot id is the initial Base snapshot");
-
-    // Alt snapshot shows B; Mid snapshot shows C. Editing returns to Base.
-    const std::string altId = tl.createGridSnapshot(false, "Alt");
-    placeSingle(tl, tB);
-    const std::string midId = tl.createGridSnapshot(false, "Mid");
-    placeSingle(tl, tC);
-    CHECK(tl.setActiveGridSnapshot(baseId), "editing returns to Base snapshot");
-
-    // ── Resolution: Base before the first cue, exact switch at each cue tick ──
-    tl.addGridCue(TickTime{1000}, altId);
-    tl.addGridCue(TickTime{2000}, midId);
-    CHECK(firstSlotTrack(tl.gridLayoutAt(TickTime{0}))    == tA, "t=0 → Base (A)");
-    CHECK(firstSlotTrack(tl.gridLayoutAt(TickTime{999}))  == tA, "t<first cue → Base (A)");
-    CHECK(firstSlotTrack(tl.gridLayoutAt(TickTime{1000})) == tB, "t=1000 switches to Alt (B)");
-    CHECK(firstSlotTrack(tl.gridLayoutAt(TickTime{1500})) == tB, "t between cues → last cue (Alt)");
-    CHECK(firstSlotTrack(tl.gridLayoutAt(TickTime{2000})) == tC, "t=2000 switches to Mid (C)");
-    CHECK(firstSlotTrack(tl.gridLayoutAt(TickTime{9999})) == tC, "t past last cue → last cue (Mid)");
-
-    // Editing read is unaffected — still the active (Base) arrangement.
-    CHECK(firstSlotTrack(tl.getGridLayout()) == tA,
-          "getGridLayout stays on the active (Base) snapshot regardless of cues");
-
-    // Global canvas fields are identical regardless of tick (they live on the
-    // container, not the snapshot).
-    CHECK(tl.gridLayoutAt(TickTime{0}).canvasWidth == tl.getGridLayout().canvasWidth
-          && tl.gridLayoutAt(TickTime{2000}).canvasWidth == tl.getGridLayout().canvasWidth
-          && tl.gridLayoutAt(TickTime{2000}).previewFps == tl.getGridLayout().previewFps,
-          "canvas/previewFps are tick-independent");
-
-    // ── Dangling cue is skipped (addGridCue does not validate the id) ────────
-    tl.addGridCue(TickTime{1500}, "snap-does-not-exist");
-    CHECK(firstSlotTrack(tl.gridLayoutAt(TickTime{1600})) == tB,
-          "cue at 1500 pointing at a missing snapshot is skipped → last valid (Alt)");
-    CHECK(tl.removeGridCue(TickTime{1500}), "removeGridCue deletes the dangling cue");
-    CHECK(tl.getGridCues().size() == 2, "cue count back to 2 after removal");
-
-    // ── addGridCue replace-on-collision + move + remove semantics ────────────
-    tl.addGridCue(TickTime{1000}, midId);   // replace Alt→Mid at the same tick
-    CHECK(tl.getGridCues().size() == 2, "same-tick add replaces, does not insert");
-    CHECK(firstSlotTrack(tl.gridLayoutAt(TickTime{1000})) == tC, "collision replaced target");
-    tl.addGridCue(TickTime{1000}, altId);   // restore Alt at 1000
-    CHECK(!tl.removeGridCue(TickTime{1234}), "removeGridCue on absent tick → false");
-    CHECK(tl.moveGridCue(TickTime{2000}, TickTime{2500}), "moveGridCue relocates a cue");
-    CHECK(!tl.moveGridCue(TickTime{2000}, TickTime{2600}), "moveGridCue on absent old tick → false");
-    CHECK(tl.getGridCues().size() == 2 && tl.getGridCues()[0].tick.ticks == 1000
-          && tl.getGridCues()[1].tick.ticks == 2500, "cues stay sorted after move");
-    CHECK(firstSlotTrack(tl.gridLayoutAt(TickTime{2400})) == tB, "moved Mid cue no longer covers 2400");
-    CHECK(firstSlotTrack(tl.gridLayoutAt(TickTime{2500})) == tC, "moved Mid cue covers 2500");
-    CHECK(tl.moveGridCue(TickTime{2500}, TickTime{2000}), "restore Mid cue tick");
-
-    // ── deleteGridSnapshot prunes referencing cues (no dangling refs) ─────────
-    CHECK(tl.deleteGridSnapshot(midId), "delete the Mid snapshot");
-    CHECK(tl.getGridCues().size() == 1 && tl.getGridCues()[0].snapshotId == altId,
-          "cue referencing the deleted snapshot is pruned");
-    CHECK(firstSlotTrack(tl.gridLayoutAt(TickTime{2000})) == tB,
-          "after prune, t=2000 falls back to the last valid cue (Alt)");
-    CHECK(tl.getDefaultSnapshotId() == baseId,
-          "default snapshot id unchanged when a non-default snapshot is deleted");
-
-    // ── Round-trip: cues + defaultSnapshotId survive toJSON/fromJSON ─────────
-    nlohmann::json saved = tl.toJSON();
-    CHECK(saved["gridLayout"]["cues"].is_array()
-          && saved["gridLayout"]["cues"].size() == 1,
-          "toJSON serializes the typed cue list");
-    CHECK(saved["gridLayout"]["cues"][0]["tick"] == 1000
-          && saved["gridLayout"]["cues"][0]["snapshotId"] == altId,
-          "cue serializes as { tick, snapshotId }");
-    CHECK(saved["gridLayout"].contains("defaultSnapshotId")
-          && saved["gridLayout"]["defaultSnapshotId"] == baseId,
-          "toJSON serializes defaultSnapshotId");
-
-    Timeline loaded;
-    CHECK(loaded.fromJSON(saved), "project with cues reloads");
-    CHECK(loaded.getGridCues().size() == 1
-          && loaded.getGridCues()[0].tick.ticks == 1000
-          && loaded.getGridCues()[0].snapshotId == altId,
-          "cues round-trip");
-    CHECK(loaded.getDefaultSnapshotId() == baseId, "defaultSnapshotId round-trips");
-    CHECK(firstSlotTrack(loaded.gridLayoutAt(TickTime{0}))    == tA
-          && firstSlotTrack(loaded.gridLayoutAt(TickTime{1000})) == tB,
-          "cue-driven resolution survives the round-trip");
-
-    // A legacy empty cues array must load without error and leave no cues.
-    nlohmann::json legacy = saved;
-    legacy["gridLayout"]["cues"] = nlohmann::json::array();
-    Timeline legacyTl;
-    CHECK(legacyTl.fromJSON(legacy) && legacyTl.getGridCues().empty(),
-          "empty/legacy cues array tolerated");
-}
-
-// ─── Snapshot transition — deterministic time→progress mapping ────────────────
-// Exercises the ONLY sample-domain code in Slice 2 (SnapshotTransitionTiming.h):
-// the piecewise progressForSample formula. The pin is always pinned to t=0.5;
-// every divide is guarded; the result is clamped to [0,1].
-static void testProgressForSample() {
-    std::cout << "[TR1] progressForSample piecewise mapping\n";
-    using xleth::progressForSample;
-    const double eps = 1e-9;
-
-    // ── Symmetric window [0, 100, 200] — 0.5 lands on the pin ────────────────
-    CHECK_NEAR(progressForSample(-10, 0, 100, 200), 0.0,  eps, "sym: before start → 0");
-    CHECK_NEAR(progressForSample(0,   0, 100, 200), 0.0,  eps, "sym: at start → 0");
-    CHECK_NEAR(progressForSample(50,  0, 100, 200), 0.25, eps, "sym: quarter of left tail → 0.25");
-    CHECK_NEAR(progressForSample(100, 0, 100, 200), 0.5,  eps, "sym: at pin → 0.5");
-    CHECK_NEAR(progressForSample(150, 0, 100, 200), 0.75, eps, "sym: quarter of right tail → 0.75");
-    CHECK_NEAR(progressForSample(200, 0, 100, 200), 1.0,  eps, "sym: at end → 1");
-    CHECK_NEAR(progressForSample(999, 0, 100, 200), 1.0,  eps, "sym: past end → 1 (clamped)");
-
-    // ── Asymmetric window: long left tail, short right tail. 0.5 MUST still land
-    //    exactly on the pin, and each tail warps independently. ────────────────
-    //    start=0, pin=800, end=900.
-    CHECK_NEAR(progressForSample(800, 0, 800, 900), 0.5,   eps, "asym: 0.5 lands exactly on the pin");
-    CHECK_NEAR(progressForSample(400, 0, 800, 900), 0.25,  eps, "asym: mid of the long left tail → 0.25");
-    CHECK_NEAR(progressForSample(850, 0, 800, 900), 0.75,  eps, "asym: mid of the short right tail → 0.75");
-    // The two tails advance at different real rates: 400 ticks buys 0.25 on the
-    // left, only 50 ticks buys 0.25 on the right.
-    CHECK(progressForSample(801, 0, 800, 900) > progressForSample(799, 0, 800, 900),
-          "asym: right tail rises faster than left per tick");
-
-    // ── Zero-length window (start==pin==end) — a hard-cut STEP. ───────────────
-    CHECK_NEAR(progressForSample(99,  100, 100, 100), 0.0, eps, "hard cut: s<pin → 0");
-    CHECK_NEAR(progressForSample(100, 100, 100, 100), 1.0, eps, "hard cut: s==pin → 1");
-    CHECK_NEAR(progressForSample(101, 100, 100, 100), 1.0, eps, "hard cut: s>pin → 1");
-
-    // ── Zero LEFT tail (start==pin, right tail present): 0 before, ≥0.5 at/after.
-    CHECK_NEAR(progressForSample(99,  100, 100, 200), 0.0,  eps, "zero-left: s<pin → 0");
-    CHECK_NEAR(progressForSample(100, 100, 100, 200), 0.5,  eps, "zero-left: at pin → 0.5");
-    CHECK_NEAR(progressForSample(150, 100, 100, 200), 0.75, eps, "zero-left: fades in on the right");
-    CHECK_NEAR(progressForSample(200, 100, 100, 200), 1.0,  eps, "zero-left: at end → 1");
-
-    // ── Zero RIGHT tail (pin==end, left tail present): fades to pin, then 1. ───
-    CHECK_NEAR(progressForSample(0,   0, 100, 100), 0.0,  eps, "zero-right: at start → 0");
-    CHECK_NEAR(progressForSample(50,  0, 100, 100), 0.25, eps, "zero-right: fades on the left");
-    CHECK_NEAR(progressForSample(100, 0, 100, 100), 1.0,  eps, "zero-right: at/after pin → 1");
-    CHECK_NEAR(progressForSample(101, 0, 100, 100), 1.0,  eps, "zero-right: past pin → 1");
-
-    // ── Clamping / degenerate ordering never yields <0 or >1, never divides by 0.
-    const double p = progressForSample(-5, 0, 100, 200);
-    CHECK(p >= 0.0 && p <= 1.0, "result clamped to [0,1] below range");
-    const double q = progressForSample(9999, 0, 100, 200);
-    CHECK(q >= 0.0 && q <= 1.0, "result clamped to [0,1] above range");
-    // Out-of-order inputs (end < pin < start) fall back to degenerate tails, not junk.
-    const double r = progressForSample(150, 200, 100, 50);
-    CHECK(r >= 0.0 && r <= 1.0, "out-of-order window stays in [0,1]");
-
-    // ── Independent cubic Bezier easing on each side of the fixed pin. ───────
-    SnapshotTransitionEasingCurve linear;
-    SnapshotTransitionEasingCurve easeIn;
-    easeIn.x1 = 0.42f; easeIn.y1 = 0.0f; easeIn.x2 = 1.0f; easeIn.y2 = 1.0f;
-    SnapshotTransitionEasingCurve easeOut;
-    easeOut.x1 = 0.0f; easeOut.y1 = 0.0f; easeOut.x2 = 0.58f; easeOut.y2 = 1.0f;
-    using xleth::applySnapshotTransitionEasing;
-    CHECK_NEAR(applySnapshotTransitionEasing(0.0, linear, linear), 0.0, eps,
-               "linear easing preserves the start anchor");
-    CHECK_NEAR(applySnapshotTransitionEasing(0.25, linear, linear), 0.25, 1e-8,
-               "linear easing is identity on the left half");
-    CHECK_NEAR(applySnapshotTransitionEasing(0.5, easeIn, easeOut), 0.5, eps,
-               "custom easing preserves the exact 50% pin");
-    CHECK_NEAR(applySnapshotTransitionEasing(0.75, linear, linear), 0.75, 1e-8,
-               "linear easing is identity on the right half");
-    CHECK_NEAR(applySnapshotTransitionEasing(1.0, linear, linear), 1.0, eps,
-               "linear easing preserves the end anchor");
-    CHECK(applySnapshotTransitionEasing(0.25, easeIn, linear) < 0.25,
-          "start-to-pin ease-in delays only the left half");
-    CHECK_NEAR(applySnapshotTransitionEasing(0.75, easeIn, linear), 0.75, 1e-8,
-               "left easing does not affect the right half");
-    CHECK(applySnapshotTransitionEasing(0.75, linear, easeOut) > 0.75,
-          "pin-to-end ease-out advances only the right half");
-
-    CHECK_NEAR(applySnapshotTransitionEasing(
-                   progressForSample(100, 100, 100, 100), easeIn, easeOut),
-               1.0, eps, "Bezier shaping preserves a hard-cut step");
-    CHECK_NEAR(applySnapshotTransitionEasing(
-                   progressForSample(100, 100, 100, 200), easeIn, easeOut),
-               0.5, eps, "Bezier shaping preserves a zero-left pin");
-}
-
-// ─── Quick Notation 32nd offset lives on the syllable and survives a save ─────
 static void testSyllableQuickOffsetRoundTrip() {
     std::cout << "[SQ] Syllable quickOffsetPercent persistence\n";
     SampleRegion::Syllable s;
@@ -1238,376 +889,17 @@ static void testSyllableQuickOffsetRoundTrip() {
                "legacy syllable (no field) loads at 50%");
 }
 
-// ─── Snapshot transition — cue.transition persistence + hard-cut omission ─────
-// setCueTransition round-trips every live field; an enabled=false transition writes NO
-// `transition` key (byte-compatible hard cut); a cue whose JSON lacks the key
-// loads as a hard cut. Proves the additive/back-compat persistence contract.
-static void testCueTransitionRoundTrip() {
-    std::cout << "[TR2] cue transition persistence + hard-cut omission\n";
-
-    Timeline tl(120.0, 48000.0);
-    TrackInfo a; a.name = "A"; tl.addTrack(a);
-    const std::string baseId = tl.getActiveSnapshotId();
-    const std::string altId  = tl.createGridSnapshot(false, "Alt");
-    CHECK(tl.setActiveGridSnapshot(baseId), "back to Base for cue setup");
-
-    tl.addGridCue(TickTime{1920}, altId);
-
-    // A cue with no transition set writes NO transition key (default = hard cut).
-    {
-        nlohmann::json saved = tl.toJSON();
-        const auto& cue0 = saved["gridLayout"]["cues"][0];
-        CHECK(!cue0.contains("transition"),
-              "default (disabled) transition omits the key entirely");
-        Timeline loaded;
-        CHECK(loaded.fromJSON(saved), "project with a hard-cut cue reloads");
-        CHECK(!loaded.getGridCues().empty()
-              && loaded.getGridCues()[0].transition.enabled == false,
-              "cue with no transition key loads as a hard cut");
-    }
-
-    // Set a fully-specified enabled transition and round-trip every field.
-    SnapshotTransition tr;
-    tr.enabled          = true;
-    tr.startOffsetTicks = 480;
-    tr.endOffsetTicks   = 240;
-    tr.type             = SnapshotTransition::Type::LineSweep;
-    tr.geomAngleDeg     = 45.0f;
-    tl.setCueTransition(TickTime{1920}, tr);
-
-    nlohmann::json linearSaved = tl.toJSON();
-    CHECK(!linearSaved["gridLayout"]["cues"][0]["transition"].contains("easing"),
-          "default linear easing is omitted from project JSON");
-    CHECK(!linearSaved["gridLayout"]["cues"][0]["transition"].contains("edgeSoftness")
-          && !linearSaved["gridLayout"]["cues"][0]["transition"].contains("zoomAmount")
-          && !linearSaved["gridLayout"]["cues"][0]["transition"].contains("dissolveGrainPx")
-          && !linearSaved["gridLayout"]["cues"][0]["transition"].contains("radialOriginX")
-          && !linearSaved["gridLayout"]["cues"][0]["transition"].contains("pixelateMaxBlockPx")
-          && !linearSaved["gridLayout"]["cues"][0]["transition"].contains("glitchIntensity")
-          && !linearSaved["gridLayout"]["cues"][0]["transition"].contains("blurRadiusPx")
-          && !linearSaved["gridLayout"]["cues"][0]["transition"].contains("displacementAmount")
-          && !linearSaved["gridLayout"]["cues"][0]["transition"].contains("effectSeed"),
-          "default curated parameters are omitted from project JSON");
-
-    tr.startToPinEasing = {0.42f, 0.0f, 1.0f, 1.0f};
-    tr.pinToEndEasing   = {0.0f, 0.0f, 0.58f, 1.0f};
-    tr.edgeSoftness     = 0.04f;
-    tr.zoomAmount       = 0.22f;
-    tr.dissolveGrainPx  = 6;
-    tr.radialOriginX    = 0.25f;
-    tr.radialOriginY    = 0.75f;
-    tr.pixelateMaxBlockPx = 48;
-    tr.glitchIntensity  = 0.8f;
-    tr.glitchBlockPx    = 40;
-    tr.blurRadiusPx     = 22.0f;
-    tr.displacementAmount = 0.11f;
-    tr.displacementScale = 9.0f;
-    tr.effectSeed       = 77;
-    tl.setCueTransition(TickTime{1920}, tr);
-
-    // setCueTransition is a no-op when no cue exists at that tick.
-    tl.setCueTransition(TickTime{99999}, tr);
-    CHECK(tl.getGridCues().size() == 1, "setCueTransition on an absent tick is a no-op");
-
-    nlohmann::json saved = tl.toJSON();
-    const auto& cj = saved["gridLayout"]["cues"][0];
-    CHECK(cj.contains("transition"), "enabled transition writes the key");
-    const auto& tj = cj["transition"];
-    CHECK(tj["enabled"] == true
-          && tj["startOffsetTicks"] == 480
-          && tj["endOffsetTicks"] == 240
-          && tj["type"] == "lineSweep"
-          && !tj.contains("freezeOutgoing")
-          && std::abs(tj["geomAngleDeg"].get<double>() - 45.0) < 1e-6
-          && std::abs(tj["edgeSoftness"].get<double>() - 0.04) < 1e-6
-          && std::abs(tj["zoomAmount"].get<double>() - 0.22) < 1e-6
-          && tj["dissolveGrainPx"] == 6
-          && std::abs(tj["radialOriginX"].get<double>() - 0.25) < 1e-6
-          && std::abs(tj["radialOriginY"].get<double>() - 0.75) < 1e-6
-          && tj["pixelateMaxBlockPx"] == 48
-          && std::abs(tj["glitchIntensity"].get<double>() - 0.8) < 1e-6
-          && tj["glitchBlockPx"] == 40
-          && std::abs(tj["blurRadiusPx"].get<double>() - 22.0) < 1e-6
-          && std::abs(tj["displacementAmount"].get<double>() - 0.11) < 1e-6
-          && std::abs(tj["displacementScale"].get<double>() - 9.0) < 1e-6
-          && tj["effectSeed"] == 77
-          && tj.contains("easing")
-          && std::abs(tj["easing"]["startToPin"]["x1"].get<double>() - 0.42) < 1e-6
-          && std::abs(tj["easing"]["pinToEnd"]["x2"].get<double>() - 0.58) < 1e-6,
-          "transition serializes every field");
-
-    Timeline loaded;
-    CHECK(loaded.fromJSON(saved), "project with an enabled transition reloads");
-    const SnapshotTransition& rt = loaded.getGridCues()[0].transition;
-    CHECK(rt.enabled == true
-          && rt.startOffsetTicks == 480
-          && rt.endOffsetTicks == 240
-          && rt.type == SnapshotTransition::Type::LineSweep
-          && std::abs(rt.geomAngleDeg - 45.0f) < 1e-6f
-          && std::abs(rt.edgeSoftness - 0.04f) < 1e-6f
-          && std::abs(rt.zoomAmount - 0.22f) < 1e-6f
-          && rt.dissolveGrainPx == 6
-          && std::abs(rt.radialOriginX - 0.25f) < 1e-6f
-          && std::abs(rt.radialOriginY - 0.75f) < 1e-6f
-          && rt.pixelateMaxBlockPx == 48
-          && std::abs(rt.glitchIntensity - 0.8f) < 1e-6f
-          && rt.glitchBlockPx == 40
-          && std::abs(rt.blurRadiusPx - 22.0f) < 1e-6f
-          && std::abs(rt.displacementAmount - 0.11f) < 1e-6f
-          && std::abs(rt.displacementScale - 9.0f) < 1e-6f
-          && rt.effectSeed == 77
-          && std::abs(rt.startToPinEasing.x1 - 0.42f) < 1e-6f
-          && std::abs(rt.pinToEndEasing.x2 - 0.58f) < 1e-6f,
-          "every transition field round-trips through fromJSON");
-
-    // Projects written by older builds may contain the retired freezeOutgoing
-    // field. Both historical values are tolerated, ignored, and removed on save.
-    for (const bool legacyFreeze : {false, true}) {
-        nlohmann::json legacy = saved;
-        legacy["gridLayout"]["cues"][0]["transition"]["freezeOutgoing"] = legacyFreeze;
-        Timeline legacyLoaded;
-        CHECK(legacyLoaded.fromJSON(legacy),
-              "legacy freezeOutgoing project loads without error");
-        const nlohmann::json legacyResaved = legacyLoaded.toJSON();
-        CHECK(!legacyResaved["gridLayout"]["cues"][0]["transition"].contains("freezeOutgoing"),
-              "retired freezeOutgoing field is dropped when resaved");
-    }
-
-    // Each malformed half repairs independently; valid numeric coordinates clamp.
-    nlohmann::json malformed = saved;
-    malformed["gridLayout"]["cues"][0]["transition"]["easing"]["startToPin"] = {
-        {"x1", -2.0}, {"y1", 3.0}, {"x2", 0.25}, {"y2", 0.75},
-    };
-    malformed["gridLayout"]["cues"][0]["transition"]["easing"]["pinToEnd"].erase("y2");
-    Timeline repaired;
-    CHECK(repaired.fromJSON(malformed), "malformed transition easing loads safely");
-    const auto& repairedTr = repaired.getGridCues()[0].transition;
-    CHECK_NEAR(repairedTr.startToPinEasing.x1, 0.0f, 1e-6,
-               "out-of-range easing coordinate clamps low");
-    CHECK_NEAR(repairedTr.startToPinEasing.y1, 1.0f, 1e-6,
-               "out-of-range easing coordinate clamps high");
-    CHECK(repairedTr.pinToEndEasing.isLinear(),
-          "incomplete easing half repairs to linear independently");
-
-    // New parameter fields are additive. Older projects receive defaults, while
-    // invalid authored values are repaired centrally by SnapshotTransition::normalize.
-    nlohmann::json older = saved;
-    older["gridLayout"]["cues"][0]["transition"].erase("edgeSoftness");
-    older["gridLayout"]["cues"][0]["transition"].erase("zoomAmount");
-    older["gridLayout"]["cues"][0]["transition"].erase("dissolveGrainPx");
-    older["gridLayout"]["cues"][0]["transition"].erase("radialOriginX");
-    older["gridLayout"]["cues"][0]["transition"].erase("radialOriginY");
-    older["gridLayout"]["cues"][0]["transition"].erase("pixelateMaxBlockPx");
-    older["gridLayout"]["cues"][0]["transition"].erase("glitchIntensity");
-    older["gridLayout"]["cues"][0]["transition"].erase("glitchBlockPx");
-    older["gridLayout"]["cues"][0]["transition"].erase("blurRadiusPx");
-    older["gridLayout"]["cues"][0]["transition"].erase("displacementAmount");
-    older["gridLayout"]["cues"][0]["transition"].erase("displacementScale");
-    older["gridLayout"]["cues"][0]["transition"].erase("effectSeed");
-    Timeline olderLoaded;
-    CHECK(olderLoaded.fromJSON(older), "older transition project loads without new parameters");
-    const auto& olderTr = olderLoaded.getGridCues()[0].transition;
-    CHECK_NEAR(olderTr.edgeSoftness, SnapshotTransition::kDefaultEdgeSoftness, 1e-6,
-               "missing edge softness receives its default");
-    CHECK_NEAR(olderTr.zoomAmount, SnapshotTransition::kDefaultZoomAmount, 1e-6,
-               "missing zoom amount receives its default");
-    CHECK(olderTr.dissolveGrainPx == SnapshotTransition::kDefaultDissolveGrainPx,
-          "missing dissolve grain receives its default");
-    CHECK_NEAR(olderTr.radialOriginX, SnapshotTransition::kDefaultRadialOriginX, 1e-6,
-               "missing radial origin receives its default");
-    CHECK(olderTr.pixelateMaxBlockPx == SnapshotTransition::kDefaultPixelateMaxBlockPx,
-          "missing pixelate block size receives its default");
-    CHECK_NEAR(olderTr.glitchIntensity, SnapshotTransition::kDefaultGlitchIntensity, 1e-6,
-               "missing glitch intensity receives its default");
-    CHECK_NEAR(olderTr.blurRadiusPx, SnapshotTransition::kDefaultBlurRadiusPx, 1e-6,
-               "missing blur radius receives its default");
-    CHECK_NEAR(olderTr.displacementAmount, SnapshotTransition::kDefaultDisplacementAmount, 1e-6,
-               "missing displacement strength receives its default");
-    CHECK(olderTr.effectSeed == SnapshotTransition::kDefaultEffectSeed,
-          "missing procedural seed receives its default");
-
-    SnapshotTransition invalid = tr;
-    invalid.startOffsetTicks = -1;
-    invalid.endOffsetTicks = -2;
-    invalid.geomAngleDeg = -90.0f;
-    invalid.edgeSoftness = std::numeric_limits<float>::infinity();
-    invalid.zoomAmount = 99.0f;
-    invalid.dissolveGrainPx = 99;
-    invalid.radialOriginX = -1.0f;
-    invalid.radialOriginY = std::numeric_limits<float>::quiet_NaN();
-    invalid.pixelateMaxBlockPx = 999;
-    invalid.glitchIntensity = -2.0f;
-    invalid.glitchBlockPx = 1;
-    invalid.blurRadiusPx = 999.0f;
-    invalid.displacementAmount = std::numeric_limits<float>::infinity();
-    invalid.displacementScale = 0.0f;
-    invalid.effectSeed = 999999;
-    tl.setCueTransition(TickTime{1920}, invalid);
-    const auto& normalized = tl.getGridCues()[0].transition;
-    CHECK(normalized.startOffsetTicks == 0 && normalized.endOffsetTicks == 0,
-          "negative transition offsets clamp to zero");
-    CHECK_NEAR(normalized.geomAngleDeg, 270.0f, 1e-6,
-               "transition direction normalizes into 0..360");
-    CHECK_NEAR(normalized.edgeSoftness, SnapshotTransition::kDefaultEdgeSoftness, 1e-6,
-               "non-finite edge softness repairs to default");
-    CHECK_NEAR(normalized.zoomAmount, SnapshotTransition::kMaxZoomAmount, 1e-6,
-               "zoom amount clamps high");
-    CHECK(normalized.dissolveGrainPx == SnapshotTransition::kMaxDissolveGrainPx,
-          "dissolve grain clamps high");
-    CHECK_NEAR(normalized.radialOriginX, 0.0f, 1e-6,
-               "radial origin clamps low");
-    CHECK_NEAR(normalized.radialOriginY, SnapshotTransition::kDefaultRadialOriginY, 1e-6,
-               "non-finite radial origin repairs to default");
-    CHECK(normalized.pixelateMaxBlockPx == SnapshotTransition::kMaxPixelateMaxBlockPx,
-          "pixelate block size clamps high");
-    CHECK_NEAR(normalized.glitchIntensity, 0.0f, 1e-6,
-               "glitch intensity clamps low");
-    CHECK(normalized.glitchBlockPx == 4, "glitch slice height clamps low");
-    CHECK_NEAR(normalized.blurRadiusPx, SnapshotTransition::kMaxBlurRadiusPx, 1e-6,
-               "blur radius clamps high");
-    CHECK_NEAR(normalized.displacementAmount, SnapshotTransition::kDefaultDisplacementAmount, 1e-6,
-               "non-finite displacement strength repairs to default");
-    CHECK_NEAR(normalized.displacementScale, 1.0f, 1e-6,
-               "displacement scale clamps low");
-    CHECK(normalized.effectSeed == SnapshotTransition::kMaxEffectSeed,
-          "procedural seed clamps high");
-
-    const SnapshotTransition::Type allTypes[] = {
-        SnapshotTransition::Type::Crossfade, SnapshotTransition::Type::LineSweep,
-        SnapshotTransition::Type::Push, SnapshotTransition::Type::Slide,
-        SnapshotTransition::Type::Zoom, SnapshotTransition::Type::Dissolve,
-        SnapshotTransition::Type::OutThenIn,
-        SnapshotTransition::Type::RadialReveal, SnapshotTransition::Type::Pixelate,
-        SnapshotTransition::Type::Glitch, SnapshotTransition::Type::BlurThrough,
-        SnapshotTransition::Type::Displacement,
-    };
-    for (const auto type : allTypes) {
-        CHECK(stringToSnapshotTransitionType(snapshotTransitionTypeToString(type)) == type,
-              "every snapshot transition type string round-trips");
-    }
-    CHECK(stringToSnapshotTransitionType("futureUnknown") == SnapshotTransition::Type::Crossfade,
-          "unknown transition type safely falls back to crossfade");
-
-    // Toggling back to disabled must drop the key again (hard-cut omission holds
-    // after a prior enable).
-    SnapshotTransition off;  // default: disabled
-    loaded.setCueTransition(TickTime{1920}, off);
-    nlohmann::json resaved = loaded.toJSON();
-    CHECK(!resaved["gridLayout"]["cues"][0].contains("transition"),
-          "re-disabling a transition omits the key again");
+// Adds one more snapshot, with this arrangement and these cells, to a saved `gridLayout`.
+static void addOldSnapshot(nlohmann::json& saved, const char* id, const GridLayout& gl, const nlohmann::json& slots) {
+    Timeline scratch;
+    scratch.setGridLayout(gl);
+    nlohmann::json snap = scratch.toJSON()["gridLayout"]["snapshots"][0];
+    snap["id"] = id;
+    snap["slots"] = slots;
+    saved["snapshots"].push_back(snap);
 }
 
-// ─── Snapshot transition — transitionAt render-path resolver ──────────────────
-// Proves transitionAt returns active only inside an enabled cue's
-// [pin-startOffset, pin+endOffset] window, that the pin/start/end derive from the
-// cue tick + offsets, and that layoutA/layoutB resolve to the OUTGOING (pin-1) and
-// INCOMING (pin) snapshots respectively.
-static void testTransitionResolver() {
-    std::cout << "[TR3] transitionAt window + A/B layout resolution\n";
-
-    auto firstSlotTrack = [](const GridLayout& gl) {
-        return gl.slots.empty() ? -1 : gl.slots[0].trackId;
-    };
-    auto placeSingle = [](Timeline& t, int trackId) {
-        GridLayout gl = t.getGridLayout();
-        gl.slots.clear();
-        GridSlot s;
-        s.trackId = trackId;
-        s.gridX = 0; s.gridY = 0;
-        s.spanX = kGridSubUnitsPerColumn;
-        s.spanY = kGridSubUnitsPerRow;
-        gl.slots.push_back(s);
-        t.setGridLayout(gl);
-    };
-
-    Timeline tl(120.0, 48000.0);
-    TrackInfo a; a.name = "A"; const int tA = tl.addTrack(a);
-    TrackInfo b; b.name = "B"; const int tB = tl.addTrack(b);
-
-    // Base shows A; Alt shows B. A cue at tick 1000 switches Base→Alt (the pin).
-    placeSingle(tl, tA);
-    const std::string baseId = tl.getActiveSnapshotId();
-    const std::string altId  = tl.createGridSnapshot(false, "Alt");
-    placeSingle(tl, tB);
-    CHECK(tl.setActiveGridSnapshot(baseId), "editing back to Base");
-    tl.addGridCue(TickTime{1000}, altId);
-
-    // No transition enabled yet → resolver inactive everywhere.
-    CHECK(!tl.transitionAt(TickTime{1000}).active,
-          "no enabled transition → transitionAt inactive at the pin");
-
-    // Enable an ASYMMETRIC window: start 600 before, end 200 after the pin.
-    SnapshotTransition tr;
-    tr.enabled          = true;
-    tr.startOffsetTicks = 600;   // window start = 400
-    tr.endOffsetTicks   = 200;   // window end   = 1200
-    tr.type             = SnapshotTransition::Type::Crossfade;
-    tr.edgeSoftness     = 0.03f;
-    tr.zoomAmount       = 0.18f;
-    tr.dissolveGrainPx  = 4;
-    tr.radialOriginX    = 0.2f;
-    tr.radialOriginY    = 0.7f;
-    tr.pixelateMaxBlockPx = 42;
-    tr.glitchIntensity  = 0.75f;
-    tr.glitchBlockPx    = 36;
-    tr.blurRadiusPx     = 20.0f;
-    tr.displacementAmount = 0.1f;
-    tr.displacementScale = 8.0f;
-    tr.effectSeed       = 91;
-    tr.startToPinEasing = {0.42f, 0.0f, 1.0f, 1.0f};
-    tr.pinToEndEasing   = {0.0f, 0.0f, 0.58f, 1.0f};
-    tl.setCueTransition(TickTime{1000}, tr);
-
-    // Outside the window (both sides) → inactive.
-    CHECK(!tl.transitionAt(TickTime{399}).active,  "before window start → inactive");
-    CHECK(!tl.transitionAt(TickTime{1201}).active, "after window end → inactive");
-
-    // Inside / on the boundaries → active with the right pin/start/end.
-    auto rt = tl.transitionAt(TickTime{1000});
-    CHECK(rt.active, "at the pin → active");
-    CHECK(rt.pinTick.ticks == 1000
-          && rt.startTick.ticks == 400
-          && rt.endTick.ticks == 1200,
-          "pin/start/end derive from cue tick + asymmetric offsets");
-    CHECK(rt.type == SnapshotTransition::Type::Crossfade,
-          "resolved transition type copied from the cue");
-    CHECK_NEAR(rt.edgeSoftness, 0.03f, 1e-6,
-               "resolved edge softness copied from the cue");
-    CHECK_NEAR(rt.zoomAmount, 0.18f, 1e-6,
-               "resolved zoom amount copied from the cue");
-    CHECK(rt.dissolveGrainPx == 4,
-          "resolved dissolve grain copied from the cue");
-    CHECK_NEAR(rt.radialOriginX, 0.2f, 1e-6,
-               "resolved radial origin copied from the cue");
-    CHECK(rt.pixelateMaxBlockPx == 42,
-          "resolved pixelate block size copied from the cue");
-    CHECK_NEAR(rt.glitchIntensity, 0.75f, 1e-6,
-               "resolved glitch intensity copied from the cue");
-    CHECK(rt.glitchBlockPx == 36, "resolved glitch slice height copied from the cue");
-    CHECK_NEAR(rt.blurRadiusPx, 20.0f, 1e-6,
-               "resolved blur radius copied from the cue");
-    CHECK_NEAR(rt.displacementAmount, 0.1f, 1e-6,
-               "resolved displacement strength copied from the cue");
-    CHECK_NEAR(rt.displacementScale, 8.0f, 1e-6,
-               "resolved displacement scale copied from the cue");
-    CHECK(rt.effectSeed == 91, "resolved procedural seed copied from the cue");
-    CHECK_NEAR(rt.startToPinEasing.x1, 0.42f, 1e-6,
-               "resolved start-to-pin easing copied from the cue");
-    CHECK_NEAR(rt.pinToEndEasing.x2, 0.58f, 1e-6,
-               "resolved pin-to-end easing copied from the cue");
-    CHECK(tl.transitionAt(TickTime{400}).active && tl.transitionAt(TickTime{1200}).active,
-          "inclusive on both window boundaries");
-    CHECK(tl.transitionAt(TickTime{700}).active,
-          "a tick inside the window resolves active");
-
-    // layoutA = outgoing (pin-1 → Base/A); layoutB = incoming (pin → Alt/B).
-    CHECK(firstSlotTrack(rt.layoutA) == tA, "layoutA is the outgoing snapshot (Base/A)");
-    CHECK(firstSlotTrack(rt.layoutB) == tB, "layoutB is the incoming snapshot (Alt/B)");
-}
-
-// Free layers (schema v11): cells, a fullscreen layer, a cue and a Landing
-// become boxed layers and Track Motion (Roam) keys.
-// Cue transitions: a whole-picture effect becomes a master effect with Intensity
+// Cue transitions of a project saved before schema v11: a whole-picture effect becomes a master effect with Intensity
 // keys; a picture-to-picture one becomes fades on the layers the cue changed.
 static void testCueTransitionMigration() {
     std::cout << "[FREE] cue transition migration\n";
@@ -1615,37 +907,28 @@ static void testCueTransitionMigration() {
     TrackInfo a; a.name = "A"; const int tA = tl.addTrack(a);
     TrackInfo b; b.name = "B"; const int tB = tl.addTrack(b);
     auto slot = [](int trackId, int col) {
-        GridSlot s;
-        s.trackId = trackId;
-        s.gridX = col * kGridSubUnitsPerColumn;  s.gridY = 0;
-        s.spanX = kGridSubUnitsPerColumn;        s.spanY = kGridSubUnitsPerRow;
-        return s;
+        return savedSlot(trackId, col * kGridSubUnitsPerColumn, 0,
+                         kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0);
     };
     GridLayout gl = tl.getGridLayout();
     gl.columns = 3;  gl.rows = 1;  gl.gapScale = 0.0f;
-    gl.slots = { slot(tA, 0), slot(tB, 1) };
     gl.fullscreenLayers.clear();
     tl.setGridLayout(gl);
-    const std::string baseId = tl.getActiveSnapshotId();
-    const std::string altId = tl.createGridSnapshot(false, "Alt");   // A moves, B goes
-    gl.slots = { slot(tA, 2) };
-    tl.setGridLayout(gl);
-    CHECK(tl.setActiveGridSnapshot(baseId), "back to Base");
+    nlohmann::json old = tl.toJSON()["gridLayout"];
+    old["snapshots"][0]["slots"] = nlohmann::json::array({ slot(tA, 0), slot(tB, 1) });
+    const nlohmann::json baseId = old["activeSnapshotId"];
+    addOldSnapshot(old, "alt", gl, nlohmann::json::array({ slot(tA, 2) }));   // A moves, B goes
+    old["cues"] = {
+        { {"tick", 1920}, {"snapshotId", "alt"},
+          {"transition", { {"enabled", true}, {"type", "crossfade"},
+                           {"startOffsetTicks", 480}, {"endOffsetTicks", 480} }} },
+        { {"tick", 3840}, {"snapshotId", baseId},
+          {"transition", { {"enabled", true}, {"type", "pixelate"}, {"pixelateMaxBlockPx", 48},
+                           {"startOffsetTicks", 240}, {"endOffsetTicks", 240} }} },
+    };
 
-    tl.addGridCue(TickTime{1920}, altId);
-    SnapshotTransition fade;
-    fade.enabled = true;  fade.type = SnapshotTransition::Type::Crossfade;
-    fade.startOffsetTicks = 480;  fade.endOffsetTicks = 480;
-    tl.setCueTransition(TickTime{1920}, fade);
-
-    tl.addGridCue(TickTime{3840}, baseId);
-    SnapshotTransition pix;
-    pix.enabled = true;  pix.type = SnapshotTransition::Type::Pixelate;
-    pix.startOffsetTicks = 240;  pix.endOffsetTicks = 240;  pix.pixelateMaxBlockPx = 48;
-    tl.setCueTransition(TickTime{3840}, pix);
-
-    const Timeline::FreeLayerMigration m = tl.migrateToFreeLayers();
-    CHECK(m.transitions == 2 && tl.getGridCues().empty(), "both transitions migrated, cues gone");
+    const Timeline::FreeLayerMigration m = tl.migrateToFreeLayers(old);
+    CHECK(m.transitions == 2 && tl.toJSON()["gridLayout"]["cues"].empty(), "both transitions migrated, cues gone");
 
     auto opacity = [&](int id, double tick) { return lensroam::roamAtTick(tl.getTrack(id)->roam, tick).opacity; };
     CHECK_NEAR(opacity(tB, 1440), 1.0, 1e-6, "B: full until the crossfade starts");
@@ -1690,6 +973,8 @@ static void testCueTransitionMigration() {
     CHECK(tl.getMasterFx()[1].intensity == 1.0f, "intensity held to 0..1");
 }
 
+// Free layers (schema v11): cells, a fullscreen layer, a cue and a Landing
+// become boxed layers and Track Motion (Roam) keys.
 static void testFreeLayerMigration() {
     std::cout << "[FREE] free layer migration\n";
     using xleth::keycurve::Interp;
@@ -1701,12 +986,8 @@ static void testFreeLayerMigration() {
     tl.getTrackMutable(tA)->roam.base.offsetX = 1.0f;     // one cell to the right
 
     auto slot = [](int trackId, int col, int row, int z, float opacity) {
-        GridSlot s;
-        s.trackId = trackId;
-        s.gridX = col * kGridSubUnitsPerColumn;  s.gridY = row * kGridSubUnitsPerRow;
-        s.spanX = kGridSubUnitsPerColumn;        s.spanY = kGridSubUnitsPerRow;
-        s.zOrder = z;  s.opacity = opacity;
-        return s;
+        return savedSlot(trackId, col * kGridSubUnitsPerColumn, row * kGridSubUnitsPerRow,
+                         kGridSubUnitsPerColumn, kGridSubUnitsPerRow, opacity, z);
     };
     FullscreenLayer back;
     back.trackId = tC;  back.zOrder = -1;
@@ -1714,26 +995,24 @@ static void testFreeLayerMigration() {
     // Base: A top-left, B top-right at half opacity, C behind everything.
     GridLayout gl = tl.getGridLayout();
     gl.columns = 2;  gl.rows = 2;  gl.gapScale = 0.0f;
-    gl.slots = { slot(tA, 0, 0, 0, 1.0f), slot(tB, 1, 0, 1, 0.5f) };
     gl.fullscreenLayers = { back };
     tl.setGridLayout(gl);
-    const std::string baseId = tl.getActiveSnapshotId();
+    nlohmann::json old = tl.toJSON()["gridLayout"];
+    old["snapshots"][0]["slots"] = nlohmann::json::array({ slot(tA, 0, 0, 0, 1.0f), slot(tB, 1, 0, 1, 0.5f) });
 
     // Alt: A bottom-right, B gone, C still behind.
-    const std::string altId = tl.createGridSnapshot(false, "Alt");
-    gl.slots = { slot(tA, 1, 1, 0, 1.0f) };
-    tl.setGridLayout(gl);
-    CHECK(tl.setActiveGridSnapshot(baseId), "back to Base");
-    tl.addGridCue(TickTime{1920}, altId);
-    TrackLanding land;
-    land.trackId = tA;  land.leadInTicks = 480;  land.from = TrackLanding::From::WhereItWas;
-    tl.setCueLandings(TickTime{1920}, { land });
+    addOldSnapshot(old, "alt", gl, nlohmann::json::array({ slot(tA, 1, 1, 0, 1.0f) }));
+    old["cues"] = nlohmann::json::array({
+        { {"tick", 1920}, {"snapshotId", "alt"},
+          {"landings", nlohmann::json::array({
+              { {"trackId", tA}, {"leadInTicks", 480}, {"from", "whereItWas"} } })} } });
 
-    const Timeline::FreeLayerMigration m = tl.migrateToFreeLayers();
+    const Timeline::FreeLayerMigration m = tl.migrateToFreeLayers(old);
     CHECK(m.layers == 3 && m.cues == 1 && m.landings == 1 && m.snapshots == 2, "migration counts");
-    CHECK(tl.getGridSnapshots().size() == 1 && tl.getGridCues().empty(), "one snapshot, no cues");
+    const nlohmann::json savedGrid = tl.toJSON()["gridLayout"];
+    CHECK(savedGrid["snapshots"].size() == 1 && savedGrid["cues"].empty(), "one snapshot, no cues");
     const GridLayout& out = tl.getGridLayout();
-    CHECK(out.slots.empty() && out.fullscreenLayers.size() == 3, "no slots, three layers");
+    CHECK(savedGrid["snapshots"][0]["slots"].empty() && out.fullscreenLayers.size() == 3, "no slots, three layers");
 
     auto layerOf = [&](int trackId) -> const FullscreenLayer* {
         for (const FullscreenLayer& fl : out.fullscreenLayers) if (fl.trackId == trackId) return &fl;
@@ -2458,14 +1737,8 @@ int main() {
 
     // ── [S] Grid snapshot container migration + round-trip ─────────────────────
     testGridSnapshotContainerMigration();
-    testLiveGridSnapshotCrudAndRoundTrip();
-    testGridCueResolutionAndRoundTrip();
 
-    // ── [TR] Snapshot transition — timing + persistence + resolver ─────────────
-    testProgressForSample();
-    testCueTransitionRoundTrip();
     testSyllableQuickOffsetRoundTrip();
-    testTransitionResolver();
 
     // ── Results ───────────────────────────────────────────────────────────────
     std::cout << "\n=== Results: "

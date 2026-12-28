@@ -61,34 +61,12 @@ export function sourceTimeForClip(clip, region, tick, bpm) {
   return Math.max(region.startTime ?? 0, Math.min(end, t))
 }
 
-/**
- * Aspect ratio of the grid cell this track renders into.
- *
- * The compositor stretches the decoded source across the cell's [0,1]^2 with no
- * letterbox (GridComposite.hlsl samples localUV directly), so the cell aspect —
- * not the source aspect — is the shape the viewport must draw the unit square
- * at for the rect overlay to be faithful. spanX/spanY are fine-grid subunits;
- * 8 subunits is one whole column/row (FrameCollector::CellFrameRequest).
- */
-export const GRID_SUBUNITS = 8
-
-export function cellAspectFor(layout, trackId) {
+/** Aspect ratio of the project canvas: the shape the viewport draws the unit square at. */
+export function canvasAspectOf(layout) {
   const cw = layout?.canvasWidth
   const ch = layout?.canvasHeight
   if (!Number.isFinite(cw) || !Number.isFinite(ch) || cw <= 0 || ch <= 0) return 16 / 9
-
-  const cols = Math.max(1, layout?.columns ?? 1)
-  const rows = Math.max(1, layout?.rows ?? 1)
-  const slot = (layout?.slots || []).find(s => s.trackId === trackId)
-  const spanX = Math.max(1, slot?.spanX ?? GRID_SUBUNITS)
-  const spanY = Math.max(1, slot?.spanY ?? GRID_SUBUNITS)
-
-  // A track with no grid slot is a fullscreen layer — it fills the canvas.
-  if (!slot) return cw / ch
-
-  const cellW = (cw / cols) * (spanX / GRID_SUBUNITS)
-  const cellH = (ch / rows) * (spanY / GRID_SUBUNITS)
-  return cellH > 0 ? cellW / cellH : cw / ch
+  return cw / ch
 }
 
 /**

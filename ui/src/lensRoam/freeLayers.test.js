@@ -4,7 +4,7 @@ import { arrangeBoxes, fitGrid, layerRect, roamForRect, snapAngle, snapRect, sna
 
 const layout = (box) => ({
   canvasWidth: 1920, canvasHeight: 1080, columns: 3, rows: 3,
-  slots: [], fullscreenLayers: [{ trackId: 1, placement: 'behind', opacity: 1, zOrder: 0, ...(box ? { box } : {}) }],
+  fullscreenLayers: [{ trackId: 1, placement: 'behind', opacity: 1, zOrder: 0, ...(box ? { box } : {}) }],
 })
 
 describe('free layer geometry', () => {

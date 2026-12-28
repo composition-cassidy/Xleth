@@ -398,7 +398,7 @@ const EMPTY_LANE_DATA = Object.freeze({ placed: new Set(), byTrack: new Map(), l
 
 /**
  * { placed: Set<trackId>, byTrack: Map<trackId, {base, keys}> } for these tracks.
- * `placed` is the tracks with a cell (a grid slot or a fullscreen layer): only
+ * `placed` is the tracks with a layer: only
  * those can Roam. Kept current on the same events the other Roam hooks use.
  */
 export function useRoamLaneData(trackIds) {
@@ -423,7 +423,6 @@ export function useRoamLaneData(trackIds) {
     }
     if (mine !== token.current) return
     const placed = new Set()
-    for (const s of layout?.slots ?? []) placed.add(s.trackId)
     for (const l of layout?.fullscreenLayers ?? []) placed.add(l.trackId)
     const byTrack = new Map()
     for (const t of res?.tracks ?? []) {

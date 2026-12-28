@@ -65,6 +65,6 @@ export function cloneData(opts = {}) {
     patternBlocks: CLONE_BLOCKS,
     patterns: CLONE_PATTERNS,
     regions: { 100: { id: 100, name: 'Hit' } },
-    lensRoam: lensRoamStateFrom({ lensRoam: cloneLensRoam(tracks), layout: { slots: [{ trackId: 1 }, { trackId: 5 }] }, motionBlur: null }),
+    lensRoam: lensRoamStateFrom({ lensRoam: cloneLensRoam(tracks), layout: { fullscreenLayers: [{ trackId: 1 }, { trackId: 5 }] }, motionBlur: null }),
   })
 }

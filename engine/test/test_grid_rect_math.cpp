@@ -1,10 +1,9 @@
-// test_grid_rect_math.cpp — rect parity for render/GridRectMath.h
+// test_grid_rect_math.cpp — rect parity for the slot rects of model/LegacyGrid.h
 // (docs/XLETH_LANDING_SPEC.md §6.1, P2).
 //
-// GridRectMath.h is the slot -> canvas rect arithmetic promoted out of
-// GridCompositor so the compositor and the Landing resolver share it. The
-// promotion must not move a single pixel of an existing project, so this test
-// keeps a FROZEN copy of the compositor's old code (gridCellToUV plus the gap
+// A pre-v11 project's cells become boxes with exactly the rects the compositor
+// used to draw them at. This test therefore keeps a FROZEN copy of the
+// compositor's old code (gridCellToUV plus the gap
 // inset compositeFrame applied inline, as of af40dee) and compares every
 // output bit for bit across
 //   • every grid size from 1x1 to 8x8,
@@ -14,11 +13,13 @@
 //
 // CPU only. Pass: prints "ALL TESTS PASSED" and exits 0.
 
-#include "render/GridRectMath.h"
+#include "model/LegacyGrid.h"
 
 #include <cmath>
 #include <cstring>
 #include <iostream>
+
+using namespace xleth::legacy;
 
 static long long g_passed = 0;
 static long long g_failed = 0;
@@ -84,8 +85,8 @@ void comparePlacement(int cols, int rows, int gx, int gy, int sx, int sy,
 
     // The drawn rect.
     float nx, ny, nw, nh;
-    xleth::slotCanvasRect(gx, gy, sx, sy, cols, rows,
-                          xleth::effectiveSlotGap(gapScale, gapOverride),
+    slotCanvasRect(gx, gy, sx, sy, cols, rows,
+                          effectiveSlotGap(gapScale, gapOverride),
                           nx, ny, nw, nh);
     CHECK(sameBits(ox, nx) && sameBits(oy, ny) && sameBits(ow, nw) && sameBits(oh, nh),
           "slotCanvasRect == old compositor rect  (" << cols << "x" << rows
@@ -94,7 +95,7 @@ void comparePlacement(int cols, int rows, int gx, int gy, int sx, int sy,
 
     // The pre-gap placement (Roam's unit, and gridCellToUV's whole output).
     float ux, uy, uw, uh;
-    xleth::slotCellRect(gx, gy, sx, sy, cols, rows, ux, uy, uw, uh);
+    slotCellRect(gx, gy, sx, sy, cols, rows, ux, uy, uw, uh);
     float gxo, gyo, gwo, gho;
     oldGridCellToUV(gx, gy, sx, sy, cols, rows, gxo, gyo, gwo, gho);
     CHECK(sameBits(ux, gxo) && sameBits(uy, gyo) && sameBits(uw, gwo) && sameBits(uh, gho),
@@ -143,27 +144,27 @@ void testParity() {
 void testGapRules() {
     std::cout << "[G] gap rules\n";
 
-    CHECK(xleth::effectiveSlotGap(0.1f, -1.0f) == 0.1f, "no override: the layout gap");
-    CHECK(xleth::effectiveSlotGap(0.1f, 0.0f) == 0.0f, "an override of 0 removes the gap");
-    CHECK(xleth::effectiveSlotGap(0.1f, 0.3f) == 0.3f, "an override replaces the layout gap");
+    CHECK(effectiveSlotGap(0.1f, -1.0f) == 0.1f, "no override: the layout gap");
+    CHECK(effectiveSlotGap(0.1f, 0.0f) == 0.0f, "an override of 0 removes the gap");
+    CHECK(effectiveSlotGap(0.1f, 0.3f) == 0.3f, "an override replaces the layout gap");
 
     // A zero or negative gap leaves the rect bit-identical to the placement.
     float x, y, w, h, ux, uy, uw, uh;
-    xleth::slotCellRect(8, 0, 8, 8, 3, 3, ux, uy, uw, uh);
-    xleth::slotCanvasRect(8, 0, 8, 8, 3, 3, 0.0f, x, y, w, h);
+    slotCellRect(8, 0, 8, 8, 3, 3, ux, uy, uw, uh);
+    slotCanvasRect(8, 0, 8, 8, 3, 3, 0.0f, x, y, w, h);
     CHECK(sameBits(x, ux) && sameBits(y, uy) && sameBits(w, uw) && sameBits(h, uh),
           "gap 0: the drawn rect is the placement");
-    xleth::slotCanvasRect(8, 0, 8, 8, 3, 3, -0.25f, x, y, w, h);
+    slotCanvasRect(8, 0, 8, 8, 3, 3, -0.25f, x, y, w, h);
     CHECK(sameBits(x, ux) && sameBits(w, uw), "a negative gap is no gap");
 
     // The inset is symmetric: the centre does not move, the size shrinks by the gap.
-    xleth::slotCanvasRect(8, 8, 8, 8, 3, 3, 0.5f, x, y, w, h);
+    slotCanvasRect(8, 8, 8, 8, 3, 3, 0.5f, x, y, w, h);
     CHECK(std::abs((x + w * 0.5f) - (ux + uw * 0.5f)) < 1e-6f, "the gap keeps the cell centred");
     CHECK(std::abs(w - uw * 0.5f) < 1e-6f && std::abs(h - uh * 0.5f) < 1e-6f,
           "gap 0.5 halves the cell");
 
     // A full 1x1 placement is the whole canvas.
-    xleth::slotCanvasRect(0, 0, 8, 8, 1, 1, 0.0f, x, y, w, h);
+    slotCanvasRect(0, 0, 8, 8, 1, 1, 0.0f, x, y, w, h);
     CHECK(x == 0.0f && y == 0.0f && w == 1.0f && h == 1.0f, "1x1 full cell is the canvas");
 }
 

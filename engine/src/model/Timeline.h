@@ -243,196 +243,12 @@ public:
     bool   isRenderScoped() const { return m_loopRegion.loopEnabled; }
 
     // ── Grid Layout ───────────────────────────────────────────────────────────
-    // m_gridLayout is the materialized view of the ACTIVE snapshot (arrangement +
-    // geometry) fused with the global canvas/previewFps fields. Every runtime
-    // consumer — render path, bridge IPC, undo commands — reads/writes it exactly
-    // as before the snapshot model existed. m_gridSnapshots is authoritative;
-    // every arrangement mutation writes the active cache back to that vector.
+    // The one arrangement: what is drawn at every tick, and what the UI edits.
     const GridLayout& getGridLayout() const { return m_gridLayout; }
     void   setGridLayout(const GridLayout& layout);
-    // Id/name of the active entry in the live snapshot vector.
-    const std::string& getActiveSnapshotId()   const { return m_activeSnapshotId; }
-    const std::string& getActiveSnapshotName() const { return m_activeSnapshotName; }
-    std::string createGridSnapshot(bool cloneActive, const std::string& name);
-    bool renameGridSnapshot(const std::string& id, const std::string& name);
-    bool deleteGridSnapshot(const std::string& id);
-    bool setActiveGridSnapshot(const std::string& id);
-    const std::vector<GridSnapshot>& getGridSnapshots() const { return m_gridSnapshots; }
-    // Id of the project's default ("Base") snapshot — the arrangement used by the
-    // render path before the first cue and when no cue at/before a tick resolves.
-    // Persisted; resolved on load, falling back to the first snapshot if absent.
-    const std::string& getDefaultSnapshotId() const { return m_defaultSnapshotId; }
-
-    // ── Time-based snapshot resolution (RENDER path only) ─────────────────────
-    // Resolve the grid arrangement in effect at absolute project tick `t` and
-    // return a SELF-CONTAINED GridLayout by value (never an alias into the
-    // editor's active-snapshot cache). The global canvas/previewFps fields are
-    // taken from the container and are identical regardless of tick; only the
-    // arrangement (columns/rows/gapScale/slots/fullscreenLayers) is time-resolved:
-    //   • no cues, or t before the first cue → the default ("Base") snapshot;
-    //   • otherwise → the snapshot of the LAST cue whose tick <= t, skipping any
-    //     cue whose snapshotId no longer resolves (treated as absent).
-    // const + allocates its own layout + reads only stable snapshot/cue data, so
-    // it is safe to call from the render thread while edits run on the main
-    // thread. The editing path keeps reading getGridLayout() (the active snapshot).
-    GridLayout gridLayoutAt(TickTime t) const;
-
-    // gridLayoutAt's arrangement read IN PLACE (no copy, no allocation): the
-    // snapshot in effect at `t`, or nullptr when the project has no snapshot
-    // (getGridLayout() is then the arrangement). For the render path's Parent
-    // lookups (docs/XLETH_MOTION_VIEW_DESIGN.md R7), which need the FULL
-    // layout even while the collector draws a transition / Landing override.
-    // Valid while the caller holds the lock that guards the timeline.
-    const GridSnapshot* gridSnapshotAt(TickTime t) const { return snapshotAt(t); }
-
-    // ── Grid cues (CRUD; sorted-by-tick invariant maintained internally) ──────
-    // addGridCue inserts keeping ascending tick order; if a cue already exists at
-    // the exact tick its snapshotId is replaced (its transition and landings are
-    // kept). moveGridCue relocates the WHOLE cue at oldTick — snapshot, transition
-    // and landings — to newTick (false if none at oldTick). removeGridCue deletes the cue
-    // at that exact tick (false if none). snapshotId is NOT validated here —
-    // dangling refs are tolerated by the resolver and pruned on snapshot delete.
-    void addGridCue(TickTime tick, const std::string& snapshotId);
-    bool moveGridCue(TickTime oldTick, TickTime newTick);
-    bool removeGridCue(TickTime tick);
-    const std::vector<GridCue>& getGridCues() const { return m_gridCues; }
-
-    // Set (replace) the transition on the cue at `cueTick`. No-op if there is no
-    // cue at that exact tick. Follows the same by-value / under-lock discipline as
-    // the other cue mutators — the bridge writer holds syncEventsMutex.
-    void setCueTransition(TickTime cueTick, const SnapshotTransition& tr);
-
-    // ── Time-based transition resolution (RENDER path only) ───────────────────
-    // A fully self-contained snapshot of the transition (if any) active at tick
-    // `t`. Like gridLayoutAt, everything is copied BY VALUE — the render thread
-    // owns the result outright and never aliases a live GridCue/GridSnapshot. The
-    // two layouts each carry their own columns/rows/gapScale so Slice 3 can place
-    // each snapshot's cells with its OWN geometry (fixing the latent cue-switch
-    // geometry bug); this slice does not touch the compositor.
-    struct ResolvedTransition {
-        bool     active = false;              // false = no active transition window at t (hard cut)
-        TickTime pinTick{};                   // the cue tick (transition pin, 50% point)
-        TickTime startTick{};                 // pinTick - transition.startOffsetTicks
-        TickTime endTick{};                   // pinTick + transition.endOffsetTicks
-        SnapshotTransition::Type type = SnapshotTransition::Type::Crossfade;
-        float    geomAngleDeg = 0.0f;
-        float    edgeSoftness = SnapshotTransition::kDefaultEdgeSoftness;
-        float    zoomAmount = SnapshotTransition::kDefaultZoomAmount;
-        int      dissolveGrainPx = SnapshotTransition::kDefaultDissolveGrainPx;
-        float    radialOriginX = SnapshotTransition::kDefaultRadialOriginX;
-        float    radialOriginY = SnapshotTransition::kDefaultRadialOriginY;
-        int      pixelateMaxBlockPx = SnapshotTransition::kDefaultPixelateMaxBlockPx;
-        float    glitchIntensity = SnapshotTransition::kDefaultGlitchIntensity;
-        int      glitchBlockPx = SnapshotTransition::kDefaultGlitchBlockPx;
-        float    blurRadiusPx = SnapshotTransition::kDefaultBlurRadiusPx;
-        float    displacementAmount = SnapshotTransition::kDefaultDisplacementAmount;
-        float    displacementScale = SnapshotTransition::kDefaultDisplacementScale;
-        int      effectSeed = SnapshotTransition::kDefaultEffectSeed;
-        SnapshotTransitionEasingCurve startToPinEasing{};
-        SnapshotTransitionEasingCurve pinToEndEasing{};
-        GridLayout layoutA;                   // outgoing snapshot = gridLayoutAt(pinTick - 1)
-        GridLayout layoutB;                   // incoming snapshot = gridLayoutAt(pinTick)
-    };
-
-    // Resolve the transition whose window [pin - startOffset, pin + endOffset]
-    // contains `t` and whose transition.enabled is set (pin = cue.tick). When more
-    // than one enabled window overlaps t, the latest-pinned one wins (consistent
-    // with gridLayoutAt's "last cue wins"). If none is active, returns
-    // { active = false }. const + self-allocating: safe on the render thread.
-    ResolvedTransition transitionAt(TickTime t) const;
-
-    // ── Landings (docs/XLETH_LANDING_SPEC.md) ─────────────────────────────────
-    // Replace the landing list on the cue at `cueTick`. No-op if there is no cue
-    // at that exact tick. The list is sanitized (sanitizeTrackLandings):
-    // normalized, de-duplicated by trackId with the later entry winning, and
-    // capped at TrackLanding::kMaxLandingsPerCue. Same by-value / under-lock
-    // discipline as setCueTransition; not on the UndoManager (spec ruling 10).
-    void setCueLandings(TickTime cueTick, const std::vector<TrackLanding>& landings);
-
-    // Reflow: for every track that has a grid slot in the cue's snapshot (B) and
-    // is also placed in the outgoing snapshot (A — a slot or a fullscreen layer)
-    // at a DIFFERENT canvas rect, add or replace a WhereItWas landing with this
-    // lead-in. Tracks in B that are not in A are left alone, and landings for
-    // other tracks are kept. Returns false (and changes nothing) when there is
-    // no cue at that tick or its snapshot no longer resolves.
-    bool reflowCueLandings(TickTime cueTick, int64_t leadInTicks);
-
-    // True when any cue carries a landing. The render seams test this first so
-    // a project without landings pays one short scan and nothing else.
-    bool hasCueLandings() const noexcept {
-        for (const GridCue& cue : m_gridCues)
-            if (!cue.landings.empty()) return true;
-        return false;
-    }
-
-    // ── Time-based landing resolution (RENDER path only) ──────────────────────
-    // One landing, resolved against the snapshots as they are NOW. Plain data:
-    // the render thread owns it outright and nothing aliases the model.
-    struct ResolvedLanding {
-        int    trackId = -1;
-        float  fromX = 0.0f, fromY = 0.0f, fromW = 0.0f, fromH = 0.0f;   // canvas-normalized
-        float  toX   = 0.0f, toY   = 0.0f, toW   = 0.0f, toH   = 0.0f;   // == B's drawn rect for this track's slot
-        float  fromOpacity = 1.0f;
-        TickTime startTick{};                 // pin - clampedLeadIn
-        SnapshotTransitionEasingCurve easing{};
-
-        // The size a Roam offset is measured in (the placement BEFORE the gap)
-        // at each end of the move. Lerped with the rect, so a track that also
-        // roams does not jump when the carry ends (audit D3).
-        float  fromUnitW = 0.0f, fromUnitH = 0.0f;
-        float  toUnitW   = 0.0f, toUnitH   = 0.0f;
-
-        // The track's GridSlot in B, copied out so the carry layout can be
-        // built without copying a GridLayout (audit D4).
-        int    slotGridX = 0, slotGridY = 0, slotSpanX = 0, slotSpanY = 0;
-        float  slotOpacity = 1.0f;
-        int    slotZOrder  = 0;
-    };
-
-    struct ResolvedLandings {
-        int      count = 0;                   // 0 => caller takes today's path untouched
-        TickTime pinTick{};
-        TickTime carryEndTick{};              // pin + transition.endOffsetTicks if the
-                                              // transition is enabled, else pin
-        // Snapshot B's geometry, for the carry layout.
-        int      columns  = 1;
-        int      rows     = 1;
-        float    gapScale = 0.0f;
-        ResolvedLanding items[TrackLanding::kMaxLandingsPerCue];
-    };
-
-    // Resolve the landings to carry at tick `t`.
-    //
-    // A cue's window is [earliest resolved startTick, carryEndTick). When more
-    // than one cue's window contains t the LATEST pin wins, like transitionAt.
-    //   • Lead-in is clamped at resolve time: startTick = max(pin - leadIn,
-    //     previous resolving cue's pin, or 0). Stored data is never rewritten.
-    //   • The destination is the track's GridSlot in B, as B is now.
-    //   • A landing is skipped, never fatal, when its track is gone, when the
-    //     track has no grid slot in B (none, or only a fullscreen layer), or
-    //     when the cue's snapshot is gone.
-    // const, allocation-free, and reads the snapshots in place: call it under
-    // the same lock as transitionAt (preview: syncEventsMutex).
-    ResolvedLandings landingsAt(TickTime t) const;
-
-    void   assignTrackToGrid(int trackId, int gridX, int gridY, int spanX, int spanY);
-    // Same as assignTrackToGrid but stores the supplied zOrder on the slot
-    // instead of resetting to 0. Used by the grid editor's drag-to-place flow
-    // so that a fresh placement landing on top is a single atomic command.
-    void   assignTrackToGridWithZOrder(int trackId, int gridX, int gridY,
-                                       int spanX, int spanY, int zOrder);
-    void   removeTrackFromGrid(int trackId);
-
-    // Which kind of video placement a track currently holds. A track is either
-    // grid-slotted OR fullscreen (never both, by construction), or has no video
-    // placement at all.
-    enum class PlacementKind { None, Grid, Fullscreen };
-    // Set the single, globally-comparable compositing zOrder for a track's video
-    // placement (see GridSlot::zOrder / FullscreenLayer::zOrder). Updates the
-    // track's grid slot if it is grid-placed; otherwise every fullscreen layer
-    // that references the track. Returns which placement was affected (None if
-    // the track has no video placement). Undo-tracked via SetPlacementZOrderCommand.
-    PlacementKind setPlacementZOrder(int trackId, int zOrder);
+    // Set the single, globally-comparable compositing zOrder of every layer of a
+    // track. Undo-tracked via SetPlacementZOrderCommand.
+    void   setPlacementZOrder(int trackId, int zOrder);
     // Bulk-replace the fullscreen layer stack. Leaves every track's
     // videoHoldLastFrame as it is.
     void   setFullscreenLayers(std::vector<FullscreenLayer> layers);
@@ -440,7 +256,8 @@ public:
     // ── Free layers (project schema v11) ──────────────────────────────────────
     // Convert a project that places video with grid cells, fullscreen layers,
     // snapshots, cues and Landings into free layers placed by Track Motion
-    // (Roam). Afterwards there is ONE snapshot, no slots and no cues:
+    // (Roam). `gridLayout` is the project file's own object: only the converter
+    // looks at the snapshots, slots and cues in it. Afterwards:
     //   • every placed track is one FullscreenLayer; a grid cell becomes a boxed
     //     layer at the cell's drawn rect (gap applied), a fullscreen layer stays
     //     the whole canvas; draw order is renumbered 0..n-1, back to front;
@@ -449,11 +266,12 @@ public:
     //     (opacity 0 where the cue's snapshot does not place the track), each
     //     Landing a Bezier-eased pair of keys over its lead-in;
     //   • slot / layer opacity moves into the Roam opacity.
-    // Not undoable; the project loader calls it once for a pre-v11 project.
+    // Not undoable; the project loader calls it once for a pre-v11 project,
+    // right after fromJSON. Defined in model/LegacyGrid.cpp.
     struct FreeLayerMigration {
         int layers = 0, cues = 0, landings = 0, snapshots = 0, transitions = 0;
     };
-    FreeLayerMigration migrateToFreeLayers();
+    FreeLayerMigration migrateToFreeLayers(const nlohmann::json& gridLayout);
     // Strip every layer pointing at the supplied trackId. Used by
     // RemoveTrackCommand cascade.
     void   removeFullscreenLayersForTrack(int trackId);
@@ -626,7 +444,7 @@ public:
     // to_json/from_json cannot pick it up even by accident, and project save/
     // load can never observe it. FrameCollector only consults it when a caller
     // opts in via collectRequests' applyPreviewEffectMute (the live preview
-    // tick does; export and the snapshot-transition renderer do not), so an
+    // tick does; export does not), so an
     // active mute cannot leak into a render.
     bool setVisualEffectChainPreviewMuted(int trackId, bool muted);
     bool isVisualEffectChainPreviewMuted(int trackId) const;
@@ -684,16 +502,6 @@ public:
     void clear();
 
 private:
-    void syncActiveToVector();
-    void materializeActive();
-    // Look up a live snapshot by id (nullptr if none / empty id). Used by the
-    // cue resolver and the default-snapshot fallback.
-    const GridSnapshot* findSnapshot(const std::string& id) const;
-    // The snapshot in effect at tick `t`, read in place: the LAST cue at or
-    // before t that still resolves, else the default snapshot, else the first.
-    // nullptr only when the project has no snapshot at all. This is
-    // gridLayoutAt's selection without the copy.
-    const GridSnapshot* snapshotAt(TickTime t) const;
     int getNextId();
     bool validateTrackLayout(const TrackLayout& layout, bool requireKnownFolders = true) const;
     void syncTrackOrdersFromLayout();
@@ -734,29 +542,10 @@ private:
     // Manual (knob) value per bound parameter — see getAutomationBaseValue.
     std::map<AutomationBinding, double> m_automationBaseValues;
 
-    // Grid layout — snapshot container, decomposed for the runtime.
-    //   m_gridLayout        : flat working view = global canvas/fps ⊕ ACTIVE
-    //                         snapshot's arrangement (materialized cache served
-    //                         over the unchanged flat IPC contract).
-    //   m_activeSnapshotId  : id of the active snapshot (matches persisted
-    //                         activeSnapshotId + snapshots[].id). Minted on
-    //                         create/clear and on legacy-project migration.
-    //   m_activeSnapshotName: display name of the active snapshot.
-    //   m_gridSnapshots      : authoritative live arrangements (always >= 1).
-    //   m_defaultSnapshotId : id of the "Base" snapshot the render path falls back
-    //                         to before the first cue / when no cue resolves.
-    //                         Initialized to the initial active snapshot; persisted
-    //                         and re-resolved on load (falls back to the first
-    //                         snapshot when absent or dangling).
-    //   m_gridCues          : typed, tick-sorted snapshot automation. Consulted
-    //                         ONLY by the render path (Timeline::gridLayoutAt);
-    //                         the editing path never resolves by tick.
     GridLayout                  m_gridLayout;
-    std::string                 m_activeSnapshotId   = generateSnapshotId();
-    std::string                 m_activeSnapshotName = "Base";
-    std::string                 m_defaultSnapshotId  = m_activeSnapshotId;
-    std::vector<GridSnapshot>   m_gridSnapshots;
-    std::vector<GridCue>        m_gridCues;
+    // Identity of the single `snapshots` entry the layout is saved in.
+    std::string                 m_snapshotId   = generateSnapshotId();
+    std::string                 m_snapshotName = "Base";
     LoopRegion                  m_loopRegion;   // single global loop/render region
     double m_declickMs = xleth::dsp::DeclickEnvelope::kDefaultMs; // clip boundary crossfade in ms (0 = disabled)
     int    m_globalStretchMethod = static_cast<int>(StretchMethod::PSOLA);

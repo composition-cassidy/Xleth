@@ -102,7 +102,6 @@ async function main() {
       name: 'R', label: 'R', sourceId, startTime: 0, endTime: SECONDS + 1,
     });
 
-    const FULL = 8;
     const trackA = addon.timeline_addTrack({ name: 'A', volume: 1.0, order: 0 });
     const trackB = addon.timeline_addTrack({ name: 'B', volume: 1.0, order: 1 });
     const trackP = addon.timeline_addTrack({ name: 'P', volume: 1.0, order: 2, type: 'Pattern' });
@@ -114,8 +113,8 @@ async function main() {
                                      durationTicks: 16 * PPQ, offsetTicks: 0 });
     addon.timeline_setGridLayout({
       columns: 3, rows: 1, previewFps: 30, gapScale: 0,
-      slots: [trackA, trackB, trackP].map((trackId, i) => (
-        { trackId, gridX: i * FULL, gridY: 0, spanX: FULL, spanY: FULL, opacity: 1.0, zOrder: i })),
+      fullscreenLayers: [trackA, trackB, trackP].map((trackId, i) => (
+        { trackId, opacity: 1.0, zOrder: i, placement: 'behind', box: { x: i / 3, y: 0, w: 1 / 3, h: 1 } })),
     });
     addon.timeline_setPreviewPosterMode(false);
 

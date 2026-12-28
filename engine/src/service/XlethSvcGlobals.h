@@ -59,7 +59,6 @@
 #include "render/GpuDeviceManager.h"
 #include "render/GridCompositor.h"
 #include "render/HwEncoderDetector.h"
-#include "render/LandingRenderer.h"
 #include "render/MixEngineDelayResolver.h"
 #include "render/OfflineRenderer.h"
 #include "render/RenderVideoDecoder.h"
@@ -220,9 +219,6 @@ extern std::unique_ptr<RenderFrameCache>   g_previewRenderCache;
 extern std::unique_ptr<RenderVideoDecoder> g_previewRenderDecoder;
 extern std::unique_ptr<AnimationManager>   g_previewAnimMgr;
 extern std::unique_ptr<FrameCollector>     g_previewCollector;
-// Landing carry for the preview tick (docs/XLETH_LANDING_SPEC.md). Video thread
-// only; lives and dies with the collector it drives.
-extern std::unique_ptr<xleth::LandingRenderer> g_previewLanding;
 
 // Visual Echo delay binding for the preview tick. Holds a raw MixEngine
 // reference, so it is constructed only once the audio engine exists and is torn

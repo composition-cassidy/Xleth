@@ -23,7 +23,7 @@ import { resetSharedUndoGrouper } from './undoGroup.js'
 
 // Three layers: a boxed one (z 0), a whole-canvas one (z 1), a boxed non-holding one (z 5).
 const LAYOUT = {
-  canvasWidth: 1920, canvasHeight: 1080, columns: 2, rows: 2, slots: [],
+  canvasWidth: 1920, canvasHeight: 1080, columns: 2, rows: 2,
   fullscreenLayers: [
     { trackId: 1, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 0, y: 0, w: 0.5, h: 0.5 } },
     { trackId: 2, placement: 'behind', opacity: 1, zOrder: 1 },

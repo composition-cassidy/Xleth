@@ -30,6 +30,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **The engine functions of the old grid are gone.** Nothing in the app called the 17
+  functions for snapshots, cues, cue transitions, Landings and placing a track in a
+  grid cell. Free layers replaced them. Projects saved with a grid still open and
+  convert as before.
 - **AUTO loop no longer keeps a log.** It wrote every AUTO press and the next loop
   edit to `loop-telemetry.jsonl` in the app's data folder, for Loop Lab, which is
   gone. An existing log file is left where it is.

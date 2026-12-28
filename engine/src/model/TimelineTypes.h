@@ -2033,26 +2033,11 @@ inline TrackInfo::Type stringToTrackType(const std::string& s) {
     return s == "Pattern" ? TrackInfo::Type::Pattern : TrackInfo::Type::Clip;
 }
 
-// ─── Grid sub-unit constants ──────────────────────────────────────────────────
-// Grid coordinates run on a fine sub-unit grid: each column is divided into
-// kGridSubUnitsPerColumn equal pieces, each row into kGridSubUnitsPerRow.
-// Set to 8 (the LCM of supported per-track subdivision factors {1,2,4,8}) so
-// every factor maps to an exact integer span.
-//
-// Legacy projects stored coordinates in HALF units (implicit 2 sub-units per
-// axis). Timeline::fromJSON migrates them by multiplying by 4 when the saved
-// gridLayoutVersion is missing or < 2. New projects write the current version.
-//
-// gridLayoutVersion history:
+// Version of the saved `gridLayout` object (model/LegacyGrid.h reads the older ones):
 //   v1 (implicit) — half-grid coordinates (2 sub-units per column)
-//   v2            — fine-grid coordinates (kGridSubUnitsPerColumn per column)
+//   v2            — fine-grid coordinates (8 per column)
 //   v3            — unified fullscreenLayers replaces chorusTrackId / crashEnabled
-//                   / crashTrackId / crashOpacity. v≤2 projects are migrated on
-//                   load by synthesizing layers from those legacy fields.
-constexpr int kGridSubUnitsPerColumn = 8;
-constexpr int kGridSubUnitsPerRow    = 8;
-constexpr int kGridLegacyHalfUnits   = 2;        // pre-v2 sub-unit count
-constexpr int kGridLegacyToFineScale = kGridSubUnitsPerColumn / kGridLegacyHalfUnits; // = 4
+//                   / crashTrackId / crashOpacity
 constexpr int kGridLayoutVersionFineUnits = 3;
 constexpr int kGridSubdivisionMax = 8;
 
@@ -2064,50 +2049,18 @@ constexpr int kGridSubdivisionMax = 8;
 //   v3                       — unified fullscreenLayers replaces chorus/crash
 constexpr int kProjectFileVersion = 3;
 
-// ─── GridSlot ─────────────────────────────────────────────────────────────────
-// One track's placement in the video grid. Coordinates are in fine-grid units:
-// for an N×M grid, coords run 0..N*kGridSubUnitsPerColumn-1 and
-// 0..M*kGridSubUnitsPerRow-1. A full-column placement spans kGridSubUnitsPerColumn
-// horizontally; a track with subdivisionFactor=F places at width
-// kGridSubUnitsPerColumn / F.
-
-struct GridSlot {
-    int   trackId = -1;
-    int   gridX   = 0;     // 0 .. columns*kGridSubUnitsPerColumn - 1
-    int   gridY   = 0;     // 0 .. rows   *kGridSubUnitsPerRow    - 1
-    int   spanX   = kGridSubUnitsPerColumn;
-    int   spanY   = kGridSubUnitsPerRow;
-    float opacity = 1.0f;
-    int   zOrder  = 0;
-
-    // ── Reserved seam: snapshot-scoped procedural actions (future phase) ──────
-    // Always empty in projects written today. A later snapshot/keyframe phase
-    // will populate this with per-slot event actions (e.g. show/hide, opacity or
-    // transform ramps) scoped to the owning snapshot's timeline. Stored as opaque
-    // JSON so a future- or hand-authored file round-trips through this build
-    // unchanged. NO engine code reads it yet, and it is NOT part of the
-    // getGridLayout IPC DTO — it lives only in the persisted snapshot model.
-    std::vector<nlohmann::json> eventActions;
-};
-
 // ─── FullscreenLayer ──────────────────────────────────────────────────────────
-// One fullscreen video layer in the grid. Replaces the pre-v3 chorus + crash
-// special cases.
+// One video layer: a track's picture on the whole canvas, or on its own box.
 //
-// zOrder is the SINGLE, globally-comparable compositing key shared with
-// GridSlot::zOrder. The render path (FrameCollector) sorts grid cells and
-// fullscreen layers together by this one number, so a fullscreen layer whose
-// zOrder sits between two grid cells' zOrders renders interleaved between them
-// (its full-canvas quad occludes whatever was drawn before it and is occluded by
-// whatever comes after). zOrder — NOT `placement` — is now the source of truth
-// for draw order.
+// zOrder is the SINGLE, globally-comparable compositing key: the render path
+// (FrameCollector) sorts every layer by this one number, and it — NOT
+// `placement` — is the source of truth for draw order.
 //
-// `placement` is retained but demoted to a behavioral/semantic label only: it
-// still drives hold-through-gap behavior (BehindGrid layers persist their
-// last frame through gaps when the track has videoHoldLastFrame; InFrontOfGrid
-// layers are transient). It no longer decides compositing order. Old project files (no per-layer zOrder) and the legacy bulk
-// setFullscreenLayers bridge path derive zOrder from placement + array position
-// via assignCanonicalFullscreenZOrders() so their rendering is unchanged.
+// `placement` is a behavioral label only: it drives hold-through-gap behavior
+// (BehindGrid layers persist their last frame through gaps when the track has
+// videoHoldLastFrame; InFrontOfGrid layers are transient). Old project files (no
+// per-layer zOrder) and the bulk setFullscreenLayers bridge path derive zOrder
+// from placement + array position via assignCanonicalFullscreenZOrders().
 
 enum class FullscreenLayerPlacement { BehindGrid, InFrontOfGrid };
 
@@ -2115,7 +2068,7 @@ struct FullscreenLayer {
     int                      trackId   = -1;
     FullscreenLayerPlacement placement = FullscreenLayerPlacement::BehindGrid;
     float                    opacity   = 1.0f;
-    int                      zOrder    = 0;   // global compositing key (see GridSlot::zOrder)
+    int                      zOrder    = 0;   // global compositing key
 
     // ── Free layer box ───────────────────────────────────────────────────────
     // The layer's rest rect on the canvas (canvas-normalized top-left + size),
@@ -2126,33 +2079,21 @@ struct FullscreenLayer {
     float boxX = 0.0f, boxY = 0.0f, boxW = 1.0f, boxH = 1.0f;
 
     // ── Reserved seam: snapshot-scoped procedural actions (future phase) ──────
-    // Mirror of GridSlot::eventActions for fullscreen layers. Always empty today;
-    // persisted verbatim as opaque JSON for forward compatibility; unread by the
+    // Always empty today; persisted verbatim as opaque JSON for forward compatibility; unread by the
     // engine and absent from the getGridLayout IPC DTO.
     std::vector<nlohmann::json> eventActions;
 };
 
 // ─── GridLayout ───────────────────────────────────────────────────────────────
-// Project-level video grid configuration. Each track can be assigned to one
-// slot in the N×M grid. Any number of fullscreen layers can be stacked behind
-// or in front of the grid via fullscreenLayers.
-//
-// This flat struct is the composed *working view* the engine operates on at
-// runtime and the exact shape exchanged over IPC (getGridLayout/setGridLayout).
-// It is the union of two things the persisted model keeps separate:
-//   • the GLOBAL project canvas + previewFps (canvasWidth/Height/aspectRatio,
-//     previewFps) — project-wide, one per file; and
-//   • the ACTIVE snapshot's arrangement (columns/rows/gapScale/slots/
-//     fullscreenLayers) — see GridSnapshot below.
-// On disk the arrangement is nested inside a snapshot container (Timeline::toJSON
-// / fromJSON); at runtime it is flattened back into this struct so the render
-// path, commands, and bridge are unaffected by the snapshot model. Keeping this
-// shape stable is what makes the snapshot phase invisible to callers.
+// The one arrangement of the project: what the engine draws at every tick and
+// the shape exchanged over IPC (getGridLayout/setGridLayout). On disk
+// columns/rows/gapScale and the layers sit inside the single entry of
+// `snapshots` (Timeline::toJSON), a shape kept from when a project could hold
+// several arrangements and switch between them (model/LegacyGrid.h).
 
 struct GridLayout {
     int   columns       = 3;       // N (1-8)
     int   rows          = 3;       // M (1-8)
-    std::vector<GridSlot> slots;
     std::vector<FullscreenLayer> fullscreenLayers;
     int   previewFps    = 30;      // 1-120 — this IS the project frame rate (export + preview default)
 
@@ -2171,40 +2112,13 @@ struct GridLayout {
     float gapScale      = 0.0f;   // 0.0–0.5
 };
 
-// ─── GridSnapshot ─────────────────────────────────────────────────────────────
-// A named arrangement of the video grid: the geometry (columns/rows/gapScale)
-// plus the placement of every track (slots + fullscreenLayers). This is the unit
-// a future phase will let users switch between over time (via GridLayoutContainer
-// cues) and keyframe (via each slot/layer's reserved eventActions).
-//
-// The GLOBAL project canvas (canvasWidth/Height/aspectRatio) and previewFps do
-// NOT live here — those are project-wide and stay on the container (persisted
-// alongside the snapshot list; at runtime they occupy the matching GridLayout
-// fields). A snapshot owns ONLY the arrangement + grid geometry.
-//
-// Runtime status: Timeline owns N live snapshots and materializes the active one
-// into the flat GridLayout cache. makeGridSnapshot() /
-// applyGridSnapshot() convert between the two. Because the engine keeps operating
-// on the flat GridLayout (the active snapshot) at runtime, no render/bridge/
-// command code changed; only the model + serialization gained the wrapper.
-struct GridSnapshot {
-    std::string id;                 // stable within a project file; see generateSnapshotId
-    std::string name = "Base";
-    int   columns  = 3;
-    int   rows     = 3;
-    float gapScale = 0.0f;
-    std::vector<GridSlot>        slots;
-    std::vector<FullscreenLayer> fullscreenLayers;
-};
-
 // ─── SnapshotTransition ───────────────────────────────────────────────────────
-// Optional animated transition that plays as the show crosses a snapshot
-// boundary (a GridCue). By DESIGN the transition is owned by the GridCue, not by
-// a GridSnapshot: a snapshot is reused across many cues, so the cue — the actual
-// boundary/pin — is the only place a transition can unambiguously live. The UI
-// still presents it as the incoming snapshot's "in" transition (PowerPoint-style).
+// Two users: a MasterFx (below) keeps its effect and settings in one, and the
+// loader reads the cue transitions of projects saved before schema v11 into it
+// (model/LegacyGrid.h). Only the second uses the timing and easing fields and
+// the effects masterFxTypeAllowed refuses.
 //
-// Geometry model (see snapshot-transition-system-spec.md §2):
+// Timing of a cue transition:
 //   • The cue's tick is the PIN — the fixed anchor on the beat, the 50% blend
 //     point. Editing a transition never moves the pin.
 //   • startOffsetTicks / endOffsetTicks are the only draggable handles: the Start
@@ -2212,11 +2126,7 @@ struct GridSnapshot {
 //     `endOffsetTicks` AFTER it. Both are >= 0 and may be ASYMMETRIC. The window
 //     is [pin - startOffsetTicks, pin + endOffsetTicks].
 //   • enabled == false — or a zero-length window (both offsets 0) — is a HARD CUT
-//     and is the default. Transitions are strictly opt-in.
-//
-// Offsets are stored in TICKS (snap-native, tempo-stable), NOT samples; the
-// render path converts tick->sample via RenderClock::ppqToSample only at
-// resolve time (Slice 3). This struct carries no sample-domain state.
+//     and is the default.
 struct SnapshotTransitionEasingCurve {
     float x1 = 0.0f;
     float y1 = 0.0f;
@@ -2467,178 +2377,6 @@ inline std::vector<MasterFx> masterFxFromJson(const nlohmann::json& j) {
     return out;
 }
 
-// ─── TrackLanding ─────────────────────────────────────────────────────────────
-// One track's move into its slot in the cue's incoming snapshot (B), ending
-// exactly on the cue pin (docs/XLETH_LANDING_SPEC.md). The move runs during the
-// LEAD-IN before the pin: the track flies from a start rect to the rect its
-// slot occupies in B, so the cut is seamless for that track.
-//
-// Owned by the GridCue for the same reason SnapshotTransition is: a snapshot is
-// reused across many cues, and only the cue is an unambiguous boundary.
-//
-// Nothing here is baked. The destination is B's CURRENT slot, resolved at
-// render time (Timeline::landingsAt), and a landing whose track, slot or
-// snapshot is gone is skipped by the resolver and left untouched in storage.
-struct TrackLanding {
-    static constexpr int64_t kDefaultLeadInTicks = 960;        // 1 beat @ 960 PPQ
-    static constexpr int64_t kMaxLeadInTicks     = 960 * 16;   // 4 bars of 4/4
-    static constexpr int     kMaxLandingsPerCue  = 16;
-    static constexpr float   kDefaultEdgeAngleDeg = 270.0f;
-
-    // Where the move starts.
-    //   Edge       — off-canvas along edgeAngleDeg
-    //   Grow       — a zero-size rect at the destination centre
-    //   WhereItWas — the track's rect in the outgoing snapshot (A)
-    //   Custom     — the stored canvas-normalized rect
-    enum class From : uint8_t { Edge = 0, Grow = 1, WhereItWas = 2, Custom = 3 };
-
-    int      trackId      = -1;
-    int64_t  leadInTicks  = kDefaultLeadInTicks;
-    From     from         = From::Edge;
-    float    edgeAngleDeg = kDefaultEdgeAngleDeg;  // side it enters from: 0=left, 90=top,
-                                                   // 180=right, 270=bottom (the convention
-                                                   // of SnapshotTransition::geomAngleDeg)
-    float    customX = 0.0f, customY = 0.0f, customW = 0.0f, customH = 0.0f;  // canvas-normalized
-    float    fromOpacity  = 1.0f;       // 0..1, eases to 1.0 at the pin; 1.0 = no fade
-    SnapshotTransitionEasingCurve easing{0.22f, 1.0f, 0.36f, 1.0f};  // "Land" (strong ease-out)
-
-    void normalize() noexcept {
-        leadInTicks = std::clamp<int64_t>(leadInTicks, 0, kMaxLeadInTicks);
-
-        switch (from) {
-            case From::Edge: case From::Grow: case From::WhereItWas: case From::Custom: break;
-            default: from = From::Edge; break;
-        }
-
-        if (!std::isfinite(edgeAngleDeg)) {
-            edgeAngleDeg = kDefaultEdgeAngleDeg;
-        } else {
-            edgeAngleDeg = std::fmod(edgeAngleDeg, 360.0f);
-            if (edgeAngleDeg < 0.0f) edgeAngleDeg += 360.0f;
-            if (edgeAngleDeg >= 360.0f) edgeAngleDeg = 0.0f;   // -1e-9 + 360 rounds up to 360
-        }
-
-        if (!std::isfinite(customX)) customX = 0.0f;
-        if (!std::isfinite(customY)) customY = 0.0f;
-        if (!std::isfinite(customW)) customW = 0.0f;
-        if (!std::isfinite(customH)) customH = 0.0f;
-        customX = std::clamp(customX, 0.0f, 1.0f);
-        customY = std::clamp(customY, 0.0f, 1.0f);
-        customW = std::clamp(customW, 0.0f, 1.0f);
-        customH = std::clamp(customH, 0.0f, 1.0f);
-
-        if (!std::isfinite(fromOpacity)) fromOpacity = 1.0f;
-        fromOpacity = std::clamp(fromOpacity, 0.0f, 1.0f);
-
-        // A non-finite curve resets to THIS struct's default ("Land"), not to
-        // the linear default SnapshotTransitionEasingCurve::normalize falls to.
-        if (!std::isfinite(easing.x1) || !std::isfinite(easing.y1)
-            || !std::isfinite(easing.x2) || !std::isfinite(easing.y2))
-            easing = SnapshotTransitionEasingCurve{0.22f, 1.0f, 0.36f, 1.0f};
-        easing.normalize();
-    }
-};
-
-inline const char* trackLandingFromToString(TrackLanding::From from) {
-    switch (from) {
-        case TrackLanding::From::Grow:       return "grow";
-        case TrackLanding::From::WhereItWas: return "whereItWas";
-        case TrackLanding::From::Custom:     return "custom";
-        case TrackLanding::From::Edge:
-        default:                             return "edge";
-    }
-}
-
-// An unknown string loads as Edge.
-inline TrackLanding::From stringToTrackLandingFrom(const std::string& s) {
-    if (s == "grow")       return TrackLanding::From::Grow;
-    if (s == "whereItWas") return TrackLanding::From::WhereItWas;
-    if (s == "custom")     return TrackLanding::From::Custom;
-    return TrackLanding::From::Edge;
-}
-
-// The one place a landing list is made valid. Every landing is normalized; an
-// entry without a track is dropped; when a trackId appears more than once the
-// LATER entry wins (it takes the earlier one's position); entries past
-// kMaxLandingsPerCue are rejected. Used by Timeline::setCueLandings and by the
-// project loader, so a cue can never hold an invalid list.
-inline void sanitizeTrackLandings(std::vector<TrackLanding>& landings) {
-    std::vector<TrackLanding> out;
-    out.reserve(std::min<size_t>(landings.size(),
-                                 static_cast<size_t>(TrackLanding::kMaxLandingsPerCue)));
-    for (TrackLanding& landing : landings) {
-        if (landing.trackId < 0) continue;
-        landing.normalize();
-        auto same = std::find_if(out.begin(), out.end(),
-            [&](const TrackLanding& l) { return l.trackId == landing.trackId; });
-        if (same != out.end()) {
-            *same = landing;
-        } else if (out.size() < static_cast<size_t>(TrackLanding::kMaxLandingsPerCue)) {
-            out.push_back(landing);
-        }
-    }
-    landings = std::move(out);
-}
-
-// ─── GridCue ──────────────────────────────────────────────────────────────────
-// One entry in the project's time-based snapshot automation. It binds an
-// absolute project tick to a snapshot: at render time the grid arrangement in
-// effect at tick `t` is the snapshot named by the LAST cue whose `tick` <= t
-// (see Timeline::gridLayoutAt); before the first cue the project's default
-// ("Base") snapshot applies.
-//
-// Cues are kept sorted ascending by tick and are consulted ONLY by the render /
-// export path (FrameCollector), never by the editing path — so the arrangement
-// being edited (the active snapshot) and the arrangement being rendered at a
-// given tick can legitimately differ. A cue whose target snapshot has been
-// deleted is skipped by the resolver (treated as absent) rather than crashing;
-// Timeline::deleteGridSnapshot also prunes referencing cues eagerly.
-//
-// A cue optionally carries a `transition` describing how the boundary AT this
-// cue animates (the cue tick is the transition pin). A default-constructed
-// (disabled) transition means the boundary hard-cuts, exactly as before.
-//
-// A cue also owns its `landings`: per-track moves that END on this cue's pin
-// (see TrackLanding). Empty = today's behaviour. At most one per trackId and at
-// most TrackLanding::kMaxLandingsPerCue; sanitizeTrackLandings enforces both.
-struct GridCue {
-    TickTime           tick;         // absolute project tick where snapshotId takes effect
-    std::string        snapshotId;   // -> GridSnapshot::id
-    SnapshotTransition transition{}; // boundary animation; disabled default = hard cut
-    std::vector<TrackLanding> landings;  // per-track moves ending on the pin; empty = none
-};
-
-// ─── GridLayoutContainer (persisted shape, documented for reference) ──────────
-// The on-disk `gridLayout` object is a snapshot container, NOT the flat
-// GridLayout. Its schema (see Timeline::toJSON) is:
-//
-//   { canvasWidth, canvasHeight, canvasAspectRatio, previewFps,   // GLOBAL
-//     activeSnapshotId,                                           // -> snapshots[].id
-//     defaultSnapshotId,                                          // -> Base snapshot
-//     snapshots: [ GridSnapshot, ... ],                           // >=1 ("Base")
-//     cues: [ GridCue, ... ] }                                    // time automation
-//
-// Each cue is { tick, snapshotId } and MAY carry an additive `transition` object
-// { enabled, startOffsetTicks, endOffsetTicks, type, geomAngleDeg,
-//   edgeSoftness, zoomAmount, dissolveGrainPx, radialOriginX, radialOriginY,
-//   pixelateMaxBlockPx, glitchIntensity, glitchBlockPx, blurRadiusPx,
-//   displacementAmount, displacementScale, effectSeed,
-//   easing: { startToPin: {x1,y1,x2,y2}, pinToEnd: {x1,y1,x2,y2} } }
-// describing the boundary animation at that cue. The transition object is written
-// ONLY when enabled (omitted entirely for a hard cut) and defaults to a hard cut
-// when absent, so projects saved before transitions existed load unchanged.
-//
-// A cue MAY also carry an additive `landings` array of
-// { trackId, leadInTicks, from, edgeAngleDeg, custom: {x,y,w,h}, fromOpacity,
-//   easing: {x1,y1,x2,y2} }
-// (`from` is "edge" | "grow" | "whereItWas" | "custom"; unknown loads as edge).
-// It is written ONLY when non-empty, and every field is optional on load, so a
-// project without landings serializes byte-identically to before they existed.
-//
-// A dedicated container struct is intentionally unnecessary: Timeline owns the
-// std::vector<GridSnapshot>, active + default identity, global flat cache, and
-// the typed cue list.
-
 // Generate a fresh snapshot id ("snap-XXXXXXXX", 8 hex). Ids only need to be
 // unique within one project file (activeSnapshotId references one of them), so a
 // random suffix mixed with a process-local counter is sufficient — no external
@@ -2655,60 +2393,18 @@ inline std::string generateSnapshotId() {
     return std::string(buf);
 }
 
-// Copy a flat GridLayout's arrangement + geometry into a named snapshot. The
-// global canvas/previewFps fields are deliberately ignored (they live on the
-// container). Used by serialization to nest the active layout.
-inline GridSnapshot makeGridSnapshot(const GridLayout& flat,
-                                     std::string id, std::string name) {
-    GridSnapshot snap;
-    snap.id               = std::move(id);
-    snap.name             = std::move(name);
-    snap.columns          = flat.columns;
-    snap.rows             = flat.rows;
-    snap.gapScale         = flat.gapScale;
-    snap.slots            = flat.slots;
-    snap.fullscreenLayers = flat.fullscreenLayers;
-    return snap;
-}
-
-// Project a snapshot's arrangement back onto a flat GridLayout, leaving the
-// container's global fields (canvas*, previewFps) untouched. Used on load to
-// flatten the active snapshot into the runtime layout the engine operates on.
-inline void applyGridSnapshot(GridLayout& flat, const GridSnapshot& snap) {
-    flat.columns          = snap.columns;
-    flat.rows             = snap.rows;
-    flat.gapScale         = snap.gapScale;
-    flat.slots            = snap.slots;
-    flat.fullscreenLayers = snap.fullscreenLayers;
-}
-
 // ─── assignCanonicalFullscreenZOrders ─────────────────────────────────────────
 // Assign globally-comparable compositing zOrders to fullscreen layers purely
-// from their placement + array position, relative to the current grid slots.
-// This reproduces the legacy fixed "behind < grid < front" banding EXACTLY:
-//   • BehindGrid layers get values strictly below the minimum grid-slot zOrder,
-//     with array index 0 = most-negative = furthest back.
-//   • InFrontOfGrid layers get values strictly above the maximum grid-slot
-//     zOrder, preserving array order (index 0 = bottom of the front stack).
-// When there are no grid slots the grid min/max default to 0.
+// from their placement + array position: BehindGrid layers sit strictly below
+// `gridMin` and InFrontOfGrid layers strictly above `gridMax`, each keeping its
+// array order (index 0 = furthest back). The bounds are the lowest and highest
+// zOrder of a pre-v11 project's grid cells (model/LegacyGrid.h), else 0.
 //
-// Used in exactly two places, both of which have ONLY placement + array order as
-// their ordering signal (no per-layer zOrder yet):
-//   1. Project-load migration for old files whose fullscreenLayers carry no
-//      zOrder — guarantees loading an old project renders pixel-identically.
-//   2. The legacy bulk setFullscreenLayers bridge path (the current UI has no
-//      per-layer zOrder concept). The future UI phase will pass explicit zOrders
-//      and bypass this canonicalization to enable true interleaving.
-// trackId / placement / opacity are untouched.
+// Used where placement + array order are the only ordering signal: the load of
+// old files whose layers carry no zOrder, and a bulk layer replace over the
+// bridge without explicit zOrders. trackId / placement / opacity are untouched.
 inline void assignCanonicalFullscreenZOrders(std::vector<FullscreenLayer>& layers,
-                                             const std::vector<GridSlot>& slots) {
-    int  gridMin = 0, gridMax = 0;
-    bool hasSlot = false;
-    for (const auto& s : slots) {
-        if (!hasSlot) { gridMin = gridMax = s.zOrder; hasSlot = true; }
-        else          { gridMin = std::min(gridMin, s.zOrder);
-                        gridMax = std::max(gridMax, s.zOrder); }
-    }
+                                             int gridMin = 0, int gridMax = 0) {
     int behindCount = 0;
     for (const auto& fl : layers)
         if (fl.placement == FullscreenLayerPlacement::BehindGrid) ++behindCount;

@@ -197,7 +197,7 @@ async function phase1() {
   addon.timeline_addClip({ trackId: trackA, regionId: regA, positionTicks: 0, durationTicks: secToTicks(5), velocity: 1.0 });
   addon.timeline_addClip({ trackId: trackB, regionId: regB, positionTicks: 0, durationTicks: secToTicks(4), velocity: 1.0 });
   addon.timeline_setGridLayout({ columns: 1, rows: 1, previewFps: 30,
-    slots: [{ trackId: trackA, gridX: 0, gridY: 0, spanX: 8, spanY: 8, opacity: 1.0, zOrder: 0 }] });
+    fullscreenLayers: [{ trackId: trackA, opacity: 1.0, zOrder: 0, placement: 'behind', box: { x: 0, y: 0, w: 1, h: 1 } }] });
   ok(addon.project_save() !== false, 'project_save');
 
   ok(addon.project_load(L.projDir) === true, 'project_load → proxies build in the background');

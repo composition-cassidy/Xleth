@@ -12,6 +12,7 @@
 //
 // Output prefix: [ExportSnapshot].
 
+#include "cell_layers.h"
 #include "model/TimelineSnapshot.h"
 #include "model/Timeline.h"
 #include "project/ProjectManager.h"
@@ -69,9 +70,9 @@ static void build(Fixture& f) {
     b.position = TickTime::fromBeats(4); b.duration = TickTime::fromBeats(4);
     f.tl.addPatternBlock(b);
     GridLayout layout; layout.columns = 2; layout.rows = 1;
-    layout.slots.push_back({ f.clipTrack, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0 });
-    layout.slots.push_back({ f.patTrack, kGridSubUnitsPerColumn, 0,
-                             kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1 });
+    layout.fullscreenLayers.push_back(cellLayer(layout, f.clipTrack, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0));
+    layout.fullscreenLayers.push_back(cellLayer(layout, f.patTrack, kGridSubUnitsPerColumn, 0,
+                             kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1));
     f.tl.setGridLayout(layout);
 }
 

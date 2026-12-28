@@ -24,6 +24,7 @@
 //   Timing is REPORTED, not asserted (machine-dependent); allocation and
 //   parity are asserted.
 
+#include "cell_layers.h"
 #include "render/AnimationManager.h"
 #include "render/GridCompositor.h"
 #include "render/MotionBlur.h"
@@ -212,9 +213,9 @@ static void buildFixture(Fixture& f, const std::vector<std::pair<int64_t, int64_
 
     GridLayout layout;
     layout.columns = 3; layout.rows = 2;
-    layout.slots.push_back({ f.clipTrack, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0 });
-    layout.slots.push_back({ f.patTrack, kGridSubUnitsPerColumn, kGridSubUnitsPerRow / 2,
-                             kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1 });
+    layout.fullscreenLayers.push_back(cellLayer(layout, f.clipTrack, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0));
+    layout.fullscreenLayers.push_back(cellLayer(layout, f.patTrack, kGridSubUnitsPerColumn, kGridSubUnitsPerRow / 2,
+                             kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1));
     f.tl.setGridLayout(layout);
 }
 
@@ -226,6 +227,7 @@ struct ParityResult { int frames = 0, changed = 0, vsIdentity = 0; bool seekOk =
 static ParityResult runParity(const char* name, Fixture& f, RenderFrameCache& cache,
                               const std::vector<int64_t>& seekTicks) {
     Timeline& tl = f.tl;
+    for (int id : { f.clipTrack, f.patTrack }) offsetsFromCells(*tl.getTrackMutable(id), 3, 2);   // authored in cells
     const auto liveEvents = xleth::videoevents::build(tl, 140.0, 48000.0);
     const auto liveSnap   = buildLensRoamSnapshot(tl);
     const FrozenTimelineCopy frozen = makeFrozenTimelineCopy(tl);
@@ -242,10 +244,9 @@ static ParityResult runParity(const char* name, Fixture& f, RenderFrameCache& ca
     };
     GridCompositor comp;
     assert(comp.init(g_device, g_deviceCtx, 384, 192));
-    const GridLayout liveLayout = tl.gridLayoutAt(TickTime{ 0 });
-    auto composite = [&](const std::vector<CellFrameRequest>& reqs, const GridLayout& l) {
+    auto composite = [&](const std::vector<CellFrameRequest>& reqs) {
         fill(reqs);
-        comp.compositeFrame(reqs, cache, l.columns, l.rows, 0.0f, l.gapScale);
+        comp.compositeFrame(reqs, cache);
         ReadbackBuffer b = comp.readback();
         assert(b.valid);
         return b.pixels;
@@ -260,15 +261,15 @@ static ParityResult runParity(const char* name, Fixture& f, RenderFrameCache& ca
     std::vector<uint8_t> prev;
     for (int64_t p = 30; p <= 110; ++p) {              // beats 2.33 .. 8.0
         const std::vector<CellFrameRequest> lr = preview.collectRequests(
-            p, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, &liveLayout, true);
-        const std::vector<uint8_t> a = composite(lr, liveLayout);
+            p, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, true);
+        const std::vector<uint8_t> a = composite(lr);
         const std::vector<CellFrameRequest> er = exporter.collectRequests(
             2 * (p - 30), ex, 48000, efps, exEvents.events, false, exportStart, false, &plan);
-        const std::vector<uint8_t> b = composite(er, ex.getGridLayout());
+        const std::vector<uint8_t> b = composite(er);
         CHECK(a == b, name);
         const std::vector<CellFrameRequest> ir = identity.collectRequests(
-            p, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, &liveLayout, true);
-        if (composite(ir, liveLayout) != a) ++r.vsIdentity;
+            p, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, true);
+        if (composite(ir) != a) ++r.vsIdentity;
         if (!prev.empty() && prev != a) ++r.changed;
         prev = a;
         ++r.frames;
@@ -284,19 +285,19 @@ static ParityResult runParity(const char* name, Fixture& f, RenderFrameCache& ca
         s1.setLensRoamSnapshot(liveSnap);
         s2.setLensRoamSnapshot(exSnap);
         const std::vector<CellFrameRequest> sr = s1.collectRequests(
-            frame, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, &liveLayout, true);
-        const std::vector<uint8_t> sp = composite(sr, liveLayout);
+            frame, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, true);
+        const std::vector<uint8_t> sp = composite(sr);
         const std::vector<CellFrameRequest> se = s2.collectRequests(
             2 * (frame - 30), ex, 48000, efps, exEvents.events, false, exportStart, false, &plan);
-        if (sp != composite(se, ex.getGridLayout())) r.seekOk = false;
+        if (sp != composite(se)) r.seekOk = false;
         // and the sequential preview at that frame
         FrameCollector seq;
         seq.setLensRoamSnapshot(liveSnap);
         std::vector<uint8_t> last;
         for (int64_t p = 30; p <= frame; ++p) {
             const std::vector<CellFrameRequest> q = seq.collectRequests(
-                p, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, &liveLayout, true);
-            if (p == frame) last = composite(q, liveLayout);
+                p, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, true);
+            if (p == frame) last = composite(q);
         }
         if (last != sp) r.seekOk = false;
     }
@@ -506,8 +507,8 @@ static void buildStress(Stress& s, bool animateRoamScale, bool motionView = fals
         tm->roam.base.scale = 0.9f;
         for (int b = 0; b <= 32; b += 4) {
             const double ph = (b / 4 + i) % 2 ? 1.0 : -1.0;
-            tm->roam.keys.push_back(rk(RoamChannel::OffsetX, b * bar, 0.15 * ph));
-            tm->roam.keys.push_back(rk(RoamChannel::OffsetY, b * bar, -0.1 * ph, Interp::EaseOut));
+            tm->roam.keys.push_back(rk(RoamChannel::OffsetX, b * bar, 0.15 / 8 * ph));
+            tm->roam.keys.push_back(rk(RoamChannel::OffsetY, b * bar, -0.1 / 8 * ph, Interp::EaseOut));
             tm->roam.keys.push_back(rk(RoamChannel::RotationDeg, b * bar, 6.0 * ph));
             if (animateRoamScale)
                 tm->roam.keys.push_back(rk(RoamChannel::Scale, b * bar, ph > 0 ? 1.1 : 0.8));
@@ -521,8 +522,8 @@ static void buildStress(Stress& s, bool animateRoamScale, bool motionView = fals
             if (i % 4 != 0) tm->parentTrackId = s.tracks[static_cast<size_t>(i - 1)];
         }
         const int cx = i % 8, cy = (i / 8) * 2 + (i % 2);
-        layout.slots.push_back({ trackId, cx * kGridSubUnitsPerColumn, cy * kGridSubUnitsPerRow,
-                                 kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, i });
+        layout.fullscreenLayers.push_back(cellLayer(layout, trackId, cx * kGridSubUnitsPerColumn, cy * kGridSubUnitsPerRow,
+                                 kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, i));
     }
     s.tl.setGridLayout(layout);
 }
@@ -565,7 +566,6 @@ static PerfStats runPerf(Stress& s, std::shared_ptr<const LensRoamSnapshot> snap
     D3D11_QUERY_DESC qd{ D3D11_QUERY_EVENT, 0 };
     Microsoft::WRL::ComPtr<ID3D11Query> q;
     g_device->CreateQuery(&qd, &q);
-    const GridLayout layout = s.tl.gridLayoutAt(TickTime{ 0 });
     const AVRational fps{ 30, 1 };
     PerfStats st;
     st.vramStart = st.vramPeak = vramUsage();
@@ -574,7 +574,7 @@ static PerfStats runPerf(Stress& s, std::shared_ptr<const LensRoamSnapshot> snap
         const long long a0 = g_allocs.load();
         auto t0 = Clock::now();
         const std::vector<CellFrameRequest>& reqs = col.collectRequests(
-            frame, s.tl, 48000, fps, events.events, true, 0, false, nullptr, &layout, true);
+            frame, s.tl, 48000, fps, events.events, true, 0, false, nullptr, true);
         const double tc = msSince(t0);
         const long long a1 = g_allocs.load();
         for (const auto& r : reqs) {
@@ -583,7 +583,7 @@ static PerfStats runPerf(Stress& s, std::shared_ptr<const LensRoamSnapshot> snap
         }
         const long long a2 = g_allocs.load();
         t0 = Clock::now();
-        comp.compositeFrame(reqs, cache, layout.columns, layout.rows, 0.0f, layout.gapScale);
+        comp.compositeFrame(reqs, cache);
         const double tcomp = msSince(t0);
         const long long a3 = g_allocs.load();
         g_deviceCtx->End(q.Get());
@@ -732,7 +732,7 @@ static void partD() {
         if (animate) tm->roam.keys = { rk(RoamChannel::Scale, 0, 0.6), rk(RoamChannel::Scale, 4 * 3840, 1.0) };
         else         tm->roam.base.scale = 0.8f;
         GridLayout layout; layout.columns = 2; layout.rows = 2;
-        layout.slots.push_back({ trackId, 0, 0, 2 * kGridSubUnitsPerColumn, 2 * kGridSubUnitsPerRow, 1.0f, 0 });
+        layout.fullscreenLayers.push_back(cellLayer(layout, trackId, 0, 0, 2 * kGridSubUnitsPerColumn, 2 * kGridSubUnitsPerRow, 1.0f, 0));
         s.tl.setGridLayout(layout);
 
         RenderFrameCache cache; cache.setMemoryLimit(size_t(1) << 34);
@@ -769,9 +769,9 @@ static void partE(RenderFrameCache& cache) {
     };
     GridCompositor comp;
     assert(comp.init(g_device, g_deviceCtx, 384, 192));
-    auto composite = [&](const std::vector<CellFrameRequest>& reqs, const GridLayout& l) {
+    auto composite = [&](const std::vector<CellFrameRequest>& reqs) {
         fill(reqs);
-        comp.compositeFrame(reqs, cache, l.columns, l.rows, 0.0f, l.gapScale);
+        comp.compositeFrame(reqs, cache);
         ReadbackBuffer b = comp.readback();
         assert(b.valid);
         return b.pixels;
@@ -788,21 +788,20 @@ static void partE(RenderFrameCache& cache) {
         Fixture f; buildFixture(f, kNotes);
         TrackInfo* t = f.tl.getTrackMutable(f.patTrack);
         t->roam.base.bounds = RoamBounds::Float;
-        t->roam.keys = { rk(RoamChannel::OffsetX, 0, 0.0), rk(RoamChannel::OffsetX, 7680, 1.0) };
+        t->roam.keys = { rk(RoamChannel::OffsetX, 0, 0.0), rk(RoamChannel::OffsetX, 7680, 1.0 / 3) };
         const auto ev = xleth::videoevents::build(f.tl, 140.0, 48000.0);
         const auto snap = buildLensRoamSnapshot(f.tl);
-        const GridLayout layout = f.tl.getGridLayout();
         setProjectBlur(f.tl, false);
         FrameCollector off; off.setLensRoamSnapshot(snap);
         const std::vector<uint8_t> a = composite(
-            off.collectRequests(kFrame, f.tl, 48000, fps60, ev.events, false, 0, false, &plan), layout);
+            off.collectRequests(kFrame, f.tl, 48000, fps60, ev.events, false, 0, false, &plan));
         setProjectBlur(f.tl, true);
         FrameCollector on; on.setLensRoamSnapshot(snap);
         const std::vector<CellFrameRequest> br =
             on.collectRequests(kFrame, f.tl, 48000, fps60, ev.events, false, 0, false, &plan);
         const CellFrameRequest* r = reqFor(br, f.patTrack);
         CHECK(r && r->roamMotionCount == motionblur::kDenseSamples, "E0: slow move is still sampled");
-        CHECK(composite(br, layout) == a, "E0: sub-pixel travel draws bit-exact without blur");
+        CHECK(composite(br) == a, "E0: sub-pixel travel draws bit-exact without blur");
     }
 
     // E1. Roam keys: offsetX 0 -> 1 cell across ticks 5400..5600 (fast:
@@ -811,10 +810,9 @@ static void partE(RenderFrameCache& cache) {
         Fixture f; buildFixture(f, kNotes);
         TrackInfo* t = f.tl.getTrackMutable(f.patTrack);
         t->roam.base.bounds = RoamBounds::Float;
-        t->roam.keys = { rk(RoamChannel::OffsetX, 5400, 0.0), rk(RoamChannel::OffsetX, 5600, 1.0) };
+        t->roam.keys = { rk(RoamChannel::OffsetX, 5400, 0.0), rk(RoamChannel::OffsetX, 5600, 1.0 / 3) };
         const auto ev = xleth::videoevents::build(f.tl, 140.0, 48000.0);
         const auto snap = buildLensRoamSnapshot(f.tl);
-        const GridLayout layout = f.tl.getGridLayout();
 
         setProjectBlur(f.tl, false);
         FrameCollector off; off.setLensRoamSnapshot(snap);
@@ -822,7 +820,7 @@ static void partE(RenderFrameCache& cache) {
             off.collectRequests(kFrame, f.tl, 48000, fps60, ev.events, false, 0, false, &plan);
         const CellFrameRequest* sharp = reqFor(sharpReqs, f.patTrack);
         CHECK(sharp && sharp->roamMotionCount == 0, "E1: blur off -> no Roam samples");
-        const std::vector<uint8_t> sharpPx = composite(sharpReqs, layout);
+        const std::vector<uint8_t> sharpPx = composite(sharpReqs);
 
         setProjectBlur(f.tl, true);
         FrameCollector on; on.setLensRoamSnapshot(snap);
@@ -837,13 +835,14 @@ static void partE(RenderFrameCache& cache) {
             const float last  = blur->roamMotion[motionblur::kDenseSamples - 1].offsetX;
             CHECK(first < blur->roam.offsetX && blur->roam.offsetX < last, "E1: samples bracket the frame time");
             // 180 deg at 60 fps = 1/120 s = 18.67 ticks; the outer samples span 31/32 of it.
-            const double want = (0.5 / 60.0) * (140.0 / 60.0) * 960.0 * (31.0 / 32.0) / 200.0;
+            // The key travels a third of the canvas (one cell) in 200 ticks.
+            const double want = (0.5 / 60.0) * (140.0 / 60.0) * 960.0 * (31.0 / 32.0) / 200.0 / 3.0;
             CHECK(std::fabs((last - first) - want) < want * 0.02, "E1: span = the shutter");
         }
         const CellFrameRequest* still = reqFor(blurReqs, f.clipTrack);
         CHECK(still && still->roamMotionCount == 0 && still->lensMotionCount == 0,
               "E1: a still track gets no samples with blur on");
-        const std::vector<uint8_t> blurPx = composite(blurReqs, layout);
+        const std::vector<uint8_t> blurPx = composite(blurReqs);
         CHECK(blurPx != sharpPx, "E1: blur changes the moving cell");
 
         // Shutter 0 is no blur at all.
@@ -851,7 +850,7 @@ static void partE(RenderFrameCache& cache) {
         FrameCollector closed; closed.setLensRoamSnapshot(snap);
         const std::vector<CellFrameRequest> closedReqs =
             closed.collectRequests(kFrame, f.tl, 48000, fps60, ev.events, false, 0, false, &plan);
-        CHECK(composite(closedReqs, layout) == sharpPx, "E1: 0-degree shutter == blur off, bit-exact");
+        CHECK(composite(closedReqs) == sharpPx, "E1: 0-degree shutter == blur off, bit-exact");
 
         // Live == frozen export copy, same frame rate, blur on.
         setProjectBlur(f.tl, true);
@@ -861,7 +860,7 @@ static void partE(RenderFrameCache& cache) {
         FrameCollector exporter; exporter.setLensRoamSnapshot(buildLensRoamSnapshot(ex));
         const std::vector<CellFrameRequest> exReqs = exporter.collectRequests(
             kFrame - 60, ex, 48000, fps60, exEv.events, false, 48000, false, &plan);
-        CHECK(composite(exReqs, ex.getGridLayout()) == blurPx, "E1: live == export with blur on");
+        CHECK(composite(exReqs) == blurPx, "E1: live == export with blur on");
     }
 
     // E2. Sweep (timeline-absolute Lens): zoom 1 -> 2 across ticks
@@ -873,7 +872,6 @@ static void partE(RenderFrameCache& cache) {
                           lk(LensChannel::Zoom, KeyAnchor::Origin, 5600, 2.0) };
         const auto ev = xleth::videoevents::build(f.tl, 140.0, 48000.0);
         const auto snap = buildLensRoamSnapshot(f.tl);
-        const GridLayout layout = f.tl.getGridLayout();
 
         setProjectBlur(f.tl, false);
         FrameCollector off; off.setLensRoamSnapshot(snap);
@@ -890,7 +888,7 @@ static void partE(RenderFrameCache& cache) {
             CHECK(rb->lensMotion[0].zoom < rb->lens.zoom
                   && rb->lens.zoom < rb->lensMotion[motionblur::kDenseSamples - 1].zoom,
                   "E2: Lens samples bracket the frame time");
-        CHECK(composite(a, layout) != composite(b, layout), "E2: Sweep blur changes the cell");
+        CHECK(composite(a) != composite(b), "E2: Sweep blur changes the cell");
     }
 
     // E3. Zoom/pan/rot: its OWN setting, independent of the project one.
@@ -904,7 +902,6 @@ static void partE(RenderFrameCache& cache) {
         z.durationMs = 1000.0f;
         const auto ev = xleth::videoevents::build(f.tl, 140.0, 48000.0);
         const auto snap = buildLensRoamSnapshot(f.tl);
-        const GridLayout layout = f.tl.getGridLayout();
 
         // Runs frames up to kFrame so the note at tick 4800 triggers the ZPR.
         auto run = [&](bool projectBlur, bool zprBlur) {
@@ -936,9 +933,9 @@ static void partE(RenderFrameCache& cache) {
             CHECK(q->zprMotion[0].zoom < q->currentZoom
                   && q->currentZoom < q->zprMotion[motionblur::kDenseSamples - 1].zoom,
                   "E3: ZPR samples bracket the frame time");
-        const std::vector<uint8_t> sharpPx = composite(sharp, layout);
-        CHECK(composite(projOnly, layout) == sharpPx, "E3: project blur leaves the ZPR cell bit-exact");
-        CHECK(composite(zprOnly, layout) != sharpPx, "E3: ZPR blur changes the cell");
+        const std::vector<uint8_t> sharpPx = composite(sharp);
+        CHECK(composite(projOnly) == sharpPx, "E3: project blur leaves the ZPR cell bit-exact");
+        CHECK(composite(zprOnly) != sharpPx, "E3: ZPR blur changes the cell");
     }
 
     // E4. Pure math: the screen delta of an unmoved pose is identity, and a
@@ -969,7 +966,7 @@ static void partE(RenderFrameCache& cache) {
         Fixture f; buildFixture(f, kNotes);
         TrackInfo* p = f.tl.getTrackMutable(f.clipTrack);
         p->roam.base.bounds = RoamBounds::Float;
-        p->roam.keys = { rk(RoamChannel::OffsetX, 5400, 0.0), rk(RoamChannel::OffsetX, 5600, 1.0) };
+        p->roam.keys = { rk(RoamChannel::OffsetX, 5400, 0.0), rk(RoamChannel::OffsetX, 5600, 1.0 / 3) };
         TrackInfo* c = f.tl.getTrackMutable(f.patTrack);
         c->parentTrackId = f.clipTrack;
         c->roam.base.bounds = RoamBounds::Float;
@@ -978,7 +975,6 @@ static void partE(RenderFrameCache& cache) {
         c->roam.masks = { m };
         const auto ev = xleth::videoevents::build(f.tl, 140.0, 48000.0);
         const auto snap = buildLensRoamSnapshot(f.tl);
-        const GridLayout layout = f.tl.getGridLayout();
         auto only = [](const std::vector<CellFrameRequest>& reqs, int trackId) {
             std::vector<CellFrameRequest> out;
             for (const auto& r : reqs) if (r.trackId == trackId) out.push_back(r);
@@ -993,7 +989,7 @@ static void partE(RenderFrameCache& cache) {
         CHECK(sharp && sharp->parent.depth == 1 && sharp->parent.motionCount == 0
               && sharp->roamMotionCount == 0 && sharp->masks.count == 1,
               "E6: blur off -> parent chain + mask, no samples");
-        const std::vector<uint8_t> sharpChild = composite(only(sharpReqs, f.patTrack), layout);
+        const std::vector<uint8_t> sharpChild = composite(only(sharpReqs, f.patTrack));
 
         setProjectBlur(f.tl, true);
         FrameCollector on; on.setLensRoamSnapshot(snap);
@@ -1013,9 +1009,9 @@ static void partE(RenderFrameCache& cache) {
                   && blur->roamMotion[motionblur::kDenseSamples - 1].offsetX == 0.0f,
                   "E6: the child's own samples are its still pose");
         }
-        const std::vector<uint8_t> blurChild = composite(only(blurReqs, f.patTrack), layout);
+        const std::vector<uint8_t> blurChild = composite(only(blurReqs, f.patTrack));
         CHECK(blurChild != sharpChild, "E6: the still child of a moving parent blurs");
-        const std::vector<uint8_t> blurPx = composite(blurReqs, layout);
+        const std::vector<uint8_t> blurPx = composite(blurReqs);
 
         // Live == frozen export, blur on.
         const FrozenTimelineCopy frozen = makeFrozenTimelineCopy(f.tl);
@@ -1024,7 +1020,7 @@ static void partE(RenderFrameCache& cache) {
         FrameCollector exporter; exporter.setLensRoamSnapshot(buildLensRoamSnapshot(ex));
         const std::vector<CellFrameRequest> exReqs = exporter.collectRequests(
             kFrame - 60, ex, 48000, fps60, exEv.events, false, 48000, false, &plan);
-        CHECK(composite(exReqs, ex.getGridLayout()) == blurPx, "E6: live == export (masks + moving parent, blur on)");
+        CHECK(composite(exReqs) == blurPx, "E6: live == export (masks + moving parent, blur on)");
 
         // Before the parent's move (tick ~5227, shutter ~+-9 ticks): nothing moves.
         FrameCollector early; early.setLensRoamSnapshot(snap);
@@ -1043,13 +1039,12 @@ static void partE(RenderFrameCache& cache) {
         Fixture f; buildFixture(f, kNotes);
         TrackInfo* t = f.tl.getTrackMutable(f.patTrack);
         t->roam.base.bounds = RoamBounds::Float;
-        t->roam.keys = { rk(RoamChannel::OffsetX, 5400, -0.6), rk(RoamChannel::OffsetX, 5600, 0.6),
+        t->roam.keys = { rk(RoamChannel::OffsetX, 5400, -0.6 / 3), rk(RoamChannel::OffsetX, 5600, 0.6 / 3),
                          rk(RoamChannel::RotationDeg, 5400, -20.0), rk(RoamChannel::RotationDeg, 5600, 20.0) };
         t->sweep.keys = { lk(LensChannel::Zoom, KeyAnchor::Origin, 5400, 1.0),
                           lk(LensChannel::Zoom, KeyAnchor::Origin, 5600, 1.8) };
         const auto ev = xleth::videoevents::build(f.tl, 140.0, 48000.0);
         const auto snap = buildLensRoamSnapshot(f.tl);
-        const GridLayout layout = f.tl.getGridLayout();
 
         // Checkerboard source, so the smear is easy to see.
         const int W = 320, H = 180;
@@ -1084,7 +1079,7 @@ static void partE(RenderFrameCache& cache) {
                 e.width = W; e.height = H; e.memorySizeBytes = 64;
                 dumpCache.put(k, std::move(e));
             }
-            big.compositeFrame(reqs, dumpCache, layout.columns, layout.rows, 0.0f, layout.gapScale);
+            big.compositeFrame(reqs, dumpCache);
             ReadbackBuffer b = big.readback();
             if (!b.valid) continue;
             const std::string path = std::string(dir) + "/motion_blur_" +

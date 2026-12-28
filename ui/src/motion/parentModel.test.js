@@ -12,13 +12,13 @@ import {
 
 const layout = {
   canvasWidth: 1920, canvasHeight: 1080, columns: 2, rows: 2, gapScale: 0,
-  slots: [
-    { trackId: 1, gridX: 0, gridY: 0, spanX: 8, spanY: 8 },
-    { trackId: 2, gridX: 8, gridY: 0, spanX: 8, spanY: 8 },
-    { trackId: 3, gridX: 0, gridY: 8, spanX: 8, spanY: 8 },
-    { trackId: 4, gridX: 8, gridY: 8, spanX: 8, spanY: 8 },
+  fullscreenLayers: [
+    { trackId: 1, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 0, y: 0, w: 0.5, h: 0.5 } },
+    { trackId: 2, placement: 'behind', opacity: 1, zOrder: 1, box: { x: 0.5, y: 0, w: 0.5, h: 0.5 } },
+    { trackId: 3, placement: 'behind', opacity: 1, zOrder: 2, box: { x: 0, y: 0.5, w: 0.5, h: 0.5 } },
+    { trackId: 4, placement: 'behind', opacity: 1, zOrder: 3, box: { x: 0.5, y: 0.5, w: 0.5, h: 0.5 } },
+    { trackId: 5 },
   ],
-  fullscreenLayers: [{ trackId: 5 }],
 }
 const geoOf = (id) => cellGeometry(layout, { id })
 
@@ -130,12 +130,12 @@ describe('composePose (R7)', () => {
   })
 
   it('a parent offset carries the child; the child keeps its own offset inside it', () => {
-    const p = pose(world({ 1: [2], 2: [-1, { offsetX: 1 }] }), 1)
+    const p = pose(world({ 1: [2], 2: [-1, { offsetX: 0.5 }] }), 1)
     close(p.center, 0.75, 0.25)
     expect(p.rect.w).toBeCloseTo(0.5, 12)
     expect(p.parentScale).toBe(1)
     close(p.home[0], 0.5, 0)                                                 // the home rect travels too
-    const q = pose(world({ 1: [2, { offsetX: 0.5 }], 2: [-1, { offsetX: 1 }] }), 1)
+    const q = pose(world({ 1: [2, { offsetX: 0.25 }], 2: [-1, { offsetX: 0.5 }] }), 1)
     close(q.center, 1.0, 0.25)
     close(q.own.center, 0.5, 0.25)
   })
@@ -162,7 +162,7 @@ describe('composePose (R7)', () => {
   })
 
   it('a chain of three: nearest parent first', () => {
-    const w = world({ 1: [2], 2: [3, { offsetX: 1 }], 3: [-1, { scale: 2 }] })
+    const w = world({ 1: [2], 2: [3, { offsetX: 0.5 }], 3: [-1, { scale: 2 }] })
     const p = pose(w, 1)
     expect(p.chain.map((l) => l.trackId)).toEqual([2, 3])
     close(p.center, 1.25, -0.25)
@@ -172,7 +172,7 @@ describe('composePose (R7)', () => {
   })
 
   it('a parent that is not placed adds nothing, and the chain goes on above it', () => {
-    const w = world({ 1: [6], 6: [3], 3: [-1, { offsetY: 1 }] })
+    const w = world({ 1: [6], 6: [3], 3: [-1, { offsetY: 0.5 }] })
     const p = pose(w, 1)
     expect(p.chain.map((l) => [l.trackId, l.placed])).toEqual([[6, false], [3, true]])
     close(p.center, 0.25, 0.75)
@@ -185,7 +185,7 @@ describe('composePose (R7)', () => {
 
   it('the parent is evaluated at the tick (keys), the cap holds', () => {
     const keys = [{ channel: 'offsetX', anchor: 'Origin', pos: 0, value: 0, interp: 'Linear' },
-      { channel: 'offsetX', anchor: 'Origin', pos: 960, value: 1, interp: 'Linear' }]
+      { channel: 'offsetX', anchor: 'Origin', pos: 960, value: 0.5, interp: 'Linear' }]
     const p = composePose({ trackId: 1, tick: 480, byTrack: world({ 1: [2], 2: [-1, {}, keys] }), geoOf })
     close(p.center, 0.5, 0.25)
     const long = world({ 1: [2], 2: [3], 3: [4], 4: [5], 5: [7], 7: [-1] })
@@ -194,10 +194,10 @@ describe('composePose (R7)', () => {
   })
 
   it('a draft roam replaces the stored one; getLensRoam-style entries ({ trackId, roam }) work', () => {
-    const p = pose(world({ 1: [2], 2: [-1, { offsetX: 1 }] }), 1, { roam: { offsetY: 1 } })
+    const p = pose(world({ 1: [2], 2: [-1, { offsetX: 0.5 }] }), 1, { roam: { offsetY: 0.5 } })
     close(p.center, 0.75, 0.75)
     const entries = [{ trackId: 1, parentTrackId: 2, roam: { ...ROAM_IDENTITY }, keys: [] },
-      { trackId: 2, parentTrackId: -1, roam: { ...ROAM_IDENTITY, offsetX: 1 }, keys: [] }]
+      { trackId: 2, parentTrackId: -1, roam: { ...ROAM_IDENTITY, offsetX: 0.5 }, keys: [] }]
     close(composePose({ trackId: 1, byTrack: entries, geoOf }).center, 0.75, 0.25)
   })
 })

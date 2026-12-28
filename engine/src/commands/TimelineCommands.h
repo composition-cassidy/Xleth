@@ -336,8 +336,6 @@ private:
     std::vector<Clip>         clips_;         // all clips on the track
     std::vector<PatternBlock> patternBlocks_; // all pattern-blocks on the track
     // Grid cascade snapshots — restored in undo().
-    bool              hadGridSlot_      = false;
-    GridSlot          removedGridSlot_;
     // Every fullscreen layer that referenced the removed track, paired with
     // its index in the layer vector at construction time. Restored in original
     // order so undo() preserves the relative stacking.
@@ -775,46 +773,6 @@ private:
     GridLayout newLayout_;
 };
 
-// ─── AssignTrackToGridCommand ─────────────────────────────────────────────────
-// Assigns a track to a grid slot. If the track was previously assigned,
-// snapshots the old slot so undo() can restore it (not just remove).
-
-class AssignTrackToGridCommand : public Command {
-public:
-    AssignTrackToGridCommand(int trackId, int gridX, int gridY,
-                             int spanX, int spanY, const Timeline& timeline);
-    // Variant that stores an explicit zOrder on the new slot (instead of the
-    // default 0). Single atomic command — used by drag-to-place so that
-    // placement-on-top is one undo step.
-    AssignTrackToGridCommand(int trackId, int gridX, int gridY,
-                             int spanX, int spanY, int zOrder,
-                             const Timeline& timeline);
-    void execute(Timeline& timeline) override;
-    void undo(Timeline& timeline) override;
-    std::string describe() const override;
-private:
-    int      trackId_, gridX_, gridY_, spanX_, spanY_;
-    bool     hasZOrder_ = false;
-    int      zOrder_ = 0;
-    bool     hadPrevious_ = false;
-    GridSlot prevSlot_;
-};
-
-// ─── RemoveTrackFromGridCommand ───────────────────────────────────────────────
-// Removes a track's grid slot. Snapshots the slot for undo.
-
-class RemoveTrackFromGridCommand : public Command {
-public:
-    RemoveTrackFromGridCommand(int trackId, const Timeline& timeline);
-    void execute(Timeline& timeline) override;
-    void undo(Timeline& timeline) override;
-    std::string describe() const override;
-private:
-    int      trackId_;
-    bool     hadSlot_ = false;
-    GridSlot removedSlot_;
-};
-
 // ─── SetFullscreenLayersCommand ───────────────────────────────────────────────
 // Atomically replaces the entire fullscreenLayers vector.
 
@@ -846,14 +804,12 @@ private:
 };
 
 // ─── SetPlacementZOrderCommand ────────────────────────────────────────────────
-// Sets the single, globally-comparable compositing zOrder for a track's video
-// placement — grid slot OR fullscreen layer — through one undo-tracked command.
-// This is the entry point a future Video-tab reorder UI calls to slide a
-// fullscreen layer between two grid cells (or vice versa). Follows the
-// AssignTrackToGridCommand pattern: the constructor snapshots the current
-// placement kind + zOrder so undo() restores it exactly. NOTE: this is compositing
-// order only — it is completely independent of SetTrackOrderCommand /
-// TrackInfo::order, which is the audio/mixer arrangement order.
+// Sets the single, globally-comparable compositing zOrder of a track's video
+// layer through one undo-tracked command. The constructor snapshots the current
+// zOrder so undo() restores it exactly.
+// NOTE: this is compositing order only — it is completely independent of
+// SetTrackOrderCommand / TrackInfo::order, which is the audio/mixer arrangement
+// order.
 
 class SetPlacementZOrderCommand : public Command {
 public:

@@ -72,26 +72,14 @@ void sampleLensRoamMotion(CellFrameRequest& req, const LensRoamSnapshot& lr, int
 }
 
 // ── Motion view: Parent chain (docs/XLETH_MOTION_VIEW_DESIGN.md R7, 3.4) ────
-// The arrangement of the FULL layout at the frame tick, read in place: the
-// collector's own layout when it was not handed an override, else the
-// timeline's snapshot at the tick (Timeline::gridSnapshotAt), never a copy.
-struct ArrangementView {
-    int   columns  = 0;
-    int   rows     = 0;
-    float gapScale = 0.0f;
-    const std::vector<GridSlot>*        slots            = nullptr;
-    const std::vector<FullscreenLayer>* fullscreenLayers = nullptr;
-};
-
 // Fills req.parent for `trackId`: its ancestors nearest first (the snapshot's
-// bounded, cycle-safe parentChain), each one's placement in the full layout
-// (the FIRST grid slot in slot order, else its fullscreen layer, else not
-// placed = identity) and its Roam at the frame tick; plus, when the shutter is
-// open and any placed ancestor moves inside it, every ancestor's Roam at the
-// dense sub-frame ticks the child's own Roam is sampled at. Binary searches
-// and a scan of the layout's slots: no allocation, lock or log.
+// bounded, cycle-safe parentChain), each one's placement in the layout (its
+// first layer, else not placed = identity) and its Roam at the frame tick;
+// plus, when the shutter is open and any placed ancestor moves inside it, every
+// ancestor's Roam at the dense sub-frame ticks the child's own Roam is sampled
+// at. Binary searches and a scan of the layout's layers: no allocation, lock or log.
 void resolveParentChain(CellFrameRequest& req, const LensRoamSnapshot& lr,
-                        const Timeline& timeline, const ArrangementView& full,
+                        const GridLayout& layout,
                         int trackId, double frameTick, double shutterTicks)
 {
     using namespace motionblur;
@@ -102,35 +90,18 @@ void resolveParentChain(CellFrameRequest& req, const LensRoamSnapshot& lr,
     pc.depth       = depth;
     pc.motionCount = 0;
     if (depth == 0) return;
-    pc.gridCols = full.columns;
-    pc.gridRows = full.rows;
-    pc.gapScale = full.gapScale;
 
     for (int k = 0; k < depth; ++k) {
         ParentAncestor& a = pc.ancestors[k];
         a = ParentAncestor{};
         a.trackId = ids[k];
-        if (full.slots) {
-            for (const GridSlot& s : *full.slots) {
-                if (s.trackId != a.trackId) continue;
-                a.placed  = true;
-                a.cellCol = s.gridX;  a.cellRow = s.gridY;
-                a.spanX   = s.spanX;  a.spanY   = s.spanY;
-                break;
-            }
+        for (const FullscreenLayer& f : layout.fullscreenLayers) {
+            if (f.trackId != a.trackId) continue;
+            a.placed = true;
+            a.hasBox = f.hasBox;
+            a.box[0] = f.boxX; a.box[1] = f.boxY; a.box[2] = f.boxW; a.box[3] = f.boxH;
+            break;
         }
-        if (!a.placed && full.fullscreenLayers) {
-            for (const FullscreenLayer& f : *full.fullscreenLayers) {
-                if (f.trackId != a.trackId) continue;
-                a.placed     = true;
-                a.fullscreen = true;
-                a.hasBox     = f.hasBox;
-                a.box[0] = f.boxX; a.box[1] = f.boxY; a.box[2] = f.boxW; a.box[3] = f.boxH;
-                break;
-            }
-        }
-        if (const TrackInfo* t = timeline.getTrack(a.trackId))
-            a.gapScaleOverride = t->gapScaleOverride;
         a.roam = lr.roamAt(a.trackId, frameTick);
     }
 
@@ -179,9 +150,8 @@ float videoEventFadeGain(const VideoEvent& event, double beatPos) noexcept
 // Pattern-track automatic per-note fade (TrackInfo::noteFade).
 //
 // This is the ONE place the feature is applied. Preview (XlethEngineService's
-// video tick), export (OfflineRenderer) and the snapshot-transition renderer all
-// reach the compositor through collectRequests, so hooking the opacity here
-// gives all three identical output with no second implementation to keep in
+// video tick) and export (OfflineRenderer) both reach the compositor through
+// collectRequests, so hooking the opacity here gives both identical output with no second implementation to keep in
 // sync — the same reason the user-authored clip fade above lives here.
 //
 // Gated on Type::Pattern: a Clip track's events are clips, whose fade envelope
@@ -403,7 +373,6 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     int64_t                        projectStartSample,
     bool                           posterMode,
     const std::unordered_map<int, std::string>* renderProxyBySource,
-    const GridLayout*              layoutOverride,
     bool                           applyPreviewEffectMute)
 {
     const double bpm = timeline.getBPM();
@@ -432,23 +401,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
               * (bpm / 60.0) * ticksPerBeat
         : 0.0;
 
-    // Time-based snapshot resolution — RENDER PATH ONLY. Editing reads stay on the
-    // active snapshot (Timeline::getGridLayout); the render/export path instead
-    // resolves the grid arrangement for THIS frame's absolute project tick, so a
-    // cue timeline can switch snapshots over time. Returned BY VALUE: a self-
-    // contained GridLayout this thread owns, never an alias into the editor's
-    // active-snapshot cache. Global canvas/previewFps fields are identical to the
-    // active layout regardless of tick.
-    //
-    // Snapshot-transition override: when layoutOverride is non-null the caller
-    // forces a SPECIFIC snapshot's arrangement (outgoing A or incoming B) for this
-    // frame while event timing above still follows the frame's absolute tick. Copy
-    // by value so this thread owns the arrangement outright, exactly like the
-    // gridLayoutAt result — never an alias into a live GridCue/GridSnapshot the
-    // caller might mutate between the two transition composites.
-    const GridLayout layout = layoutOverride
-        ? *layoutOverride
-        : timeline.gridLayoutAt(TickTime{ projectFramePpq });
+    // Read in place: the caller holds the lock that guards the timeline.
+    const GridLayout& layout = timeline.getGridLayout();
 
     // Reused across calls rather than a fresh vector per frame — see
     // requestBuffer_'s doc comment in FrameCollector.h. clear() retains
@@ -463,14 +417,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     resolveActiveEvents(events, beatPos);
 
     // Motion view (docs/XLETH_MOTION_VIEW_DESIGN.md 3.4): the request's masks
-    // at the frame tick and its Parent chain. A parent's home comes from the
-    // FULL layout at this tick (R7), which is `layout` unless the caller forced
-    // an arrangement (a transition's A/B, a Landing collect, or the live
-    // preview handing over the layout it already resolved); then it is read
-    // in place from the timeline. Resolved once, only when a parented request
-    // asks for it. No allocation either way.
-    ArrangementView fullArrangement;
-    bool fullArrangementResolved = false;
+    // at the frame tick and its Parent chain.
     // `tick`: the frame tick, or a Trail clone's delayed tick (the source's
     // masks and parent chain at that instant; the arrangement stays this
     // frame's, as for every request of this collect).
@@ -478,31 +425,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                                  double tick) {
         lr.masksAt(trackId, tick, req.masks);
         if (lr.parentOf(trackId) < 0) return;
-        if (!fullArrangementResolved) {
-            fullArrangementResolved = true;
-            if (!layoutOverride) {
-                fullArrangement.columns          = layout.columns;
-                fullArrangement.rows             = layout.rows;
-                fullArrangement.gapScale         = layout.gapScale;
-                fullArrangement.slots            = &layout.slots;
-                fullArrangement.fullscreenLayers = &layout.fullscreenLayers;
-            } else if (const GridSnapshot* s = timeline.gridSnapshotAt(TickTime{ projectFramePpq })) {
-                fullArrangement.columns          = s->columns;
-                fullArrangement.rows             = s->rows;
-                fullArrangement.gapScale         = s->gapScale;
-                fullArrangement.slots            = &s->slots;
-                fullArrangement.fullscreenLayers = &s->fullscreenLayers;
-            } else {
-                const GridLayout& g = timeline.getGridLayout();
-                fullArrangement.columns          = g.columns;
-                fullArrangement.rows             = g.rows;
-                fullArrangement.gapScale         = g.gapScale;
-                fullArrangement.slots            = &g.slots;
-                fullArrangement.fullscreenLayers = &g.fullscreenLayers;
-            }
-        }
-        resolveParentChain(req, lr, timeline, fullArrangement, trackId, tick,
-                           lensRoamShutterTicks);
+        resolveParentChain(req, lr, layout, trackId, tick, lensRoamShutterTicks);
     };
 
     // Clones: a Trail clone evaluates its SOURCE's whole cell at another time
@@ -524,8 +447,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
 
     // Helper lambda to build a CellFrameRequest from an active event
     auto buildRequest = [&](const VideoEvent* ev, int trackId,
-                            int cellCol, int cellRow, int spanX, int spanY,
-                            float slotOpacity, int zOrder,
+                            float layerOpacity, int zOrder,
                             CellLayerKind kind,
                             bool continuing = false,
                             const TrailEval* trail = nullptr) -> bool
@@ -574,7 +496,6 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
 
         // Fetch TrackInfo early — needed to check pingPong.enabled before the clamp.
         const TrackInfo* trk = timeline.getTrack(trackId);
-        const bool isFullscreen = (kind != CellLayerKind::Grid);
 
         CellFrameRequest req;
         if (companionFxEnabled_)
@@ -610,11 +531,6 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                 }
             }
         }
-
-        req.cellCol          = cellCol;
-        req.cellRow          = cellRow;
-        req.spanX            = spanX;
-        req.spanY            = spanY;
 
         // Proxy selection priority:
         //   1. Per-region (quote) proxy when one is ready and the current
@@ -786,7 +702,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         const float fadeGain = continuing ? 1.0f
                              : videoEventFadeGain(*ev, evBeat)
                                * trackNoteFadeGain(*ev, trk, evBeat, bpm);
-        req.opacity          = std::clamp(slotOpacity * ev->opacity * fadeGain, 0.0f, 1.0f);
+        req.opacity          = std::clamp(layerOpacity * ev->opacity * fadeGain, 0.0f, 1.0f);
         // Flip v2: VideoFlipApplier already resolved stateIndex/orientation per
         // event during the build pass. The shader consumes `orientation` directly;
         // stateIndex is propagated for analytics/debug only.
@@ -795,9 +711,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         {
             if (trk) {
                 req.cornerRadius     = trk->cornerRadius;
-                req.gapScaleOverride = trk->gapScaleOverride;
                 // Preview-only eyedropper mute (see applyPreviewEffectMute doc):
-                // export/transition callers never pass true, so this can never
+                // export never passes true, so this can never
                 // suppress the chain during a render.
                 const bool previewMuted = applyPreviewEffectMute
                     && timeline.isVisualEffectChainPreviewMuted(trk->id);
@@ -821,29 +736,18 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                     // Visual Echo: resolved from the chain we just copied, so a
                     // preview-muted or bypassed chain yields no echo for free.
                     //
-                    // The ring identity is (track, cell, layer kind), NOT the
-                    // track alone: one track can occupy several cells, and each
-                    // needs its own history because each shows different pixels.
-                    // Moving a track to a different cell therefore starts a
-                    // fresh ring — correct, since the old cell's history is of
-                    // a different rectangle; the abandoned ring is swept by
-                    // pruneIdleEchoRings a few seconds later.
+                    // The ring identity is (track, layer kind), so a track in
+                    // both a behind and a front layer keeps a history for each.
                     const uint64_t ringKey =
                           (static_cast<uint64_t>(static_cast<uint32_t>(trackId)) << 32)
-                        | (static_cast<uint64_t>(static_cast<uint16_t>(cellCol)) << 16)
-                        | (static_cast<uint64_t>(static_cast<uint8_t>(cellRow))  << 8)
                         |  static_cast<uint64_t>(static_cast<uint8_t>(kind));
                     if (!trail)
                         req.echo = resolveEchoSettings(req.visualChain, echoResolver_,
                                                        trackId, sampleRate, fps, ringKey);
                 }
                 // Note trigger detection: fire onNoteStart when globalNoteIndex
-                // changes. Runs for fullscreen layers too — their ZPR is drawn
-                // by the same per-cell path now, and an animation that is never
-                // triggered simply sits at its defaults (zoom 1, pan/rot 0),
-                // which is what made a fullscreen backdrop static before.
-                // Bounce is still computed here but ignored at composite time
-                // for non-grid layers; see the bounce block in compositeFrame.
+                // changes. Bounce is computed here for every layer but ignored
+                // at composite time for one without a box; see compositeFrame.
                 // VideoEvents are emitted only by
                 // *normal* (non-slide) PatternNotes (slide notes flow through
                 // SlideAnimationEvent and are skipped at note-build time), so
@@ -869,10 +773,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
             }
         }
 
-        // Populate animation state from AnimationManager. Taken for fullscreen
-        // layers too — compositeFrame's single per-cell path reads ZPR and the
-        // slide TV ramp for every layer kind. Only the bounce fields go unused
-        // on a fullscreen layer (grid-geometry; see compositeFrame).
+        // Populate animation state from AnimationManager. Only the bounce fields
+        // go unused on a whole-canvas layer (see compositeFrame).
         if (animationMgr_ && !trail) {
             const CellAnimation* anim = animationMgr_->getAnimation(trackId);
             if (anim) {
@@ -953,7 +855,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                 sampleZprMotion(req, *anim, *trk, fpsValue);
         }
 
-        if (isFullscreen && kRenderLog) {
+        if (kRenderLog) {
             std::fprintf(stderr, "[FrameCollector] FS-%s cell: '%s' frame=%lld opacity=%.2f\n",
                          kind == CellLayerKind::FullscreenBehind ? "behind" : "front",
                          req.sourcePath.c_str(), (long long)req.sourceFrameIndex, req.opacity);
@@ -966,13 +868,10 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         // the BehindGrid caller reading requests.back(); moved here because
         // the opacity-culled path never pushes to `requests`.
         //
-        // Grid cells hold exactly like a BehindGrid layer (same state, same
-        // fade-out suppression, same threshold). Only FullscreenInFront is
-        // transient. A track placed in several cells writes the same values
-        // once per cell — they all show the same event — so the shared
-        // per-track entry stays consistent.
-        if (!continuing && !trail
-            && (kind == CellLayerKind::FullscreenBehind || kind == CellLayerKind::Grid)) {
+        // Only FullscreenInFront is transient. A track placed in several layers
+        // writes the same values once per layer — they all show the same event —
+        // so the shared per-track entry stays consistent.
+        if (!continuing && !trail && kind == CellLayerKind::FullscreenBehind) {
             auto& s = holdByTrack_[trackId];
             s.lastFrame            = req.sourceFrameIndex;
             s.lastPath             = req.sourcePath;
@@ -1000,13 +899,11 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         return true;
     };
 
-    // Hold-through-gap fill, shared by BehindGrid layers and grid cells. Called
+    // Hold-through-gap fill for BehindGrid layers. Called
     // where a placement has NO request this frame (a real gap, not an opacity
     // cull — buildRequest reports those as handled). Pushes the track's last
     // served frame and returns true, or returns false to leave it a gap.
-    auto buildHeldRequest = [&](int trackId, int cellCol, int cellRow,
-                                int spanX, int spanY,
-                                float slotOpacity, int zOrder,
+    auto buildHeldRequest = [&](int trackId, float layerOpacity, int zOrder,
                                 CellLayerKind kind) -> bool
     {
         const TrackInfo* trk = timeline.getTrack(trackId);
@@ -1047,8 +944,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                 && trk->videoHoldLastFrameThresholdBeats >= 0.0
                 && (beatPos - gap.prevEnd) > trk->videoHoldLastFrameThresholdBeats)
                 return false;
-            return buildRequest(&prev, trackId, cellCol, cellRow, spanX, spanY,
-                                slotOpacity, zOrder, kind, /*continuing*/ true);
+            return buildRequest(&prev, trackId,
+                                layerOpacity, zOrder, kind, /*continuing*/ true);
         }
 
         auto it = holdByTrack_.find(trackId);
@@ -1070,19 +967,14 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
             return false;
 
         if (kRenderLog) {
-            std::fprintf(stderr, "[FrameCollector] %s gap (track %d): hold=ON frame=%lld\n",
-                         kind == CellLayerKind::Grid ? "grid" : "FS-behind",
+            std::fprintf(stderr, "[FrameCollector] FS-behind gap (track %d): hold=ON frame=%lld\n",
                          trackId, (long long)hold.lastFrame);
         }
 
         CellFrameRequest req;
-        req.cellCol          = cellCol;
-        req.cellRow          = cellRow;
-        req.spanX            = spanX;
-        req.spanY            = spanY;
         req.sourcePath       = hold.lastPath;
         req.sourceFrameIndex = hold.lastFrame;
-        req.opacity          = std::min(1.0f, std::max(0.0f, slotOpacity));
+        req.opacity          = std::min(1.0f, std::max(0.0f, layerOpacity));
         req.layerKind        = kind;
         req.zOrder           = zOrder;
         req.orientation      = hold.lastOrientation;
@@ -1118,7 +1010,6 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         // buildRequest's population; ping-pong is deliberately absent (a hold
         // has no motion).
         req.cornerRadius     = trk->cornerRadius;
-        req.gapScaleOverride = trk->gapScaleOverride;
         if (!(applyPreviewEffectMute
               && timeline.isVisualEffectChainPreviewMuted(trk->id)))
             req.visualChain = trk->visualEffectChain;
@@ -1137,9 +1028,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                 req.tvRampNoise      = anim->tvRampNoise;
                 req.tvRampJitter     = anim->tvRampJitter;
                 req.tvRampColorBleed = anim->tvRampColorBleed;
-                // Carried for every kind: the compositor applies it to grid
-                // cells and boxed free layers, and ignores it on a whole-canvas
-                // layer (the box is stamped after this request is built).
+                // Carried for every layer: the compositor ignores it on a
+                // whole-canvas one (the box is stamped after this request is built).
                 req.bounceOffsetX = anim->bounceOffsetX;
                 req.bounceOffsetY = anim->bounceOffsetY;
                 req.bounceScaleX  = anim->bounceScaleX;
@@ -1166,8 +1056,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     // Before the delayed time reaches the timeline start a Trail shows
     // nothing. A held gap of the source is reproduced statelessly from the
     // event list (gapFor), with the live hold's rules.
-    auto emitTrails = [&](int sourceTrackId, int cellCol, int cellRow, int spanX, int spanY,
-                          float slotOpacity, int zOrder, CellLayerKind kind)
+    auto emitTrails = [&](int sourceTrackId, float layerOpacity, int zOrder, CellLayerKind kind)
     {
         const LensRoamSnapshot* lr = lensRoam_.get();
         if (!lr || lr->trails.empty()) return;
@@ -1223,13 +1112,12 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
             if (!ev) continue;
 
             const std::size_t before = requests.size();
-            buildRequest(ev, sourceTrackId, cellCol, cellRow, spanX, spanY,
-                         slotOpacity, zOrder, kind, continuing, &at);
+            buildRequest(ev, sourceTrackId, layerOpacity, zOrder, kind, continuing, &at);
             if (requests.size() == before) continue;              // culled / unresolvable
             CellFrameRequest& req = requests.back();
             req.trackId = te.trackId;
-            if (at.frozenLens)                                    // a held frame: slot opacity, like the live hold
-                req.opacity = std::clamp(slotOpacity, 0.0f, 1.0f);
+            if (at.frozenLens)                                    // a held frame: layer opacity, like the live hold
+                req.opacity = std::clamp(layerOpacity, 0.0f, 1.0f);
             req.opacity = std::clamp(static_cast<float>(req.opacity * trailOpacity), 0.0f, 1.0f);
             if (req.opacity <= kOpacityCullEpsilon) { requests.pop_back(); continue; }
 
@@ -1283,23 +1171,13 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     };
 
     // GC the hold-state map: keep entries only for tracks still placed as a
-    // BehindGrid layer or a grid slot. Bounds the map size to the live layout
+    // BehindGrid layer. Bounds the map size to the live layout
     // rather than every track ever assigned.
-    //
-    // A landing frame collects more than one layout, so LandingRenderer
-    // suspends the GC for its carry collect and names the landing tracks as
-    // kept for the others (see setHoldKeepTracks). On every other frame both
-    // guards are inert and this block is what it always was.
-    if (holdGcEnabled_) {
+    {
         std::unordered_set<int> holdableTrackIds;
-        for (int i = 0; i < holdKeepCount_; ++i)
-            holdableTrackIds.insert(holdKeepTracks_[i]);
         for (const auto& fl : layout.fullscreenLayers) {
             if (fl.placement == FullscreenLayerPlacement::BehindGrid && fl.trackId >= 0)
                 holdableTrackIds.insert(fl.trackId);
-        }
-        for (const GridSlot& slot : layout.slots) {
-            if (slot.trackId >= 0) holdableTrackIds.insert(slot.trackId);
         }
         for (auto it = holdByTrack_.begin(); it != holdByTrack_.end(); ) {
             if (!holdableTrackIds.count(it->first)) it = holdByTrack_.erase(it);
@@ -1307,8 +1185,6 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         }
     }
 
-    const int fullW = layout.columns * kGridSubUnitsPerColumn;
-    const int fullH = layout.rows    * kGridSubUnitsPerRow;
 
     // A free layer's box rides every request its layer produced (the live
     // frame, a held gap, its Trail clones): the compositor reads the home from
@@ -1323,13 +1199,9 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     };
 
     // ── Unified assembly ─────────────────────────────────────────────────────
-    // Every video placement (grid cell AND fullscreen layer) is appended below
-    // tagged with its own real, globally-comparable zOrder. The three sub-loops
-    // exist only to gather the placements and preserve deterministic tie-break
-    // order; the ACTUAL draw order is decided by the SINGLE stable_sort by zOrder
-    // performed once at the end. There are no hardcoded sentinel zOrders anymore,
-    // so a fullscreen layer whose zOrder sits between two grid cells' zOrders
-    // sorts — and therefore renders — interleaved between them.
+    // Every layer is appended below with its own globally-comparable zOrder. The
+    // two loops only gather them and fix the tie-break order; the draw order is
+    // decided by the SINGLE stable_sort by zOrder at the end.
 
     // a) FULLSCREEN BEHIND LAYERS. Holds last frame during gaps when the track
     // has videoHoldLastFrame. zOrder is the layer's own global key.
@@ -1338,58 +1210,32 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         if (fl.trackId < 0) continue;
         const size_t firstReq = requests.size();
 
-        emitTrails(fl.trackId, 0, 0, fullW, fullH, fl.opacity, fl.zOrder,
+        emitTrails(fl.trackId, fl.opacity, fl.zOrder,
                    CellLayerKind::FullscreenBehind);
         const VideoEvent* ev = activeEventFor(timeline, fl.trackId);
-        if (buildRequest(ev, fl.trackId, 0, 0, fullW, fullH,
-                         fl.opacity, fl.zOrder,
+        if (buildRequest(ev, fl.trackId, fl.opacity, fl.zOrder,
                          CellLayerKind::FullscreenBehind)) {
             // Active layer — hold-through-gap state already recorded inside
             // buildRequest (it runs regardless of the opacity cull, so a
             // frame invisible only because of a fade still updates the hold).
-        } else if (!buildHeldRequest(fl.trackId, 0, 0, fullW, fullH,
-                                     fl.opacity, fl.zOrder,
+        } else if (!buildHeldRequest(fl.trackId, fl.opacity, fl.zOrder,
                                      CellLayerKind::FullscreenBehind)) {
             ++gapsSkipped;
         }
         stampBox(fl, firstReq);
     }
 
-    // b) GRID CELLS. Appended in layout.slots array order; the final stable_sort
-    // orders them by zOrder while preserving array order for equal keys (exactly
-    // the behavior of the old per-slot pre-sort, now folded into the one global
-    // sort below).
-    for (const GridSlot& slot : layout.slots) {
-        if (slot.trackId < 0) { ++gapsSkipped; continue; }
-
-        // A gap (no active event, or buildRequest could not resolve one) is
-        // filled with the track's held frame when it has Hold Last Frame on,
-        // exactly like a BehindGrid layer; otherwise the cell stays empty.
-        emitTrails(slot.trackId, slot.gridX, slot.gridY, slot.spanX, slot.spanY,
-                   slot.opacity, slot.zOrder, CellLayerKind::Grid);
-        const VideoEvent* ev = activeEventFor(timeline, slot.trackId);
-        if (!ev || !buildRequest(ev, slot.trackId,
-                                 slot.gridX, slot.gridY, slot.spanX, slot.spanY,
-                                 slot.opacity, slot.zOrder, CellLayerKind::Grid)) {
-            if (!buildHeldRequest(slot.trackId,
-                                  slot.gridX, slot.gridY, slot.spanX, slot.spanY,
-                                  slot.opacity, slot.zOrder, CellLayerKind::Grid))
-                ++gapsSkipped;
-        }
-    }
-
-    // c) FULLSCREEN IN-FRONT LAYERS. Transient; no hold-through-gap. zOrder is
+    // b) FULLSCREEN IN-FRONT LAYERS. Transient; no hold-through-gap. zOrder is
     // the layer's own global key.
     for (const auto& fl : layout.fullscreenLayers) {
         if (fl.placement != FullscreenLayerPlacement::InFrontOfGrid) continue;
         if (fl.trackId < 0) continue;
         const size_t firstReq = requests.size();
 
-        emitTrails(fl.trackId, 0, 0, fullW, fullH, fl.opacity, fl.zOrder,
+        emitTrails(fl.trackId, fl.opacity, fl.zOrder,
                    CellLayerKind::FullscreenInFront);
         const VideoEvent* ev = activeEventFor(timeline, fl.trackId);
-        if (!buildRequest(ev, fl.trackId, 0, 0, fullW, fullH,
-                          fl.opacity, fl.zOrder,
+        if (!buildRequest(ev, fl.trackId, fl.opacity, fl.zOrder,
                           CellLayerKind::FullscreenInFront)) {
             ++gapsSkipped;
         }
@@ -1412,12 +1258,10 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     }
 
     // ── THE single global compositing sort ───────────────────────────────────
-    // One stable_sort over the complete request list (grid cells AND fullscreen
-    // layers together) by their shared zOrder. stable_sort keeps assembly order
-    // for equal keys, so: behind-vs-behind and front-vs-front keep array order,
-    // grid-vs-grid keep slot array order, and on an exact tie between a fullscreen
-    // layer and a grid cell the assembly order (behind < grid < front) breaks it
-    // deterministically. The compositor then draws requests in this exact order.
+    // One stable_sort over the complete request list by zOrder. stable_sort keeps
+    // assembly order for equal keys, so behind-vs-behind and front-vs-front keep
+    // array order, and on an exact tie behind draws before front. The compositor
+    // then draws requests in this exact order.
     //
     // Roam layers (spec: Bounds Float draws per layer) are a secondary key in
     // this same sort, so draw order is still decided in exactly one place. The
@@ -1430,8 +1274,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     bool anyRoamLayer = false;
     int  maxGridZOrder = INT_MIN;
     for (const CellFrameRequest& r : requests) {
-        // "Neighbours" are the collage: grid cells and boxed free layers.
-        if (r.layerKind == CellLayerKind::Grid || r.hasBox)
+        // "Neighbours" are the collage: the boxed layers.
+        if (r.hasBox)
             maxGridZOrder = std::max(maxGridZOrder, r.zOrder);
         if (lensroam::drawLayer(r.roam, r.parent.depth > 0) != RoamLayer::GridOrder) anyRoamLayer = true;
     }

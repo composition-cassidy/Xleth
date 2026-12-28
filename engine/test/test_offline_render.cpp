@@ -2,6 +2,7 @@
 // Creates a minimal project: one track with a 1-second pattern block,
 // renders to MP4, and verifies the output contains both audio and video streams.
 
+#include "cell_layers.h"
 #include "render/OfflineRenderer.h"
 #include "render/RenderScope.h"
 #include "render/FrameCollector.h"
@@ -171,12 +172,7 @@ static void verifyVideoInFlightEvent()
     // Grid with this track in a single cell.
     GridLayout grid;
     grid.columns = 1; grid.rows = 1;
-    GridSlot slot;
-    slot.trackId = trackId;
-    slot.gridX = 0; slot.gridY = 0;
-    slot.spanX = kGridSubUnitsPerColumn;
-    slot.spanY = kGridSubUnitsPerRow;
-    grid.slots.push_back(slot);
+    grid.fullscreenLayers.push_back(cellLayer(grid, trackId, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0));
     timeline.setGridLayout(grid);
 
     // A long clip from beat 0 → beat 16 (4 bars). The scoped window starts at
@@ -529,13 +525,7 @@ int main()
         GridLayout grid;
         grid.columns = 1;
         grid.rows = 1;
-        GridSlot slot;
-        slot.trackId = trackId;
-        slot.gridX = 0;
-        slot.gridY = 0;
-        slot.spanX = kGridSubUnitsPerColumn;
-        slot.spanY = kGridSubUnitsPerRow;
-        grid.slots.push_back(slot);
+        grid.fullscreenLayers.push_back(cellLayer(grid, trackId, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0));
         timeline.setGridLayout(grid);
 
         // Clip: 4 beats at 140 BPM ≈ 1.71 seconds

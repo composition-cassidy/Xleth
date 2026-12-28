@@ -6,7 +6,7 @@
  * D3D11VA hands the decoder an NV12 array slice that only has
  * D3D11_BIND_DECODER. The render pipeline wants a sampleable BGRA texture per
  * cached frame (one SRV per cell is what every consumer — the grid
- * compositor, the effect chain, visual echo, snapshot transitions and the
+ * compositor, the effect chain, visual echo and the
  * offline renderer — takes). Until now the decoder bridged that gap on the
  * CPU: av_hwframe_transfer_data (GPU→CPU), sws_scale NV12→BGRA, and a texture
  * upload (CPU→GPU) — measured 8-19 ms per 720p frame, the dominant per-frame

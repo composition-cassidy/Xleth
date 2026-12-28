@@ -202,15 +202,13 @@ async function main() {
   addon.timeline_addNote(patternId, { positionTicks: 0, durationTicks: 16 * PPQ, pitch: 60, velocity: 1 });
   addon.timeline_addPatternBlock({ trackId: trackP, patternId, positionTicks: 0, durationTicks: 16 * PPQ, offsetTicks: 0 });
 
-  const FULL = 8;
+  // Three quarters of the canvas, each inset by a gap of 0.2 of its size.
+  const quarter = (trackId, col, row, zOrder) => ({
+    trackId, opacity: 1.0, zOrder, placement: 'behind', box: { x: col / 2 + 0.05, y: row / 2 + 0.05, w: 0.4, h: 0.4 },
+  });
   addon.timeline_setGridLayout({
     columns: 2, rows: 2, previewFps: 30, gapScale: 0.2,
-    slots: [
-      { trackId: trackA, gridX: 0,    gridY: 0,    spanX: FULL, spanY: FULL, opacity: 1.0, zOrder: 0 },
-      { trackId: trackB, gridX: FULL, gridY: 0,    spanX: FULL, spanY: FULL, opacity: 1.0, zOrder: 1 },
-      { trackId: trackP, gridX: 0,    gridY: FULL, spanX: FULL, spanY: FULL, opacity: 1.0, zOrder: 2 },
-    ],
-    fullscreenLayers: [],
+    fullscreenLayers: [quarter(trackA, 0, 0, 0), quarter(trackB, 1, 0, 1), quarter(trackP, 0, 1, 2)],
   });
 
   addon.play();

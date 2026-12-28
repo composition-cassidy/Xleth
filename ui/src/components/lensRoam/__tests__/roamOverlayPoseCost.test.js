@@ -19,12 +19,11 @@ const ROAM = { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0, bounds: 'Clip',
 const K = (channel, pos, value, interp = 'Linear') => ({ channel, anchor: 'Origin', pos, value, interp })
 const LAYOUT = {
   columns: 3, rows: 3, canvasWidth: 1920, canvasHeight: 1080, gapScale: 0,
-  slots: [
-    { trackId: 3, gridX: 0, gridY: 0, spanX: 8, spanY: 8 },
-    { trackId: 7, gridX: 16, gridY: 8, spanX: 8, spanY: 8 },
-    { trackId: 5, gridX: 8, gridY: 0, spanX: 8, spanY: 8 },
+  fullscreenLayers: [
+    { trackId: 3, placement: 'behind', opacity: 1, zOrder: 0, box: { x: 0, y: 0, w: 1 / 3, h: 1 / 3 } },
+    { trackId: 7, placement: 'behind', opacity: 1, zOrder: 1, box: { x: 2 / 3, y: 1 / 3, w: 1 / 3, h: 1 / 3 } },
+    { trackId: 5, placement: 'behind', opacity: 1, zOrder: 2, box: { x: 1 / 3, y: 0, w: 1 / 3, h: 1 / 3 } },
   ],
-  fullscreenLayers: [],
 }
 const TRACKS = [
   { id: 5, name: 'Lead', parentTrackId: -1 },

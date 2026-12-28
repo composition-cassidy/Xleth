@@ -68,8 +68,7 @@ async function main() {
   addon.timeline_addPatternBlock({ trackId: lead, patternId: pid, positionTicks: 0, durationTicks: 4 * PPQ });
   addon.timeline_setGridLayout({
     columns: 3, rows: 1, previewFps: 30, gapScale: 0,
-    slots: [{ trackId: lead, gridX: 0, gridY: 0, spanX: 8, spanY: 8, opacity: 1.0, zOrder: 0 }],
-    fullscreenLayers: [],
+    fullscreenLayers: [{ trackId: lead, opacity: 1.0, zOrder: 0, placement: 'behind', box: { x: 0, y: 0, w: 1 / 3, h: 1 } }],
   });
   const notes = () => addon.timeline_getPattern(pid).notes;
   const noteIds = notes().map((n) => n.id);

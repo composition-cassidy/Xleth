@@ -65,10 +65,10 @@ function rot(deg, x, y) {
   const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
   return [c * x - s * y, s * x + c * y];
 }
-// Column `col` of a cols x 1 grid with no gap on a W x H canvas.
+// Column `col` of `cols` equal ones on a W x H canvas; an offset of 1 is the canvas.
 function home(col, cols, W, H) {
   const w = W / cols;
-  return { cx: col * w + w / 2, cy: H / 2, unitW: w, unitH: H, w, h: H };
+  return { cx: col * w + w / 2, cy: H / 2, unitW: W, unitH: H, w, h: H };
 }
 // S(p) = c' + s Rot(r) (p - c)
 function parentSim(h, r) {
@@ -90,25 +90,20 @@ async function main() {
   assert(addon.initialize() === true, 'initialize()');
   assert(addon.project_create(PROJECT_DIR, 'MotionViewContract') === true, 'project_create()');
 
-  // Fixture: A, B, C placed in a 3 x 1 grid (no gap); U1..U6 unplaced.
+  // Fixture: A, B, C placed side by side, a third of the canvas each; U1..U6 unplaced.
   const A = addon.timeline_addTrack({ name: 'A', volume: 1.0, order: 0 });
   const B = addon.timeline_addTrack({ name: 'B', volume: 1.0, order: 1 });
   const C = addon.timeline_addTrack({ name: 'C', volume: 1.0, order: 2 });
   const U = [];
   for (let i = 0; i < 6; i++) U.push(addon.timeline_addTrack({ name: `U${i}`, volume: 1.0, order: 3 + i }));
-  const FULL = 8;
   addon.timeline_setGridLayout({
     columns: 3, rows: 1, previewFps: 30, gapScale: 0,
-    slots: [
-      { trackId: A, gridX: 0,        gridY: 0, spanX: FULL, spanY: FULL, opacity: 1.0, zOrder: 0 },
-      { trackId: B, gridX: FULL,     gridY: 0, spanX: FULL, spanY: FULL, opacity: 1.0, zOrder: 1 },
-      { trackId: C, gridX: 2 * FULL, gridY: 0, spanX: FULL, spanY: FULL, opacity: 1.0, zOrder: 2 },
-    ],
-    fullscreenLayers: [],
+    fullscreenLayers: [A, B, C].map((trackId, i) => (
+      { trackId, opacity: 1.0, zOrder: i, placement: 'behind', box: { x: i / 3, y: 0, w: 1 / 3, h: 1 } })),
   });
   const grid = addon.timeline_getGridLayout();
   const W = grid.canvasWidth, H = grid.canvasHeight;
-  assert(W > 0 && H > 0 && grid.slots.length === 3, `fixture grid (${W} x ${H})`);
+  assert(W > 0 && H > 0 && grid.fullscreenLayers.length === 3 && !('slots' in grid), `fixture grid (${W} x ${H})`);
   const allIds = [A, B, C, ...U];
 
   function lr() { return addon.timeline_getLensRoam({ trackIds: allIds }); }

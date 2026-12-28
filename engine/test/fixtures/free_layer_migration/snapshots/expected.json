@@ -1,0 +1,2961 @@
+{
+ "gridLayout": {
+  "activeSnapshotId": "the-snapshot",
+  "canvasAspectRatio": "16:9",
+  "canvasHeight": 720,
+  "canvasWidth": 1280,
+  "cues": [],
+  "defaultSnapshotId": "the-snapshot",
+  "gridLayoutVersion": 3,
+  "previewFps": 60,
+  "snapshots": [
+   {
+    "columns": 3,
+    "fullscreenLayers": [
+     {
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "behind",
+      "trackId": 4,
+      "zOrder": 0
+     },
+     {
+      "box": [
+       0.0,
+       0.0,
+       0.5,
+       0.3333333432674408
+      ],
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "behind",
+      "trackId": 6,
+      "zOrder": 1
+     },
+     {
+      "box": [
+       0.01666666753590107,
+       0.02500000037252903,
+       0.30000001192092896,
+       0.44999998807907104
+      ],
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "behind",
+      "trackId": 1,
+      "zOrder": 2
+     },
+     {
+      "box": [
+       0.7166666984558105,
+       0.07500000298023224,
+       0.23333333432674408,
+       0.3499999940395355
+      ],
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "behind",
+      "trackId": 5,
+      "zOrder": 3
+     },
+     {
+      "box": [
+       0.3500000238418579,
+       0.5249999761581421,
+       0.30000001192092896,
+       0.44999998807907104
+      ],
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "behind",
+      "trackId": 7,
+      "zOrder": 4
+     },
+     {
+      "box": [
+       0.18333333730697632,
+       0.2750000059604645,
+       0.30000001192092896,
+       0.44999998807907104
+      ],
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "behind",
+      "trackId": 2,
+      "zOrder": 5
+     },
+     {
+      "box": [
+       0.10000000149011612,
+       0.20000000298023224,
+       0.30000001192092896,
+       0.4000000059604645
+      ],
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "front",
+      "trackId": 10,
+      "zOrder": 6
+     },
+     {
+      "box": [
+       0.01666666753590107,
+       0.5249999761581421,
+       0.30000001192092896,
+       0.44999998807907104
+      ],
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "behind",
+      "trackId": 8,
+      "zOrder": 7
+     },
+     {
+      "box": [
+       0.6833333373069763,
+       0.5249999761581421,
+       0.30000001192092896,
+       0.44999998807907104
+      ],
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "behind",
+      "trackId": 12,
+      "zOrder": 8
+     },
+     {
+      "eventActions": [],
+      "opacity": 1.0,
+      "placement": "front",
+      "trackId": 3,
+      "zOrder": 9
+     }
+    ],
+    "gapScale": 0.10000000149011612,
+    "id": "the-snapshot",
+    "name": "Base",
+    "rows": 2,
+    "slots": []
+   }
+  ]
+ },
+ "masterFx": [
+  {
+   "blurRadiusPx": 16.0,
+   "displacementAmount": 0.05999999865889549,
+   "displacementScale": 6.0,
+   "effectSeed": 0,
+   "enabled": true,
+   "geomAngleDeg": 0.0,
+   "glitchBlockPx": 24,
+   "glitchIntensity": 0.6499999761581421,
+   "id": 1,
+   "intensity": 0.0,
+   "keys": [
+    {
+     "interp": "Linear",
+     "param": 0,
+     "pos": 11280.0,
+     "uid": 1,
+     "value": 0.0
+    },
+    {
+     "interp": "Linear",
+     "param": 0,
+     "pos": 11520.0,
+     "uid": 1,
+     "value": 1.0
+    },
+    {
+     "interp": "Hold",
+     "param": 0,
+     "pos": 11760.0,
+     "uid": 1,
+     "value": 0.0
+    },
+    {
+     "interp": "Linear",
+     "param": 0,
+     "pos": 18720.0,
+     "uid": 1,
+     "value": 0.0
+    },
+    {
+     "interp": "Hold",
+     "param": 0,
+     "pos": 19199.0,
+     "uid": 1,
+     "value": 1.0
+    },
+    {
+     "interp": "Hold",
+     "param": 0,
+     "pos": 19200.0,
+     "uid": 1,
+     "value": 0.0
+    }
+   ],
+   "pixelateMaxBlockPx": 48,
+   "type": "pixelate",
+   "zoomAmount": 0.11999999731779099
+  },
+  {
+   "blurRadiusPx": 16.0,
+   "displacementAmount": 0.05999999865889549,
+   "displacementScale": 6.0,
+   "effectSeed": 7,
+   "enabled": true,
+   "geomAngleDeg": 0.0,
+   "glitchBlockPx": 16,
+   "glitchIntensity": 0.800000011920929,
+   "id": 2,
+   "intensity": 0.0,
+   "keys": [
+    {
+     "interp": "Hold",
+     "param": 0,
+     "pos": 15359.0,
+     "uid": 1,
+     "value": 0.0
+    },
+    {
+     "interp": "Linear",
+     "param": 0,
+     "pos": 15360.0,
+     "uid": 1,
+     "value": 1.0
+    },
+    {
+     "interp": "Hold",
+     "param": 0,
+     "pos": 16320.0,
+     "uid": 1,
+     "value": 0.0
+    }
+   ],
+   "pixelateMaxBlockPx": 32,
+   "type": "glitch",
+   "zoomAmount": 0.11999999731779099
+  }
+ ],
+ "tracks": [
+  {
+   "id": 1,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "rotationDeg": 0.0,
+     "scale": 1.0,
+     "scaleLinked": false,
+     "scaleY": 1.0
+    },
+    "keys": [
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.6499999761581421,
+       0.0,
+       0.3499999940395355,
+       1.0
+      ],
+      "channel": "offsetX",
+      "interp": "Bezier",
+      "pos": 2880.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.33333332650363445
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 0.33333332650363445
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 15360.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.33333332650363445
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "offsetX",
+      "interp": "Bezier",
+      "pos": 22080.0,
+      "value": 0.33333332650363445
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.33333332650363445
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.6499999761581421,
+       0.0,
+       0.3499999940395355,
+       1.0
+      ],
+      "channel": "offsetY",
+      "interp": "Bezier",
+      "pos": 2880.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.41666669212281704
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 0.25000000558793545
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 15360.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.41666669212281704
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "offsetY",
+      "interp": "Bezier",
+      "pos": 22080.0,
+      "value": 0.41666669212281704
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.41666669212281704
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.6499999761581421,
+       0.0,
+       0.3499999940395355,
+       1.0
+      ],
+      "channel": "scale",
+      "interp": "Bezier",
+      "pos": 2880.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 1.6666666004392863
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 3.3333332008785725
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 15360.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 1.6666666004392863
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "scale",
+      "interp": "Bezier",
+      "pos": 22080.0,
+      "value": 1.6666666004392863
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 1.6666666004392863
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.6499999761581421,
+       0.0,
+       0.3499999940395355,
+       1.0
+      ],
+      "channel": "scaleY",
+      "interp": "Bezier",
+      "pos": 2880.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 1.481481564878929
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 2.2222222810910086
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 15360.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 1.481481564878929
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "scaleY",
+      "interp": "Bezier",
+      "pos": 22080.0,
+      "value": 1.481481564878929
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 1.481481564878929
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.41999998688697815,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7200.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 7679.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       0.5799999833106995,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 8640.0,
+      "value": 1.0
+     }
+    ]
+   },
+   "videoHoldLastFrame": false
+  },
+  {
+   "id": 2,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.1666666716337204,
+     "offsetY": -0.125,
+     "opacity": 0.75,
+     "rotationDeg": 10.0,
+     "scale": 1.25,
+     "scaleLinked": false,
+     "scaleY": 1.25
+    },
+    "keys": [
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.1666666716337204
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "offsetX",
+      "interp": "Bezier",
+      "pos": 2640.0,
+      "value": 0.6666666567325592
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.6666666567325592
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 0.1666666716337204
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.6666666567325592
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 0.1666666716337204
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.6666666567325592
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": -0.125
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "offsetY",
+      "interp": "Bezier",
+      "pos": 2640.0,
+      "value": -0.4166666641831398
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": -0.4166666641831398
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": -0.125
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": -0.4166666641831398
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": -0.125
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": -0.4166666641831398
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.25
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "scale",
+      "interp": "Bezier",
+      "pos": 2640.0,
+      "value": 0.00125
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 1.041666625274554
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 1.25
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 1.041666625274554
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 1.25
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 1.041666625274554
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.25
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "scaleY",
+      "interp": "Bezier",
+      "pos": 2640.0,
+      "value": 0.00125
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.9259259780493306
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 1.25
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.9259259780493306
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 1.25
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.9259259780493306
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.75
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 2640.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 15360.0,
+      "value": 0.75
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.41999998688697815,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7200.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 7679.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       0.5799999833106995,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 8640.0,
+      "value": 0.75
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 22080.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 23039.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 23999.0,
+      "value": 0.75
+     }
+    ]
+   },
+   "videoHoldLastFrame": false
+  },
+  {
+   "id": 3,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "opacity": 0.6000000238418579,
+     "rotationDeg": 0.0,
+     "scale": 1.0
+    },
+    "keys": [
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.6000000238418579
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 15360.0,
+      "value": 0.6000000238418579
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.41999998688697815,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7200.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       0.5799999833106995,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7680.0,
+      "value": 0.30000001192092896
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 8640.0,
+      "value": 0.6000000238418579
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 22080.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 23040.0,
+      "value": 0.30000001192092896
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 23999.0,
+      "value": 0.6000000238418579
+     }
+    ]
+   },
+   "videoHoldLastFrame": false
+  },
+  {
+   "id": 4,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "rotationDeg": 0.0,
+     "scale": 1.0
+    },
+    "keys": [
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 15360.0,
+      "value": 1.0
+     }
+    ]
+   },
+   "videoHoldLastFrame": true
+  },
+  {
+   "id": 5,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "rotationDeg": 0.0,
+     "scale": 1.0,
+     "scaleLinked": false,
+     "scaleY": 1.0
+    },
+    "keys": [
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "offsetX",
+      "interp": "Bezier",
+      "pos": 3120.0,
+      "value": -0.6833333633840084
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": -0.7708333656191826
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": -0.7708333656191826
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": -0.7708333656191826
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "offsetY",
+      "interp": "Bezier",
+      "pos": 3120.0,
+      "value": 0.5000000298023224
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.3333333097398281
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.3333333097398281
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.3333333097398281
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "scale",
+      "interp": "Bezier",
+      "pos": 3120.0,
+      "value": 0.857142866266017
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.3749999920172351
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.3749999920172351
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.3749999920172351
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "scaleY",
+      "interp": "Bezier",
+      "pos": 3120.0,
+      "value": 0.8571429057997109
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.3333333404291245
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.3333333404291245
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.3333333404291245
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 3120.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 15360.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.41999998688697815,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7200.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 7679.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       0.5799999833106995,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 8640.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 22080.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 23039.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 23999.0,
+      "value": 1.0
+     }
+    ]
+   },
+   "videoHoldLastFrame": false
+  },
+  {
+   "id": 6,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "rotationDeg": 0.0,
+     "scale": 1.0,
+     "scaleLinked": false,
+     "scaleY": 1.0
+    },
+    "keys": [
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 0.25
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "offsetY",
+      "interp": "Bezier",
+      "pos": 3360.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 0.3333333283662796
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 1.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 2.2499999329447764
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 3360.0,
+      "value": 0.25
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 15360.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.41999998688697815,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7200.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       0.5799999833106995,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7680.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 8640.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 22080.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 23040.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 23999.0,
+      "value": 0.0
+     }
+    ]
+   },
+   "videoHoldLastFrame": false
+  },
+  {
+   "id": 7,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "rotationDeg": 0.0,
+     "scale": 1.0,
+     "scaleLinked": false,
+     "scaleY": 1.0
+    },
+    "keys": [
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Linear",
+      "pos": 0.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Linear",
+      "pos": 9000.0,
+      "value": -0.1666666716337204
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 2879.0,
+      "value": 0.3198888993230131
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "offsetX",
+      "interp": "Bezier",
+      "pos": 2880.0,
+      "value": -0.3850000351667404
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.42,
+       0.0,
+       0.58,
+       1.0
+      ],
+      "channel": "offsetX",
+      "interp": "Bezier",
+      "pos": 3840.0,
+      "value": 0.36028334498405457
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 7679.0,
+      "value": 0.03731107711791992
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.42,
+       0.0,
+       0.58,
+       1.0
+      ],
+      "channel": "offsetX",
+      "interp": "Bezier",
+      "pos": 7680.0,
+      "value": -0.11699591429022682
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 19199.0,
+      "value": -0.1666666716337204
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": -2.9802322387695313e-08
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 23039.0,
+      "value": -2.9802322387695313e-08
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": -0.1666666716337204
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 23999.0,
+      "value": -0.1666666716337204
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": -2.9802322387695313e-08
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "offsetY",
+      "interp": "Bezier",
+      "pos": 2880.0,
+      "value": -0.833333283662796
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": -0.08333328366279602
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": -0.08333328366279602
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": -0.08333328366279602
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "EaseOut",
+      "pos": 1000.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Linear",
+      "pos": 8000.0,
+      "value": 1.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 2879.0,
+      "value": 1.2324016094207764
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "scale",
+      "interp": "Bezier",
+      "pos": 2880.0,
+      "value": 1.0270884224935999
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "EaseOut",
+      "pos": 3840.0,
+      "value": 1.1028435388070925
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 7679.0,
+      "value": 1.2491237620860831
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "EaseOut",
+      "pos": 7680.0,
+      "value": 1.4989551305770874
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 19199.0,
+      "value": 1.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 1.2499999503294648
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 23039.0,
+      "value": 1.2499999503294648
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 1.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 23999.0,
+      "value": 1.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 1.2499999503294648
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "EaseOut",
+      "pos": 1000.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Linear",
+      "pos": 8000.0,
+      "value": 1.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 2879.0,
+      "value": 1.2324016094207764
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.2199999988079071,
+       1.0,
+       0.36000001430511475,
+       1.0
+      ],
+      "channel": "scaleY",
+      "interp": "Bezier",
+      "pos": 2880.0,
+      "value": 1.8259351486659599
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "EaseOut",
+      "pos": 3840.0,
+      "value": 1.9606109239339322
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 7679.0,
+      "value": 2.220664679180577
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "EaseOut",
+      "pos": 7680.0,
+      "value": 1.4989551305770874
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 19199.0,
+      "value": 1.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 2.2222223473183935
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 23039.0,
+      "value": 2.2222223473183935
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 1.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 23999.0,
+      "value": 1.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 2.2222223473183935
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 6000.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 11519.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 15359.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 15360.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.41999998688697815,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7200.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 7679.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       0.5799999833106995,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 8640.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 22080.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 23039.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 23999.0,
+      "value": 0.5
+     }
+    ]
+   },
+   "videoHoldLastFrame": false
+  },
+  {
+   "id": 8,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "rotationDeg": 0.0,
+     "scale": 1.0,
+     "scaleLinked": false,
+     "scaleY": 1.0
+    },
+    "keys": [
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": -0.04166667349636555
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": -0.04166667349636555
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": -0.04166667349636555
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.08333338797092438
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.08333338797092438
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.08333338797092438
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.8333333002196431
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.8333333002196431
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.8333333002196431
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.7407407824394645
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.7407407824394645
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.7407407824394645
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 15360.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.41999998688697815,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7200.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 7679.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       0.5799999833106995,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 8640.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 22080.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 23039.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 23999.0,
+      "value": 1.0
+     }
+    ]
+   },
+   "videoHoldLastFrame": false
+  },
+  {
+   "id": 9,
+   "roam": {
+    "base": {
+     "bounds": "Clip",
+     "layer": "GridOrder",
+     "offsetX": 0.0833333358168602,
+     "offsetY": 0.25,
+     "rotationDeg": 0.0,
+     "scale": 1.0
+    },
+    "keys": []
+   },
+   "videoHoldLastFrame": false
+  },
+  {
+   "id": 10,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "opacity": 0.8999999761581421,
+     "rotationDeg": 0.0,
+     "scale": 1.0
+    },
+    "keys": [
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.8999999761581421
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 15360.0,
+      "value": 0.8999999761581421
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.41999998688697815,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7200.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       0.5799999833106995,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7680.0,
+      "value": 0.44999998807907104
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 8640.0,
+      "value": 0.8999999761581421
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 22080.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 23040.0,
+      "value": 0.44999998807907104
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 23999.0,
+      "value": 0.8999999761581421
+     }
+    ]
+   },
+   "videoHoldLastFrame": false
+  },
+  {
+   "id": 11,
+   "roam": {
+    "base": {
+     "bounds": "Clip",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "rotationDeg": 0.0,
+     "scale": 1.0
+    },
+    "keys": []
+   },
+   "videoHoldLastFrame": false
+  },
+  {
+   "id": 12,
+   "roam": {
+    "base": {
+     "bounds": "Float",
+     "layer": "GridOrder",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "rotationDeg": 0.0,
+     "scale": 0.800000011920929,
+     "scaleLinked": false,
+     "scaleY": 1.100000023841858
+    },
+    "keys": [
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.041666656732559204
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.041666656732559204
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetX",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.041666656732559204
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.08333338797092438
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.08333338797092438
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "offsetY",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.08333338797092438
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 0.800000011920929
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.6666666501098216
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 7680.0,
+      "value": 0.800000011920929
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.6666666501098216
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 0.800000011920929
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scale",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.6666666501098216
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Linear",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Linear",
+      "pos": 12000.0,
+      "value": 0.6
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 3839.0,
+      "value": 0.8720333576202393
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Linear",
+      "pos": 3840.0,
+      "value": 0.6459259467458529
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 7679.0,
+      "value": 0.5511358359433178
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Linear",
+      "pos": 7680.0,
+      "value": 0.7440000176429749
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 19199.0,
+      "value": 0.6000000238418579
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.44444448712431517
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 23039.0,
+      "value": 0.44444448712431517
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 23040.0,
+      "value": 0.6000000238418579
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 23999.0,
+      "value": 0.6000000238418579
+     },
+     {
+      "anchor": "Origin",
+      "channel": "scaleY",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.44444448712431517
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 0.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 3840.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 11520.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 15360.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 19200.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 24000.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.41999998688697815,
+       0.0,
+       1.0,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7200.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 7679.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "bez": [
+       0.0,
+       0.0,
+       0.5799999833106995,
+       1.0
+      ],
+      "channel": "opacity",
+      "interp": "Bezier",
+      "pos": 7680.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 8640.0,
+      "value": 1.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 22080.0,
+      "value": 0.5
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 23039.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Linear",
+      "pos": 23040.0,
+      "value": 0.0
+     },
+     {
+      "anchor": "Origin",
+      "channel": "opacity",
+      "interp": "Hold",
+      "pos": 23999.0,
+      "value": 1.0
+     }
+    ]
+   },
+   "videoHoldLastFrame": false
+  }
+ ]
+}

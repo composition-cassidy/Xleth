@@ -2,6 +2,7 @@
 // Creates solid-color textures, composites them, reads back pixels to verify
 // compositing order and alpha blending.
 
+#include "cell_layers.h"
 #include "render/GridCompositor.h"
 #include "render/GpuDeviceManager.h"
 #include "render/FrameCache.h"
@@ -190,10 +191,6 @@ int main()
 
         // Chorus
         CellFrameRequest chorus{};
-        chorus.cellCol          = 0;
-        chorus.cellRow          = 0;
-        chorus.spanX            = 2 * kGridSubUnitsPerColumn;  // 2 cols
-        chorus.spanY            = 2 * kGridSubUnitsPerRow;     // 2 rows
         chorus.sourcePath       = "blue.mp4";
         chorus.sourceFrameIndex = 0;
         chorus.opacity          = 1.0f;
@@ -203,31 +200,23 @@ int main()
 
         // Grid cell [0,0] — top-left: red
         CellFrameRequest cell0{};
-        cell0.cellCol          = 0;                        // fine-grid X
-        cell0.cellRow          = 0;                        // fine-grid Y
-        cell0.spanX            = kGridSubUnitsPerColumn;   // 1 full column
-        cell0.spanY            = kGridSubUnitsPerRow;      // 1 full row
+        placeInCell(cell0, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 2, 2);
         cell0.sourcePath       = "red.mp4";
         cell0.sourceFrameIndex = 0;
         cell0.opacity          = 1.0f;
-        cell0.layerKind        = CellLayerKind::Grid;
         cell0.zOrder           = 0;
         requests.push_back(cell0);
 
         // Grid cell [1,0] — top-right: green (col 1 in 2-col grid)
         CellFrameRequest cell1{};
-        cell1.cellCol          = kGridSubUnitsPerColumn;   // start of col 1
-        cell1.cellRow          = 0;
-        cell1.spanX            = kGridSubUnitsPerColumn;
-        cell1.spanY            = kGridSubUnitsPerRow;
+        placeInCell(cell1, kGridSubUnitsPerColumn, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 2, 2);
         cell1.sourcePath       = "green.mp4";
         cell1.sourceFrameIndex = 0;
         cell1.opacity          = 1.0f;
-        cell1.layerKind        = CellLayerKind::Grid;
         cell1.zOrder           = 1;
         requests.push_back(cell1);
 
-        compositor.compositeFrame(requests, cache, 2, 2);
+        compositor.compositeFrame(requests, cache);
 
         ReadbackBuffer buf = compositor.readback();
         assert(buf.valid);
@@ -279,8 +268,6 @@ int main()
         std::vector<CellFrameRequest> requests;
 
         CellFrameRequest chorus{};
-        chorus.cellCol = 0; chorus.cellRow = 0;
-        chorus.spanX = 2 * kGridSubUnitsPerColumn; chorus.spanY = 2 * kGridSubUnitsPerRow;
         chorus.sourcePath = "blue.mp4";
         chorus.sourceFrameIndex = 0;
         chorus.opacity = 1.0f;
@@ -288,14 +275,13 @@ int main()
         requests.push_back(chorus);
 
         CellFrameRequest cell{};
-        cell.cellCol = 0; cell.cellRow = 0;
-        cell.spanX = kGridSubUnitsPerColumn; cell.spanY = kGridSubUnitsPerRow;
+        placeInCell(cell, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 2, 2);
         cell.sourcePath = "red.mp4";
         cell.sourceFrameIndex = 0;
         cell.opacity = 0.5f;
         requests.push_back(cell);
 
-        compositor.compositeFrame(requests, cache, 2, 2);
+        compositor.compositeFrame(requests, cache);
         ReadbackBuffer buf = compositor.readback();
         assert(buf.valid);
 
@@ -337,16 +323,13 @@ int main()
         std::vector<CellFrameRequest> requests;
 
         CellFrameRequest cell{};
-        cell.cellCol = 0; cell.cellRow = 0;
-        cell.spanX = 2 * kGridSubUnitsPerColumn; cell.spanY = 2 * kGridSubUnitsPerRow;  // full screen
+        placeInCell(cell, 0, 0, 2 * kGridSubUnitsPerColumn, 2 * kGridSubUnitsPerRow, 2, 2);  // full screen
         cell.sourcePath = "red.mp4";
         cell.sourceFrameIndex = 0;
         cell.opacity = 1.0f;
         requests.push_back(cell);
 
         CellFrameRequest crash{};
-        crash.cellCol = 0; crash.cellRow = 0;
-        crash.spanX = 2 * kGridSubUnitsPerColumn; crash.spanY = 2 * kGridSubUnitsPerRow;
         crash.sourcePath = "yellow.mp4";
         crash.sourceFrameIndex = 0;
         crash.opacity = 1.0f;
@@ -354,7 +337,7 @@ int main()
         crash.zOrder = 999;
         requests.push_back(crash);
 
-        compositor.compositeFrame(requests, cache, 2, 2);
+        compositor.compositeFrame(requests, cache);
         ReadbackBuffer buf = compositor.readback();
         assert(buf.valid);
 
@@ -379,7 +362,7 @@ int main()
         assert(compositor.init(g_device, g_deviceCtx, 320, 240));
 
         std::vector<CellFrameRequest> empty;
-        compositor.compositeFrame(empty, cache, 2, 2);
+        compositor.compositeFrame(empty, cache);
         ReadbackBuffer buf = compositor.readback();
         assert(buf.valid);
 
@@ -405,15 +388,14 @@ int main()
         std::vector<CellFrameRequest> requests;
 
         CellFrameRequest cell{};
-        cell.cellCol = 0; cell.cellRow = 0;
-        cell.spanX = 2 * kGridSubUnitsPerColumn; cell.spanY = 2 * kGridSubUnitsPerRow;
+        placeInCell(cell, 0, 0, 2 * kGridSubUnitsPerColumn, 2 * kGridSubUnitsPerRow, 2, 2);
         cell.sourcePath = "nonexistent.mp4";   // Not in cache
         cell.sourceFrameIndex = 999;
         cell.opacity = 1.0f;
         requests.push_back(cell);
 
         // Should not crash
-        compositor.compositeFrame(requests, cache, 2, 2);
+        compositor.compositeFrame(requests, cache);
         ReadbackBuffer buf = compositor.readback();
         assert(buf.valid);
 
@@ -459,8 +441,6 @@ int main()
         std::vector<CellFrameRequest> requests;
 
         CellFrameRequest chorus{};
-        chorus.cellCol = 0; chorus.cellRow = 0;
-        chorus.spanX = 2 * kGridSubUnitsPerColumn; chorus.spanY = 2 * kGridSubUnitsPerRow;
         chorus.sourcePath = "blue.mp4";
         chorus.sourceFrameIndex = 0;
         chorus.opacity = 1.0f;
@@ -468,14 +448,13 @@ int main()
         requests.push_back(chorus);
 
         CellFrameRequest cell{};
-        cell.cellCol = 0; cell.cellRow = 0;
-        cell.spanX = 2 * kGridSubUnitsPerColumn; cell.spanY = 2 * kGridSubUnitsPerRow;
+        placeInCell(cell, 0, 0, 2 * kGridSubUnitsPerColumn, 2 * kGridSubUnitsPerRow, 2, 2);
         cell.sourcePath = "red.mp4";
         cell.sourceFrameIndex = 0;
         cell.opacity = 1.0f;
         requests.push_back(cell);
 
-        compositor.compositeFrame(requests, cache, 2, 2);
+        compositor.compositeFrame(requests, cache);
         ReadbackBuffer buf = compositor.readback();
         assert(buf.valid);
 
@@ -499,15 +478,13 @@ int main()
 
         std::vector<CellFrameRequest> baselineRequests;
         CellFrameRequest baseline{};
-        baseline.cellCol = 0; baseline.cellRow = 0;
-        baseline.spanX = 2 * kGridSubUnitsPerColumn;
-        baseline.spanY = 2 * kGridSubUnitsPerRow;
+        placeInCell(baseline, 0, 0, 2 * kGridSubUnitsPerColumn, 2 * kGridSubUnitsPerRow, 2, 2);
         baseline.sourcePath = "gradient.mp4";
         baseline.sourceFrameIndex = 0;
         baseline.opacity = 1.0f;
         baselineRequests.push_back(baseline);
 
-        bypassCompositor.compositeFrame(baselineRequests, cache, 2, 2);
+        bypassCompositor.compositeFrame(baselineRequests, cache);
         ReadbackBuffer baseBuf = bypassCompositor.readback();
         assert(baseBuf.valid);
         const uint32_t baseA = samplePixel(baseBuf, 80, 60);
@@ -528,14 +505,14 @@ int main()
         companion.companionFx.reverseWaveWithScratch = true;
 
         bypassCompositor.setEffectsBypass(true);
-        bypassCompositor.compositeFrame(std::vector<CellFrameRequest>{companion}, cache, 2, 2);
+        bypassCompositor.compositeFrame(std::vector<CellFrameRequest>{companion}, cache);
         ReadbackBuffer bypassBuf = bypassCompositor.readback();
         assert(bypassBuf.valid);
         assert(samplePixel(bypassBuf, 80, 60) == baseA);
         assert(samplePixel(bypassBuf, 240, 180) == baseB);
 
         bypassCompositor.setEffectsBypass(false);
-        bypassCompositor.compositeFrame(std::vector<CellFrameRequest>{companion}, cache, 2, 2);
+        bypassCompositor.compositeFrame(std::vector<CellFrameRequest>{companion}, cache);
         ReadbackBuffer activeBuf = bypassCompositor.readback();
         assert(activeBuf.valid);
         const bool activeChanged =
@@ -546,7 +523,7 @@ int main()
         auto sampleCompanion = [&](const ClipCompanionFxSnapshot& fx, int x, int y) {
             CellFrameRequest req = baseline;
             req.companionFx = fx;
-            bypassCompositor.compositeFrame(std::vector<CellFrameRequest>{req}, cache, 2, 2);
+            bypassCompositor.compositeFrame(std::vector<CellFrameRequest>{req}, cache);
             ReadbackBuffer buf = bypassCompositor.readback();
             assert(buf.valid);
             return samplePixel(buf, x, y);
@@ -628,10 +605,9 @@ int main()
 
         // Grid red — left half, zOrder 0 (drawn first).
         CellFrameRequest red{};
-        red.cellCol = 0; red.cellRow = 0;
-        red.spanX = kGridSubUnitsPerColumn; red.spanY = kGridSubUnitsPerRow;
+        placeInCell(red, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 2, 1);
         red.sourcePath = "red.mp4"; red.sourceFrameIndex = 0;
-        red.opacity = 1.0f; red.layerKind = CellLayerKind::Grid; red.zOrder = 0;
+        red.opacity = 1.0f; red.zOrder = 0;
         requests.push_back(red);
 
         // Fullscreen blue — zOrder 5, BETWEEN the two grid cells.
@@ -642,13 +618,12 @@ int main()
 
         // Grid green — right half, zOrder 10 (drawn last).
         CellFrameRequest green{};
-        green.cellCol = kGridSubUnitsPerColumn; green.cellRow = 0;
-        green.spanX = kGridSubUnitsPerColumn; green.spanY = kGridSubUnitsPerRow;
+        placeInCell(green, kGridSubUnitsPerColumn, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 2, 1);
         green.sourcePath = "green.mp4"; green.sourceFrameIndex = 0;
-        green.opacity = 1.0f; green.layerKind = CellLayerKind::Grid; green.zOrder = 10;
+        green.opacity = 1.0f; green.zOrder = 10;
         requests.push_back(green);
 
-        compositor.compositeFrame(requests, cache, 2, 1);
+        compositor.compositeFrame(requests, cache);
         ReadbackBuffer buf = compositor.readback();
         assert(buf.valid);
 
@@ -691,7 +666,7 @@ int main()
         fs.opacity = 1.0f; fs.layerKind = CellLayerKind::FullscreenBehind; fs.zOrder = 0;
         std::vector<CellFrameRequest> requests{ fs };
 
-        compositor.compositeFrame(requests, cache, 2, 1);
+        compositor.compositeFrame(requests, cache);
         ReadbackBuffer buf = compositor.readback();
         assert(buf.valid);
 
@@ -735,7 +710,7 @@ int main()
         fs.visualChain = { desat };
         std::vector<CellFrameRequest> requests{ fs };
 
-        compositor.compositeFrame(requests, cache, 1, 1);
+        compositor.compositeFrame(requests, cache);
         ReadbackBuffer buf = compositor.readback();
         assert(buf.valid);
 
@@ -766,7 +741,7 @@ int main()
         fs.cornerRadius = 0.5f;   // radiusPx = 0.5 * min(320,240) = 120
         std::vector<CellFrameRequest> requests{ fs };
 
-        compositor.compositeFrame(requests, cache, 1, 1);
+        compositor.compositeFrame(requests, cache);
         ReadbackBuffer buf = compositor.readback();
         assert(buf.valid);
 
@@ -802,7 +777,7 @@ int main()
         fs.pingPongBlendFactor    = 0.5f;
         std::vector<CellFrameRequest> requests{ fs };
 
-        compositor.compositeFrame(requests, cache, 1, 1);
+        compositor.compositeFrame(requests, cache);
         ReadbackBuffer buf = compositor.readback();
         assert(buf.valid);
 
@@ -818,13 +793,13 @@ int main()
         std::fprintf(stderr, "[TEST:Compositor] Test 14: PASSED\n");
     }
 
-    // ── Test 15: gap and bounce stay GRID-ONLY ──────────────────────────────
-    // Both are authored as fractions of a grid CELL, so they are deliberately
-    // not applied to a full-canvas rect. A fullscreen request carrying both
-    // (the collector takes one animation snapshot per track, bounce included)
-    // must still cover the canvas edge-to-edge.
+    // ── Test 15: bounce stays off a full-canvas layer ───────────────────────
+    // It is authored as a fraction of a layer's BOX, so it is deliberately not
+    // applied to a full-canvas rect. A fullscreen request carrying it (the
+    // collector takes one animation snapshot per track, bounce included) must
+    // still cover the canvas edge-to-edge.
     {
-        std::fprintf(stderr, "\n[TEST:Compositor] --- Test 15: gap/bounce stay grid-only ---\n");
+        std::fprintf(stderr, "\n[TEST:Compositor] --- Test 15: bounce stays off a full-canvas layer ---\n");
 
         GridCompositor compositor;
         assert(compositor.init(g_device, g_deviceCtx, 320, 240));
@@ -832,13 +807,12 @@ int main()
         CellFrameRequest fs{};
         fs.sourcePath = "blue.mp4"; fs.sourceFrameIndex = 0;
         fs.opacity = 1.0f; fs.layerKind = CellLayerKind::FullscreenBehind; fs.zOrder = 0;
-        fs.gapScaleOverride = 0.5f;    // would inset the rect by 25% per side
         fs.bounceOffsetX    = 0.5f;    // would shove it half a rect to the right
         fs.bounceScaleX     = 0.5f;
         fs.bounceScaleY     = 0.5f;
         std::vector<CellFrameRequest> requests{ fs };
 
-        compositor.compositeFrame(requests, cache, 1, 1, /*time=*/0.0f, /*gapScale=*/0.5f);
+        compositor.compositeFrame(requests, cache);
         ReadbackBuffer buf = compositor.readback();
         assert(buf.valid);
 
@@ -848,7 +822,7 @@ int main()
             extractBGRA(samplePixel(buf, p[0], p[1]), b, g, r, a);
             std::fprintf(stderr, "[TEST:Compositor] corner (%d,%d): B=%d A=%d\n", p[0], p[1], b, a);
             assert(b > 200 && a > 200
-                   && "Gap/bounce must NOT be applied to a fullscreen layer");
+                   && "Bounce must NOT be applied to a fullscreen layer");
         }
 
         compositor.shutdown();
@@ -870,21 +844,19 @@ int main()
         // uniformly coloured frame.
         std::vector<CellFrameRequest> requests;
         CellFrameRequest left{};
-        left.cellCol = 0; left.cellRow = 0;
-        left.spanX = kGridSubUnitsPerColumn; left.spanY = kGridSubUnitsPerRow;
+        placeInCell(left, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 2, 2);
         left.sourcePath = "red.mp4"; left.sourceFrameIndex = 0;
-        left.opacity = 1.0f; left.layerKind = CellLayerKind::Grid; left.zOrder = 0;
+        left.opacity = 1.0f; left.zOrder = 0;
         requests.push_back(left);
 
         CellFrameRequest right{};
-        right.cellCol = kGridSubUnitsPerColumn; right.cellRow = 0;
-        right.spanX = kGridSubUnitsPerColumn; right.spanY = kGridSubUnitsPerRow;
+        placeInCell(right, kGridSubUnitsPerColumn, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 2, 2);
         right.sourcePath = "green.mp4"; right.sourceFrameIndex = 0;
-        right.opacity = 1.0f; right.layerKind = CellLayerKind::Grid; right.zOrder = 1;
+        right.opacity = 1.0f; right.zOrder = 1;
         requests.push_back(right);
 
         // Reference: the ordinary owning-vector path.
-        compositor.compositeFrame(requests, cache, 2, 2);
+        compositor.compositeFrame(requests, cache);
         const ReadbackBuffer reference = compositor.readback();
         assert(reference.valid);
         assert(!reference.intoDestination
@@ -896,7 +868,7 @@ int main()
 
         // Same scene, straight into a caller-owned buffer.
         std::vector<uint8_t> dest(frameBytes, 0xAB);
-        compositor.compositeFrame(requests, cache, 2, 2);
+        compositor.compositeFrame(requests, cache);
         const ReadbackBuffer& direct =
             compositor.readback(ReadbackMode::Immediate, dest.data(), dest.size());
         assert(direct.valid);
@@ -912,7 +884,7 @@ int main()
         // A destination whose size does not match the frame is refused outright:
         // the frame goes to the vector and the caller's buffer is left alone.
         std::vector<uint8_t> misSized(frameBytes, 0xAB);
-        compositor.compositeFrame(requests, cache, 2, 2);
+        compositor.compositeFrame(requests, cache);
         const ReadbackBuffer& refused =
             compositor.readback(ReadbackMode::Immediate, misSized.data(), frameBytes - 4);
         assert(refused.valid);
@@ -932,7 +904,7 @@ int main()
 
     // ── Test 17: Lens + Roam (P2) ───────────────────────────────────────────
     // Lens frames the source inside the cell (fit, centre, zoom; flip mirrors
-    // the FRAMED result). Roam moves the cell (offset in cell units, scale,
+    // the FRAMED result). Roam moves the cell (offset in canvas units, scale,
     // rotation), Bounds Clip scissors to the home rect, Float does not. Half
     // grid placements and the fullscreen (Chorus) layer take both.
     {
@@ -993,13 +965,15 @@ int main()
         auto isBlue  = [](Px p) { return p.b > 200 && p.r < 50 && p.g < 50 && p.a > 200; };
         auto fullCell = [](const char* path) {
             CellFrameRequest c{};
-            c.cellCol = 0; c.cellRow = 0;
-            c.spanX = kGridSubUnitsPerColumn; c.spanY = kGridSubUnitsPerRow;
+            c.hasBox = true;                                        // render() sets the box
             c.sourcePath = path; c.sourceFrameIndex = 0; c.opacity = 1.0f;
             return c;
         };
-        auto render = [&](const std::vector<CellFrameRequest>& reqs, int cols, int rows) {
-            compositor.compositeFrame(reqs, cache, cols, rows);
+        auto render = [&](std::vector<CellFrameRequest> reqs, int cols, int rows) {
+            // Every boxed request is the top-left cell of a cols x rows arrangement.
+            for (CellFrameRequest& r : reqs)
+                if (r.hasBox) placeInCell(r, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, cols, rows);
+            compositor.compositeFrame(reqs, cache);
             ReadbackBuffer b = compositor.readback();
             assert(b.valid);
             return b;
@@ -1055,14 +1029,14 @@ int main()
         // the top-left quadrant (0..160 x 0..120).
         {
             CellFrameRequest c = fullCell("red.mp4");
-            c.roam.offsetX = 1.0f;                                  // one cell right
+            c.roam.offsetX = 0.5f;                                  // one cell right
             c.roam.bounds = RoamBounds::Float;
             ReadbackBuffer fl = render({ c }, 2, 2);
             assert(isRed(at(fl, 240, 60)) && isEmpty(at(fl, 80, 60)) && "Float: moved one cell right, unclipped");
             c.roam.bounds = RoamBounds::Clip;
             ReadbackBuffer cl = render({ c }, 2, 2);
             assert(isEmpty(at(cl, 240, 60)) && isEmpty(at(cl, 80, 60)) && "Clip: moved fully out of its home -> gone");
-            c.roam.offsetX = 0.5f;
+            c.roam.offsetX = 0.25f;
             ReadbackBuffer half = render({ c }, 2, 2);
             assert(isRed(at(half, 120, 60)) && isEmpty(at(half, 40, 60)) && isEmpty(at(half, 200, 60))
                    && "Clip: half a cell right shows only the part still inside home");
@@ -1090,29 +1064,27 @@ int main()
             std::fprintf(stderr, "[TEST:Compositor] 17e scale + rotation OK\n");
         }
 
-        // 17f: half-grid placement (span 4 = half a column): offset 1.0 moves
-        // ONE PLACEMENT, not one full column.
+        // 17f: a cell of a 4x4 arrangement (80x60 px), moved one cell right.
         {
             CellFrameRequest c = fullCell("red.mp4");
-            c.spanX = kGridSubUnitsPerColumn / 2; c.spanY = kGridSubUnitsPerRow / 2;   // 80x60 px
-            c.roam.offsetX = 1.0f;
+            c.roam.offsetX = 0.25f;
             c.roam.bounds = RoamBounds::Float;
-            ReadbackBuffer b = render({ c }, 2, 2);
+            ReadbackBuffer b = render({ c }, 4, 4);
             assert(isRed(at(b, 120, 30)) && isEmpty(at(b, 40, 30)) && isEmpty(at(b, 200, 30)));
-            std::fprintf(stderr, "[TEST:Compositor] 17f half-grid offset OK\n");
+            std::fprintf(stderr, "[TEST:Compositor] 17f small cell offset OK\n");
         }
 
         // 17g: the fullscreen (Chorus) behind-layer. Its unit and home are the
         // canvas; Clip keeps it inside the canvas, and Lens frames it too.
         {
             CellFrameRequest ch = fullCell("blue.mp4");
-            ch.layerKind = CellLayerKind::FullscreenBehind;
+            ch.hasBox = false;
             ch.roam.offsetX = 0.5f;
             ReadbackBuffer b = render({ ch }, 2, 2);
             assert(isEmpty(at(b, 80, 120)) && isBlue(at(b, 240, 120)) && "chorus: half a canvas right");
 
             CellFrameRequest q = fullCell("quad.mp4");
-            q.layerKind = CellLayerKind::FullscreenBehind;
+            q.hasBox = false;
             q.lens.centerX = 0.25f; q.lens.centerY = 0.25f; q.lens.zoom = 2.0f;
             ReadbackBuffer l = render({ q }, 2, 2);
             assert(isRed(at(l, 10, 10)) && isRed(at(l, 310, 230)) && "chorus: Lens zoom");
@@ -1159,9 +1131,9 @@ int main()
         }
         GridLayout layout;
         layout.columns = 2; layout.rows = 2;
-        layout.slots.push_back({ trk[0], 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 2 });
-        layout.slots.push_back({ trk[1], kGridSubUnitsPerColumn, kGridSubUnitsPerRow,
-                                 kGridSubUnitsPerColumn / 2, kGridSubUnitsPerRow / 2, 1.0f, 3 });
+        layout.fullscreenLayers.push_back(cellLayer(layout, trk[0], 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 2));
+        layout.fullscreenLayers.push_back(cellLayer(layout, trk[1], kGridSubUnitsPerColumn, kGridSubUnitsPerRow,
+                                 kGridSubUnitsPerColumn / 2, kGridSubUnitsPerRow / 2, 1.0f, 3));
         FullscreenLayer chorus;
         chorus.trackId = trk[2]; chorus.placement = FullscreenLayerPlacement::BehindGrid;
         chorus.opacity = 1.0f; chorus.zOrder = 1;
@@ -1188,15 +1160,13 @@ int main()
 
             FrameCollector live;                                     // XlethEngineService video tick
             live.setLensRoamSnapshot(snap);
-            const GridLayout liveLayout = tl.gridLayoutAt(TickTime{ 0 });
             auto& lr = live.collectRequests(frame, tl, 48000, fps, built.events,
                                             /*allowProxy=*/true, /*projectStartSample=*/0,
                                             /*posterMode=*/false, /*renderProxyBySource=*/nullptr,
-                                            /*layoutOverride=*/&liveLayout,
                                             /*applyPreviewEffectMute=*/true);
             assert(lr.size() == 3);
             fill(lr);
-            compositor.compositeFrame(lr, cache, liveLayout.columns, liveLayout.rows, 0.0f, liveLayout.gapScale);
+            compositor.compositeFrame(lr, cache);
             ReadbackBuffer a = compositor.readback();
             assert(a.valid);
             preview = a.pixels;
@@ -1208,8 +1178,7 @@ int main()
                                            /*posterMode=*/false, /*renderProxyBySource=*/nullptr);
             assert(er.size() == 3);
             fill(er);
-            const GridLayout& el = tl.getGridLayout();
-            compositor.compositeFrame(er, cache, el.columns, el.rows, 0.0f, el.gapScale);
+            compositor.compositeFrame(er, cache);
             ReadbackBuffer b = compositor.readback();
             assert(b.valid);
             exportPx = b.pixels;
@@ -1312,16 +1281,16 @@ int main()
                      lk(LensChannel::RotationDeg, KeyAnchor::Body, 0.0, 0.0),
                      lk(LensChannel::RotationDeg, KeyAnchor::Body, 1.0, 8.0) };
         ptm->trackLens[regId] = hit;
-        ptm->roam.keys = { rk(RoamChannel::OffsetX, 0, -0.25), rk(RoamChannel::OffsetX, 7680, 0.25),
+        ptm->roam.keys = { rk(RoamChannel::OffsetX, 0, -0.125), rk(RoamChannel::OffsetX, 7680, 0.125),
                            rk(RoamChannel::Scale, 0, 0.8),     rk(RoamChannel::Scale, 7680, 1.1) };
         tl.getTrackMutable(clipTrack)->roam.keys = { rk(RoamChannel::RotationDeg, 0, 0.0),
                                                      rk(RoamChannel::RotationDeg, 7680, 20.0) };
 
         GridLayout layout;
         layout.columns = 2; layout.rows = 1;
-        layout.slots.push_back({ clipTrack, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0 });
-        layout.slots.push_back({ patTrack, kGridSubUnitsPerColumn, 0,
-                                 kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1 });
+        layout.fullscreenLayers.push_back(cellLayer(layout, clipTrack, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0));
+        layout.fullscreenLayers.push_back(cellLayer(layout, patTrack, kGridSubUnitsPerColumn, 0,
+                                 kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1));
         tl.setGridLayout(layout);
 
         const auto liveEvents = xleth::videoevents::build(tl, 140.0, 48000.0);
@@ -1340,10 +1309,9 @@ int main()
         };
         GridCompositor compositor;
         assert(compositor.init(g_device, g_deviceCtx, 320, 160));
-        const GridLayout liveLayout = tl.gridLayoutAt(TickTime{ 0 });
-        auto composite = [&](const std::vector<CellFrameRequest>& reqs, const GridLayout& l) {
+        auto composite = [&](const std::vector<CellFrameRequest>& reqs) {
             fill(reqs);
-            compositor.compositeFrame(reqs, cache, l.columns, l.rows, 0.0f, l.gapScale);
+            compositor.compositeFrame(reqs, cache);
             ReadbackBuffer b = compositor.readback();
             assert(b.valid);
             return b.pixels;
@@ -1360,13 +1328,13 @@ int main()
             const std::vector<CellFrameRequest> lr = preview.collectRequests(
                 p, tl, 48000, previewFps, liveEvents.events,
                 /*allowProxy=*/true, /*projectStartSample=*/0, /*posterMode=*/false,
-                /*renderProxyBySource=*/nullptr, &liveLayout, /*applyPreviewEffectMute=*/true);
-            const std::vector<uint8_t> a = composite(lr, liveLayout);
+                /*renderProxyBySource=*/nullptr, /*applyPreviewEffectMute=*/true);
+            const std::vector<uint8_t> a = composite(lr);
 
             const std::vector<CellFrameRequest> er = exporter.collectRequests(
                 2 * (p - 30), ex, 48000, exportFps, exEvents.events,
                 /*allowProxy=*/false, exportStart, /*posterMode=*/false, &plan);
-            const std::vector<uint8_t> b = composite(er, ex.getGridLayout());
+            const std::vector<uint8_t> b = composite(er);
 
             assert(a == b && "P7: preview == export, byte for byte, at every shared sample");
             if (!prevPx.empty() && a != prevPx) ++differing;
@@ -1389,14 +1357,14 @@ int main()
         seeker.setLensRoamSnapshot(liveSnap);
         const std::vector<CellFrameRequest> sr = seeker.collectRequests(
             seekFrame, tl, 48000, previewFps, liveEvents.events,
-            true, 0, false, nullptr, &liveLayout, true);
-        const std::vector<uint8_t> seekPx = composite(sr, liveLayout);
+            true, 0, false, nullptr, true);
+        const std::vector<uint8_t> seekPx = composite(sr);
         FrameCollector exportSeek;
         exportSeek.setLensRoamSnapshot(exSnap);
         const std::vector<CellFrameRequest> esr = exportSeek.collectRequests(
             2 * (seekFrame - 30), ex, 48000, exportFps, exEvents.events,
             false, exportStart, false, &plan);
-        assert(seekPx == composite(esr, ex.getGridLayout()) && "seek mid-note: preview == export");
+        assert(seekPx == composite(esr) && "seek mid-note: preview == export");
         float seekZoom = 0.0f;
         for (const auto& r : sr) if (r.trackId == patTrack) seekZoom = r.lens.zoom;
         assert(seekZoom > 1.08f && seekZoom < 1.35f && "the seek lands mid-punch");
@@ -1434,17 +1402,16 @@ int main()
         // Top-left cell, one grid unit square.
         auto cell = [](const char* path, std::vector<VisualEffect> chain) {
             CellFrameRequest r{};
-            r.cellCol = 0; r.cellRow = 0;
-            r.spanX = kGridSubUnitsPerColumn;
-            r.spanY = kGridSubUnitsPerRow;
             r.sourcePath = path; r.sourceFrameIndex = 0;
             r.opacity = 1.0f;
             r.visualChain = std::move(chain);
             return std::vector<CellFrameRequest>{ r };
         };
-        auto run = [&](GridCompositor& c, const std::vector<CellFrameRequest>& reqs,
+        auto run = [&](GridCompositor& c, std::vector<CellFrameRequest> reqs,
                        int cols, int rows, float time) {
-            c.compositeFrame(reqs, cache, cols, rows, time);
+            for (CellFrameRequest& r : reqs)
+                placeInCell(r, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, cols, rows);
+            c.compositeFrame(reqs, cache, time);
             ReadbackBuffer b = c.readback();
             assert(b.valid);
             return b;
@@ -1591,12 +1558,11 @@ int main()
         zpr.params[7] = 90.0f;   // rotation, degrees
 
         CellFrameRequest r{};
-        r.cellCol = 0; r.cellRow = 0;
-        r.spanX = kGridSubUnitsPerColumn; r.spanY = kGridSubUnitsPerRow;
+        placeInCell(r, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1, 1);
         r.sourcePath = "hramp.mp4"; r.sourceFrameIndex = 0;
         r.opacity = 1.0f;
         r.visualChain = { zpr };
-        comp.compositeFrame(std::vector<CellFrameRequest>{ r }, cache, 1, 1);
+        comp.compositeFrame(std::vector<CellFrameRequest>{ r }, cache);
         const ReadbackBuffer b = comp.readback();
         assert(b.valid);
 
@@ -1625,8 +1591,7 @@ int main()
     auto mBlue  = [](MPx p) { return p.b > 200 && p.r < 50 && p.g < 50 && p.a > 200; };
     auto mCell = [](const char* path, int col = 0, int row = 0) {
         CellFrameRequest c{};
-        c.cellCol = col * kGridSubUnitsPerColumn; c.cellRow = row * kGridSubUnitsPerRow;
-        c.spanX = kGridSubUnitsPerColumn; c.spanY = kGridSubUnitsPerRow;
+        placeInCell(c, col * kGridSubUnitsPerColumn, row * kGridSubUnitsPerRow, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 2, 2);
         c.sourcePath = path; c.sourceFrameIndex = 0; c.opacity = 1.0f;
         return c;
     };
@@ -1669,8 +1634,11 @@ int main()
         assert(comp.init(g_device, g_deviceCtx, 320, 240));
         assert(comp.maskPassAvailable() && "FX_Mask shader + constant buffer created");
 
-        auto render = [&](const std::vector<CellFrameRequest>& reqs, int cols, int rows) {
-            comp.compositeFrame(reqs, cache, cols, rows);
+        auto render = [&](std::vector<CellFrameRequest> reqs, int cols, int rows) {
+            // Every boxed request is the top-left cell of a cols x rows arrangement.
+            for (CellFrameRequest& r : reqs)
+                if (r.hasBox) placeInCell(r, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, cols, rows);
+            comp.compositeFrame(reqs, cache);
             ReadbackBuffer b = comp.readback();
             assert(b.valid);
             return b;
@@ -1858,7 +1826,7 @@ int main()
         {
             CellFrameRequest c = mCell("red.mp4");
             addMask(c.masks, rectVerts(-0.5f, -0.5f, 0.0f, 0.5f), MaskMode::Add);
-            c.roam.offsetX = 0.5f;                                    // cell at 80..240
+            c.roam.offsetX = 0.25f;                                   // cell at 80..240
             c.roam.bounds = RoamBounds::Float;
             ReadbackBuffer f = render({ c }, 2, 2);
             assert(mRed(mpx(f, 120, 60)) && mEmpty(mpx(f, 200, 60)) && mEmpty(mpx(f, 40, 60)));
@@ -1945,8 +1913,8 @@ int main()
         std::fprintf(stderr, "\n[TEST:Compositor] --- Test 23: Parent ---\n");
         GridCompositor comp;
         assert(comp.init(g_device, g_deviceCtx, 320, 240));
-        auto render = [&](const std::vector<CellFrameRequest>& reqs, int cols = 2, int rows = 2) {
-            comp.compositeFrame(reqs, cache, cols, rows);
+        auto render = [&](const std::vector<CellFrameRequest>& reqs) {
+            comp.compositeFrame(reqs, cache);
             ReadbackBuffer b = comp.readback();
             assert(b.valid);
             return b;
@@ -1955,31 +1923,29 @@ int main()
             ParentAncestor a;
             a.trackId = 900 + col * 10 + row;
             a.placed = true;
-            a.cellCol = col * kGridSubUnitsPerColumn; a.cellRow = row * kGridSubUnitsPerRow;
-            a.spanX = span; a.spanY = span;
+            placeInCell(a, col * kGridSubUnitsPerColumn, row * kGridSubUnitsPerRow, span, span, 2, 2);
             a.roam = r;
             return a;
         };
         auto fullscreenAnc = [](RoamParams r) {
-            ParentAncestor a; a.trackId = 990; a.placed = true; a.fullscreen = true; a.roam = r;
+            ParentAncestor a; a.trackId = 990; a.placed = true; a.roam = r;
             return a;
         };
         auto setChain = [](CellFrameRequest& c, std::vector<ParentAncestor> chain) {
             c.parent.depth = static_cast<int>(chain.size());
-            c.parent.gridCols = 2; c.parent.gridRows = 2; c.parent.gapScale = 0.0f;
             for (size_t i = 0; i < chain.size(); ++i) c.parent.ancestors[i] = chain[i];
         };
         auto roam = [](float ox, float oy, float sc = 1.0f, float rot = 0.0f) {
             RoamParams r; r.offsetX = ox; r.offsetY = oy; r.scale = sc; r.rotationDeg = rot; return r;
         };
 
-        // 23a: offset, in the PARENT's unit.
+        // 23a: offset, in canvas units.
         {
             CellFrameRequest c = mCell("red.mp4");
-            setChain(c, { anc(0, 0, roam(1.0f, 0.0f)) });              // +1 parent cell = +160 px
+            setChain(c, { anc(0, 0, roam(0.5f, 0.0f)) });              // +1 parent cell = +160 px
             ReadbackBuffer b = render({ c });
             assert(mRed(mpx(b, 240, 60)) && mEmpty(mpx(b, 80, 60)));
-            setChain(c, { anc(1, 1, roam(1.0f, 0.0f), kGridSubUnitsPerColumn / 2) });   // half-grid parent: +80 px
+            setChain(c, { anc(1, 1, roam(0.25f, 0.0f), kGridSubUnitsPerColumn / 2) });   // half-cell parent: +80 px
             ReadbackBuffer h = render({ c });
             assert(mRed(mpx(h, 200, 60)) && mEmpty(mpx(h, 40, 60)) && mRed(mpx(h, 85, 60)));
             std::fprintf(stderr, "[TEST:Compositor] 23a offset carry OK\n");
@@ -2009,7 +1975,7 @@ int main()
         // canvas. (80,60) -> (80,180) -> (80,120) -> (160,120); size 80 x 60.
         {
             CellFrameRequest c = mCell("red.mp4");
-            setChain(c, { anc(1, 0, roam(0.0f, 1.0f)), anc(0, 0, roam(0.0f, 0.0f, 0.5f)),
+            setChain(c, { anc(1, 0, roam(0.0f, 0.5f)), anc(0, 0, roam(0.0f, 0.0f, 0.5f)),
                           fullscreenAnc(roam(0.25f, 0.0f)) });
             ReadbackBuffer b = render({ c });
             assert(mRed(mpx(b, 160, 120)) && mRed(mpx(b, 124, 94)) && mRed(mpx(b, 196, 146)));
@@ -2018,7 +1984,7 @@ int main()
             // An unplaced ancestor in the middle contributes identity; the chain
             // continues above it: (80,60) -> (80,180) -> (160,180).
             ParentAncestor gone = anc(0, 0, roam(0.0f, 0.0f, 0.5f)); gone.placed = false;
-            setChain(c, { anc(1, 0, roam(0.0f, 1.0f)), gone, fullscreenAnc(roam(0.25f, 0.0f)) });
+            setChain(c, { anc(1, 0, roam(0.0f, 0.5f)), gone, fullscreenAnc(roam(0.25f, 0.0f)) });
             ReadbackBuffer u = render({ c });
             assert(mRed(mpx(u, 160, 180)) && mRed(mpx(u, 90, 130)) && mEmpty(mpx(u, 80, 60)));
             std::fprintf(stderr, "[TEST:Compositor] 23d chain of 3 OK\n");
@@ -2034,38 +2000,38 @@ int main()
             assert(mRed(mpx(r, 240, 180)) && mEmpty(mpx(r, 80, 60)));
 
             CellFrameRequest ch = mCell("red.mp4");
-            ch.layerKind = CellLayerKind::FullscreenBehind;              // the Chorus as CHILD
+            ch.hasBox = false;                                           // the Chorus as CHILD
             setChain(ch, { anc(1, 1, roam(0.0f, 0.0f, 0.5f)) });          // canvas about (240,180) x 0.5
             ReadbackBuffer k = render({ ch });
             assert(mRed(mpx(k, 200, 150)) && mRed(mpx(k, 124, 94)) && mEmpty(mpx(k, 60, 60)));
             std::fprintf(stderr, "[TEST:Compositor] 23e Chorus parent / child OK\n");
         }
         // 23f: Bounds Clip clips to the home AS CARRIED (R9), axis-aligned:
-        // the scissor moves with the parent. Own offset 0.5 -> 80..240; parent
+        // the scissor moves with the parent. Own offset 0.25 -> 80..240; parent
         // +160 -> 240..400; carried home 160..320 -> visible 240..320.
         {
             CellFrameRequest c = mCell("red.mp4");
-            c.roam.offsetX = 0.5f;                                      // Clip (default)
+            c.roam.offsetX = 0.25f;                                     // Clip (default)
             ReadbackBuffer own = render({ c });
             assert(mRed(mpx(own, 120, 60)) && mEmpty(mpx(own, 200, 60)) && "unparented: today's clip");
-            setChain(c, { anc(0, 0, roam(1.0f, 0.0f)) });
+            setChain(c, { anc(0, 0, roam(0.5f, 0.0f)) });
             ReadbackBuffer b = render({ c });
             assert(mRed(mpx(b, 280, 60)) && mEmpty(mpx(b, 200, 60)) && mEmpty(mpx(b, 120, 60)));
             assert(comp.lastMaskPassCount() == 0 && "no net rotation: the scissor, no mask pass");
             // Identity own Roam: no clip at all (the cell IS its home), as today.
             CellFrameRequest still = mCell("red.mp4");
-            setChain(still, { anc(0, 0, roam(0.5f, 0.0f)) });
+            setChain(still, { anc(0, 0, roam(0.25f, 0.0f)) });
             ReadbackBuffer s = render({ still });
             assert(mRed(mpx(s, 200, 60)) && mEmpty(mpx(s, 40, 60)));
             std::fprintf(stderr, "[TEST:Compositor] 23f carried Clip (scissor) OK\n");
         }
         // 23g: a ROTATING chain: the carried home is a turned rect, clipped in
         // the Mask pass. Parent (0,0) turns 90 about (80,60); child (0,0) own
-        // offset 0.5 -> centre (80,140), standing (x 20..140, y 60..220);
+        // offset 0.25 -> centre (80,140), standing (x 20..140, y 60..220);
         // carried home x 20..140, y -20..140 -> visible y 60..140.
         {
             CellFrameRequest c = mCell("red.mp4");
-            c.roam.offsetX = 0.5f;
+            c.roam.offsetX = 0.25f;
             setChain(c, { anc(0, 0, roam(0.0f, 0.0f, 1.0f, 90.0f)) });
             ReadbackBuffer b = render({ c });
             assert(comp.lastMaskPassCount() == 1 && "the rotated carried home is clipped in the Mask pass");
@@ -2079,7 +2045,7 @@ int main()
         // cell's mask rides with the carried cell.
         {
             CellFrameRequest plain = mCell("gradient.mp4");
-            plain.roam.offsetX = 0.25f; plain.roam.rotationDeg = 10.0f;
+            plain.roam.offsetX = 0.125f; plain.roam.rotationDeg = 10.0f;
             ReadbackBuffer a = render({ plain });
             const std::vector<uint8_t> want = a.pixels;
             CellFrameRequest idc = plain;
@@ -2092,7 +2058,7 @@ int main()
 
             CellFrameRequest m = mCell("red.mp4");
             addMask(m.masks, rectVerts(-0.5f, -0.5f, 0.0f, 0.5f), MaskMode::Add);   // left half
-            setChain(m, { anc(0, 0, roam(1.0f, 0.0f)) });               // -> cell 160..320
+            setChain(m, { anc(0, 0, roam(0.5f, 0.0f)) });               // -> cell 160..320
             ReadbackBuffer mb = render({ m });
             assert(mRed(mpx(mb, 200, 60)) && mEmpty(mpx(mb, 280, 60)) && mEmpty(mpx(mb, 40, 60)));
             std::fprintf(stderr, "[TEST:Compositor] 23h identity / unplaced / masked child OK\n");
@@ -2103,7 +2069,7 @@ int main()
         {
             CellFrameRequest c = mCell("red.mp4");
             c.roam.bounds = RoamBounds::Float;
-            setChain(c, { anc(0, 0, roam(0.1f, 0.0f)) });
+            setChain(c, { anc(0, 0, roam(0.05f, 0.0f)) });
             ReadbackBuffer sharp = render({ c });
             const int n = motionblur::kDenseSamples;
             c.roamMotionCount = n;
@@ -2111,7 +2077,7 @@ int main()
             for (int i = 0; i < n; ++i) {
                 c.roamMotion[static_cast<size_t>(i)] = c.roam;
                 c.parent.motion[static_cast<size_t>(i)][0] =
-                    roam(static_cast<float>(0.1 + 0.2 * motionblur::sampleOffset(i, n)), 0.0f);
+                    roam(static_cast<float>(0.05 + 0.1 * motionblur::sampleOffset(i, n)), 0.0f);
             }
             ReadbackBuffer blur = render({ c });
             assert(blur.pixels != sharp.pixels && "a still child of a moving parent blurs");
@@ -2120,22 +2086,22 @@ int main()
             assert(mpx(sharp, 15, 60).a == 0 && edgeA > 30 && edgeA < 230);
             std::fprintf(stderr, "[TEST:Compositor] 23i parent motion blur (edge alpha %d) OK\n", edgeA);
         }
-        // Child (0,0) under Bounds Clip, own offset 0.5 (cell 80..240, home
-        // 0..160). Parent (0,0) offset X 0.5 at the frame (+80 px): cell
+        // Child (0,0) under Bounds Clip, own offset 0.25 (cell 80..240, home
+        // 0..160). Parent (0,0) offset X 0.25 at the frame (+80 px): cell
         // 160..320, carried home 80..240, visible 160..240. With blur, the
         // parent sweeps 0.375..0.625 cell inside the shutter (-20..+20 px about
         // that): clipped taps cover 140..260, unclipped ones would reach 340.
         auto movingParentClip = [&](CellFrameRequest& c) {
             c = mCell("red.mp4");
-            c.roam.offsetX = 0.5f;                                      // Clip (default)
-            setChain(c, { anc(0, 0, roam(0.5f, 0.0f)) });
+            c.roam.offsetX = 0.25f;                                     // Clip (default)
+            setChain(c, { anc(0, 0, roam(0.25f, 0.0f)) });
             const int n = motionblur::kDenseSamples;
             c.roamMotionCount = n;
             c.parent.motionCount = n;
             for (int i = 0; i < n; ++i) {
                 c.roamMotion[static_cast<size_t>(i)] = c.roam;
                 c.parent.motion[static_cast<size_t>(i)][0] =
-                    roam(static_cast<float>(0.5 + 0.25 * motionblur::sampleOffset(i, n)), 0.0f);
+                    roam(static_cast<float>(0.25 + 0.125 * motionblur::sampleOffset(i, n)), 0.0f);
             }
         };
         // 23k: a moving parent carries the home through the shutter, so the
@@ -2180,7 +2146,7 @@ int main()
             nm.dropMaskPassForTest();
             assert(!nm.maskPassAvailable());
             auto renderNm = [&](const std::vector<CellFrameRequest>& reqs) {
-                nm.compositeFrame(reqs, cache, 2, 2);
+                nm.compositeFrame(reqs, cache);
                 ReadbackBuffer b = nm.readback();
                 assert(b.valid);
                 return b;
@@ -2188,7 +2154,7 @@ int main()
             // The rotating chain of 23g: carried home x 20..140, y -20..140
             // (at 90 deg its bounding box is the quad itself).
             CellFrameRequest r = mCell("red.mp4");
-            r.roam.offsetX = 0.5f;
+            r.roam.offsetX = 0.25f;
             setChain(r, { anc(0, 0, roam(0.0f, 0.0f, 1.0f, 90.0f)) });
             ReadbackBuffer b = renderNm({ r });
             assert(nm.lastMaskPassCount() == 0);
@@ -2204,8 +2170,7 @@ int main()
             std::fprintf(stderr, "[TEST:Compositor] 23l R9 clip without the Mask pass OK\n");
         }
 
-        // 23j: the collector. Placement from the FULL layout (even under an
-        // override that leaves the parent out), draw order unchanged by a
+        // 23j: the collector. Placement from the layout, draw order unchanged by a
         // parent, and R10: a parented Clip child honours its layer.
         {
             Timeline tl{ 140.0, 48000.0 };
@@ -2228,9 +2193,9 @@ int main()
                 tl.addClip(c);
             }
             GridLayout layout; layout.columns = 2; layout.rows = 2;
-            layout.slots.push_back({ trk[0], 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 2 });
-            layout.slots.push_back({ trk[1], kGridSubUnitsPerColumn, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0 });
-            layout.slots.push_back({ trk[2], 0, kGridSubUnitsPerRow, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1 });
+            layout.fullscreenLayers.push_back(cellLayer(layout, trk[0], 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 2));
+            layout.fullscreenLayers.push_back(cellLayer(layout, trk[1], kGridSubUnitsPerColumn, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0));
+            layout.fullscreenLayers.push_back(cellLayer(layout, trk[2], 0, kGridSubUnitsPerRow, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1));
             tl.setGridLayout(layout);
             tl.getTrackMutable(trk[1])->parentTrackId = trk[0];          // child below its parent in z
             tl.getTrackMutable(trk[0])->roam.base.offsetY = 0.5f;
@@ -2240,47 +2205,34 @@ int main()
             const auto built = xleth::videoevents::build(tl, 140.0, 48000.0);
             const AVRational fps{ 30, 1 };
 
-            auto order = [&](const GridLayout* override) {
+            auto order = [&] {
                 FrameCollector col;
                 col.setLensRoamSnapshot(buildLensRoamSnapshot(tl));
                 const std::vector<CellFrameRequest> r = col.collectRequests(
-                    15, tl, 48000, fps, built.events, true, 0, false, nullptr, override);
+                    15, tl, 48000, fps, built.events, true, 0, false, nullptr);
                 std::vector<int> ids;
                 for (const auto& q : r) ids.push_back(q.trackId);
-                if (!override) {
-                    for (const auto& q : r) {
-                        if (q.trackId == trk[1]) {
-                            assert(q.parent.depth == 1 && q.parent.ancestors[0].trackId == trk[0]);
-                            assert(q.parent.ancestors[0].placed && q.parent.ancestors[0].cellCol == 0
-                                   && !q.parent.ancestors[0].fullscreen);
-                            assert(q.parent.ancestors[0].roam.offsetY == 0.5f);
-                            assert(q.parent.gridCols == 2 && q.parent.gridRows == 2);
-                        } else {
-                            assert(q.parent.depth == 0);
-                        }
-                        assert((q.trackId == trk[2]) == (q.masks.count == 1));
+                for (const auto& q : r) {
+                    if (q.trackId == trk[1]) {
+                        assert(q.parent.depth == 1 && q.parent.ancestors[0].trackId == trk[0]);
+                        assert(q.parent.ancestors[0].placed && q.parent.ancestors[0].hasBox
+                               && q.parent.ancestors[0].box[0] == 0.0f);
+                        assert(q.parent.ancestors[0].roam.offsetY == 0.5f);
+                        assert(q.parent.ancestors[0].box[2] == 0.5f && q.parent.ancestors[0].box[3] == 0.5f);
+                    } else {
+                        assert(q.parent.depth == 0);
                     }
-                } else {
-                    for (const auto& q : r) {
-                        if (q.trackId != trk[1]) continue;
-                        assert(q.parent.depth == 1 && q.parent.ancestors[0].placed
-                               && "the parent's placement comes from the FULL layout, not the override");
-                    }
+                    assert((q.trackId == trk[2]) == (q.masks.count == 1));
                 }
                 return ids;
             };
-            const std::vector<int> base = order(nullptr);
+            const std::vector<int> base = order();
             assert((base == std::vector<int>{ trk[1], trk[2], trk[0] }) && "a parent never changes draw order");
-            GridLayout onlyChild = tl.gridLayoutAt(TickTime{ 0 });
-            onlyChild.slots.erase(onlyChild.slots.begin());               // drop the parent's slot
-            const std::vector<int> ov = order(&onlyChild);
-            assert((ov == std::vector<int>{ trk[1], trk[2] }));
-
             tl.getTrackMutable(trk[2])->roam.base.layer = RoamLayer::Top;   // unparented, Clip: ignored
-            assert((order(nullptr) == std::vector<int>{ trk[1], trk[2], trk[0] }));
+            assert((order() == std::vector<int>{ trk[1], trk[2], trk[0] }));
             tl.getTrackMutable(trk[1])->roam.base.layer = RoamLayer::Top;   // parented, Clip: honoured (R10)
-            assert((order(nullptr) == std::vector<int>{ trk[2], trk[0], trk[1] }));
-            std::fprintf(stderr, "[TEST:Compositor] 23j collector: full-layout parent, order, R10 OK\n");
+            assert((order() == std::vector<int>{ trk[2], trk[0], trk[1] }));
+            std::fprintf(stderr, "[TEST:Compositor] 23j collector: parent placement, order, R10 OK\n");
         }
         std::fprintf(stderr, "[TEST:Compositor] Test 23: PASSED\n");
     }

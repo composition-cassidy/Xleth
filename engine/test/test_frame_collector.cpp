@@ -1,6 +1,7 @@
 // test_frame_collector.cpp — Verifies FrameCollector collection + deduplication
 // Uses mock Timeline/GridLayout/VideoEvent data — no GPU or decoder needed.
 
+#include "cell_layers.h"
 #include "render/FrameCollector.h"
 #include "render/FrameCache.h"
 #include "render/RenderClock.h"
@@ -64,7 +65,7 @@ static const CellFrameRequest* findGridRequestForTrack(
     const std::vector<CellFrameRequest>& requests, int trackId)
 {
     for (const auto& r : requests) {
-        if (r.layerKind == CellLayerKind::Grid && r.trackId == trackId)
+        if (r.hasBox && r.trackId == trackId)
             return &r;
     }
     return nullptr;
@@ -165,13 +166,13 @@ int main()
     const int FCOL = kGridSubUnitsPerColumn;
     const int FROW = kGridSubUnitsPerRow;
     // Cell (0,0): trackIds[0]
-    layout.slots.push_back({trackIds[0],  0,    0,    FCOL, FROW, 1.0f, 0});
+    layout.fullscreenLayers.push_back(cellLayer(layout, trackIds[0],  0,    0,    FCOL, FROW, 1.0f, 0));
     // Cell (1,0): trackIds[1]
-    layout.slots.push_back({trackIds[1],  FCOL, 0,    FCOL, FROW, 0.8f, 1});
+    layout.fullscreenLayers.push_back(cellLayer(layout, trackIds[1],  FCOL, 0,    FCOL, FROW, 0.8f, 1));
     // Cell (0,1): trackIds[2] — NOT assigned (gap: trackId = -1)
-    layout.slots.push_back({-1,           0,    FROW, FCOL, FROW, 1.0f, 2});
+    layout.fullscreenLayers.push_back(cellLayer(layout, -1,           0,    FROW, FCOL, FROW, 1.0f, 2));
     // Cell (1,1): trackIds[3]
-    layout.slots.push_back({trackIds[3],  FCOL, FROW, FCOL, FROW, 0.5f, 3});
+    layout.fullscreenLayers.push_back(cellLayer(layout, trackIds[3],  FCOL, FROW, FCOL, FROW, 0.5f, 3));
 
     timeline.setGridLayout(layout);
 
@@ -215,7 +216,7 @@ int main()
         // Check fullscreen layer kinds
         int behindCount = 0, frontCount = 0;
         for (const auto& r : requests) {
-            if (r.layerKind == CellLayerKind::FullscreenBehind)  ++behindCount;
+            if (r.layerKind == CellLayerKind::FullscreenBehind && !r.hasBox) ++behindCount;
             if (r.layerKind == CellLayerKind::FullscreenInFront) ++frontCount;
         }
         assert(behindCount == 1);
@@ -234,7 +235,7 @@ int main()
 
         // Check that slot opacity * event opacity is applied to grid cells
         for (const auto& r : requests) {
-            if (r.layerKind == CellLayerKind::Grid && r.trackId == trackIds[1]) {
+            if (r.hasBox && r.trackId == trackIds[1]) {
                 // slot.opacity=0.8, event.opacity=0.9 → 0.72
                 std::fprintf(stderr, "[TEST:FrameCollector] track1 opacity=%.2f (expected 0.72)\n",
                              r.opacity);
@@ -809,15 +810,15 @@ int main()
 
             const CellFrameRequest* held = gridReq(c, 13);
             requireFadeTest(held != nullptr, "grid hold: cell is held past clip end");
-            requireFadeTest(held->layerKind == CellLayerKind::Grid,
-                            "grid hold: held request stays a Grid layer");
+            requireFadeTest(held->hasBox,
+                            "grid hold: held request stays a boxed layer");
             requireFadeTest(held->sourceFrameIndex == liveFrame,
                             "grid hold: held frame == last served frame");
             requireFadeTest(held->sourcePath == livePath,
                             "grid hold: held path == last served path");
-            requireFadeTest(held->cellCol == 0 && held->cellRow == 0
-                            && held->spanX == kGridSubUnitsPerColumn
-                            && held->spanY == kGridSubUnitsPerRow,
+            requireFadeTest(held->box[0] == 0.0f && held->box[1] == 0.0f
+                            && held->box[2] == 0.5f
+                            && held->box[3] == 0.5f,
                             "grid hold: held request keeps the cell's own geometry");
             requireFadeTest(gridReq(c, 45) != nullptr,
                             "grid hold: unlimited threshold holds at +2.5 beats");
@@ -899,8 +900,8 @@ int main()
         const int FCOL = kGridSubUnitsPerColumn;
         const int FROW = kGridSubUnitsPerRow;
         GridLayout gl; gl.columns = 2; gl.rows = 1;
-        gl.slots.push_back({tA, 0,    0, FCOL, FROW, 1.0f, 0});    // grid z=0
-        gl.slots.push_back({tB, FCOL, 0, FCOL, FROW, 1.0f, 10});   // grid z=10
+        gl.fullscreenLayers.push_back(cellLayer(gl, tA, 0,    0, FCOL, FROW, 1.0f, 0));    // grid z=0
+        gl.fullscreenLayers.push_back(cellLayer(gl, tB, FCOL, 0, FCOL, FROW, 1.0f, 10));   // grid z=10
         // A BehindGrid layer, but with an interleaved zOrder of 5 (set as the new
         // command / migration would). Placement is NO LONGER the ordering signal.
         gl.fullscreenLayers.push_back({tF, FullscreenLayerPlacement::BehindGrid, 1.0f, 5});
@@ -917,9 +918,9 @@ int main()
 
         assert(reqs.size() == 3);
         // Globally sorted ascending: grid(0), fullscreen(5), grid(10).
-        assert(reqs[0].zOrder == 0  && reqs[0].layerKind == CellLayerKind::Grid            && reqs[0].trackId == tA);
-        assert(reqs[1].zOrder == 5  && reqs[1].layerKind == CellLayerKind::FullscreenBehind && reqs[1].trackId == tF);
-        assert(reqs[2].zOrder == 10 && reqs[2].layerKind == CellLayerKind::Grid            && reqs[2].trackId == tB);
+        assert(reqs[0].zOrder == 0  && reqs[0].hasBox && reqs[0].trackId == tA);
+        assert(reqs[1].zOrder == 5  && reqs[1].layerKind == CellLayerKind::FullscreenBehind && !reqs[1].hasBox && reqs[1].trackId == tF);
+        assert(reqs[2].zOrder == 10 && reqs[2].hasBox && reqs[2].trackId == tB);
         std::fprintf(stderr, "[TEST:FrameCollector] order: z0(grid) < z5(FS) < z10(grid): PASSED\n");
         std::fprintf(stderr, "[TEST:FrameCollector] Test 1z-i: PASSED\n");
     }
@@ -945,14 +946,14 @@ int main()
         const int FCOL = kGridSubUnitsPerColumn;
         const int FROW = kGridSubUnitsPerRow;
         GridLayout gl; gl.columns = 2; gl.rows = 1;
-        gl.slots.push_back({tA, 0,    0, FCOL, FROW, 1.0f, 0});   // grid z=0
-        gl.slots.push_back({tB, FCOL, 0, FCOL, FROW, 1.0f, 5});   // grid z=5
         // Two behind (array order L0,L1) + one front. zOrder unset (=0).
         gl.fullscreenLayers.push_back({tL0, FullscreenLayerPlacement::BehindGrid,   1.0f, 0});
         gl.fullscreenLayers.push_back({tL1, FullscreenLayerPlacement::BehindGrid,   1.0f, 0});
         gl.fullscreenLayers.push_back({tF0, FullscreenLayerPlacement::InFrontOfGrid, 1.0f, 0});
         // Derive canonical zOrders the way project-load / bulk-setter does.
-        assignCanonicalFullscreenZOrders(gl.fullscreenLayers, gl.slots);
+        assignCanonicalFullscreenZOrders(gl.fullscreenLayers, /*gridMin=*/0, /*gridMax=*/5);
+        gl.fullscreenLayers.push_back(cellLayer(gl, tA, 0,    0, FCOL, FROW, 1.0f, 0));   // grid z=0
+        gl.fullscreenLayers.push_back(cellLayer(gl, tB, FCOL, 0, FCOL, FROW, 1.0f, 5));   // grid z=5
         tl.setGridLayout(gl);
 
         // gridMin=0,gridMax=5,behindCount=2 → L0=-2, L1=-1, F0=6.
@@ -975,8 +976,8 @@ int main()
         // then front, exactly the legacy three-pass order.
         assert(reqs[0].trackId == tL0 && reqs[0].layerKind == CellLayerKind::FullscreenBehind);
         assert(reqs[1].trackId == tL1 && reqs[1].layerKind == CellLayerKind::FullscreenBehind);
-        assert(reqs[2].trackId == tA  && reqs[2].layerKind == CellLayerKind::Grid);
-        assert(reqs[3].trackId == tB  && reqs[3].layerKind == CellLayerKind::Grid);
+        assert(reqs[2].trackId == tA  && reqs[2].hasBox);
+        assert(reqs[3].trackId == tB  && reqs[3].hasBox);
         assert(reqs[4].trackId == tF0 && reqs[4].layerKind == CellLayerKind::FullscreenInFront);
         // Global invariant: sorted non-decreasing.
         for (size_t i = 1; i < reqs.size(); ++i) assert(reqs[i - 1].zOrder <= reqs[i].zOrder);
@@ -1195,7 +1196,7 @@ int main()
         // Find track0's request
         const CellFrameRequest* track0Req = nullptr;
         for (const auto& r : requests) {
-            if (r.trackId == trackIds[0] && r.layerKind == CellLayerKind::Grid) {
+            if (r.trackId == trackIds[0] && r.hasBox) {
                 track0Req = &r;
                 break;
             }
@@ -1222,7 +1223,7 @@ int main()
 
         const CellFrameRequest* track0Req = nullptr;
         for (const auto& r : requests) {
-            if (r.trackId == trackIds[0] && r.layerKind == CellLayerKind::Grid) {
+            if (r.trackId == trackIds[0] && r.hasBox) {
                 track0Req = &r;
                 break;
             }
@@ -1246,7 +1247,7 @@ int main()
 
         const CellFrameRequest* boundaryReq = nullptr;
         for (const auto& r : boundaryRequests) {
-            if (r.trackId == trackIds[0] && r.layerKind == CellLayerKind::Grid) {
+            if (r.trackId == trackIds[0] && r.hasBox) {
                 boundaryReq = &r;
                 break;
             }
@@ -1281,7 +1282,7 @@ int main()
 
         const CellFrameRequest* track0Req = nullptr;
         for (const auto& r : requests) {
-            if (r.trackId == trackIds[0] && r.layerKind == CellLayerKind::Grid) {
+            if (r.trackId == trackIds[0] && r.hasBox) {
                 track0Req = &r;
                 break;
             }
@@ -1317,7 +1318,7 @@ int main()
                                                                 std::vector<VideoEvent>{vib});
         const CellFrameRequest* previewDefaultReq = nullptr;
         for (const auto& r : previewDefaultRequests) {
-            if (r.trackId == trackIds[0] && r.layerKind == CellLayerKind::Grid) {
+            if (r.trackId == trackIds[0] && r.hasBox) {
                 previewDefaultReq = &r;
                 break;
             }
@@ -1332,7 +1333,7 @@ int main()
 
         const CellFrameRequest* vibReq = nullptr;
         for (const auto& r : vibRequests) {
-            if (r.trackId == trackIds[0] && r.layerKind == CellLayerKind::Grid) {
+            if (r.trackId == trackIds[0] && r.hasBox) {
                 vibReq = &r;
                 break;
             }
@@ -1363,7 +1364,7 @@ int main()
 
         const CellFrameRequest* scratchReq = nullptr;
         for (const auto& r : scratchRequests) {
-            if (r.trackId == trackIds[0] && r.layerKind == CellLayerKind::Grid) {
+            if (r.trackId == trackIds[0] && r.hasBox) {
                 scratchReq = &r;
                 break;
             }
@@ -1381,7 +1382,7 @@ int main()
                                                         std::vector<VideoEvent>{scratch});
         const CellFrameRequest* bypassReq = nullptr;
         for (const auto& r : bypassRequests) {
-            if (r.trackId == trackIds[0] && r.layerKind == CellLayerKind::Grid) {
+            if (r.trackId == trackIds[0] && r.hasBox) {
                 bypassReq = &r;
                 break;
             }
@@ -1433,7 +1434,7 @@ int main()
 
         const CellFrameRequest* req = nullptr;
         for (const auto& r : requests) {
-            if (r.trackId == trackIds[0] && r.layerKind == CellLayerKind::Grid) {
+            if (r.trackId == trackIds[0] && r.hasBox) {
                 req = &r;
                 break;
             }
@@ -1488,7 +1489,7 @@ int main()
 
         const CellFrameRequest* req = nullptr;
         for (const auto& r : requests) {
-            if (r.trackId == trackIds[0] && r.layerKind == CellLayerKind::Grid) {
+            if (r.trackId == trackIds[0] && r.hasBox) {
                 req = &r;
                 break;
             }
@@ -1515,7 +1516,7 @@ int main()
                                                           std::vector<VideoEvent>{ev});
         const CellFrameRequest* reversedReq = nullptr;
         for (const auto& r : reversedRequests) {
-            if (r.trackId == trackIds[0] && r.layerKind == CellLayerKind::Grid) {
+            if (r.trackId == trackIds[0] && r.hasBox) {
                 reversedReq = &r;
                 break;
             }
@@ -1539,7 +1540,7 @@ int main()
                                                          std::vector<VideoEvent>{ev});
         const CellFrameRequest* formantReq = nullptr;
         for (const auto& r : formantRequests) {
-            if (r.trackId == trackIds[0] && r.layerKind == CellLayerKind::Grid) {
+            if (r.trackId == trackIds[0] && r.hasBox) {
                 formantReq = &r;
                 break;
             }
@@ -1586,9 +1587,9 @@ int main()
 
             int col = (i % 4) * kGridSubUnitsPerColumn;
             int row = (i / 4) * kGridSubUnitsPerRow;
-            bigLayout.slots.push_back({bigTrackIds[i], col, row,
+            bigLayout.fullscreenLayers.push_back(cellLayer(bigLayout, bigTrackIds[i], col, row,
                                        kGridSubUnitsPerColumn, kGridSubUnitsPerRow,
-                                       1.0f, i});
+                                       1.0f, i));
 
             // ALL point to same source at same time → all should dedup to 1 frame
             bigEvents.push_back(makeEvent(bigTrackIds[i], bigSrcId, 0.0, 4.0, 5.0, 1.0f, i));
@@ -1630,7 +1631,7 @@ int main()
     }
 
     // ── Test 7: applyPreviewEffectMute cannot leak into an export-shaped call ──
-    // Export (OfflineRenderer) and the snapshot-transition renderer never pass
+    // Export (OfflineRenderer) never passes
     // applyPreviewEffectMute=true — only the live preview tick does. Prove the
     // converse holds even with an active Timeline::setVisualEffectChainPreviewMuted
     // flag: an export-shaped collectRequests() call (applyPreviewEffectMute=false,
@@ -1657,7 +1658,7 @@ int main()
         auto exportShaped = collector.collectRequests(
             0, timeline, 48000, fps, events, /*allowProxy=*/true,
             /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, /*layoutOverride=*/nullptr,
+            /*renderProxyBySource=*/nullptr,
             /*applyPreviewEffectMute=*/false);
         const CellFrameRequest* rExport = findGridRequestForTrack(exportShaped, trackIds[0]);
         assert(rExport && !rExport->visualChain.empty());
@@ -1668,7 +1669,7 @@ int main()
         auto previewShaped = collector.collectRequests(
             0, timeline, 48000, fps, events, /*allowProxy=*/true,
             /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, /*layoutOverride=*/nullptr,
+            /*renderProxyBySource=*/nullptr,
             /*applyPreviewEffectMute=*/true);
         const CellFrameRequest* rPreview = findGridRequestForTrack(previewShaped, trackIds[0]);
         assert(rPreview && rPreview->visualChain.empty());
@@ -1680,7 +1681,7 @@ int main()
         auto afterUnmute = collector.collectRequests(
             0, timeline, 48000, fps, events, /*allowProxy=*/true,
             /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, /*layoutOverride=*/nullptr,
+            /*renderProxyBySource=*/nullptr,
             /*applyPreviewEffectMute=*/true);
         const CellFrameRequest* rUnmuted = findGridRequestForTrack(afterUnmute, trackIds[0]);
         assert(rUnmuted && !rUnmuted->visualChain.empty());
@@ -1757,10 +1758,10 @@ int main()
         GridLayout gl;
         gl.columns = 2;
         gl.rows    = 1;
-        gl.slots.push_back({swappedTrackId, 0, 0,
-                            kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0});
-        gl.slots.push_back({plainTrackId, kGridSubUnitsPerColumn, 0,
-                            kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1});
+        gl.fullscreenLayers.push_back(cellLayer(gl, swappedTrackId, 0, 0,
+                            kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0));
+        gl.fullscreenLayers.push_back(cellLayer(gl, plainTrackId, kGridSubUnitsPerColumn, 0,
+                            kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1));
         tl.setGridLayout(gl);
 
         std::vector<VideoEvent> evs;
@@ -1779,7 +1780,7 @@ int main()
         auto requests = collector.collectRequests(
             0, tl, 48000, fps, evs, /*allowProxy=*/true,
             /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, /*layoutOverride=*/nullptr,
+            /*renderProxyBySource=*/nullptr,
             /*applyPreviewEffectMute=*/false);
 
         const CellFrameRequest* rSwapped =
@@ -1821,7 +1822,7 @@ int main()
         auto noProxy = collector.collectRequests(
             0, tl, 48000, fps, evs, /*allowProxy=*/true,
             /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, /*layoutOverride=*/nullptr,
+            /*renderProxyBySource=*/nullptr,
             /*applyPreviewEffectMute=*/false);
         const CellFrameRequest* rNoProxy =
             findGridRequestForTrack(noProxy, swappedTrackId);
@@ -1894,8 +1895,8 @@ int main()
         GridLayout gl;
         gl.columns = 2;
         gl.rows    = 1;
-        gl.slots.push_back({cellTrackId, 0, 0,
-                            kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0});
+        gl.fullscreenLayers.push_back(cellLayer(gl, cellTrackId, 0, 0,
+                            kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0));
         gl.fullscreenLayers.push_back(
             {backdropTrackId, FullscreenLayerPlacement::BehindGrid, 1.0f, -1});
         tl.setGridLayout(gl);
@@ -1916,7 +1917,7 @@ int main()
         auto requests = collector.collectRequests(
             0, tl, 48000, fps, evs, /*allowProxy=*/true,
             /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, /*layoutOverride=*/nullptr,
+            /*renderProxyBySource=*/nullptr,
             /*applyPreviewEffectMute=*/false);
 
         const CellFrameRequest* rBackdrop = nullptr;

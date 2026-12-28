@@ -10,7 +10,7 @@
 // all fail here rather than looking fine in a unit test.
 //
 // Scene: a 2-second 640x360 clip that is chroma-key green (#00B140) with a
-// solid RED square in the middle, placed as a full 1x1 grid cell, drawn on top
+// solid RED square in the middle, placed as a full-canvas layer, drawn on top
 // of a BLUE fullscreen-behind layer.
 //
 //   correct keying  → centre stays RED, corners turn BLUE (behind layer shows through)
@@ -174,16 +174,16 @@ async function main() {
   addon.timeline_addClip({ trackId: trackKey,    regionId: regGreen, positionTicks: 0, durationTicks: 16 * PPQ, velocity: 1.0 });
   addon.timeline_addClip({ trackId: trackBehind, regionId: regBlue,  positionTicks: 0, durationTicks: 16 * PPQ, velocity: 1.0 });
 
-  // Green-screen track is a full-bleed 1x1 grid cell; blue is a fullscreen
-  // layer BEHIND it (negative zOrder), so it is only ever visible through
-  // pixels the keyer made transparent.
-  const FULL = 8;
+  // Both are full-canvas layers. Blue is BEHIND the green-screen track, so it is
+  // only ever visible through pixels the keyer made transparent.
   addon.timeline_setGridLayout({
     columns: 1, rows: 1, previewFps: 30,
-    slots: [{ trackId: trackKey, gridX: 0, gridY: 0, spanX: FULL, spanY: FULL, opacity: 1.0, zOrder: 0 }],
-    // zOrder deliberately omitted so the engine assigns canonical
-    // behind < grid < front banding (assignCanonicalFullscreenZOrders).
-    fullscreenLayers: [{ trackId: trackBehind, opacity: 1.0, placement: 'behind' }],
+    // zOrder deliberately omitted so the engine assigns canonical zOrders, in
+    // array order (assignCanonicalFullscreenZOrders).
+    fullscreenLayers: [
+      { trackId: trackBehind, opacity: 1.0, placement: 'behind' },
+      { trackId: trackKey, opacity: 1.0, placement: 'behind', box: { x: 0, y: 0, w: 1, h: 1 } },
+    ],
   });
 
   addon.play();

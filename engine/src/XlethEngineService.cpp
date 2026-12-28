@@ -93,8 +93,6 @@
 #include "render/FrameCollector.h"
 #include "render/FrameCache.h"          // RenderFrameCache
 #include "HardwareTier.h"              // preview cache / pool sizing by machine tier
-#include "render/SnapshotTransitionRenderer.h"  // snapshot transition preview seam (Slice 3b)
-#include "render/LandingRenderer.h"             // landing carry, shared with the export seam
 #include "render/RenderVideoDecoder.h"
 #include "render/AnimationManager.h"
 #include "render/RenderClock.h"
@@ -841,7 +839,6 @@ JsonApi::Value Initialize(const JsonApi::CallbackInfo& info)
         g_previewRenderDecoder->setOpenFailureBackoff(2.0);
         g_previewAnimMgr       = std::make_unique<AnimationManager>();
         g_previewCollector     = std::make_unique<FrameCollector>();
-        g_previewLanding       = std::make_unique<xleth::LandingRenderer>();
 
         g_previewCollector->setAnimationManager(g_previewAnimMgr.get());
         g_previewCollector->setCompanionFxEnabled(true);
@@ -890,7 +887,6 @@ JsonApi::Value Initialize(const JsonApi::CallbackInfo& info)
             g_previewRenderDecoder.reset();
             g_previewRenderCache.reset();
             g_previewCollector.reset();
-            g_previewLanding.reset();
             g_previewEchoResolver.reset();   // points at nothing useful without the collector
             g_previewAnimMgr.reset();
         }
@@ -1033,7 +1029,6 @@ void Shutdown(const JsonApi::CallbackInfo& info)
         g_previewRenderDecoder.reset();
         g_previewRenderCache.reset();
         g_previewCollector.reset();
-        g_previewLanding.reset();
         // Released AFTER the collector that holds a raw pointer to it — order
         // matters here, not just tidiness.
         g_previewEchoResolver.reset();
@@ -2732,23 +2727,8 @@ nlohmann::json XlethEngineService::dispatch(const std::string& method,
     if (method == "timeline_removeClipsBatch") return Timeline_RemoveClipsBatch(info).raw();
     if (method == "timeline_autoTrimClip") return Timeline_AutoTrimClip(info).raw();
     if (method == "timeline_spliceClipsAtPlayhead") return Timeline_SpliceClipsAtPlayhead(info).raw();
-    if (method == "timeline_createSnapshot") return Timeline_CreateSnapshot(info).raw();
-    if (method == "timeline_duplicateSnapshot") return Timeline_DuplicateSnapshot(info).raw();
-    if (method == "timeline_deleteSnapshot") return Timeline_DeleteSnapshot(info).raw();
-    if (method == "timeline_renameSnapshot") return Timeline_RenameSnapshot(info).raw();
-    if (method == "timeline_setActiveSnapshot") return Timeline_SetActiveSnapshot(info).raw();
-    if (method == "timeline_listSnapshots") return Timeline_ListSnapshots(info).raw();
-    if (method == "timeline_addCue") return Timeline_AddCue(info).raw();
-    if (method == "timeline_moveCue") return Timeline_MoveCue(info).raw();
-    if (method == "timeline_removeCue") return Timeline_RemoveCue(info).raw();
-    if (method == "timeline_listCues") return Timeline_ListCues(info).raw();
-    if (method == "timeline_setCueTransition") return Timeline_SetCueTransition(info).raw();
-    if (method == "timeline_getDefaultSnapshot") return Timeline_GetDefaultSnapshot(info).raw();
     if (method == "timeline_getGridLayout") return Timeline_GetGridLayout(info).raw();
     if (method == "timeline_setGridLayout") { Timeline_SetGridLayout(info); return JsonApi::Env{}.Undefined().raw(); }
-    if (method == "timeline_assignTrackToGrid") { Timeline_AssignTrackToGrid(info); return JsonApi::Env{}.Undefined().raw(); }
-    if (method == "timeline_assignTrackToGridWithZOrder") { Timeline_AssignTrackToGridWithZOrder(info); return JsonApi::Env{}.Undefined().raw(); }
-    if (method == "timeline_removeTrackFromGrid") { Timeline_RemoveTrackFromGrid(info); return JsonApi::Env{}.Undefined().raw(); }
     if (method == "timeline_setFullscreenLayers") { Timeline_SetFullscreenLayers(info); return JsonApi::Env{}.Undefined().raw(); }
     if (method == "timeline_setPlacementZOrder") { Timeline_SetPlacementZOrder(info); return JsonApi::Env{}.Undefined().raw(); }
     if (method == "timeline_setPreviewFps") { Timeline_SetPreviewFps(info); return JsonApi::Env{}.Undefined().raw(); }

@@ -16,7 +16,7 @@ import {
   opRestore, opCenter, opFlipHorizontal, opFlipVertical,
   opMatchOutputAspect, opMatchSourceAspect,
 } from './zprRectMath.js'
-import { resolveTrackSourceFrame, cellAspectFor } from './zprSourceFrame.js'
+import { resolveTrackSourceFrame, canvasAspectOf } from './zprSourceFrame.js'
 import { subscribe as subscribeTransport, getTransportState } from '../../../transportStore.js'
 import { playheadClock } from '../../../services/PlayheadClock.js'
 import { beatsToTicks } from '../../../constants/timeline.js'
@@ -276,11 +276,11 @@ export default function ZprTimelineCard({
     ;(async () => {
       try {
         const layout = await window.xleth?.timeline?.getGridLayout?.()
-        if (alive && layout) setCellAspect(cellAspectFor(layout, trackId))
+        if (alive && layout) setCellAspect(canvasAspectOf(layout))
       } catch { /* keep the 16:9 default */ }
     })()
     return () => { alive = false }
-  }, [trackId])
+  }, [])
 
   // ── backdrop frame, refreshed when the transport playhead moves ──────────
   // Never blocks: the viewport draws its checkerboard until this lands, and a

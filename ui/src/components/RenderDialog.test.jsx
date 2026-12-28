@@ -201,7 +201,7 @@ describe('RenderDialog', () => {
 
 describe('RenderDialog — project canvas inheritance + fit', () => {
   const VERTICAL_CANVAS = {
-    columns: 3, rows: 3, slots: [], fullscreenLayers: [],
+    columns: 3, rows: 3, fullscreenLayers: [],
     previewFps: 24, gapScale: 0,
     canvasWidth: 1080, canvasHeight: 1920, canvasAspectRatio: '9:16',
   }

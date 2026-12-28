@@ -91,7 +91,7 @@ export function fixtureLensRoam() {
   }
 }
 
-export const fixtureLayout = () => ({ slots: [{ trackId: 1 }, { trackId: 2 }], fullscreenLayers: [{ trackId: 3, placement: 'BehindGrid' }] })
+export const fixtureLayout = () => ({ fullscreenLayers: [{ trackId: 1 }, { trackId: 2 }, { trackId: 3, placement: 'BehindGrid' }] })
 
 /** A built MotionData of the fixture (every part overridable). */
 export function fixtureData(over = {}) {

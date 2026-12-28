@@ -7,6 +7,7 @@
 //
 // Output prefix: [LensRoam].
 
+#include "cell_layers.h"
 #include "model/LensRoam.h"
 #include "model/Timeline.h"
 #include "model/Clip.h"
@@ -142,9 +143,9 @@ static void buildFixture(Fixture& f) {
     GridLayout layout;
     layout.columns = 2;
     layout.rows    = 1;
-    layout.slots.push_back({ f.clipTrack, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0 });
-    layout.slots.push_back({ f.patTrack, kGridSubUnitsPerColumn, 0,
-                             kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1 });
+    layout.fullscreenLayers.push_back(cellLayer(layout, f.clipTrack, 0, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 0));
+    layout.fullscreenLayers.push_back(cellLayer(layout, f.patTrack, kGridSubUnitsPerColumn, 0,
+                             kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, 1));
     f.tl.setGridLayout(layout);
 }
 
@@ -1635,12 +1636,11 @@ static void test_p7_seek_and_live_vs_export() {
     }
 
     // Live vs export over a whole stretch: the preview at 30 fps on the live
-    // timeline (layout override, proxies allowed, preview effect mute), the
+    // timeline (proxies allowed, preview effect mute), the
     // export at 60 fps on the frozen copy, a subrange starting at 1 s. Every
     // 30 fps frame p shares its project sample (1600 p) with export frame
     // 2 (p - 30). Compared from 1 s to 3.4 s (beats 2.3 .. 7.9): clip track
     // and pattern track, across notes A..D and a gap between them.
-    const GridLayout layout = f.tl.gridLayoutAt(TickTime{ 0 });
     FrameCollector preview, exporter;
     preview.setLensRoamSnapshot(liveSnap);
     exporter.setLensRoamSnapshot(buildLensRoamSnapshot(ex));
@@ -1652,7 +1652,7 @@ static void test_p7_seek_and_live_vs_export() {
         const std::vector<CellFrameRequest> pr = preview.collectRequests(
             p, f.tl, 48000, AVRational{ 30, 1 }, liveEvents.events,
             /*allowProxy=*/true, /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, &layout, /*applyPreviewEffectMute=*/true);
+            /*renderProxyBySource=*/nullptr, /*applyPreviewEffectMute=*/true);
         const auto& er = exporter.collectRequests(
             2 * (p - 30), ex, 48000, AVRational{ 60, 1 }, exEvents.events,
             /*allowProxy=*/false, exportStart, /*posterMode=*/false, &plan);
@@ -3514,7 +3514,7 @@ static void buildParentFixture(ParentFixture& p, int cols) {
         t.name = "T" + std::to_string(i);
         const int id = p.tl.addTrack(t);
         p.ids.push_back(id);
-        layout.slots.push_back({ id, i * kGridSubUnitsPerColumn, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, i });
+        layout.fullscreenLayers.push_back(cellLayer(layout, id, i * kGridSubUnitsPerColumn, 0, kGridSubUnitsPerColumn, kGridSubUnitsPerRow, 1.0f, i));
     }
     p.tl.setGridLayout(layout);
 }
@@ -3522,10 +3522,10 @@ static void buildParentFixture(ParentFixture& p, int cols) {
 // The child's final on-screen pose at `tick` under its stored chain (pixels
 // of the authoring canvas), via the public ParentMath helpers.
 static parentmath::Pose finalPose(const Timeline& tl, int trackId, double tick) {
-    const GridLayout layout = tl.gridLayoutAt(TickTime{ static_cast<int64_t>(tick) });
+    const GridLayout layout = tl.getGridLayout();
     const TrackInfo* t = tl.getTrack(trackId);
     parentmath::HomeUv hu;
-    parentmath::homeRectUv(layout, parentmath::findPlacement(layout, trackId), t->gapScaleOverride, hu);
+    parentmath::homeRectUv(parentmath::findPlacement(layout, trackId), hu);
     const parentmath::Home home = parentmath::toPixels(hu, 1920, 1080);
     const parentmath::Similarity chain =
         parentmath::chainAt(tl, layout, trackId, t->parentTrackId, tick, 1920, 1080);
@@ -3583,7 +3583,7 @@ static void test_mv_parent_math() {
           "grandparent o parent o child: centre (1600, 1820), scale 2, rotation 90 (hand-computed)");
     // A parent that is not placed contributes identity; the chain continues above it.
     GridLayout l = pf.tl.getGridLayout();
-    l.slots.erase(l.slots.begin() + 1);   // unplace P
+    l.fullscreenLayers.erase(l.fullscreenLayers.begin() + 1);   // unplace P
     pf.tl.setGridLayout(l);
     const Pose up = finalPose(pf.tl, C, 0);
     CHECK(nearD(up.centre.x, 320.0 + 2.0 * (1600.0 - 320.0), 1e-3) && nearD(up.centre.y, 540.0, 1e-3)
@@ -3812,12 +3812,13 @@ static void test_fx_keys() {
 static void test_mv_keep_on_screen() {
     std::cout << "[M9] keep-on-screen: rotated + scaled parent, keyed channels, chains, detach\n";
     // 2 x 1 grid on 1920 x 1080: P in column 0 (home 960 x 1080 at 0,0), C in column 1.
+    // Offsets are canvas fractions.
     ParentFixture pf;
     buildParentFixture(pf, 2);
     const int P = pf.ids[0], C = pf.ids[1];
-    RoamParams pr; pr.offsetX = 0.5f; pr.offsetY = 0.25f; pr.scale = 2.0f; pr.rotationDeg = 90.0f;
+    RoamParams pr; pr.offsetX = 0.25f; pr.offsetY = 0.25f; pr.scale = 2.0f; pr.rotationDeg = 90.0f;
     pf.tl.getTrackMutable(P)->roam.base = pr;
-    RoamParams cr; cr.offsetX = 0.1f; cr.offsetY = -0.2f; cr.scale = 0.5f; cr.rotationDeg = 10.0f;
+    RoamParams cr; cr.offsetX = 0.05f; cr.offsetY = -0.2f; cr.scale = 0.5f; cr.rotationDeg = 10.0f;
     cr.bounds = RoamBounds::Float; cr.layer = RoamLayer::Top;
     pf.tl.getTrackMutable(C)->roam.base = cr;
 
@@ -3826,10 +3827,10 @@ static void test_mv_keep_on_screen() {
     CHECK(k.placed, "the child is placed at the tick");
     // Hand-computed (R7): S_P(p) = (960, 810) + 2 R90 (p - (480, 540)); the
     // child's centre (1536, 324) maps back to (237, 252) -> offset
-    // ((237 - 1440) / 960, (252 - 540) / 1080); scale 0.5 / 2; rotation 10 - 90.
-    CHECK(nearD(k.solve.base.offsetX, -1203.0 / 960.0, 1e-5) && nearD(k.solve.base.offsetY, -288.0 / 1080.0, 1e-5)
+    // ((237 - 1440) / 1920, (252 - 540) / 1080); scale 0.5 / 2; rotation 10 - 90.
+    CHECK(nearD(k.solve.base.offsetX, -1203.0 / 1920.0, 1e-5) && nearD(k.solve.base.offsetY, -288.0 / 1080.0, 1e-5)
           && nearD(k.solve.base.scale, 0.25, 1e-7) && nearD(k.solve.base.rotationDeg, -80.0, 1e-5),
-          "offset (-1.253125, -0.26667), scale 0.25, rotation -80");
+          "offset (-0.6265625, -0.26667), scale 0.25, rotation -80");
     CHECK(k.solve.base.bounds == RoamBounds::Float && k.solve.base.layer == RoamLayer::Top,
           "bounds and layer untouched");
     bool allComp = true;
