@@ -639,6 +639,7 @@ add_library(XlethEngineService STATIC
     src/service/XlethSvcProxy.cpp
     src/service/XlethSvcPoster.cpp
     src/service/XlethSvcVideoThread.cpp
+    src/service/XlethSvcPreview.cpp
 )
 
 target_include_directories(XlethEngineService
