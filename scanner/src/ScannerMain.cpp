@@ -35,7 +35,6 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <exception>
 
 #ifdef _WIN32
@@ -115,22 +114,6 @@ static LONG WINAPI onUnhandledException(EXCEPTION_POINTERS* info)
 #endif
 
 #ifdef _WIN32
-// Windows itself (csrss) draws a MessageBox with MB_SERVICE_NOTIFICATION. It ignores
-// the error mode set in main() and stays on screen after this process is gone, and
-// nothing ties it to us. Make the system call behind it fail, in this process only:
-// the plugin's MessageBox then returns at once. Ordinary message boxes are untouched.
-static void blockServiceMessageBoxes()
-{
-    static const unsigned char stub[] = { 0xB8, 0x02, 0x00, 0x00, 0xC0, 0xC3 }; // mov eax, STATUS_NOT_IMPLEMENTED; ret
-    auto* fn = reinterpret_cast<void*>(::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "NtRaiseHardError"));
-    DWORD old = 0;
-    if (fn == nullptr || !::VirtualProtect(fn, sizeof(stub), PAGE_EXECUTE_READWRITE, &old))
-        return;
-    std::memcpy(fn, stub, sizeof(stub));
-    ::VirtualProtect(fn, sizeof(stub), old, &old);
-    ::FlushInstructionCache(::GetCurrentProcess(), fn, sizeof(stub));
-}
-
 // See "Lifetime" at the top of this file.
 static void joinEngineJob(const juce::String& name)
 {
@@ -358,7 +341,6 @@ int main(int argc, char* argv[])
     // immediately so the coordinator can record it as `crash`.
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     ::SetUnhandledExceptionFilter(onUnhandledException);
-    blockServiceMessageBoxes();
 #endif
 
     // ScopedJuceInitialiser_GUI initialises COM (needed by some VST3s) and

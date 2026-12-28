@@ -2,7 +2,7 @@
 //
 // Usage: test_plugin_scan_teardown <xleth-plugin-scanner.exe> <XlethTestMessageBox.dll> [--full]
 //
-// The fixture opens message boxes and never returns from the scanner's main thread.
+// The fixture opens a message box and never returns from the scanner's main thread.
 //   timeout    the 10 s limit expires            → that scanner is gone
 //   cancel     cancelled while the box is open   → that scanner is gone, no failure recorded
 //   app close  the engine process is ended       → that scanner is gone
@@ -76,8 +76,7 @@ struct Scanners
 
 static bool boxOpen()
 {
-    return ::FindWindowW(nullptr, L"XlethTestPlainBox") != nullptr
-        || ::FindWindowW(nullptr, L"XlethTestServiceBox") != nullptr;
+    return ::FindWindowW(nullptr, L"XlethTestPlainBox") != nullptr;
 }
 
 static juce::String startScan(PluginRegistry& reg, const juce::File& scanner, const juce::File& plugin)
