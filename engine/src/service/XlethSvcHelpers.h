@@ -62,3 +62,5 @@ void maybeEnqueueRegionProxy(int regionId, int trackId,
                              bool allowMigration   = false);
 
 SamplerSettings samplerSettingsFromRegion(const SampleRegion& r);
+
+uint64_t requestStoppedPreview(int64_t sample);

@@ -635,6 +635,7 @@ add_library(XlethEngineService STATIC
     src/service/XlethSvcExport.cpp
     src/service/XlethSvcRegionMedia.cpp
     src/service/XlethSvcSampleSlots.cpp
+    src/service/XlethSvcSource.cpp
 )
 
 target_include_directories(XlethEngineService
