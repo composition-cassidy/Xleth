@@ -1188,11 +1188,10 @@ int main()
 
             FrameCollector live;                                     // XlethEngineService video tick
             live.setLensRoamSnapshot(snap);
-            const GridLayout liveLayout = tl.gridLayoutAt(TickTime{ 0 });
+            const GridLayout liveLayout = tl.getGridLayout();
             auto& lr = live.collectRequests(frame, tl, 48000, fps, built.events,
                                             /*allowProxy=*/true, /*projectStartSample=*/0,
                                             /*posterMode=*/false, /*renderProxyBySource=*/nullptr,
-                                            /*layoutOverride=*/&liveLayout,
                                             /*applyPreviewEffectMute=*/true);
             assert(lr.size() == 3);
             fill(lr);
@@ -1340,7 +1339,7 @@ int main()
         };
         GridCompositor compositor;
         assert(compositor.init(g_device, g_deviceCtx, 320, 160));
-        const GridLayout liveLayout = tl.gridLayoutAt(TickTime{ 0 });
+        const GridLayout liveLayout = tl.getGridLayout();
         auto composite = [&](const std::vector<CellFrameRequest>& reqs, const GridLayout& l) {
             fill(reqs);
             compositor.compositeFrame(reqs, cache, l.columns, l.rows, 0.0f, l.gapScale);
@@ -1360,7 +1359,7 @@ int main()
             const std::vector<CellFrameRequest> lr = preview.collectRequests(
                 p, tl, 48000, previewFps, liveEvents.events,
                 /*allowProxy=*/true, /*projectStartSample=*/0, /*posterMode=*/false,
-                /*renderProxyBySource=*/nullptr, &liveLayout, /*applyPreviewEffectMute=*/true);
+                /*renderProxyBySource=*/nullptr, /*applyPreviewEffectMute=*/true);
             const std::vector<uint8_t> a = composite(lr, liveLayout);
 
             const std::vector<CellFrameRequest> er = exporter.collectRequests(
@@ -1389,7 +1388,7 @@ int main()
         seeker.setLensRoamSnapshot(liveSnap);
         const std::vector<CellFrameRequest> sr = seeker.collectRequests(
             seekFrame, tl, 48000, previewFps, liveEvents.events,
-            true, 0, false, nullptr, &liveLayout, true);
+            true, 0, false, nullptr, true);
         const std::vector<uint8_t> seekPx = composite(sr, liveLayout);
         FrameCollector exportSeek;
         exportSeek.setLensRoamSnapshot(exSnap);
@@ -2204,8 +2203,7 @@ int main()
             std::fprintf(stderr, "[TEST:Compositor] 23l R9 clip without the Mask pass OK\n");
         }
 
-        // 23j: the collector. Placement from the FULL layout (even under an
-        // override that leaves the parent out), draw order unchanged by a
+        // 23j: the collector. Placement from the layout, draw order unchanged by a
         // parent, and R10: a parented Clip child honours its layer.
         {
             Timeline tl{ 140.0, 48000.0 };
@@ -2240,47 +2238,34 @@ int main()
             const auto built = xleth::videoevents::build(tl, 140.0, 48000.0);
             const AVRational fps{ 30, 1 };
 
-            auto order = [&](const GridLayout* override) {
+            auto order = [&] {
                 FrameCollector col;
                 col.setLensRoamSnapshot(buildLensRoamSnapshot(tl));
                 const std::vector<CellFrameRequest> r = col.collectRequests(
-                    15, tl, 48000, fps, built.events, true, 0, false, nullptr, override);
+                    15, tl, 48000, fps, built.events, true, 0, false, nullptr);
                 std::vector<int> ids;
                 for (const auto& q : r) ids.push_back(q.trackId);
-                if (!override) {
-                    for (const auto& q : r) {
-                        if (q.trackId == trk[1]) {
-                            assert(q.parent.depth == 1 && q.parent.ancestors[0].trackId == trk[0]);
-                            assert(q.parent.ancestors[0].placed && q.parent.ancestors[0].cellCol == 0
-                                   && !q.parent.ancestors[0].fullscreen);
-                            assert(q.parent.ancestors[0].roam.offsetY == 0.5f);
-                            assert(q.parent.gridCols == 2 && q.parent.gridRows == 2);
-                        } else {
-                            assert(q.parent.depth == 0);
-                        }
-                        assert((q.trackId == trk[2]) == (q.masks.count == 1));
+                for (const auto& q : r) {
+                    if (q.trackId == trk[1]) {
+                        assert(q.parent.depth == 1 && q.parent.ancestors[0].trackId == trk[0]);
+                        assert(q.parent.ancestors[0].placed && q.parent.ancestors[0].cellCol == 0
+                               && !q.parent.ancestors[0].fullscreen);
+                        assert(q.parent.ancestors[0].roam.offsetY == 0.5f);
+                        assert(q.parent.gridCols == 2 && q.parent.gridRows == 2);
+                    } else {
+                        assert(q.parent.depth == 0);
                     }
-                } else {
-                    for (const auto& q : r) {
-                        if (q.trackId != trk[1]) continue;
-                        assert(q.parent.depth == 1 && q.parent.ancestors[0].placed
-                               && "the parent's placement comes from the FULL layout, not the override");
-                    }
+                    assert((q.trackId == trk[2]) == (q.masks.count == 1));
                 }
                 return ids;
             };
-            const std::vector<int> base = order(nullptr);
+            const std::vector<int> base = order();
             assert((base == std::vector<int>{ trk[1], trk[2], trk[0] }) && "a parent never changes draw order");
-            GridLayout onlyChild = tl.gridLayoutAt(TickTime{ 0 });
-            onlyChild.slots.erase(onlyChild.slots.begin());               // drop the parent's slot
-            const std::vector<int> ov = order(&onlyChild);
-            assert((ov == std::vector<int>{ trk[1], trk[2] }));
-
             tl.getTrackMutable(trk[2])->roam.base.layer = RoamLayer::Top;   // unparented, Clip: ignored
-            assert((order(nullptr) == std::vector<int>{ trk[1], trk[2], trk[0] }));
+            assert((order() == std::vector<int>{ trk[1], trk[2], trk[0] }));
             tl.getTrackMutable(trk[1])->roam.base.layer = RoamLayer::Top;   // parented, Clip: honoured (R10)
-            assert((order(nullptr) == std::vector<int>{ trk[2], trk[0], trk[1] }));
-            std::fprintf(stderr, "[TEST:Compositor] 23j collector: full-layout parent, order, R10 OK\n");
+            assert((order() == std::vector<int>{ trk[2], trk[0], trk[1] }));
+            std::fprintf(stderr, "[TEST:Compositor] 23j collector: parent placement, order, R10 OK\n");
         }
         std::fprintf(stderr, "[TEST:Compositor] Test 23: PASSED\n");
     }

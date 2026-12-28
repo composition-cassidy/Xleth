@@ -47,7 +47,6 @@ std::unique_ptr<RenderFrameCache>   g_previewRenderCache;
 std::unique_ptr<RenderVideoDecoder> g_previewRenderDecoder;
 std::unique_ptr<AnimationManager>   g_previewAnimMgr;
 std::unique_ptr<FrameCollector>     g_previewCollector;
-std::unique_ptr<xleth::LandingRenderer> g_previewLanding;
 std::unique_ptr<xleth::echo::MixEngineDelayResolver> g_previewEchoResolver;
 std::atomic<uint64_t> g_echoSeekEpoch{0};
 std::mutex          g_previewCompositorMutex;

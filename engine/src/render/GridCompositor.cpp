@@ -1,7 +1,7 @@
 #include "GridCompositor.h"
 #include "render/VisualEchoTypes.h"
 #include "render/LensRoamMath.h"   // the ONE Lens/Roam evaluator (preview + export)
-#include "render/GridRectMath.h"   // the ONE slot -> canvas rect (compositor + Landing resolver)
+#include "render/GridRectMath.h"   // the ONE slot -> canvas rect
 #include "XlethDebug.h"
 
 #include <algorithm>
@@ -28,7 +28,7 @@
 #include "shaders/FX_ChromaKeyPS.h"
 #include "shaders/FX_OutlinePS.h"
 #include "shaders/FX_DropShadowPS.h"
-#include "shaders/SnapshotTransitionPS.h"
+#include "shaders/MasterFxPS.h"
 #include "shaders/FX_ColorGradePS.h"
 #include "shaders/FX_MaskPS.h"
 
@@ -136,29 +136,18 @@ namespace {
 
 // The home rect of one placement in canvas-UV, and its Roam unit. The ONE code
 // path for a request's own home and for every Parent ancestor's (design 3.4):
-//   Landing in flight  the rect it names (its unit travels with it)
 //   grid slot          its placement after the gap; the unit is the placement
 //                      before the gap (half-grid spans included)
 //   fullscreen layer   the canvas (unit = canvas)
 // Bounce is NOT part of it (grid-only, applied by the caller; a parent's pivot
 // is its home without bounce, R7).
-inline void placementHome(bool hasCanvasRect, const float* canvasRect, const float* canvasRoamUnit,
-                          bool hasBox, const float* box,
+inline void placementHome(bool hasBox, const float* box,
                           bool isGrid, int cellCol, int cellRow, int spanX, int spanY,
                           int gridCols, int gridRows, float gapScale, float gapScaleOverride,
                           float& rx, float& ry, float& rw, float& rh,
                           float& roamUnitW, float& roamUnitH)
 {
-    if (hasCanvasRect) {
-        // Landing: the request names its own home rect for this frame, so
-        // the slot, the grid size and the gap are not consulted. The rect
-        // already IS the drawn (post-gap) rect; at the end of the move it
-        // is bitwise what the grid branch below computes for the slot.
-        rx = canvasRect[0];  ry = canvasRect[1];
-        rw = canvasRect[2];  rh = canvasRect[3];
-        roamUnitW = (canvasRoamUnit[0] > 0.0f) ? canvasRoamUnit[0] : rw;
-        roamUnitH = (canvasRoamUnit[1] > 0.0f) ? canvasRoamUnit[1] : rh;
-    } else if (isGrid) {
+    if (isGrid) {
         float unitX, unitY;
         xleth::slotCellRect(cellCol, cellRow, spanX, spanY,
                             gridCols, gridRows, unitX, unitY, roamUnitW, roamUnitH);
@@ -204,7 +193,7 @@ inline void parentHomes(const ParentChain& pc, const OutputMap& m,
         homes[k] = parentmath::Home{};
         if (!a.placed) continue;
         float hx, hy, hw, hh, uw, uh;
-        placementHome(false, nullptr, nullptr, a.hasBox, a.box, !a.fullscreen,
+        placementHome(a.hasBox, a.box, !a.fullscreen,
                       a.cellCol, a.cellRow, a.spanX, a.spanY,
                       pc.gridCols, pc.gridRows, pc.gapScale, a.gapScaleOverride,
                       hx, hy, hw, hh, uw, uh);
@@ -830,31 +819,7 @@ void GridCompositor::compositeFrame(const std::vector<CellFrameRequest>& request
                                      RenderFrameCache& cache,
                                      int gridCols, int gridRows,
                                      float time,
-                                     float gapScale,
-                                     ID3D11RenderTargetView* targetRTV)
-{
-    compositeRequests(requests, cache, gridCols, gridRows, time, gapScale,
-                      targetRTV, /*clearTarget=*/true);
-}
-
-void GridCompositor::compositeOverlay(const std::vector<CellFrameRequest>& requests,
-                                       RenderFrameCache& cache,
-                                       int gridCols, int gridRows,
-                                       float time,
-                                       float gapScale,
-                                       ID3D11RenderTargetView* targetRTV)
-{
-    compositeRequests(requests, cache, gridCols, gridRows, time, gapScale,
-                      targetRTV, /*clearTarget=*/false);
-}
-
-void GridCompositor::compositeRequests(const std::vector<CellFrameRequest>& requests,
-                                        RenderFrameCache& cache,
-                                        int gridCols, int gridRows,
-                                        float time,
-                                        float gapScale,
-                                        ID3D11RenderTargetView* targetRTV,
-                                        bool clearTarget)
+                                     float gapScale)
 {
     if (!initialized_) return;
 
@@ -863,13 +828,11 @@ void GridCompositor::compositeRequests(const std::vector<CellFrameRequest>& requ
     // the one call common to every preview and export frame, so no caller
     // needs to remember to invoke it. Cheap when nothing is idle.
     rtPool_.pruneIdle();
-    // Sizes a landing passed through a few passes ago go now (see beginPass).
-    rtPool_.beginPass();
     // Transfer tables of grades nothing has drawn with for a while (a slider
     // drag leaves one behind per change).
     gradeGpu_.beginPass();
-    if (clearTarget) lastGradePasses_ = 0;
-    if (clearTarget) lastMaskPasses_ = 0;
+    lastGradePasses_ = 0;
+    lastMaskPasses_ = 0;
 
     // Echo rings are swept on the same tick and for the same reason, but on a
     // much shorter fuse: one ring can be tens of megabytes, against a few
@@ -882,9 +845,7 @@ void GridCompositor::compositeRequests(const std::vector<CellFrameRequest>& requ
     echoStats_.lastPushes   = 0;
     double echoAccumMs      = 0.0;
 
-    // [Safety audit: Default-path regression] nullptr selects the same member
-    // render target used before custom whole-frame targets were supported.
-    ID3D11RenderTargetView* activeRTV = targetRTV ? targetRTV : renderTargetRTV_.Get();
+    ID3D11RenderTargetView* activeRTV = renderTargetRTV_.Get();
 
     auto frameStart = std::chrono::high_resolution_clock::now();
 
@@ -941,11 +902,8 @@ void GridCompositor::compositeRequests(const std::vector<CellFrameRequest>& requ
     // Clear to transparent black — areas with no content will be transparent.
     // The chorus layer provides the background; gaps without chorus encode
     // as black in H.264 (which has no alpha channel).
-    // An overlay (compositeOverlay) keeps what is there and draws over it.
-    if (clearTarget) {
-        const float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-        deviceCtx_->ClearRenderTargetView(activeRTV, clearColor);
-    }
+    const float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    deviceCtx_->ClearRenderTargetView(activeRTV, clearColor);
 
     // Set viewport
     D3D11_VIEWPORT viewport = {};
@@ -1010,14 +968,6 @@ void GridCompositor::compositeRequests(const std::vector<CellFrameRequest>& requ
                            : (req.layerKind == CellLayerKind::FullscreenBehind) ? "behind"
                                                                                 : "front";
 
-        // Targets acquired for a cell in flight are transient (RTPool::beginPass).
-        rtPool_.transientMode = req.hasCanvasRect;
-
-        // A landing in flight can have no area yet (From: Grow at its first
-        // frame). Nothing to draw, and no stage may size a target from it.
-        if (req.hasCanvasRect && (req.canvasRect[2] <= 0.0f || req.canvasRect[3] <= 0.0f))
-            continue;
-
         FrameCacheKey key;
         key.sourcePath = req.sourcePath;
         key.frameIndex = req.sourceFrameIndex;
@@ -1053,16 +1003,13 @@ void GridCompositor::compositeRequests(const std::vector<CellFrameRequest>& requ
         // is not obliged to carry full-canvas span fields (test_compositor's
         // Test 10 leaves them at the struct defaults).
         //
-        // The slot -> rect arithmetic lives in render/GridRectMath.h and is
-        // shared with Timeline::landingsAt, so where a Landing ends and where
-        // this draws the same slot cannot diverge.
+        // The slot -> rect arithmetic lives in render/GridRectMath.h.
         float rx, ry, rw, rh;
         // One Roam cell unit: this placement before the gap (half-grid spans
         // included), or the canvas for a fullscreen layer. The same helper
         // gives every Parent ancestor its home (Motion view, design 3.4).
         float roamUnitW, roamUnitH;
-        placementHome(req.hasCanvasRect, req.canvasRect, req.canvasRoamUnit,
-                      req.hasBox, req.box, isGrid,
+        placementHome(req.hasBox, req.box, isGrid,
                       req.cellCol, req.cellRow, req.spanX, req.spanY,
                       gridCols, gridRows, gapScale, req.gapScaleOverride,
                       rx, ry, rw, rh, roamUnitW, roamUnitH);
@@ -1086,7 +1033,7 @@ void GridCompositor::compositeRequests(const std::vector<CellFrameRequest>& requ
         // CARRY bounce fields — the collector takes one animation snapshot per
         // track — they are simply not consumed here.)
         // A free layer's box is a cell-sized rect too, so it bounces the same.
-        if (isGrid || (req.hasBox && !req.hasCanvasRect)) {
+        if (isGrid || req.hasBox) {
             // A free layer's throw follows the size Track Motion gives it, so
             // a layer scaled down from a canvas-sized box does not fly off.
             const float throwX = isGrid ? 1.0f : req.roam.scaleXEff();
@@ -1743,7 +1690,6 @@ void GridCompositor::compositeRequests(const std::vector<CellFrameRequest>& requ
                  req.opacity, xf.orientation, cellCornerRad, &xf);
     }
 
-    rtPool_.transientMode = false;
 
     // Unbind render target to allow subsequent SRV reads
     ID3D11RenderTargetView* nullRTV = nullptr;
@@ -1809,34 +1755,32 @@ void GridCompositor::compositeRequests(const std::vector<CellFrameRequest>& requ
     (void)lensPasses; (void)roamCells; (void)motionBlurCells;
 }
 
-RTPool::RTPair& GridCompositor::acquireTransitionTargets()
+RTPool::RTPair& GridCompositor::acquireMasterFxTargets()
 {
     assert(initialized_ && device_);
     // [Safety audit: No per-frame allocation] RTPool returns the cached slot-4
     // pair after its first acquisition for this output size.
-    return rtPool_.acquire(device_, width_, height_, kTransitionRtSlot);
+    return rtPool_.acquire(device_, width_, height_, kMasterFxRtSlot);
 }
 
-void GridCompositor::transitionPass(ID3D11ShaderResourceView* srvA,
-                                    ID3D11ShaderResourceView* srvB,
-                                    int mode, float t, float angleRad,
-                                    float edgeSoftness, float zoomAmount,
-                                    int dissolveGrainPx,
-                                    float radialOriginX, float radialOriginY,
-                                    int pixelateMaxBlockPx,
-                                    float glitchIntensity, int glitchBlockPx,
-                                    float blurRadiusPx,
-                                    float displacementAmount, float displacementScale,
-                                    int effectSeed,
-                                    ID3D11RenderTargetView* targetRTV)
+void GridCompositor::masterFxPass(ID3D11ShaderResourceView* srvA,
+                                  ID3D11ShaderResourceView* srvB,
+                                  int mode, float t, float angleRad,
+                                  float zoomAmount,
+                                  int pixelateMaxBlockPx,
+                                  float glitchIntensity, int glitchBlockPx,
+                                  float blurRadiusPx,
+                                  float displacementAmount, float displacementScale,
+                                  int effectSeed,
+                                  ID3D11RenderTargetView* targetRTV)
 {
     if (!initialized_ || !srvA || !srvB ||
-        !effectShaders_.transitionPS || !effectShaders_.transitionCB) {
+        !effectShaders_.masterFxPS || !effectShaders_.masterFxCB) {
         return;
     }
 
     // [Safety audit: Read/write hazard] Binding the final target first releases
-    // RT_A/RT_B from OM before those same textures are bound as transition SRVs.
+    // RT_A/RT_B from OM before those same textures are bound as SRVs.
     ID3D11RenderTargetView* outputRTV = targetRTV ? targetRTV : renderTargetRTV_.Get();
     deviceCtx_->OMSetRenderTargets(1, &outputRTV, nullptr);
 
@@ -1854,21 +1798,17 @@ void GridCompositor::transitionPass(ID3D11ShaderResourceView* srvA,
     deviceCtx_->IASetVertexBuffers(0, 1, vertexBuffer_.GetAddressOf(), &stride, &offset);
     deviceCtx_->IASetIndexBuffer(indexBuffer_.Get(), DXGI_FORMAT_R16_UINT, 0);
     deviceCtx_->VSSetShader(vertexShader_.Get(), nullptr, 0);
-    deviceCtx_->PSSetShader(effectShaders_.transitionPS.Get(), nullptr, 0);
+    deviceCtx_->PSSetShader(effectShaders_.masterFxPS.Get(), nullptr, 0);
     deviceCtx_->PSSetSamplers(0, 1, samplerState_.GetAddressOf());
     deviceCtx_->RSSetState(rasterizerState_.Get());
     deviceCtx_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
     deviceCtx_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
 
-    TransitionConstants constants{};
+    MasterFxConstants constants{};
     constants.mode     = mode;
     constants.t        = t;
     constants.angleRad = angleRad;
-    constants.edgeSoftness = edgeSoftness;
     constants.zoomAmount = zoomAmount;
-    constants.dissolveGrainPx = static_cast<float>(dissolveGrainPx);
-    constants.radialOriginX = radialOriginX;
-    constants.radialOriginY = radialOriginY;
     constants.pixelateMaxBlockPx = static_cast<float>(pixelateMaxBlockPx);
     constants.glitchIntensity = glitchIntensity;
     constants.glitchBlockPx = static_cast<float>(glitchBlockPx);
@@ -1877,20 +1817,20 @@ void GridCompositor::transitionPass(ID3D11ShaderResourceView* srvA,
     constants.displacementScale = displacementScale;
     constants.effectSeed = effectSeed;
     D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(deviceCtx_->Map(effectShaders_.transitionCB.Get(), 0,
+    if (FAILED(deviceCtx_->Map(effectShaders_.masterFxCB.Get(), 0,
                                D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
         return;
     }
     std::memcpy(mapped.pData, &constants, sizeof(constants));
-    deviceCtx_->Unmap(effectShaders_.transitionCB.Get(), 0);
-    deviceCtx_->PSSetConstantBuffers(2, 1, effectShaders_.transitionCB.GetAddressOf());
+    deviceCtx_->Unmap(effectShaders_.masterFxCB.Get(), 0);
+    deviceCtx_->PSSetConstantBuffers(2, 1, effectShaders_.masterFxCB.GetAddressOf());
 
     ID3D11ShaderResourceView* inputs[2] = { srvA, srvB };
     deviceCtx_->PSSetShaderResources(0, 2, inputs);
     deviceCtx_->DrawIndexed(6, 0, 0);
 
     // [Safety audit: Clean SRV state] The next frame's per-cell t0 binds and
-    // transition-target RTV binds cannot conflict with stale t0/t1 inputs.
+    // whole-frame RTV binds cannot conflict with stale t0/t1 inputs.
     ID3D11ShaderResourceView* nullInputs[2] = { nullptr, nullptr };
     deviceCtx_->PSSetShaderResources(0, 2, nullInputs);
 }
@@ -2422,8 +2362,8 @@ ID3D11Texture2D* GridCompositor::resolveReadbackSource()
         }
     }
 
-    // readback() can follow any of compositeFrame, a snapshot transition or a
-    // landing overlay, so this sets every piece of state it relies on.
+    // readback() can follow compositeFrame or the master video channel,
+    // so this sets every piece of state it relies on.
     ID3D11ShaderResourceView* nullSRV = nullptr;
     deviceCtx_->PSSetShaderResources(0, 1, &nullSRV);
     ID3D11RenderTargetView* rtv = masterTargetRTV_.Get();
@@ -2927,10 +2867,6 @@ RTPool::RTPair& RTPool::acquire(ID3D11Device* device, int width, int height, int
     auto it = pairs.find(key);
     if (it != pairs.end() && it->second.width == width && it->second.height == height) {
         it->second.lastTouched = std::chrono::steady_clock::now();
-        it->second.lastPass    = pass;
-        // An ordinary cell wants this size too: it is no longer a landing's
-        // passing size, so it lives by the ordinary idle rule from here on.
-        if (!transientMode) it->second.transient = false;
         return it->second;
     }
 
@@ -2969,8 +2905,6 @@ RTPool::RTPair& RTPool::acquire(ID3D11Device* device, int width, int height, int
         "[RTPool] Created RT pair %dx%d slot=%d\n", width, height, slot));
 
     pair.lastTouched = std::chrono::steady_clock::now();
-    pair.lastPass    = pass;
-    pair.transient   = transientMode;
     pairs[key] = std::move(pair);
     return pairs[key];
 }
@@ -3323,18 +3257,6 @@ void RTPool::clear()
     pairs.clear();
 }
 
-void RTPool::beginPass()
-{
-    ++pass;
-    transientMode = false;
-    for (auto it = pairs.begin(); it != pairs.end(); ) {
-        if (it->second.transient && pass - it->second.lastPass > kTransientKeepPasses)
-            it = pairs.erase(it);
-        else
-            ++it;
-    }
-}
-
 void RTPool::pruneIdle(double idleSeconds)
 {
     if (pairs.empty()) return;
@@ -3454,10 +3376,10 @@ bool EffectShaderCache::init(ID3D11Device* device)
         return false;
     }
 
-    hr = device->CreatePixelShader(g_SnapshotTransitionPS, sizeof(g_SnapshotTransitionPS),
-                                   nullptr, &transitionPS);
+    hr = device->CreatePixelShader(g_MasterFxPS, sizeof(g_MasterFxPS),
+                                   nullptr, &masterFxPS);
     if (FAILED(hr)) {
-        std::fprintf(stderr, "[EffectShaders] Failed: SnapshotTransition PS\n");
+        std::fprintf(stderr, "[EffectShaders] Failed: MasterFx PS\n");
         return false;
     }
 
@@ -3477,8 +3399,8 @@ bool EffectShaderCache::init(ID3D11Device* device)
         return false;
     if (!createEffectCB(device, sizeof(DropShadowConstants), dropShadowCB, "DropShadow"))
         return false;
-    if (!createEffectCB(device, sizeof(TransitionConstants), transitionCB,
-                        "SnapshotTransition")) return false;
+    if (!createEffectCB(device, sizeof(MasterFxConstants), masterFxCB,
+                        "MasterFx")) return false;
 
     initialized = true;
     std::fprintf(stderr, "[EffectShaders] All 11 effect shaders + CBs created\n");
@@ -3497,7 +3419,7 @@ void EffectShaderCache::shutdown()
     chromaKeyPS.Reset();
     outlinePS.Reset();
     dropShadowPS.Reset();
-    transitionPS.Reset();
+    masterFxPS.Reset();
     desatCB.Reset();
     tintCB.Reset();
     brightContCB.Reset();
@@ -3508,7 +3430,7 @@ void EffectShaderCache::shutdown()
     chromaKeyCB.Reset();
     outlineCB.Reset();
     dropShadowCB.Reset();
-    transitionCB.Reset();
+    masterFxCB.Reset();
     initialized = false;
 }
 

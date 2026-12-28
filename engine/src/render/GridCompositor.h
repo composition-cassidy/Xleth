@@ -133,17 +133,13 @@ struct alignas(16) GlobalConstants {
 static_assert(sizeof(GlobalConstants) == 16, "GlobalConstants must be 16 bytes (1 x float4)");
 
 // ---------------------------------------------------------------------------
-// TransitionConstants — whole-frame snapshot transition parameters at b2
+// MasterFxConstants — whole-frame master video channel parameters at b2
 // ---------------------------------------------------------------------------
-struct alignas(16) TransitionConstants {
+struct alignas(16) MasterFxConstants {
     int   mode;
     float t;
     float angleRad;
-    float edgeSoftness;
     float zoomAmount;
-    float dissolveGrainPx;
-    float radialOriginX;
-    float radialOriginY;
     float pixelateMaxBlockPx;
     float glitchIntensity;
     float glitchBlockPx;
@@ -154,7 +150,7 @@ struct alignas(16) TransitionConstants {
     float pad0;
 };
 // [Safety audit: CB alignment] D3D11 constant buffers are 16-byte aligned.
-static_assert(sizeof(TransitionConstants) == 64, "TransitionConstants must be 64 bytes");
+static_assert(sizeof(MasterFxConstants) == 48, "MasterFxConstants must be 48 bytes");
 
 struct alignas(16) VibratoSwirlConstants {
     float amount;
@@ -313,10 +309,6 @@ struct RTPool {
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srvA, srvB;
         int width = 0, height = 0;
         std::chrono::steady_clock::time_point lastTouched = std::chrono::steady_clock::now();
-        // Landing (see beginPass): created for a cell that is in flight and
-        // not yet asked for by any ordinary cell.
-        bool     transient = false;
-        uint64_t lastPass  = 0;
     };
 
     // Key = (slot << 48) | (width << 32) | height — both dimensions masked to
@@ -337,27 +329,6 @@ struct RTPool {
      *  grid sizes/effect combinations otherwise strands a texture pair per
      *  combination for the rest of the session. */
     void pruneIdle(double idleSeconds = 10.0);
-
-    // ── Transient pairs (Landing) ────────────────────────────────────────────
-    // A landing that changes size draws its cell at a different pixel size on
-    // every frame, and every content stage sizes its target from that. Left to
-    // the 10 s idle sweep, each of those sizes would keep a texture pair alive
-    // (hundreds of megabytes for a long move of a large cell). So a pair that
-    // is created while an in-flight landing cell is being drawn is marked
-    // transient, and beginPass() evicts transient pairs that no pass has
-    // touched for kTransientKeepPasses passes. A pair an ORDINARY cell asks for
-    // is never transient (and stops being transient the moment one does), so
-    // nothing changes for a frame without landings.
-    //
-    // Counted in composite passes, not wall time, so it behaves the same in a
-    // fast export as in the live preview. Eviction cannot change a pixel: every
-    // stage clears or fully overwrites its target before reading it.
-    static constexpr uint64_t kTransientKeepPasses = 4;
-    bool     transientMode = false;   // set per request by the compositor
-    uint64_t pass          = 0;
-
-    /** Call once at the start of a composite pass, before any acquire. */
-    void beginPass();
 };
 
 // ---------------------------------------------------------------------------
@@ -445,7 +416,7 @@ struct EffectShaderCache {
     Microsoft::WRL::ComPtr<ID3D11PixelShader> chromaKeyPS;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> outlinePS;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> dropShadowPS;
-    Microsoft::WRL::ComPtr<ID3D11PixelShader> transitionPS;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> masterFxPS;
 
     // Per-effect constant buffers at b2 (small, updated per draw)
     Microsoft::WRL::ComPtr<ID3D11Buffer> desatCB;       // 16 bytes
@@ -459,7 +430,7 @@ struct EffectShaderCache {
     Microsoft::WRL::ComPtr<ID3D11Buffer> outlineCB;          // 48 bytes (OutlineConstants)
     Microsoft::WRL::ComPtr<ID3D11Buffer> dropShadowCB;       // 64 bytes (DropShadowConstants)
     // [Safety audit: No per-frame allocation] Created once in init() and reused.
-    Microsoft::WRL::ComPtr<ID3D11Buffer> transitionCB;       // 64 bytes
+    Microsoft::WRL::ComPtr<ID3D11Buffer> masterFxCB;       // 48 bytes
 
     bool initialized = false;
 
@@ -624,9 +595,8 @@ public:
     // ── Color Grade: Master ────────────────────────────────────────────────
     /** The Master grade for the frame about to be read back, or nullptr for
      *  none. Applied by readback() to the FINISHED frame, whatever drew it
-     *  (compositeFrame, a snapshot transition, a landing overlay), so it covers
-     *  the whole output including empty areas and the background. The
-     *  compositor's own render target is left ungraded: reading the same
+     *  (compositeFrame, the master video channel), so it covers the
+     *  whole output including empty areas and the background. The compositor's own render target is left ungraded: reading the same
      *  picture back twice (a held tail frame) can never grade it twice.
      *  Persists until changed. Preview and export both set it from
      *  FrameCollector::masterGrade() once per frame. */
@@ -661,31 +631,12 @@ public:
      * @param cache       Frame cache containing decoded textures
      * @param gridCols    Grid columns (from GridLayout)
      * @param gridRows    Grid rows (from GridLayout)
-     * @param targetRTV   Optional output target; nullptr preserves the member target path
      */
     void compositeFrame(const std::vector<CellFrameRequest>& requests,
                         RenderFrameCache& cache,
                         int gridCols, int gridRows,
                         float time = 0.0f,
-                        float gapScale = 0.0f,
-                        ID3D11RenderTargetView* targetRTV = nullptr);
-
-    /**
-     * Draw requests ON TOP of what the target already holds: compositeFrame
-     * without the clear. Same per-cell path, same order, same blend state.
-     *
-     * Landing (docs/XLETH_LANDING_SPEC.md §6.3) uses it on a transition frame:
-     * the A/B blend is already in the readback target and the carried tracks
-     * are drawn over it once, so a Push cannot split them and a crossfade
-     * cannot dim them. nullptr targets the member (readback) target, which is
-     * where transitionPass writes.
-     */
-    void compositeOverlay(const std::vector<CellFrameRequest>& requests,
-                          RenderFrameCache& cache,
-                          int gridCols, int gridRows,
-                          float time = 0.0f,
-                          float gapScale = 0.0f,
-                          ID3D11RenderTargetView* targetRTV = nullptr);
+                        float gapScale = 0.0f);
 
     // ── Visual Echo ────────────────────────────────────────────────────────
 
@@ -710,28 +661,23 @@ public:
 
     const EchoStats& getEchoStats() const { return echoStats_; }
 
-    /** Acquire the cached whole-frame pair used for snapshot A and snapshot B.
+    /** The cached whole-frame pair the master video channel draws through.
      *  Requires a successfully initialized compositor. */
-    RTPool::RTPair& acquireTransitionTargets();
+    RTPool::RTPair& acquireMasterFxTargets();
 
-    /** How many render-target pairs the pool holds right now. Diagnostics and
-     *  tests (the Landing cap on passing sizes, RTPool::beginPass). */
-    size_t renderTargetPairCount() const { return rtPool_.pairs.size(); }
-
-    /** Blend two whole-frame snapshot SRVs into the compositor's readback target
-     *  (or into outputRTV when given; it must not be one of the two inputs). */
-    void transitionPass(ID3D11ShaderResourceView* srvA,
-                        ID3D11ShaderResourceView* srvB,
-                        int mode, float t, float angleRad,
-                        float edgeSoftness, float zoomAmount,
-                        int dissolveGrainPx,
-                        float radialOriginX = 0.5f, float radialOriginY = 0.5f,
-                        int pixelateMaxBlockPx = 32,
-                        float glitchIntensity = 0.65f, int glitchBlockPx = 24,
-                        float blurRadiusPx = 16.0f,
-                        float displacementAmount = 0.06f, float displacementScale = 6.0f,
-                        int effectSeed = 0,
-                        ID3D11RenderTargetView* outputRTV = nullptr);
+    /** Blend two whole-frame SRVs with a mode of shaders/MasterFx.hlsl into the
+     *  compositor's readback target (or into outputRTV when given; it must not
+     *  be one of the two inputs). */
+    void masterFxPass(ID3D11ShaderResourceView* srvA,
+                      ID3D11ShaderResourceView* srvB,
+                      int mode, float t, float angleRad = 0.0f,
+                      float zoomAmount = 0.12f,
+                      int pixelateMaxBlockPx = 32,
+                      float glitchIntensity = 0.65f, int glitchBlockPx = 24,
+                      float blurRadiusPx = 16.0f,
+                      float displacementAmount = 0.06f, float displacementScale = 6.0f,
+                      int effectSeed = 0,
+                      ID3D11RenderTargetView* outputRTV = nullptr);
 
     // ── Readback ───────────────────────────────────────────────────────────
 
@@ -938,21 +884,21 @@ private:
     RTPool             rtPool_;
     EffectShaderCache  effectShaders_;
 
-    // Snapshot-transition safety audit:
+    // Master video channel safety audit:
     //  1. Read/write hazard: unbind RT_A/RT_B as RTVs before sampling their SRVs.
-    //  2. Clean SRV state: unbind transition t0/t1 after the pass.
-    //  3. Default-path regression: nullptr target resolves to renderTargetRTV_.
+    //  2. Clean SRV state: unbind t0/t1 after the pass.
+    //  3. nullptr target resolves to renderTargetRTV_.
     //  4. No per-frame allocation: cache shader/CB and the slot-4 RTPair.
-    //  5. CB alignment: TransitionConstants is statically asserted to 64 bytes.
+    //  5. CB alignment: MasterFxConstants is statically asserted to 48 bytes.
     //
     // RTPool encodes slot + dimensions in its key and has no fixed slot
     // capacity. Slot ownership in compositeFrame/processEffectChain:
     //   0 = track visual chain, 1 = standalone ZPR, 2 = ping-pong crossfade,
-    //   3 = companion FX, 4 = whole-frame snapshot transition,
+    //   3 = companion FX, 4 = master video channel (whole frame),
     //   5 = Outline stage, 6 = Drop Shadow stage.
     static constexpr int kCompanionFxRtSlot = 3;
     // [Safety audit: No per-frame allocation] Slot 4 retains one full-frame pair.
-    static constexpr int kTransitionRtSlot = 4;
+    static constexpr int kMasterFxRtSlot = 4;
     // Slots 5 and 6 must differ from each other and from 0-3: the Drop Shadow
     // stage samples the Outline stage's output while building its own, so sharing
     // a slot would bind the same texture as both SRV and RTV.
@@ -1105,15 +1051,6 @@ private:
     static void gridCellToUV(int cellCol, int cellRow, int spanX, int spanY,
                               int gridCols, int gridRows,
                               float& outX, float& outY, float& outW, float& outH);
-
-    // The one body behind compositeFrame (clearTarget = true) and
-    // compositeOverlay (false). The flag decides the clear and nothing else.
-    void compositeRequests(const std::vector<CellFrameRequest>& requests,
-                           RenderFrameCache& cache,
-                           int gridCols, int gridRows,
-                           float time, float gapScale,
-                           ID3D11RenderTargetView* targetRTV,
-                           bool clearTarget);
 
     /** Draw one cell: set constants, bind texture, draw quad.
      *  `orientation` is the flip-v2 enum (0..5 — see GridComposite.hlsl). */

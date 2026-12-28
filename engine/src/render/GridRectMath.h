@@ -4,16 +4,7 @@
 // GridRectMath — the ONE place a grid slot becomes a canvas rect.
 //
 // A slot is placed on a fine sub-unit grid (kGridSubUnitsPerColumn per column,
-// kGridSubUnitsPerRow per row) and drawn inset by the gap. Two callers need
-// that rect and must agree to the last bit:
-//
-//   • GridCompositor::compositeFrame, for every grid cell it draws;
-//   • Timeline::landingsAt, which resolves where a Landing ends (and, for
-//     WhereItWas, where it starts).
-//
-// A Landing's last frame has to land on exactly the rect the incoming snapshot
-// draws a frame later, or the cut pops. So both call these functions and
-// neither keeps its own copy of the arithmetic.
+// kGridSubUnitsPerRow per row) and drawn inset by the gap.
 //
 // Pure, header-only, float-in / float-out, no GPU and no JUCE. The expressions
 // are the compositor's original ones, kept operation for operation so existing

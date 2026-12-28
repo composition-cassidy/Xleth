@@ -756,7 +756,8 @@ std::optional<Timeline> ProjectManager::loadProject(const std::string& projectDi
     // Landings become layers placed by Track Motion; see the v11 entry in
     // ProjectManager.h.
     if (loadedSchemaVersion_ < 11) {
-        const Timeline::FreeLayerMigration m = timeline.migrateToFreeLayers();
+        const Timeline::FreeLayerMigration m = timeline.migrateToFreeLayers(
+            tl.value("gridLayout", nlohmann::json::object()));
         std::cout << "[FreeLayers] schema v" << loadedSchemaVersion_ << " project: "
                   << m.layers << " layer(s) from " << m.snapshots << " snapshot(s), "
                   << m.cues << " cue(s) and " << m.landings << " Landing(s) turned into Track Motion keys\n";

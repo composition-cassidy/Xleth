@@ -121,7 +121,7 @@ KeepOnScreen keepOnScreen(const Timeline& tl, int childId, int newParentId, doub
     // bridge parsers reject larger ticks, this guards every other caller.
     constexpr double kMaxTick = 9007199254740992.0;
     const double t = std::isfinite(tick) && tick > 0.0 ? std::min(tick, kMaxTick) : 0.0;
-    const GridLayout layout = tl.gridLayoutAt(TickTime{ static_cast<int64_t>(std::floor(t)) });
+    const GridLayout& layout = tl.getGridLayout();
     HomeUv hu;
     if (!homeRectUv(layout, findPlacement(layout, childId), child->gapScaleOverride, hu)) return out;
     out.placed = true;

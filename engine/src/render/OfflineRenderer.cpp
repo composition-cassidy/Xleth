@@ -14,8 +14,7 @@
 #include "render/MixEngineDelayResolver.h"
 #include "render/RenderVideoDecoder.h"
 #include "render/GridCompositor.h"
-#include "render/SnapshotTransitionRenderer.h"  // snapshot transition export seam (Slice 3b)
-#include "render/LandingRenderer.h"             // landing carry, shared with the preview seam
+#include "render/MasterFxRenderer.h"
 #include "render/VisualFrameDiagnostics.h"  // opt-in pixel-content instrumentation
 #include "XlethDebug.h"
 #include "util/PerfProbe.h"
@@ -374,7 +373,7 @@ public:
 
         const int64_t projectFrameTick = RenderClock::sampleToPPQ(
             projectFrameSample, sampleRate_, bpm_);
-        const GridLayout frameGrid = timeline_.gridLayoutAt(TickTime{ projectFrameTick });
+        const GridLayout& frameGrid = timeline_.getGridLayout();
 
         dispatchSlideEvents(projectFrameTick);
 
@@ -382,50 +381,15 @@ public:
         // timeline's clock, not the wall clock (see setPresentationClock).
         decoder_.setPresentationClock(projectSeconds);
 
-        // ── Transition + landing resolve ────────────────────────────────────
-        // Both for this frame's tick. The transition is resolved here (same
-        // call, same result as before) because a landing frame has to know
-        // whether a transition is active before it collects. The landing count
-        // stays 0 for a project without landings, and every landing branch
-        // below is gated on it.
-        Timeline::ResolvedTransition tx =
-            timeline_.transitionAt(TickTime{ projectFrameTick });
-        Timeline::ResolvedLandings landings;
-        if (projectHasLandings_)
-            landings = timeline_.landingsAt(TickTime{ projectFrameTick });
-        xleth::LandingRenderer::beginFrame(landings, collector_);
-
-        xleth::SnapshotTransitionFrameCtx frameCtx;
-        frameCtx.sampleRate          = sampleRate_;
-        frameCtx.bpm                 = bpm_;
-        frameCtx.fps                 = fps_;
-        frameCtx.outputFrameIndex    = f;
-        frameCtx.projectStartSample  = startSample_;
-        frameCtx.allowProxy          = !settings_.useSourceMedia;
-        frameCtx.posterMode          = false;
-        frameCtx.renderProxyBySource = proxyPlan_;
-
         // Collect what each grid cell needs for this output frame. Export
         // honors settings.useSourceMedia: full quality → originals (proxyPlan_
         // null, allowProxy false); fast export → resolution-aware render proxies.
-        //
-        // On a landing frame without a transition the list comes from the
-        // shared LandingRenderer (the preview calls the same function): this
-        // frame's layout minus the landing tracks, plus those tracks carried on
-        // top at their in-flight rect.
-        std::vector<CellFrameRequest>* collectedRequests = nullptr;
-        if (landings.count > 0 && !tx.active) {
-            collectedRequests = &landingRenderer_.collectFrame(
-                landings, frameGrid, timeline_, events_, collector_, frameCtx);
-        } else {
-            collectedRequests = &collector_.collectRequests(
-                f, timeline_, sampleRate_, fps_, events_,
-                /*allowProxy=*/ !settings_.useSourceMedia,
-                /*projectStartSample=*/ startSample_,
-                /*posterMode=*/ false,
-                /*renderProxyBySource=*/ proxyPlan_);
-        }
-        auto& requests = *collectedRequests;
+        auto& requests = collector_.collectRequests(
+            f, timeline_, sampleRate_, fps_, events_,
+            /*allowProxy=*/ !settings_.useSourceMedia,
+            /*projectStartSample=*/ startSample_,
+            /*posterMode=*/ false,
+            /*renderProxyBySource=*/ proxyPlan_);
         // Master Color Grade: applied by readback() to the finished frame.
         compositor_.setMasterGrade(collector_.masterGrade());
 
@@ -463,40 +427,12 @@ public:
         }
 
         // ── Composite ───────────────────────────────────────────────────────
-        // Inside an enabled snapshot-cue window, blend outgoing and incoming
-        // snapshots through the ONE shared path preview also uses, so
-        // export == preview frame for frame. Outside a window this returns
-        // false and the single-composite path runs unchanged.
-        bool didTransition = false;
-        {
-            // The transition was resolved before the collect (above).
-            if (tx.active) {
-                const xleth::SnapshotTransitionFrameCtx& txCtx = frameCtx;
-                auto decodeMisses = [this](const std::vector<FrameCacheKey>& m) { decodeInto(m); };
-                // Landings: out of both snapshots, then drawn once over the
-                // blend (the preview runs this same sequence).
-                if (landings.count > 0) {
-                    xleth::LandingRenderer::stripLandingTracks(landings, tx.layoutA);
-                    xleth::LandingRenderer::stripLandingTracks(landings, tx.layoutB);
-                }
-                didTransition = xleth::renderSnapshotTransition(
-                    tx, timeline_, events_, compositor_, collector_,
-                    cache_, txCtx, decodeMisses);
-                if (didTransition && landings.count > 0) {
-                    landingRenderer_.renderCarryOverlay(
-                        landings, timeline_, events_, compositor_,
-                        collector_, cache_, txCtx, decodeMisses);
-                }
-            }
-        }
-        if (!didTransition) {
-            // Global shader time drives visual-state evaluation, so subrange
-            // exports must sample it in absolute project time even while
-            // encoded frame numbers stay local from zero.
-            compositor_.compositeFrame(requests, cache_,
-                                       frameGrid.columns, frameGrid.rows,
-                                       static_cast<float>(projectSeconds), frameGrid.gapScale);
-        }
+        // Global shader time drives visual-state evaluation, so subrange
+        // exports must sample it in absolute project time even while
+        // encoded frame numbers stay local from zero.
+        compositor_.compositeFrame(requests, cache_,
+                                   frameGrid.columns, frameGrid.rows,
+                                   static_cast<float>(projectSeconds), frameGrid.gapScale);
         // Master video channel: over the finished picture (the preview runs this same call).
         xleth::renderMasterFx(
             xleth::resolveMasterFx(timeline_.getMasterFx(), static_cast<double>(projectFrameTick)),
@@ -769,11 +705,6 @@ private:
     FrameCollector         collector_;
     xleth::grade::Lut3DLibrary gradeLuts_;   // imported LUTs, loaded once at export start
     AnimationManager       animMgr_;
-    // Landing carry (docs/XLETH_LANDING_SPEC.md): the same helper the live
-    // preview calls. timeline_ is the export's frozen copy, so whether any cue
-    // has landings is decided once; without any, no landing code runs.
-    xleth::LandingRenderer landingRenderer_;
-    const bool             projectHasLandings_ = timeline_.hasCueLandings();
     const xleth::echo::MixEngineDelayResolver echoResolver_;
     RenderVideoDecoder     decoder_;
     GridCompositor         compositor_;

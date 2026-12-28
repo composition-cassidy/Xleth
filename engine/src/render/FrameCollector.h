@@ -65,8 +65,7 @@ enum class CellLayerKind : uint8_t {
 // its HOME centre. The compositor needs, per ancestor, where its home is and
 // its Roam at the frame tick; it builds the similarity in output pixels itself
 // (canvas fit and output size are its business). Plain values, resolved by the
-// collector from the FULL layout at the frame tick (never a transition A/B or
-// Landing carry override) and the published LensRoamSnapshot, so a request
+// collector from the layout and the published LensRoamSnapshot, so a request
 // never points at another request (the parent's request may be culled, in a
 // gap, or in another collect).
 // ---------------------------------------------------------------------------
@@ -89,9 +88,7 @@ struct ParentAncestor {
 struct ParentChain {
     // Ancestors in use, NEAREST FIRST (0 = no parent: today's path, untouched).
     int depth = 0;
-    // The full layout's grid geometry at the frame tick, which every
-    // ancestor's home is computed on (it can differ from the geometry the
-    // compositor was handed during a snapshot transition).
+    // The layout's grid geometry, which every ancestor's home is computed on.
     int   gridCols = 0;
     int   gridRows = 0;
     float gapScale = 0.0f;
@@ -208,26 +205,12 @@ struct CellFrameRequest {
     std::shared_ptr<const xleth::grade::BakedGrade> gradeClip;
     std::shared_ptr<const xleth::grade::BakedGrade> gradeLayer;
 
-    // ── Landing override (docs/XLETH_LANDING_SPEC.md §6.2) ─────────────────
-    // true => draw at canvasRect and ignore cellCol / cellRow / span, the grid
-    // size and the gap: the rect IS this cell's home rect for the frame. Set
-    // only by LandingRenderer, on the requests of a track that is in flight.
-    // Everything after the home rect is unchanged: bounce, Roam (and its
-    // Bounds Clip scissor, which clips to this rect), Lens, the visual chain
-    // and flip all apply as for any grid cell.
     // ── Free layer box (FullscreenLayer::hasBox) ──────────────────────────
     // The home rect of a layer that is not a grid cell and not the whole
     // canvas: canvas-normalized x, y, w, h. Roam offsets are canvas fractions,
-    // bounce is a fraction of this box. A Landing's canvasRect wins over it.
+    // bounce is a fraction of this box.
     bool  hasBox = false;
     float box[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
-    bool  hasCanvasRect = false;
-    float canvasRect[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // x, y, w, h — canvas-normalized
-    // The size a Roam offset is measured in. A slot's is its placement BEFORE
-    // the gap, which a drawn rect alone cannot give back, so it travels with
-    // the rect (audit D3). Lerped like the rect; equals the slot's own unit at
-    // the end of the move.
-    float canvasRoamUnit[2] = { 0.0f, 0.0f };           // w, h
     // ── Motion blur (render/MotionBlur.h) ─────────────────────────────────
     // Dense sub-frame samples across the shutter, taken by the collector
     // ONLY when the value actually changes inside it; count 0 = no blur for
@@ -271,7 +254,7 @@ public:
      *  identical to preview. Leave unset (the default) and every VisualEcho in
      *  every chain resolves inactive, so the render path is byte-identical to
      *  the pre-echo behaviour — which is exactly what the existing unit tests
-     *  and SnapshotTransitionRenderer want. */
+     *  want. */
     void setEchoDelayResolver(const xleth::echo::IDelaySnapshotResolver* r) { echoResolver_ = r; }
     void setCompanionFxEnabled(bool enabled) { companionFxEnabled_ = enabled; }
 
@@ -301,39 +284,13 @@ public:
 
     /** The Master grade for the frame being drawn, or nullptr. The caller
      *  hands it to GridCompositor::setMasterGrade before readback, so it is
-     *  applied to the finished frame: after every cell, snapshot transition
-     *  and landing overlay. Co-owned for the same reason the request grades
+     *  applied to the finished frame: after every cell and the master video
+     *  channel. Co-owned for the same reason the request grades
      *  are. Read under the same lock as collectRequests. */
     std::shared_ptr<const xleth::grade::BakedGrade> masterGrade() const {
         if (!grades_ || gradeCompareBypass_) return nullptr;
         return grades_->master;
     }
-
-    // ── Hold-frame GC guards (Landing; docs/XLETH_LANDING_AUDIT.md D2) ──────
-    // collectRequests forgets the held frame of every track that is not placed
-    // in the layout it was just given. A landing frame collects more than one
-    // layout — the frame's layout WITHOUT the landing tracks, then a carry
-    // layout holding ONLY them — so without these two guards each collect
-    // would erase the other's held frames, and a landing track with Hold Last
-    // Frame would lose its picture in every gap for the length of the move.
-    //
-    // Both are inert by default: with no kept tracks and the GC enabled, the
-    // GC is exactly what it was. LandingRenderer is the only caller.
-
-    /** Tracks the hold GC must keep even when the layout does not place them.
-     *  Copied (at most TrackLanding::kMaxLandingsPerCue ids); count 0 clears. */
-    void setHoldKeepTracks(const int* trackIds, int count) {
-        holdKeepCount_ = 0;
-        for (int i = 0; i < count && holdKeepCount_ < kMaxHoldKeepTracks; ++i)
-            holdKeepTracks_[holdKeepCount_++] = trackIds[i];
-    }
-    int holdKeepTrackCount() const { return holdKeepCount_; }
-
-    /** false suspends the hold GC for the following collectRequests calls
-     *  (the carry collect, whose layout places only the landing tracks).
-     *  Re-enable it straight after. */
-    void setHoldGcEnabled(bool enabled) { holdGcEnabled_ = enabled; }
-    bool holdGcEnabled() const { return holdGcEnabled_; }
 
     // ── Step 1: Collect ─────────────────────────────────────────────────────
 
@@ -378,16 +335,6 @@ public:
      *                          allowProxy: when allowProxy=false (full-quality
      *                          override) the plan is ignored and originals are used,
      *                          guaranteeing bit-exact source pixels to the encoder.
-     * @param layoutOverride    SNAPSHOT-TRANSITION ONLY. When non-null, this exact
-     *                          GridLayout is used as the frame's arrangement instead
-     *                          of the tick-resolved layout (timeline.gridLayoutAt).
-     *                          Event timing (beatPos, source frame indices) is still
-     *                          driven by the frame's absolute project tick — only the
-     *                          grid/fullscreen ARRANGEMENT is forced. This lets the
-     *                          transition path composite a SPECIFIC snapshot (the
-     *                          outgoing A or incoming B) at a given frame. The caller
-     *                          owns the layout by value; the pointer is not retained
-     *                          past this call. Default (nullptr) is unchanged.
      * @param applyPreviewEffectMute  PREVIEW-ONLY. When true, a track with an
      *                          active Timeline::setVisualEffectChainPreviewMuted
      *                          flag gets an empty CellFrameRequest::visualChain
@@ -395,8 +342,7 @@ public:
      *                          by the chroma-key eyedropper so it samples raw,
      *                          unprocessed pixels without an undoable per-effect
      *                          bypass). Defaults to false — the render/export
-     *                          path and the snapshot-transition renderer MUST
-     *                          leave this false so an in-flight preview mute can
+     *                          path MUST leave this false so an in-flight preview mute can
      *                          never affect an export; only the live preview
      *                          tick opts in.
      * @return  reference to an internal buffer, valid until the next call to
@@ -417,7 +363,6 @@ public:
         int64_t                        projectStartSample = 0,
         bool                           posterMode = false,
         const std::unordered_map<int, std::string>* renderProxyBySource = nullptr,
-        const GridLayout*              layoutOverride = nullptr,
         bool                           applyPreviewEffectMute = false);
 
     // ── Step 2: Deduplicate ─────────────────────────────────────────────────
@@ -511,8 +456,8 @@ private:
         // End position (in beats) of the clip that produced lastFrame. The
         // hold-expiry threshold is measured from here, NOT from when the gap
         // was first noticed, so the cut lands at the same musical position
-        // whatever the frame rate or seek history — preview, export and
-        // snapshot transitions all agree.
+        // whatever the frame rate or seek history — preview and
+        // export agree.
         double      lastClipEndBeat = 0.0;
         // Lens of the event that produced lastFrame: a held frame is the same
         // picture, so it keeps the same framing. Stored WITHOUT the track's
@@ -615,9 +560,4 @@ private:
     // by default and let OfflineRenderer opt in explicitly.
     bool companionFxEnabled_ = false;
 
-    // Hold-frame GC guards (see setHoldKeepTracks / setHoldGcEnabled).
-    static constexpr int kMaxHoldKeepTracks = 16;   // == TrackLanding::kMaxLandingsPerCue
-    int  holdKeepTracks_[kMaxHoldKeepTracks] = {};
-    int  holdKeepCount_ = 0;
-    bool holdGcEnabled_ = true;
 };

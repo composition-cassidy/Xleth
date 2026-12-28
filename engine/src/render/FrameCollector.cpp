@@ -72,26 +72,15 @@ void sampleLensRoamMotion(CellFrameRequest& req, const LensRoamSnapshot& lr, int
 }
 
 // ── Motion view: Parent chain (docs/XLETH_MOTION_VIEW_DESIGN.md R7, 3.4) ────
-// The arrangement of the FULL layout at the frame tick, read in place: the
-// collector's own layout when it was not handed an override, else the
-// timeline's snapshot at the tick (Timeline::gridSnapshotAt), never a copy.
-struct ArrangementView {
-    int   columns  = 0;
-    int   rows     = 0;
-    float gapScale = 0.0f;
-    const std::vector<GridSlot>*        slots            = nullptr;
-    const std::vector<FullscreenLayer>* fullscreenLayers = nullptr;
-};
-
 // Fills req.parent for `trackId`: its ancestors nearest first (the snapshot's
-// bounded, cycle-safe parentChain), each one's placement in the full layout
+// bounded, cycle-safe parentChain), each one's placement in the layout
 // (the FIRST grid slot in slot order, else its fullscreen layer, else not
 // placed = identity) and its Roam at the frame tick; plus, when the shutter is
 // open and any placed ancestor moves inside it, every ancestor's Roam at the
 // dense sub-frame ticks the child's own Roam is sampled at. Binary searches
 // and a scan of the layout's slots: no allocation, lock or log.
 void resolveParentChain(CellFrameRequest& req, const LensRoamSnapshot& lr,
-                        const Timeline& timeline, const ArrangementView& full,
+                        const Timeline& timeline, const GridLayout& layout,
                         int trackId, double frameTick, double shutterTicks)
 {
     using namespace motionblur;
@@ -102,25 +91,23 @@ void resolveParentChain(CellFrameRequest& req, const LensRoamSnapshot& lr,
     pc.depth       = depth;
     pc.motionCount = 0;
     if (depth == 0) return;
-    pc.gridCols = full.columns;
-    pc.gridRows = full.rows;
-    pc.gapScale = full.gapScale;
+    pc.gridCols = layout.columns;
+    pc.gridRows = layout.rows;
+    pc.gapScale = layout.gapScale;
 
     for (int k = 0; k < depth; ++k) {
         ParentAncestor& a = pc.ancestors[k];
         a = ParentAncestor{};
         a.trackId = ids[k];
-        if (full.slots) {
-            for (const GridSlot& s : *full.slots) {
-                if (s.trackId != a.trackId) continue;
-                a.placed  = true;
-                a.cellCol = s.gridX;  a.cellRow = s.gridY;
-                a.spanX   = s.spanX;  a.spanY   = s.spanY;
-                break;
-            }
+        for (const GridSlot& s : layout.slots) {
+            if (s.trackId != a.trackId) continue;
+            a.placed  = true;
+            a.cellCol = s.gridX;  a.cellRow = s.gridY;
+            a.spanX   = s.spanX;  a.spanY   = s.spanY;
+            break;
         }
-        if (!a.placed && full.fullscreenLayers) {
-            for (const FullscreenLayer& f : *full.fullscreenLayers) {
+        if (!a.placed) {
+            for (const FullscreenLayer& f : layout.fullscreenLayers) {
                 if (f.trackId != a.trackId) continue;
                 a.placed     = true;
                 a.fullscreen = true;
@@ -179,9 +166,8 @@ float videoEventFadeGain(const VideoEvent& event, double beatPos) noexcept
 // Pattern-track automatic per-note fade (TrackInfo::noteFade).
 //
 // This is the ONE place the feature is applied. Preview (XlethEngineService's
-// video tick), export (OfflineRenderer) and the snapshot-transition renderer all
-// reach the compositor through collectRequests, so hooking the opacity here
-// gives all three identical output with no second implementation to keep in
+// video tick) and export (OfflineRenderer) both reach the compositor through
+// collectRequests, so hooking the opacity here gives both identical output with no second implementation to keep in
 // sync — the same reason the user-authored clip fade above lives here.
 //
 // Gated on Type::Pattern: a Clip track's events are clips, whose fade envelope
@@ -403,7 +389,6 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     int64_t                        projectStartSample,
     bool                           posterMode,
     const std::unordered_map<int, std::string>* renderProxyBySource,
-    const GridLayout*              layoutOverride,
     bool                           applyPreviewEffectMute)
 {
     const double bpm = timeline.getBPM();
@@ -432,23 +417,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
               * (bpm / 60.0) * ticksPerBeat
         : 0.0;
 
-    // Time-based snapshot resolution — RENDER PATH ONLY. Editing reads stay on the
-    // active snapshot (Timeline::getGridLayout); the render/export path instead
-    // resolves the grid arrangement for THIS frame's absolute project tick, so a
-    // cue timeline can switch snapshots over time. Returned BY VALUE: a self-
-    // contained GridLayout this thread owns, never an alias into the editor's
-    // active-snapshot cache. Global canvas/previewFps fields are identical to the
-    // active layout regardless of tick.
-    //
-    // Snapshot-transition override: when layoutOverride is non-null the caller
-    // forces a SPECIFIC snapshot's arrangement (outgoing A or incoming B) for this
-    // frame while event timing above still follows the frame's absolute tick. Copy
-    // by value so this thread owns the arrangement outright, exactly like the
-    // gridLayoutAt result — never an alias into a live GridCue/GridSnapshot the
-    // caller might mutate between the two transition composites.
-    const GridLayout layout = layoutOverride
-        ? *layoutOverride
-        : timeline.gridLayoutAt(TickTime{ projectFramePpq });
+    // Read in place: the caller holds the lock that guards the timeline.
+    const GridLayout& layout = timeline.getGridLayout();
 
     // Reused across calls rather than a fresh vector per frame — see
     // requestBuffer_'s doc comment in FrameCollector.h. clear() retains
@@ -463,14 +433,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     resolveActiveEvents(events, beatPos);
 
     // Motion view (docs/XLETH_MOTION_VIEW_DESIGN.md 3.4): the request's masks
-    // at the frame tick and its Parent chain. A parent's home comes from the
-    // FULL layout at this tick (R7), which is `layout` unless the caller forced
-    // an arrangement (a transition's A/B, a Landing collect, or the live
-    // preview handing over the layout it already resolved); then it is read
-    // in place from the timeline. Resolved once, only when a parented request
-    // asks for it. No allocation either way.
-    ArrangementView fullArrangement;
-    bool fullArrangementResolved = false;
+    // at the frame tick and its Parent chain.
     // `tick`: the frame tick, or a Trail clone's delayed tick (the source's
     // masks and parent chain at that instant; the arrangement stays this
     // frame's, as for every request of this collect).
@@ -478,31 +441,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                                  double tick) {
         lr.masksAt(trackId, tick, req.masks);
         if (lr.parentOf(trackId) < 0) return;
-        if (!fullArrangementResolved) {
-            fullArrangementResolved = true;
-            if (!layoutOverride) {
-                fullArrangement.columns          = layout.columns;
-                fullArrangement.rows             = layout.rows;
-                fullArrangement.gapScale         = layout.gapScale;
-                fullArrangement.slots            = &layout.slots;
-                fullArrangement.fullscreenLayers = &layout.fullscreenLayers;
-            } else if (const GridSnapshot* s = timeline.gridSnapshotAt(TickTime{ projectFramePpq })) {
-                fullArrangement.columns          = s->columns;
-                fullArrangement.rows             = s->rows;
-                fullArrangement.gapScale         = s->gapScale;
-                fullArrangement.slots            = &s->slots;
-                fullArrangement.fullscreenLayers = &s->fullscreenLayers;
-            } else {
-                const GridLayout& g = timeline.getGridLayout();
-                fullArrangement.columns          = g.columns;
-                fullArrangement.rows             = g.rows;
-                fullArrangement.gapScale         = g.gapScale;
-                fullArrangement.slots            = &g.slots;
-                fullArrangement.fullscreenLayers = &g.fullscreenLayers;
-            }
-        }
-        resolveParentChain(req, lr, timeline, fullArrangement, trackId, tick,
-                           lensRoamShutterTicks);
+        resolveParentChain(req, lr, timeline, layout, trackId, tick, lensRoamShutterTicks);
     };
 
     // Clones: a Trail clone evaluates its SOURCE's whole cell at another time
@@ -797,7 +736,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                 req.cornerRadius     = trk->cornerRadius;
                 req.gapScaleOverride = trk->gapScaleOverride;
                 // Preview-only eyedropper mute (see applyPreviewEffectMute doc):
-                // export/transition callers never pass true, so this can never
+                // export never passes true, so this can never
                 // suppress the chain during a render.
                 const bool previewMuted = applyPreviewEffectMute
                     && timeline.isVisualEffectChainPreviewMuted(trk->id);
@@ -1285,15 +1224,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     // GC the hold-state map: keep entries only for tracks still placed as a
     // BehindGrid layer or a grid slot. Bounds the map size to the live layout
     // rather than every track ever assigned.
-    //
-    // A landing frame collects more than one layout, so LandingRenderer
-    // suspends the GC for its carry collect and names the landing tracks as
-    // kept for the others (see setHoldKeepTracks). On every other frame both
-    // guards are inert and this block is what it always was.
-    if (holdGcEnabled_) {
+    {
         std::unordered_set<int> holdableTrackIds;
-        for (int i = 0; i < holdKeepCount_; ++i)
-            holdableTrackIds.insert(holdKeepTracks_[i]);
         for (const auto& fl : layout.fullscreenLayers) {
             if (fl.placement == FullscreenLayerPlacement::BehindGrid && fl.trackId >= 0)
                 holdableTrackIds.insert(fl.trackId);

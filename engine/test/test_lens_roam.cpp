@@ -1635,12 +1635,11 @@ static void test_p7_seek_and_live_vs_export() {
     }
 
     // Live vs export over a whole stretch: the preview at 30 fps on the live
-    // timeline (layout override, proxies allowed, preview effect mute), the
+    // timeline (proxies allowed, preview effect mute), the
     // export at 60 fps on the frozen copy, a subrange starting at 1 s. Every
     // 30 fps frame p shares its project sample (1600 p) with export frame
     // 2 (p - 30). Compared from 1 s to 3.4 s (beats 2.3 .. 7.9): clip track
     // and pattern track, across notes A..D and a gap between them.
-    const GridLayout layout = f.tl.gridLayoutAt(TickTime{ 0 });
     FrameCollector preview, exporter;
     preview.setLensRoamSnapshot(liveSnap);
     exporter.setLensRoamSnapshot(buildLensRoamSnapshot(ex));
@@ -1652,7 +1651,7 @@ static void test_p7_seek_and_live_vs_export() {
         const std::vector<CellFrameRequest> pr = preview.collectRequests(
             p, f.tl, 48000, AVRational{ 30, 1 }, liveEvents.events,
             /*allowProxy=*/true, /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, &layout, /*applyPreviewEffectMute=*/true);
+            /*renderProxyBySource=*/nullptr, /*applyPreviewEffectMute=*/true);
         const auto& er = exporter.collectRequests(
             2 * (p - 30), ex, 48000, AVRational{ 60, 1 }, exEvents.events,
             /*allowProxy=*/false, exportStart, /*posterMode=*/false, &plan);
@@ -3522,7 +3521,7 @@ static void buildParentFixture(ParentFixture& p, int cols) {
 // The child's final on-screen pose at `tick` under its stored chain (pixels
 // of the authoring canvas), via the public ParentMath helpers.
 static parentmath::Pose finalPose(const Timeline& tl, int trackId, double tick) {
-    const GridLayout layout = tl.gridLayoutAt(TickTime{ static_cast<int64_t>(tick) });
+    const GridLayout layout = tl.getGridLayout();
     const TrackInfo* t = tl.getTrack(trackId);
     parentmath::HomeUv hu;
     parentmath::homeRectUv(layout, parentmath::findPlacement(layout, trackId), t->gapScaleOverride, hu);

@@ -1630,7 +1630,7 @@ int main()
     }
 
     // ── Test 7: applyPreviewEffectMute cannot leak into an export-shaped call ──
-    // Export (OfflineRenderer) and the snapshot-transition renderer never pass
+    // Export (OfflineRenderer) never passes
     // applyPreviewEffectMute=true — only the live preview tick does. Prove the
     // converse holds even with an active Timeline::setVisualEffectChainPreviewMuted
     // flag: an export-shaped collectRequests() call (applyPreviewEffectMute=false,
@@ -1657,7 +1657,7 @@ int main()
         auto exportShaped = collector.collectRequests(
             0, timeline, 48000, fps, events, /*allowProxy=*/true,
             /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, /*layoutOverride=*/nullptr,
+            /*renderProxyBySource=*/nullptr,
             /*applyPreviewEffectMute=*/false);
         const CellFrameRequest* rExport = findGridRequestForTrack(exportShaped, trackIds[0]);
         assert(rExport && !rExport->visualChain.empty());
@@ -1668,7 +1668,7 @@ int main()
         auto previewShaped = collector.collectRequests(
             0, timeline, 48000, fps, events, /*allowProxy=*/true,
             /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, /*layoutOverride=*/nullptr,
+            /*renderProxyBySource=*/nullptr,
             /*applyPreviewEffectMute=*/true);
         const CellFrameRequest* rPreview = findGridRequestForTrack(previewShaped, trackIds[0]);
         assert(rPreview && rPreview->visualChain.empty());
@@ -1680,7 +1680,7 @@ int main()
         auto afterUnmute = collector.collectRequests(
             0, timeline, 48000, fps, events, /*allowProxy=*/true,
             /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, /*layoutOverride=*/nullptr,
+            /*renderProxyBySource=*/nullptr,
             /*applyPreviewEffectMute=*/true);
         const CellFrameRequest* rUnmuted = findGridRequestForTrack(afterUnmute, trackIds[0]);
         assert(rUnmuted && !rUnmuted->visualChain.empty());
@@ -1779,7 +1779,7 @@ int main()
         auto requests = collector.collectRequests(
             0, tl, 48000, fps, evs, /*allowProxy=*/true,
             /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, /*layoutOverride=*/nullptr,
+            /*renderProxyBySource=*/nullptr,
             /*applyPreviewEffectMute=*/false);
 
         const CellFrameRequest* rSwapped =
@@ -1821,7 +1821,7 @@ int main()
         auto noProxy = collector.collectRequests(
             0, tl, 48000, fps, evs, /*allowProxy=*/true,
             /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, /*layoutOverride=*/nullptr,
+            /*renderProxyBySource=*/nullptr,
             /*applyPreviewEffectMute=*/false);
         const CellFrameRequest* rNoProxy =
             findGridRequestForTrack(noProxy, swappedTrackId);
@@ -1916,7 +1916,7 @@ int main()
         auto requests = collector.collectRequests(
             0, tl, 48000, fps, evs, /*allowProxy=*/true,
             /*projectStartSample=*/0, /*posterMode=*/false,
-            /*renderProxyBySource=*/nullptr, /*layoutOverride=*/nullptr,
+            /*renderProxyBySource=*/nullptr,
             /*applyPreviewEffectMute=*/false);
 
         const CellFrameRequest* rBackdrop = nullptr;

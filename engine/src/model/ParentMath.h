@@ -27,8 +27,7 @@
 //   * TIMELINE glue (ParentMath.cpp, message thread; allocates): validation
 //     for an attach (self / cycle / too deep / unknown track) and
 //     keepOnScreen(), which evaluates the old and new chains at a tick with the
-//     FULL layout at that tick (Timeline::gridLayoutAt), the authoring canvas
-//     size and the model's own Roam evaluation, then solves.
+//     layout, the authoring canvas size and the model's own Roam evaluation, then solves.
 //
 // Pixels: any (W, H) that maps canvas-UV uniformly works. The compositor uses
 // its output pixels (canvas fit included); keep-on-screen uses the AUTHORING

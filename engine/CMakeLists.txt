@@ -232,6 +232,7 @@ add_library(XlethEngineModel STATIC
     src/model/Pattern.cpp
     src/model/PatternBlock.cpp
     src/model/Timeline.cpp
+    src/model/LegacyGrid.cpp
     src/model/VideoFlipResolver.cpp
     src/model/EnvelopeParameterModulation.cpp
     src/model/LfoParameterModulation.cpp
@@ -405,8 +406,7 @@ add_library(XlethEngineCore STATIC
     src/render/RenderVideoDecoder.cpp
     src/render/Nv12Converter.cpp
     src/render/GridCompositor.cpp
-    src/render/SnapshotTransitionRenderer.cpp
-    src/render/LandingRenderer.cpp
+    src/render/MasterFxRenderer.cpp
     src/render/VisualFrameDiagnostics.cpp
     src/render/HwEncoderDetector.cpp
     src/render/OfflineRenderer.cpp
@@ -746,22 +746,15 @@ target_link_libraries(test_timeline PRIVATE
     XlethEngineModel
 )
 
-# ── test_landing ──────────────────────────────────────────────────────────────
-# Landing model + resolver (docs/XLETH_LANDING_SPEC.md): normalize, JSON, cue
-# CRUD, landingsAt windows and skips, From rects, the seam, Reflow. Model-only,
-# like test_timeline — the resolver and LandingMath.h need no GPU.
-add_executable(test_landing
-    test/test_landing.cpp
+# ── test_legacy_grid ──────────────────────────────────────────────────────────
+# The reader for projects saved before schema v11 (model/LegacyGrid.h): a cue's
+# transition and Landings, their defaults and malformed entries. Model-only.
+add_executable(test_legacy_grid
+    test/test_legacy_grid.cpp
 )
 
-target_link_libraries(test_landing PRIVATE
+target_link_libraries(test_legacy_grid PRIVATE
     XlethEngineModel
-)
-
-# RenderClock.h pulls in libavutil headers (the seam test converts ticks to
-# samples exactly as the render path does).
-target_include_directories(test_landing PRIVATE
-    ${FFMPEG_INCLUDE_DIRS}
 )
 
 # ── test_grid_rect_math ───────────────────────────────────────────────────────
@@ -2561,72 +2554,20 @@ target_compile_definitions(test_visual_echo PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
-# ── test_snapshot_transition ─────────────────────────────────────────────────
-# Verifies the two-target whole-frame transition pass with real D3D11 rendering.
-add_executable(test_snapshot_transition
-    test/test_snapshot_transition.cpp
+# ── test_master_fx ───────────────────────────────────────────────────────────
+# Verifies the master video channel (whole-frame effects) with real D3D11 rendering.
+add_executable(test_master_fx
+    test/test_master_fx.cpp
 )
 
-target_link_libraries(test_snapshot_transition PRIVATE
+target_link_libraries(test_master_fx PRIVATE
     XlethEngineCore
     XlethEngineModel
     d3d11
     dxgi
 )
 
-target_compile_definitions(test_snapshot_transition PRIVATE
-    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-    JUCE_USE_CURL=0
-    JUCE_WEB_BROWSER=0
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_DIRECTSOUND=0
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-    JUCE_STANDALONE_APPLICATION=1
-)
-
-# ── test_landing_render ──────────────────────────────────────────────────────
-# Landing on a real D3D11 device (docs/XLETH_LANDING_SPEC.md §9): the carry
-# geometry, the pixel-identical seam at the pin, preview==export determinism
-# through LandingRenderer (the helper both seams call), carried tracks across
-# Push / crossfade, hold-last-frame through the extra collects, the perf floor.
-add_executable(test_landing_render
-    test/test_landing_render.cpp
-)
-
-target_link_libraries(test_landing_render PRIVATE
-    XlethEngineCore
-    XlethEngineModel
-    d3d11
-    dxgi
-)
-
-target_compile_definitions(test_landing_render PRIVATE
-    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
-    JUCE_USE_CURL=0
-    JUCE_WEB_BROWSER=0
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_DIRECTSOUND=0
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-    JUCE_STANDALONE_APPLICATION=1
-)
-
-# ── test_landing_floor ───────────────────────────────────────────────────────
-# The Landing perf floor as a cross-build probe (spec ruling 9): a fixed
-# project with cues and NO landings, one hash per frame, written against the
-# pre-feature API only so the same file also builds on the commit before
-# Landings. docs/XLETH_LANDING_VERIFY.md records the two digests matching.
-add_executable(test_landing_floor
-    test/test_landing_floor.cpp
-)
-
-target_link_libraries(test_landing_floor PRIVATE
-    XlethEngineCore
-    XlethEngineModel
-    d3d11
-    dxgi
-)
-
-target_compile_definitions(test_landing_floor PRIVATE
+target_compile_definitions(test_master_fx PRIVATE
     JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
     JUCE_USE_CURL=0
     JUCE_WEB_BROWSER=0
@@ -2793,7 +2734,7 @@ endif()
 
 set(XLETH_ENGINE_TESTS
     test_timeline
-    test_landing
+    test_legacy_grid
     test_grid_rect_math
     test_loop_region
     test_transport_race
@@ -2906,9 +2847,7 @@ set(XLETH_ENGINE_TESTS
     test_color_grade_gpu
     test_lens_roam_verify
     test_visual_echo
-    test_snapshot_transition
-    test_landing_render
-    test_landing_floor
+    test_master_fx
     test_muxer
     test_hw_detect
     test_offline_render
@@ -2951,13 +2890,11 @@ set_tests_properties(
     test_compositor
     test_flip_orientation_golden
     test_frame_cache
-    test_landing_floor
-    test_landing_render
     test_lens_roam_verify
     test_offline_render
     test_real_render
     test_render_decoder
-    test_snapshot_transition
+    test_master_fx
     test_visual_echo
     PROPERTIES SKIP_RETURN_CODE 77
 )

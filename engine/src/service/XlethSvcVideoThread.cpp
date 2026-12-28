@@ -6,10 +6,9 @@
 #include "render/CanvasFit.h"
 #include "render/FrameCache.h"          // RenderFrameCache
 #include "render/FrameCollector.h"
-#include "render/LandingRenderer.h"             // landing carry, shared with the export seam
 #include "render/PresentationClockSmoother.h"
 #include "render/RenderClock.h"
-#include "render/SnapshotTransitionRenderer.h"  // snapshot transition preview seam (Slice 3b)
+#include "render/MasterFxRenderer.h"
 #include "render/VideoEventBuilder.h"
 #include "render/VisualFrameDiagnostics.h"  // opt-in pixel-content instrumentation
 #include "util/PerfProbe.h"
@@ -379,14 +378,8 @@ static void videoThreadBody()
                 // [PreviewUnify] GPU compositor path
                 if (g_previewCompositorReady && !previewPaused) {
                     g_previewDiag.compositorPathEntered.fetch_add(1, std::memory_order_relaxed);
-                    // Resolved for THIS frame's tick further down (gridLayoutAt).
-                    // Only previewFps is needed before then, and it is the same
-                    // in every snapshot, so read it off the active layout by
-                    // reference instead of copying a whole GridLayout that the
-                    // resolve below immediately replaced.
-                    GridLayout layout;
-                    layout.previewFps = g_timeline
-                        ? g_timeline->getGridLayout().previewFps : layout.previewFps;
+                    const GridLayout layout = g_timeline
+                        ? g_timeline->getGridLayout() : GridLayout{};
 
                     // Compute output frame index from engine-owned presentation time.
                     // Playback remains audio-master-clock driven. Stopped preview
@@ -456,38 +449,16 @@ static void videoThreadBody()
                         g_previewAnimMgr->advanceTo(1000.0 * static_cast<double>(frameProjectSample)
                                                            / static_cast<double>(sampleRate));
 
-                    // ── Snapshot transition resolve (Slice 3b) ────────────────
-                    // Resolve the transition window for THIS frame's absolute
-                    // project tick while we already hold syncEventsMutex (eLock),
-                    // taking ResolvedTransition BY VALUE (layoutA/layoutB copied) so
-                    // nothing aliases a live GridCue/GridSnapshot across the two
-                    // composite calls below. The tick uses the SAME sample basis the
-                    // collector resolves layouts at: projectStart + frame→sample.
+                    // Master video channel, resolved for THIS frame's absolute
+                    // project tick under syncEventsMutex (eLock). Plain data:
+                    // nothing aliases the model after this.
                     const double previewBpm = g_timeline ? g_timeline->getBPM() : t.getBPM();
                     const int64_t frameProjectTick = RenderClock::sampleToPPQ(
                         frameProjectSample, sampleRate, previewBpm);
-                    Timeline::ResolvedTransition previewTransition;
-                    // ── Landing resolve (docs/XLETH_LANDING_SPEC.md) ──────────
-                    // The tracks to carry on THIS frame, resolved for the same
-                    // tick and under the same lock as the transition. Plain
-                    // data: nothing aliases the model after this. count stays 0
-                    // for a project without landings, and every landing branch
-                    // below is gated on it, so such a project takes exactly the
-                    // path it took before landings existed.
-                    Timeline::ResolvedLandings previewLandings;
                     std::vector<xleth::ResolvedMasterFx> previewMasterFx;
-                    if (g_timeline) {
+                    if (g_timeline)
                         previewMasterFx = xleth::resolveMasterFx(
                             g_timeline->getMasterFx(), static_cast<double>(frameProjectTick));
-                        // Settled frames must use the snapshot resolved at this
-                        // timeline tick. FrameCollector already does this for the
-                        // requests; keep the compositor geometry in lockstep instead
-                        // of leaking the editor's active snapshot into playback.
-                        layout = g_timeline->gridLayoutAt(TickTime{ frameProjectTick });
-                        previewTransition = g_timeline->transitionAt(TickTime{ frameProjectTick });
-                        if (g_timeline->hasCueLandings())
-                            previewLandings = g_timeline->landingsAt(TickTime{ frameProjectTick });
-                    }
                     g_previewDiag.lastLayoutColumns.store(layout.columns, std::memory_order_relaxed);
                     g_previewDiag.lastLayoutRows.store(layout.rows, std::memory_order_relaxed);
 
@@ -551,53 +522,15 @@ static void videoThreadBody()
                     // Collect → dedup → resolve → decode misses → composite → readback
                     // [PreviewTickTiming] whole-tick start + stage 1 (collectRequests)
                     const auto tTickStart = TickClock::now();
-                    // `layout` IS gridLayoutAt(this frame's tick) — resolved above
-                    // from the same project sample and BPM the collector would
-                    // use — so hand it over rather than have the collector resolve
-                    // (cue search + GridLayout copy) the identical layout again.
-                    //
-                    // Landings: beginFrame tells the collector which tracks'
-                    // held frames must survive this frame's extra collects (and
-                    // clears that on the first frame after a window). On a
-                    // landing frame WITHOUT a transition the request list comes
-                    // from the shared LandingRenderer instead: the same layout
-                    // minus the landing tracks, plus those tracks carried at
-                    // their in-flight rect on top. Everything downstream (dedup,
-                    // decode budget, held frames, the one compositeFrame) takes
-                    // that list exactly as it takes an ordinary frame's. With a
-                    // transition active the carry is drawn after the blend, in
-                    // the transition block below.
-                    const bool carryLandings =
-                        previewLandings.count > 0 && g_previewLanding != nullptr;
-                    xleth::LandingRenderer::beginFrame(previewLandings, *g_previewCollector);
                     // Hold-to-compare (preview only): this frame's requests are
                     // built with no Color Grade at any level.
                     g_previewCollector->setColorGradeCompareBypass(
                         g_gradeCompare.load(std::memory_order_acquire));
-                    std::vector<CellFrameRequest>* collectedRequests = nullptr;
-                    if (carryLandings && !previewTransition.active) {
-                        xleth::SnapshotTransitionFrameCtx landingCtx;
-                        landingCtx.sampleRate          = sampleRate;
-                        landingCtx.bpm                 = previewBpm;
-                        landingCtx.fps                 = fpsRat;
-                        landingCtx.outputFrameIndex    = collectorOutputFrame;
-                        landingCtx.projectStartSample  = collectorProjectStartSample;
-                        landingCtx.allowProxy          = true;
-                        landingCtx.posterMode          = g_previewPosterMode;
-                        landingCtx.renderProxyBySource = nullptr;
-                        collectedRequests = &g_previewLanding->collectFrame(
-                            previewLandings, layout, *g_timeline, events,
-                            *g_previewCollector, landingCtx,
-                            /*applyPreviewEffectMute=*/true);
-                    } else {
-                        collectedRequests = &g_previewCollector->collectRequests(
-                            collectorOutputFrame, *g_timeline, sampleRate, fpsRat,
-                            events, true, collectorProjectStartSample,
-                            g_previewPosterMode, /*renderProxyBySource=*/nullptr,
-                            /*layoutOverride=*/&layout,
-                            /*applyPreviewEffectMute=*/true);
-                    }
-                    auto& requests = *collectedRequests;
+                    auto& requests = g_previewCollector->collectRequests(
+                        collectorOutputFrame, *g_timeline, sampleRate, fpsRat,
+                        events, true, collectorProjectStartSample,
+                        g_previewPosterMode, /*renderProxyBySource=*/nullptr,
+                        /*applyPreviewEffectMute=*/true);
                     // Master Color Grade for this frame. Taken here, while both
                     // the model lock and the compositor lock are held, and
                     // applied by readback() to the finished frame.
@@ -708,13 +641,7 @@ static void videoThreadBody()
                     // the by-value `layout`, the event snapshot, and compositor
                     // state under g_previewCompositorMutex. Nothing below may
                     // touch g_timeline or SyncManager.
-                    //
-                    // A snapshot transition is the exception: it collects from
-                    // the timeline twice more, interleaved with its own decodes
-                    // and composites, so for those frames the lock stays held
-                    // to the end of the tick as it always was.
-                    if (!previewTransition.active)
-                        eLock.unlock();
+                    eLock.unlock();
 
                     // [PreviewTickTiming] stage 2 (deduplicate + resolveFrames / cache resolve)
                     const auto tResolveStart = TickClock::now();
@@ -772,9 +699,8 @@ static void videoThreadBody()
                         return (static_cast<uint64_t>(static_cast<uint32_t>(req.trackId)) << 8)
                              | static_cast<uint64_t>(req.layerKind);
                     };
-                    // Decode no larger than the surface we composite into (this
-                    // also covers the snapshot-transition decodes below, which
-                    // use the same decoder). Follows previewResolutionScale.
+                    // Decode no larger than the surface we composite into.
+                    // Follows previewResolutionScale.
                     if (g_previewCompositor->isInitialized())
                         g_previewRenderDecoder->setMaxOutputSize(
                             g_previewCompositor->getWidth(), g_previewCompositor->getHeight());
@@ -921,61 +847,6 @@ static void videoThreadBody()
                             static_cast<int>(currentTime * 1000.0f), std::memory_order_relaxed);
                         // [PreviewTickTiming] stage 4 (compositeFrame — GPU submit)
                         const auto tCompositeStart = TickClock::now();
-                        // ── Snapshot transition (Slice 3b) ────────────────────
-                        // Inside an enabled cue window, blend outgoing (layoutA) and
-                        // incoming (layoutB) snapshots through the ONE shared path
-                        // used by export, so preview==export frame for frame. Outside
-                        // a window renderSnapshotTransition returns false and we keep
-                        // today's single-composite path (byte-identical, zero cost).
-                        bool didTransition = false;
-                        if (previewTransition.active && g_timeline) {
-                            xleth::SnapshotTransitionFrameCtx txCtx;
-                            txCtx.sampleRate         = sampleRate;
-                            txCtx.bpm                = previewBpm;
-                            txCtx.fps                = fpsRat;
-                            txCtx.outputFrameIndex   = collectorOutputFrame;
-                            txCtx.projectStartSample = collectorProjectStartSample;
-                            txCtx.allowProxy         = true;
-                            txCtx.posterMode         = g_previewPosterMode;
-                            txCtx.renderProxyBySource = nullptr;
-
-                            // Reuse the same device/context the decode-miss loop
-                            // above uses (both in scope here); mirrors that loop's
-                            // decode→put so transition frames decode identically.
-                            auto decodeMisses = [&](const std::vector<FrameCacheKey>& misses) {
-                                if (!device || !devCtx) return;
-                                for (const auto& key : misses) {
-                                    auto entry = g_previewRenderDecoder->decode(
-                                        key.sourcePath.str(), key.frameIndex, device, devCtx);
-                                    if (entry.texture)
-                                        g_previewRenderCache->put(key, std::move(entry));
-                                }
-                            };
-
-                            // Landings: a carried track is taken out of BOTH
-                            // snapshots before they are composited, then drawn
-                            // once over the blend. Otherwise a Push would split
-                            // it between A and B and a crossfade would dim it.
-                            if (carryLandings) {
-                                xleth::LandingRenderer::stripLandingTracks(
-                                    previewLandings, previewTransition.layoutA);
-                                xleth::LandingRenderer::stripLandingTracks(
-                                    previewLandings, previewTransition.layoutB);
-                            }
-
-                            didTransition = xleth::renderSnapshotTransition(
-                                previewTransition, *g_timeline,
-                                events,
-                                *g_previewCompositor, *g_previewCollector,
-                                *g_previewRenderCache, txCtx, decodeMisses);
-
-                            if (didTransition && carryLandings) {
-                                g_previewLanding->renderCarryOverlay(
-                                    previewLandings, *g_timeline, events,
-                                    *g_previewCompositor, *g_previewCollector,
-                                    *g_previewRenderCache, txCtx, decodeMisses);
-                            }
-                        }
                         // Visual Echo seek flush. Done here, on the video thread and
                         // immediately before the composite, because flushEchoRings
                         // touches compositor state no other thread may touch. The
@@ -989,12 +860,10 @@ static void videoThreadBody()
                                 g_previewCompositor->flushEchoRings();
                             }
                         }
-                        if (!didTransition) {
-                            g_previewCompositor->compositeFrame(
-                                requests, *g_previewRenderCache,
-                                layout.columns, layout.rows,
-                                currentTime, layout.gapScale);
-                        }
+                        g_previewCompositor->compositeFrame(
+                            requests, *g_previewRenderCache,
+                            layout.columns, layout.rows,
+                            currentTime, layout.gapScale);
                         // Master video channel: over the finished picture.
                         xleth::renderMasterFx(previewMasterFx, *g_previewCompositor);
                         s_compositeTimer.record(

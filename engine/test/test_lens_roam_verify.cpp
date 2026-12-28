@@ -242,7 +242,7 @@ static ParityResult runParity(const char* name, Fixture& f, RenderFrameCache& ca
     };
     GridCompositor comp;
     assert(comp.init(g_device, g_deviceCtx, 384, 192));
-    const GridLayout liveLayout = tl.gridLayoutAt(TickTime{ 0 });
+    const GridLayout liveLayout = tl.getGridLayout();
     auto composite = [&](const std::vector<CellFrameRequest>& reqs, const GridLayout& l) {
         fill(reqs);
         comp.compositeFrame(reqs, cache, l.columns, l.rows, 0.0f, l.gapScale);
@@ -260,14 +260,14 @@ static ParityResult runParity(const char* name, Fixture& f, RenderFrameCache& ca
     std::vector<uint8_t> prev;
     for (int64_t p = 30; p <= 110; ++p) {              // beats 2.33 .. 8.0
         const std::vector<CellFrameRequest> lr = preview.collectRequests(
-            p, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, &liveLayout, true);
+            p, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, true);
         const std::vector<uint8_t> a = composite(lr, liveLayout);
         const std::vector<CellFrameRequest> er = exporter.collectRequests(
             2 * (p - 30), ex, 48000, efps, exEvents.events, false, exportStart, false, &plan);
         const std::vector<uint8_t> b = composite(er, ex.getGridLayout());
         CHECK(a == b, name);
         const std::vector<CellFrameRequest> ir = identity.collectRequests(
-            p, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, &liveLayout, true);
+            p, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, true);
         if (composite(ir, liveLayout) != a) ++r.vsIdentity;
         if (!prev.empty() && prev != a) ++r.changed;
         prev = a;
@@ -284,7 +284,7 @@ static ParityResult runParity(const char* name, Fixture& f, RenderFrameCache& ca
         s1.setLensRoamSnapshot(liveSnap);
         s2.setLensRoamSnapshot(exSnap);
         const std::vector<CellFrameRequest> sr = s1.collectRequests(
-            frame, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, &liveLayout, true);
+            frame, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, true);
         const std::vector<uint8_t> sp = composite(sr, liveLayout);
         const std::vector<CellFrameRequest> se = s2.collectRequests(
             2 * (frame - 30), ex, 48000, efps, exEvents.events, false, exportStart, false, &plan);
@@ -295,7 +295,7 @@ static ParityResult runParity(const char* name, Fixture& f, RenderFrameCache& ca
         std::vector<uint8_t> last;
         for (int64_t p = 30; p <= frame; ++p) {
             const std::vector<CellFrameRequest> q = seq.collectRequests(
-                p, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, &liveLayout, true);
+                p, tl, 48000, pfps, liveEvents.events, true, 0, false, nullptr, true);
             if (p == frame) last = composite(q, liveLayout);
         }
         if (last != sp) r.seekOk = false;
@@ -565,7 +565,7 @@ static PerfStats runPerf(Stress& s, std::shared_ptr<const LensRoamSnapshot> snap
     D3D11_QUERY_DESC qd{ D3D11_QUERY_EVENT, 0 };
     Microsoft::WRL::ComPtr<ID3D11Query> q;
     g_device->CreateQuery(&qd, &q);
-    const GridLayout layout = s.tl.gridLayoutAt(TickTime{ 0 });
+    const GridLayout layout = s.tl.getGridLayout();
     const AVRational fps{ 30, 1 };
     PerfStats st;
     st.vramStart = st.vramPeak = vramUsage();
@@ -574,7 +574,7 @@ static PerfStats runPerf(Stress& s, std::shared_ptr<const LensRoamSnapshot> snap
         const long long a0 = g_allocs.load();
         auto t0 = Clock::now();
         const std::vector<CellFrameRequest>& reqs = col.collectRequests(
-            frame, s.tl, 48000, fps, events.events, true, 0, false, nullptr, &layout, true);
+            frame, s.tl, 48000, fps, events.events, true, 0, false, nullptr, true);
         const double tc = msSince(t0);
         const long long a1 = g_allocs.load();
         for (const auto& r : reqs) {
