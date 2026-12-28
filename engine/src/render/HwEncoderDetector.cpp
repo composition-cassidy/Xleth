@@ -1,4 +1,5 @@
 #include "render/HwEncoderDetector.h"
+#include "util/RunInMta.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -62,6 +63,11 @@ static const EncoderProbe kProbeList[] = {
 };
 
 static constexpr int kProbeCount = static_cast<int>(sizeof(kProbeList) / sizeof(kProbeList[0]));
+
+// Test-open size. Must be above every encoder's minimum: recent NVIDIA cards
+// refuse H.264 narrower than 145 pixels.
+constexpr int kTestWidth  = 640;
+constexpr int kTestHeight = 360;
 
 } // anonymous namespace
 
@@ -152,9 +158,9 @@ bool HwEncoderDetector::testEncoder(const char* encoderName)
         return ret >= 0;
     }
 
-    // General video: minimal 64x64 test
-    ctx->width     = 64;
-    ctx->height    = 64;
+    // General video
+    ctx->width     = kTestWidth;
+    ctx->height    = kTestHeight;
     ctx->time_base = { 1, 30 };
     ctx->framerate = { 30, 1 };
 
@@ -189,8 +195,8 @@ bool HwEncoderDetector::testEncoder(const char* encoderName)
         avcodec_free_context(&ctx);
         ctx = avcodec_alloc_context3(codec);
         if (!ctx) return false;
-        ctx->width     = 64;
-        ctx->height    = 64;
+        ctx->width     = kTestWidth;
+        ctx->height    = kTestHeight;
         ctx->time_base = { 1, 30 };
         ctx->framerate = { 30, 1 };
     }
@@ -203,7 +209,14 @@ bool HwEncoderDetector::testEncoder(const char* encoderName)
 // detect
 // ===========================================================================
 
+// The caller is JUCE's message thread, which is STA; the Media Foundation
+// encoders need an MTA thread.
 void HwEncoderDetector::detect()
+{
+    runInMta([this] { probeEncoders(); return true; });
+}
+
+void HwEncoderDetector::probeEncoders()
 {
     encoders_.clear();
     encoders_.reserve(kProbeCount);
@@ -244,7 +257,7 @@ void HwEncoderDetector::detect()
             // Re-run to get the error code for logging
             AVCodecContext* ctx = avcodec_alloc_context3(codec);
             if (ctx) {
-                ctx->width = 64; ctx->height = 64;
+                ctx->width = kTestWidth; ctx->height = kTestHeight;
                 ctx->time_base = {1, 30};
                 ctx->framerate = {30, 1};
                 if (codec->type == AVMEDIA_TYPE_AUDIO) {

@@ -471,15 +471,15 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
       setGpuStatus({ state: 'unavailable', adapters: [] })
     }
 
-    if (xl?.video?.getAvailableEncoders) {
-      xl.video.getAvailableEncoders('h264')
+    if (xl?.videoExport?.getAvailableEncoders) {
+      xl.videoExport.getAvailableEncoders('h264')
         .then(list => {
           const encoders = Array.isArray(list) ? list : []
           const hw = encoders.filter(e => e.isHardware && e.isAvailable)
           setHwEncoderStatus({ state: hw.length > 0 ? 'available' : 'none', encoders: hw })
         })
         .catch(err => {
-          console.warn('[Settings] video.getAvailableEncoders failed:', err?.message || err)
+          console.warn('[Settings] videoExport.getAvailableEncoders failed:', err?.message || err)
           setHwEncoderStatus({ state: 'error', encoders: [], error: String(err?.message || err) })
         })
     } else {

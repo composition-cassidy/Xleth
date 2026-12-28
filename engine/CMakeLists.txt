@@ -2865,6 +2865,19 @@ foreach(_xleth_test IN LISTS XLETH_ENGINE_TESTS)
     endif()
 endforeach()
 
+# Same binary: every hardware encoder that works at 1280x720 must be reported as
+# available. "Skipped" when the PC has no working hardware encoder.
+add_test(NAME test_hw_detect_hardware
+    COMMAND test_hw_detect --hardware
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..
+)
+set_tests_properties(test_hw_detect_hardware PROPERTIES SKIP_RETURN_CODE 77)
+if(EXISTS "${_VCPKG_INSTALLED}/bin")
+    set_tests_properties(test_hw_detect_hardware PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_VCPKG_INSTALLED}/bin"
+    )
+endif()
+
 # These exit with 77 when the PC cannot create a D3D11 device, so ctest reports
 # "Skipped" instead of "Passed". Only missing hardware may skip a test.
 # XLETH_D3D11_WARP=1 runs them on Windows' software renderer (CI does).
