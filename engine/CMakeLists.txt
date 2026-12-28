@@ -641,6 +641,16 @@ add_library(XlethEngineService STATIC
     src/service/XlethSvcVideoThread.cpp
     src/service/XlethSvcPreview.cpp
     src/service/XlethSvcTransport.cpp
+    src/service/XlethSvcModelJson.cpp
+    src/service/XlethSvcColorGrade.cpp
+    src/service/XlethSvcLensRoam.cpp
+    src/service/XlethSvcGrid.cpp
+    src/service/XlethSvcVisualFx.cpp
+    src/service/XlethSvcClips.cpp
+    src/service/XlethSvcPatterns.cpp
+    src/service/XlethSvcRegions.cpp
+    src/service/XlethSvcTracks.cpp
+    src/service/XlethSvcTimeline.cpp
 )
 
 target_include_directories(XlethEngineService
