@@ -7,6 +7,8 @@
 #pragma once
 
 #include <string>
+#include "XlethServiceJsonApi.h"
+#include <nlohmann/json.hpp>
 
 namespace xleth::svc {
 
@@ -27,3 +29,5 @@ extern const int CANVAS_H;
 void rebuildAllSamplers();
 
 void syncMixerTrackSlots(bool snapVolumeSmoothers = false);
+
+JsonApi::Value jsonToValue(JsonApi::Env env, const nlohmann::json& value);
