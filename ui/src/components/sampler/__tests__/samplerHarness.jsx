@@ -94,7 +94,6 @@ export function createHarness() {
         setSlotAudio: log('setSlotAudio'),
       },
       audio: { openSwapAudioDialog: async () => null, swapRegionAudio: log('swapRegionAudio') },
-      loopTelemetry: { append: log('loopTelemetry.append') },
     }
   }
 

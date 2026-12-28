@@ -22,7 +22,7 @@ import { MANGLE_OFF, MANGLE_MAX } from './mangleModes.js'
 import useSamplerModulationStore from '../../stores/samplerModulationStore.js'
 import usePianoRollStore from '../../stores/usePianoRollStore.js'
 import { ticksToBeats } from '../../constants/timeline.js'
-import { nudgeEventFor, applyRecordFor, autoLoopSummary } from './autoLoopTelemetry.js'
+import { autoLoopSummary } from './autoLoopSummary.js'
 import styles from './Sampler.module.css'
 
 // ── Sampler ─────────────────────────────────────────────────────────────────
@@ -469,21 +469,8 @@ export default function SamplerPanelContent({ regionId, onClose }) {
     return () => { cancelled = true; clearInterval(timer) }
   }, [regionId, heldCount])
 
-  // AUTO-loop telemetry: remember the last apply so an edit to loopStart/loopEnd/
-  // crossfade within 30 s of it is logged as a "nudge" (the only signal for how
-  // often the snap is kept vs. adjusted — there is no confidence model).
-  const lastAutoApplyRef = useRef(null)
-
-  const maybeLogNudge = useCallback((partial) => {
-    const event = nudgeEventFor(lastAutoApplyRef.current, partial, regionId)
-    if (!event) return
-    window.xleth?.loopTelemetry?.append?.(event)
-    lastAutoApplyRef.current = null  // one nudge per apply
-  }, [regionId])
-
   const commit = useCallback(async (partial) => {
     if (regionId == null) return
-    maybeLogNudge(partial)
     try {
       // slotIndex routes the flat per-sample keys (trim / loop / fades / root
       // note / destructive flags) onto the selected layer. Sampler-level keys
@@ -493,7 +480,7 @@ export default function SamplerPanelContent({ regionId, onClose }) {
       timelineEvents.dispatchEvent(new CustomEvent('timeline-sampler-changed', { detail: { regionId } }))
       timelineEvents.dispatchEvent(new CustomEvent('timeline-pattern-changed', { detail: {} }))
     } catch (e) { console.warn('[SamplerPanelContent] updateSamplerSettings failed:', e.message) }
-  }, [regionId, maybeLogNudge])
+  }, [regionId])
 
   // ── Slot handlers ─────────────────────────────────────────────────────────
   // Mini-drag preview: LOCAL state only. No IPC while the pointer is down.
@@ -898,7 +885,6 @@ export default function SamplerPanelContent({ regionId, onClose }) {
           { ...settingsRef.current, sourceNumSamples: Math.round(raw * was) },
           Math.round(raw * partial.prepStretch)),
       }
-      lastAutoApplyRef.current = null  // a stretch is not a nudge of the auto loop
     }
     setFields(next)
     commit(next)
@@ -911,8 +897,8 @@ export default function SamplerPanelContent({ regionId, onClose }) {
 
   // AUTO loop: snap a period-aligned, formant-stable loop inside the current
   // trim selection (whole sample if untrimmed). The engine writes the loop
-  // undoably and returns it; we mirror it into local state, log telemetry, and
-  // fire an instant audible preview through the existing preview-note path.
+  // undoably and returns it; we mirror it into local state and fire an
+  // instant audible preview through the existing preview-note path.
   const runAutoLoop = useCallback(async () => {
     if (regionId == null || autoBusy) return
     const s = settingsRef.current
@@ -942,18 +928,6 @@ export default function SamplerPanelContent({ regionId, onClose }) {
       if (s.longNoteMode === 1) commitFields({ longNoteMode: 0 })
       timelineEvents.dispatchEvent(new CustomEvent('timeline-sampler-changed', { detail: { regionId } }))
       timelineEvents.dispatchEvent(new CustomEvent('timeline-pattern-changed', { detail: {} }))
-
-      // Arm nudge detection + log the apply.
-      lastAutoApplyRef.current = applyRecordFor(res, regionId)
-      window.xleth?.loopTelemetry?.append?.({
-        kind: 'apply',
-        sample_duration: res.sampleDurationSec,
-        gates_bound: res.gatesBound || [],
-        loop: {
-          loopStart: res.loopStart, loopEnd: res.loopEnd, crossfadeSamples: res.crossfadeSamples,
-          period: res.period, periodMultiple: res.periodMultiple,
-        },
-      })
 
       // Instant audible preview: hold the root note (loops while sounding), then
       // release after a short burst so the seam cycles a few times.

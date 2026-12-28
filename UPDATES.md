@@ -30,6 +30,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **AUTO loop no longer keeps a log.** It wrote every AUTO press and the next loop
+  edit to `loop-telemetry.jsonl` in the app's data folder, for Loop Lab, which is
+  gone. An existing log file is left where it is.
 - **The Piano Roll has no end.** The pattern-end line and the dimmed area past
   it are gone, and you can scroll right as far as you like. A pattern is as long
   as its last note, rounded up to a whole bar.
