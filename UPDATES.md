@@ -78,6 +78,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **Moved projects find their extra sampler layers and swapped videos.** Opening a project
+  from another folder or PC relinked its main media, but not the audio of added sample slots
+  or a sample's replacement video, so those kept pointing at the old place.
 - **Trim pictures come back after reopening a project.** The pictures beside a trimmed
   edge could stay blank until the app was restarted.
 - **A click on a fade handle or the volume pill is just a click.** It selects the clip and

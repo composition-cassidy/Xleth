@@ -991,6 +991,16 @@ void ProjectManager::resolveMediaPaths(Timeline& timeline) {
             reg->audioFilePath = *r;
             ++relinked;
         }
+        if (auto r = resolveMediaPath(reg->swappedVideoPath);
+                r && *r != reg->swappedVideoPath) {
+            reg->swappedVideoPath = *r;
+            ++relinked;
+        }
+        for (SampleSlot& slot : reg->slots)
+            if (auto r = resolveMediaPath(slot.audioFilePath); r && *r != slot.audioFilePath) {
+                slot.audioFilePath = *r;
+                ++relinked;
+            }
 #ifdef XLETH_HAS_DECODER
         // Like the sources' proxies above: only a file this region generates, in
         // this project's proxies folder, never the path the JSON gives.

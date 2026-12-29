@@ -1076,6 +1076,31 @@ int main() {
         fs::remove_all(root);
     }
 
+    std::cout << "\n[8] loadProject — slot and swapped-video paths from another machine\n";
+    {
+        const std::string dir = tempDir + "/moved";
+        ProjectManager pm;
+        REQUIRE(pm.createProject(dir, "Moved"), "createProject failed");
+        std::ofstream(dir + "/slots/layer.wav") << "x";
+        std::ofstream(dir + "/swapped/video.mp4") << "x";
+
+        Timeline moved(140.0, 48000.0, 4, 4);
+        SampleRegion r;
+        r.slots.emplace_back();
+        r.slot(1).audioFilePath = "Z:/elsewhere/Moved/slots/layer.wav";
+        r.swappedVideoPath      = "swapped/video.mp4";
+        const int id = moved.addRegion(r);
+        REQUIRE(pm.saveProject(moved), "saveProject failed");
+
+        ProjectManager pm2;
+        auto back = pm2.loadProject(dir);
+        REQUIRE(back.has_value(), "loadProject returned nullopt");
+        const SampleRegion* got = back->getRegion(id);
+        REQUIRE(got && got->slotCount() == 2, "region or slot missing");
+        CHECK(fs::exists(got->slot(1).audioFilePath), "slot file found in this folder");
+        CHECK(fs::exists(got->swappedVideoPath), "swapped video found in this folder");
+    }
+
     // Test 6: clean up temp directory.
     std::cout << "\n[6] cleanup\n";
     {
