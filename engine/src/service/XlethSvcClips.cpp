@@ -45,6 +45,7 @@ void restoreClipControlEditSession(const ClipControlEditSession& edit)
     if (!g_timeline) return;
     if (Clip* clip = g_timeline->getClipMutable(edit.clipId)) {
         clip->velocity = edit.initialVelocity;
+        clip->pan = edit.initialPan;
         clip->fadeInPercent = edit.initialFadeInPercent;
         clip->fadeOutPercent = edit.initialFadeOutPercent;
         publishLiveTimelineEdit(edit.clipId);
@@ -496,7 +497,7 @@ void Timeline_RemoveClip(const JsonApi::CallbackInfo& info)
 
 // timeline_setClipParams(clipId: number, params: object) → clipObject
 // params: { pitchOffset?, pitchOffsetCents?, reversed?, stretchRatio?,
-//           stretchMethod?, formantPreserve?, fadeInPercent?, fadeOutPercent? }
+//           stretchMethod?, formantPreserve?, velocity?, pan?, fadeInPercent?, fadeOutPercent? }
 static SetClipParamsCommand::Params clipParamsFromClip(const Clip& clip)
 {
     SetClipParamsCommand::Params p;
@@ -507,6 +508,7 @@ static SetClipParamsCommand::Params clipParamsFromClip(const Clip& clip)
     p.stretchMethod = clip.stretchMethod;
     p.formantPreserve = clip.formantPreserve;
     p.velocity = clip.velocity;
+    p.pan = clip.pan;
     p.fadeInPercent = clip.fadeInPercent;
     p.fadeOutPercent = clip.fadeOutPercent;
     p.fadeInX1 = clip.fadeInX1;
@@ -527,6 +529,8 @@ static void applyClipControlPatch(Clip& clip, const JsonApi::Object& patch)
         const float value = patch.Get("velocity").As<JsonApi::Number>().FloatValue();
         clip.velocity = std::isfinite(value) ? std::max(0.0f, std::min(2.0f, value)) : 1.0f;
     }
+    if (patch.Has("pan") && patch.Get("pan").IsNumber())
+        clip.pan = clampClipPan(patch.Get("pan").As<JsonApi::Number>().FloatValue());
     if (patch.Has("fadeInPercent") && patch.Get("fadeInPercent").IsNumber()) {
         fadeTouched = true;
         const float value = patch.Get("fadeInPercent").As<JsonApi::Number>().FloatValue();
@@ -548,8 +552,8 @@ static bool validateClipControlPatch(JsonApi::Env env, const JsonApi::Object& pa
         const JsonApi::Value keyValue = keys.Get(i);
         if (!keyValue.IsString()) continue;
         const std::string key = keyValue.As<JsonApi::String>().Utf8Value();
-        if (key != "velocity" && key != "fadeInPercent" && key != "fadeOutPercent") {
-            JsonApi::TypeError::New(env, "Clip control patches accept only velocity, fadeInPercent, and fadeOutPercent")
+        if (key != "velocity" && key != "pan" && key != "fadeInPercent" && key != "fadeOutPercent") {
+            JsonApi::TypeError::New(env, "Clip control patches accept only velocity, pan, fadeInPercent, and fadeOutPercent")
                 .ThrowAsJavaScriptException();
             return false;
         }
@@ -619,11 +623,13 @@ JsonApi::Value Timeline_BeginClipControlEdit(const JsonApi::CallbackInfo& info)
         edit.sessionId = g_nextClipControlEditSessionId++;
     edit.clipId = clipId;
     edit.initialVelocity = clip->velocity;
+    edit.initialPan = clip->pan;
     edit.initialFadeInPercent = clip->fadeInPercent;
     edit.initialFadeOutPercent = clip->fadeOutPercent;
 
     JsonApi::Object initial = JsonApi::Object::New(env);
     initial.Set("velocity", JsonApi::Number::New(env, edit.initialVelocity));
+    initial.Set("pan", JsonApi::Number::New(env, edit.initialPan));
     initial.Set("fadeInPercent", JsonApi::Number::New(env, edit.initialFadeInPercent));
     initial.Set("fadeOutPercent", JsonApi::Number::New(env, edit.initialFadeOutPercent));
     JsonApi::Object result = JsonApi::Object::New(env);
@@ -688,10 +694,12 @@ JsonApi::Value Timeline_CommitClipControlEdit(const JsonApi::CallbackInfo& info)
     applyClipControlPatch(*preview, finalPatch);
     const int clipId = edit->clipId;
     const float finalVelocity = preview->velocity;
+    const float finalPan = preview->pan;
     const float finalFadeInPercent = preview->fadeInPercent;
     const float finalFadeOutPercent = preview->fadeOutPercent;
     const bool changed =
         std::abs(finalVelocity - edit->initialVelocity) > 1.0e-6f ||
+        std::abs(finalPan - edit->initialPan) > 1.0e-6f ||
         std::abs(finalFadeInPercent - edit->initialFadeInPercent) > 1.0e-5f ||
         std::abs(finalFadeOutPercent - edit->initialFadeOutPercent) > 1.0e-5f;
 
@@ -710,6 +718,7 @@ JsonApi::Value Timeline_CommitClipControlEdit(const JsonApi::CallbackInfo& info)
         }
         SetClipParamsCommand::Params params = clipParamsFromClip(*baseline);
         params.velocity = finalVelocity;
+        params.pan = finalPan;
         params.fadeInPercent = finalFadeInPercent;
         params.fadeOutPercent = finalFadeOutPercent;
         g_undoManager->execute(
@@ -755,6 +764,7 @@ JsonApi::Value Timeline_SetClipParams(const JsonApi::CallbackInfo& info)
     p.stretchMethod    = existing->stretchMethod;
     p.formantPreserve  = existing->formantPreserve;
     p.velocity         = existing->velocity;
+    p.pan              = existing->pan;
     p.fadeInPercent    = existing->fadeInPercent;
     p.fadeOutPercent   = existing->fadeOutPercent;
     p.fadeInX1         = existing->fadeInX1;
@@ -787,6 +797,8 @@ JsonApi::Value Timeline_SetClipParams(const JsonApi::CallbackInfo& info)
         p.formantPreserve = o.Get("formantPreserve").As<JsonApi::Boolean>().Value();
     if (o.Has("velocity") && o.Get("velocity").IsNumber())
         p.velocity = o.Get("velocity").As<JsonApi::Number>().FloatValue();
+    if (o.Has("pan") && o.Get("pan").IsNumber())
+        p.pan = clampClipPan(o.Get("pan").As<JsonApi::Number>().FloatValue());
     if (o.Has("fadeInPercent") && o.Get("fadeInPercent").IsNumber())
         p.fadeInPercent = o.Get("fadeInPercent").As<JsonApi::Number>().FloatValue();
     else if (o.Has("fadeInTicks") && o.Get("fadeInTicks").IsNumber())
@@ -815,7 +827,7 @@ JsonApi::Value Timeline_SetClipParams(const JsonApi::CallbackInfo& info)
     if (o.Has("fadeOutY2") && o.Get("fadeOutY2").IsNumber())
         p.fadeOutY2 = o.Get("fadeOutY2").As<JsonApi::Number>().FloatValue();
 
-    // Only invalidate render cache for pitch/stretch/reverse changes (not volume/fade)
+    // Only invalidate render cache for pitch/stretch/reverse changes (not volume/pan/fade)
     const bool needsCacheInvalidation =
         p.pitchOffsetSemis != existing->pitchOffset ||
         p.pitchOffsetCents != existing->pitchOffsetCents ||

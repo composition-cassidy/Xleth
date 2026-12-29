@@ -171,7 +171,9 @@ void to_json(nlohmann::json& j, const Clip& c) {
     // Lens (schema v8). Always written, so a v8 file states every clip's
     // framing explicitly and "missing" below can only mean pre-v8.
     j["lens"] = lensroam::lensTrackToJson(c.lens);
-    // Color grade: written only when it is not the default (most clips).
+    // Pan and color grade: written only when not the default (most clips).
+    if (c.pan != 0.0f)
+        j["pan"] = c.pan;
     if (!c.colorGrade.isDefault())
         j["colorGrade"] = xleth::grade::colorGradeToJson(c.colorGrade);
 }
@@ -185,6 +187,7 @@ void from_json(const nlohmann::json& j, Clip& c) {
     c.regionOffset.ticks = j.value("regionOffsetTicks", int64_t(0));
     j.at("syllableIndex").get_to(c.syllableIndex);
     j.at("velocity").get_to(c.velocity);
+    c.pan = clampClipPan(j.value("pan", 0.0f));
     j.at("pitchOffset").get_to(c.pitchOffset);
 
     // New fields — safe defaults for old project files that lack them

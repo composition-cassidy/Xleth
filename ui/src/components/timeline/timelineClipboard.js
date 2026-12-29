@@ -21,7 +21,7 @@ import { isClone } from '../../clones/cloneModel.js'
 /** Fields carried through a clip copy. Anything omitted resets to its engine default. */
 const CLIP_SNAPSHOT_FIELDS = [
   'regionId', 'durationTicks', 'regionOffsetTicks', 'syllableIndex',
-  'velocity', 'pitchOffset', 'pitchOffsetCents',
+  'velocity', 'pan', 'pitchOffset', 'pitchOffsetCents',
   'reversed', 'stretchRatio', 'stretchMethod', 'formantPreserve',
   'fadeInPercent', 'fadeOutPercent',
   'fadeInX1', 'fadeInY1', 'fadeInX2', 'fadeInY2',
@@ -29,7 +29,7 @@ const CLIP_SNAPSHOT_FIELDS = [
 ]
 
 const CLIP_DEFAULTS = {
-  regionOffsetTicks: 0, syllableIndex: -1, velocity: 1.0,
+  regionOffsetTicks: 0, syllableIndex: -1, velocity: 1.0, pan: 0,
   pitchOffset: 0, pitchOffsetCents: 0,
   reversed: false, stretchRatio: 1.0, stretchMethod: 0 /* StretchMethod::Global */,
   formantPreserve: false,

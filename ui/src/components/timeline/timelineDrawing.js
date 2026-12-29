@@ -36,6 +36,7 @@ import {
   normalizeClipControlSpec,
   normalizeClipFades,
 } from './clipControlSpec.js'
+import { formatClipPan } from './clipPan.js'
 import { clipCrossfades } from './clipOverlap.js'
 import {
   applyPointDragPreview,
@@ -996,6 +997,8 @@ function buildClipMetadataChips(clip) {
       chips.push({ kind: 'gain', text: `${db > 0 ? '+' : ''}${db.toFixed(1)}dB` })
     }
   }
+  const pan = formatClipPan(clip.pan)
+  if (pan !== 'C') chips.push({ kind: 'pan', text: pan })
   return chips
 }
 
@@ -1329,43 +1332,19 @@ function drawMetadataChips(ctx, chips, area, palette, { handleReserveRight = 0, 
   ctx.font = font
   ctx.textBaseline = 'middle'
 
-  const proc = chips.find(c => c.kind === 'proc')
-  const gain = chips.find(c => c.kind === 'gain')
-
-  const measure = (chip) => {
-    const tw = measureCanvasTextWidth(ctx, font, chip.text)
-    return { ...chip, width: Math.ceil(tw + CHIP_PAD_X * 2) }
-  }
-  const procM = proc ? measure(proc) : null
-  const gainM = gain ? measure(gain) : null
-
-  const rightX = area.rightX - handleReserveRight
-  const top    = area.bottomY - area.height
-  const fits   = (rightEdge, w) => (rightEdge - w) >= leftLimit
-  const paint  = (chip, rightEdge) => {
-    const left = rightEdge - chip.width
+  // Right to left in the order given (processing first). The first chip without
+  // room ends the row.
+  const top = area.bottomY - area.height
+  let right = area.rightX - handleReserveRight
+  for (const { text } of chips) {
+    const width = Math.ceil(measureCanvasTextWidth(ctx, font, text) + CHIP_PAD_X * 2)
+    const left = right - width
+    if (left < leftLimit) return
     ctx.fillStyle = palette.clipPitchBoxBg
-    ctx.fillRect(left, top, chip.width, area.height)
+    ctx.fillRect(left, top, width, area.height)
     ctx.fillStyle = palette.clipPitchBoxFg
-    ctx.fillText(chip.text, left + CHIP_PAD_X, top + area.height / 2)
-    return left
-  }
-
-  // Processing chip wins the rightmost slot. Gain only fits if it has room.
-  if (procM && gainM) {
-    if (fits(rightX, procM.width)) {
-      const procLeft = paint(procM, rightX)
-      const gainRight = procLeft - CHIP_GAP
-      if (fits(gainRight, gainM.width)) paint(gainM, gainRight)
-    }
-    return
-  }
-  if (procM) {
-    if (fits(rightX, procM.width)) paint(procM, rightX)
-    return
-  }
-  if (gainM) {
-    if (fits(rightX, gainM.width)) paint(gainM, rightX)
+    ctx.fillText(text, left + CHIP_PAD_X, top + area.height / 2)
+    right = left - CHIP_GAP
   }
 }
 

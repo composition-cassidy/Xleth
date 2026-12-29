@@ -48,6 +48,7 @@ try {
     regionOffsetTicks: 120,
     syllableIndex: 2,
     velocity: 0.65,
+    pan: -0.35,
     pitchOffset: -3,
     pitchOffsetCents: 42,
     reversed: true,
@@ -73,6 +74,7 @@ try {
   check(near(a.velocity, 0.65), 'velocity survives');
   check(a.pitchOffset === -3, 'pitchOffset survives');
   check(a.pitchOffsetCents === 42, 'pitchOffsetCents survives');
+  check(near(a.pan, -0.35), 'pan survives');
   check(a.reversed === true, 'reversed survives');
   check(near(a.stretchRatio, 2.5), 'stretchRatio survives');
   check(a.stretchMethod === 1, 'stretchMethod survives');

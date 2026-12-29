@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "audio/ClipFade.h"
+#include "audio/ClipPan.h"
 #include "audio/ClipRenderCache.h"
 #include "model/ClipCrossfade.h"
 #include "model/TimelineTypes.h"
@@ -99,6 +100,7 @@ public:
         int64_t   crossfadeOutSamples;
 
         float     velocity;
+        ClipPanRamp pan;                     // default = centred
         const ClipModulation* modulation;    // not null
     };
 

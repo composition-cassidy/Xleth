@@ -238,6 +238,7 @@ public:
         StretchMethod stretchMethod    = StretchMethod::Global;
         bool          formantPreserve  = false;
         float         velocity         = 1.0f;
+        float         pan              = 0.0f;
         float         fadeInPercent    = 0.0f;
         float         fadeOutPercent   = 0.0f;
         float         fadeInX1         = 0.0f;

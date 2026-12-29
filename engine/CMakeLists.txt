@@ -1636,6 +1636,17 @@ add_executable(test_clip_fx_transform
 xleth_juce_test(test_clip_fx_transform STACK 8388608)
 target_compile_definitions(test_clip_fx_transform PRIVATE _CRT_SECURE_NO_WARNINGS=1)
 
+# ── test_clip_pan ────────────────────────────────────────────────────────────
+# Per-clip pan: the law on every clip path (raw, rate-corrected, cached, Pitch
+# Shifter wet / mixed, Vibrato, Scratch), a change while playing, cache kept,
+# JSON / split / undo. Same driver as test_clip_fx_transform.
+add_executable(test_clip_pan
+    test/test_clip_pan.cpp
+)
+
+xleth_juce_test(test_clip_pan STACK 8388608)
+target_compile_definitions(test_clip_pan PRIVATE _CRT_SECURE_NO_WARNINGS=1)
+
 # ── test_pattern_fx_transpose ────────────────────────────────────────────────
 # Pitch Shifter Clip mode (mode 4) on PATTERN tracks: Sampler voice-spawn
 # transpose from the per-block transform table. Measured fundamental per
@@ -2803,6 +2814,7 @@ set(XLETH_ENGINE_TESTS
     test_pitch_shifter_effect
     test_source_transform_table
     test_clip_fx_transform
+    test_clip_pan
     test_pattern_fx_transpose
     test_clip_fx_perf_gate
     test_auto_loop_policy

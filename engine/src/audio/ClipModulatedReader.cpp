@@ -330,8 +330,8 @@ void ClipModulatedReader::renderBlock(const BlockParams& p,
             }
         }
 
-        trackBuf.addSample(0, s, sampleL * gain);
-        trackBuf.addSample(1, s, sampleR * gain);
+        trackBuf.addSample(0, s, sampleL * (p.pan.active ? gain * p.pan.left(s)  : gain));
+        trackBuf.addSample(1, s, sampleR * (p.pan.active ? gain * p.pan.right(s) : gain));
 
         st.expectedNextPosInClip = posInClip + 1;
     }

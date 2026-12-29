@@ -706,6 +706,7 @@ struct Clip {
     TickTime regionOffset;              // ticks into region where playback starts (0 = beginning)
     int      syllableIndex  = -1;  // -1 = whole region
     float    velocity       = 1.0f;
+    float    pan            = 0.0f;   // -1 = full left, 0 = centre, +1 = full right (audio/ClipPan.h)
     int      pitchOffset    = 0;   // semitones (coarse)
 
     // Playback modifiers — render path reads these later
@@ -744,6 +745,10 @@ struct Clip {
 
     bool isSyllableClip() const { return syllableIndex >= 0; }
 };
+
+inline float clampClipPan(float value) {
+    return std::isfinite(value) ? std::max(-1.0f, std::min(1.0f, value)) : 0.0f;
+}
 
 inline float clampClipFadePercent(float value) {
     if (!(value >= 0.0f)) return 0.0f;

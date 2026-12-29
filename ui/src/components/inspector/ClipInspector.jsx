@@ -1,8 +1,9 @@
-import { useMemo } from 'react'
-import { Button, Select } from '../../ui-kit'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Button, NumberBox, Select } from '../../ui-kit'
 import InspectorSection from './InspectorSection.jsx'
 import { getGlobalStretchMethodLabel } from '../../constants/globalStretchMethods.js'
 import { scratchCurveSummary } from '../timeline/clipScratch.js'
+import { formatClipPan, parseClipPan } from '../timeline/clipPan.js'
 import { openClipFxEditor } from '../timeline/clipFxEditorOpeners.js'
 import { getSyllableDisplayNumber } from '../SyllableSplitter/syllableModel.js'
 import { VIBRATO_DEFAULTS, getClipModulationStatus } from './clipModulationStatus.js'
@@ -25,8 +26,48 @@ function Row({ label, children }) {
   )
 }
 
+const roundPan = (v) => Math.round(v * 100) / 100
+
 /**
- * Properties of one timeline clip: Reverse, Stretch, Formant; Vibrato and
+ * The clip's pan. A drag is one engine edit session, like the volume line on the
+ * clip: heard while it moves, committed on release as one undo step.
+ */
+function PanControl({ clipId, pan, actions }) {
+  const [draft, setDraft] = useState(null)   // shown until the engine's answer is in `pan`
+  const sessionRef = useRef(null)            // the open session, as a promise
+  const actionsRef = useRef(actions)
+  actionsRef.current = actions
+
+  const send = (session, call) => session
+    .then(({ sessionId }) => call(sessionId))
+    .catch((err) => console.error('[Inspector] clip pan error:', err))
+  const open = () => (sessionRef.current ??= Promise.resolve(actionsRef.current.beginControlEdit(clipId)))
+  const close = () => {
+    const session = open()
+    sessionRef.current = null
+    return session
+  }
+  const settle = (v) => setDraft((d) => (d === v ? null : d))
+
+  // An open session holds back saving: never leave one behind.
+  useEffect(() => () => {
+    if (sessionRef.current) send(close(), (id) => actionsRef.current.cancelControlEdit(id))
+  }, [])
+
+  return (
+    <NumberBox
+      label="Pan" hideLabel bipolar centre={0} width={96} min={-1} max={1} step={0.01} defaultValue={0}
+      value={draft ?? pan} quantize={roundPan} format={formatClipPan} parse={parseClipPan}
+      hint="Pan of this clip, before the track's own pan"
+      onChange={(v) => { setDraft(v); send(open(), (id) => actions.previewControlEdit(id, { pan: v })) }}
+      onCommit={(v) => { send(close(), (id) => actions.commitControlEdit(id, { pan: v })).then(() => settle(v)) }}
+      onCancel={(v) => { send(close(), (id) => actions.cancelControlEdit(id)).then(() => settle(v)) }}
+    />
+  )
+}
+
+/**
+ * Properties of one timeline clip: Reverse, Pan, Stretch, Formant; Vibrato and
  * Scratch, each a switch plus Edit (their shape, depth, rate, presets and the
  * rest live in their editor windows, which already had every one of them); and
  * the video companion switches, Swirl and Wave, whose amounts and preview now
@@ -92,6 +133,9 @@ export default function ClipInspector({ context, actions }) {
         <InspectorSection id="clip.playback" title="Playback">
           <Row label="Reverse">
             <RowToggle label="Reverse" on={reversed} onChange={() => actions.reverse(clipId)} hint="Play this clip backwards" />
+          </Row>
+          <Row label="Pan">
+            <PanControl key={clipId} clipId={clipId} pan={clip.pan ?? 0} actions={actions} />
           </Row>
           <Row label="Stretch">
             <Select

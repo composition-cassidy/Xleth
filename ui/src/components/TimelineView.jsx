@@ -104,6 +104,7 @@ import {
   visibleTracksForLayout,
 } from './timeline/trackFolderLayout.js'
 import { CLIP_CONTROL_DEFAULTS } from './timeline/clipControlSpec.js'
+import { CLIP_PAN_CHOICES } from './timeline/clipPan.js'
 import { getSelectableSyllables } from './SyllableSplitter/syllableModel.js'
 import useSnapStore from '../stores/snapStore.js'
 import useTimelineDisplayStore from '../stores/timelineDisplayStore.js'
@@ -4219,6 +4220,17 @@ export default function TimelineView({
     }
   }, [fetchClips, applyClipDelta])
 
+  const handleSetClipsPan = useCallback(async (clipIds, pan) => {
+    // One call per clip, one undo entry for the selection.
+    const updated = await withUndoGroup('Pan clips', () => Promise.all(clipIds.map(id =>
+      window.xleth.timeline.setClipParams(id, { pan }).catch(err => {
+        console.error(`[Timeline] setClipsPan(${id}) error:`, err)
+        return null
+      })
+    )))
+    applyClipDelta({ updated: updated.filter(Boolean) })
+  }, [applyClipDelta, withUndoGroup])
+
   const mergeReturnedClip = useCallback((updated) => {
     if (updated?.id == null) return
     applyClipDelta({ updated: [updated] })
@@ -4477,9 +4489,15 @@ export default function TimelineView({
       setVibrato: handleSetClipVibrato,
       setScratch: handleSetClipScratch,
       setVideoFx: handleSetClipVideoFx,
+      beginControlEdit: handleBeginClipControlEdit,
+      previewControlEdit: handlePreviewClipControlEdit,
+      commitControlEdit: handleCommitClipControlEdit,
+      cancelControlEdit: handleCancelClipControlEdit,
     })
   }, [globalStretchMethod, handleReverseClip, handleSetClipStretchMethod, handleSetClipFormantPreserve,
-    handleSetClipVibrato, handleSetClipScratch, handleSetClipVideoFx, setInspectorClipActions])
+    handleSetClipVibrato, handleSetClipScratch, handleSetClipVideoFx,
+    handleBeginClipControlEdit, handlePreviewClipControlEdit, handleCommitClipControlEdit, handleCancelClipControlEdit,
+    setInspectorClipActions])
   useEffect(() => () => {
     setInspectorClipActions(null)
     setInspectorClip(null)
@@ -4529,6 +4547,13 @@ export default function TimelineView({
               checked: !!contextMenuClip?.reversed,
               onClick: () => handleReverseClip(contextMenu.clipId),
             },
+            // One clip's pan is in the Inspector; the menu sets a whole selection.
+            ...(selectedClipIds.size > 1 && selectedClipIds.has(contextMenu.clipId) ? [{
+              label: `Pan ${selectedClipIds.size} clips`,
+              items: CLIP_PAN_CHOICES.map(({ label, pan }) => ({
+                label, onClick: () => handleSetClipsPan([...selectedClipIds], pan),
+              })),
+            }] : []),
             { type: 'separator' },
             {
               label: 'Copy PanCrop',

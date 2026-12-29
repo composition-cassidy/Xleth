@@ -1387,7 +1387,7 @@ Label / value rows are 28px with a 76px label column; content aligns with the se
 the engine's `migrateVideoFlipMode` builds for the legacy None / HorizontalEven / Clockwise / CounterClockwise (Custom is
 printed for any other cycle); Cycle, one cell per state (up to 12) whose menu sets the orientation, moves it, makes it the
 start or removes it; Modifier; Start state; and the preview, one row of eight cells in an eight-column grid that always fits
-the column. The preview resolves example pitches (there is no upcoming-events call). Clip: Reverse, Stretch, Formant;
+the column. The preview resolves example pitches (there is no upcoming-events call). Clip: Reverse, Pan, Stretch, Formant;
 Vibrato and Scratch as switch plus Edit (their editors already had every inline control); Swirl and Wave switches. The
 companion amounts and preview moved to a Picture section in the vibrato and scratch editors (`ClipPictureSection`, through
 each editor store's `commitVideo`).

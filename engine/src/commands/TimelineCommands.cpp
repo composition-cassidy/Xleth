@@ -536,6 +536,7 @@ SetClipParamsCommand::SetClipParamsCommand(int clipId, Params newParams,
         oldParams_.stretchMethod    = c->stretchMethod;
         oldParams_.formantPreserve  = c->formantPreserve;
         oldParams_.velocity         = c->velocity;
+        oldParams_.pan              = c->pan;
         oldParams_.fadeInPercent    = c->fadeInPercent;
         oldParams_.fadeOutPercent   = c->fadeOutPercent;
         oldParams_.fadeInX1         = c->fadeInX1;
@@ -564,6 +565,7 @@ static void applyClipParams(Timeline& timeline, int clipId,
     c->stretchMethod    = p.stretchMethod;
     c->formantPreserve  = p.formantPreserve;
     c->velocity         = p.velocity;
+    c->pan              = clampClipPan(p.pan);
     c->fadeInPercent    = p.fadeInPercent;
     c->fadeOutPercent   = p.fadeOutPercent;
     normalizeClipFadePercents(c->fadeInPercent, c->fadeOutPercent);
@@ -596,6 +598,7 @@ void SetClipParamsCommand::execute(Timeline& timeline) {
          || after->stretchMethod    != snapshot.stretchMethod
          || after->formantPreserve  != snapshot.formantPreserve
          || after->velocity         != snapshot.velocity
+         || after->pan              != snapshot.pan
          || after->fadeInPercent    != snapshot.fadeInPercent
          || after->fadeOutPercent   != snapshot.fadeOutPercent
          || after->fadeInX1  != snapshot.fadeInX1  || after->fadeInY1  != snapshot.fadeInY1

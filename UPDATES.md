@@ -33,6 +33,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 - **Version in the hint bar, and a welcome screen switch.** The running version sits at the
   bottom right; click it to copy it into a bug report. Settings > Appearance > Startup turns
   the welcome screen back on after it has been switched off.
+- **Each clip has its own pan.** Set it in the Inspector under Playback, or right-click a
+  selection for Left, Centre and Right on all its clips at once. It comes before the track's
+  pan, works on every kind of clip (Pitch Shifter, Vibrato and Scratch included), and a panned
+  clip shows a small chip such as `50% L`. Clips you leave centred sound exactly as before.
 - **Four more XLETH pitch and stretch engines, for any sound.** XLETH Hybrid keeps lows smooth
   and highs crisp by treating them separately; XLETH Spectral is the smoothest on chords and
   pads, and softens attacks. Both keep their own character on purpose. XLETH Hybrid+ and
@@ -100,6 +104,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 - **The Sampler playhead moves smoothly while you play.** Every step of the line redrew the
   whole waveform and Sampler, and fast key presses kept restarting it, so it froze and jumped.
   Now only the line is redrawn.
+- **Right-clicking a multi-selection on the timeline keeps it.** The selection shrank to the
+  one clip or block under the pointer before its menu opened.
 - **Moved projects find their extra sampler layers and swapped videos.** Opening a project
   from another folder or PC relinked its main media, but not the audio of added sample slots
   or a sample's replacement video, so those kept pointing at the old place.

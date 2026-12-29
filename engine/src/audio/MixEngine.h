@@ -2358,6 +2358,9 @@ private:
     // the cache's slot policy). Reset on transport stop and seek.
     xleth::audio::ClipModulatedReader clipModReader_;
 
+    // Per-clip pan, shared by the plain clip loop and the reader above.
+    xleth::audio::ClipPanSmoother clipPan_;
+
     // Content-keyed WORLD vocoder cache, consulted by the WORLD branch of
     // ClipRenderJob (worker thread). Lifetime tied to MixEngine.
     std::unique_ptr<xleth::audio::WorldStretchCache> worldStretchCache_;

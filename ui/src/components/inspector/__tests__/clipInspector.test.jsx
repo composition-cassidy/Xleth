@@ -73,7 +73,60 @@ describe('ClipInspector', () => {
 
   it('no visual-effect amount is left in the Inspector', () => {
     act(() => root.render(<ClipInspector context={{ clip: clip(), region: {}, source: {} }} actions={actions()} />))
-    expect(container.querySelector('[role="slider"]')).toBeNull()
+    const sliders = Array.from(container.querySelectorAll('[role="slider"]'))
+    expect(sliders.map((s) => s.getAttribute('aria-label'))).toEqual(['Pan'])
+  })
+
+  describe('Pan', () => {
+    const control = () => container.querySelector('[role="slider"][aria-label="Pan"]')
+    const sessions = () => ({
+      ...actions(),
+      beginControlEdit: vi.fn(async () => ({ sessionId: 7 })),
+      previewControlEdit: vi.fn(async () => {}), commitControlEdit: vi.fn(async () => {}), cancelControlEdit: vi.fn(async () => {}),
+    })
+    const show = (a, pan) => act(() => root.render(<ClipInspector context={{ clip: clip({ pan }), region: {}, source: {} }} actions={a} />))
+    const pointer = (type, x, over) => act(async () => {
+      control().dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, ...over }))
+      await new Promise((r) => requestAnimationFrame(r))
+    })
+
+    it('reads as a percent and a side, and centre when unset', () => {
+      show(actions(), -0.5)
+      expect(control().getAttribute('aria-valuetext')).toBe('Pan, 50% L')
+      show(actions(), undefined)
+      expect(control().getAttribute('aria-valuetext')).toBe('Pan, C')
+    })
+
+    it('a drag is one session: heard while it moves, committed once on release', async () => {
+      const a = sessions()
+      show(a, 0)
+      await pointer('pointerdown', 0)
+      await pointer('pointermove', 20)
+      await pointer('pointermove', 50)
+      expect(a.commitControlEdit).not.toHaveBeenCalled()
+      expect(a.previewControlEdit).toHaveBeenLastCalledWith(7, { pan: 0.5 })
+      await pointer('pointerup', 50)
+      expect(a.beginControlEdit.mock.calls).toEqual([[5]])
+      expect(a.commitControlEdit.mock.calls).toEqual([[7, { pan: 0.5 }]])
+      expect(a.cancelControlEdit).not.toHaveBeenCalled()
+    })
+
+    it('Ctrl+click centres it, in one commit', async () => {
+      const a = sessions()
+      show(a, -0.5)
+      await pointer('pointerdown', 0, { ctrlKey: true })
+      expect(a.commitControlEdit.mock.calls).toEqual([[7, { pan: 0 }]])
+    })
+
+    it('a drag cut short by the Inspector closing is cancelled, not left open', async () => {
+      const a = sessions()
+      show(a, 0)
+      await pointer('pointerdown', 0)
+      await pointer('pointermove', 50)
+      await act(async () => { root.render(null) })
+      expect(a.cancelControlEdit.mock.calls).toEqual([[7]])
+      expect(a.commitControlEdit).not.toHaveBeenCalled()
+    })
   })
 })
 

@@ -86,6 +86,19 @@ try {
   check(near(currentClip(clipId).velocity, 1), 'undo after no-op reaches the prior real command');
   addon.undo_redo();
 
+  // ── Pan goes through the same session, and through setClipParams ──────────
+  const panEdit = addon.timeline_beginClipControlEdit(clipId);
+  check(panEdit.initial.pan === 0, 'begin captures the pan');
+  check(near(addon.timeline_previewClipControlEdit(panEdit.sessionId, { pan: -0.4 }).pan, -0.4), 'preview moves the pan');
+  check(addon.timeline_commitClipControlEdit(panEdit.sessionId, { pan: -5 }).pan === -1, 'commit clamps the pan');
+  check(near(currentClip(clipId).velocity, 0.5), 'a pan edit leaves the volume alone');
+  addon.undo_undo();
+  check(currentClip(clipId).pan === 0 && near(currentClip(clipId).velocity, 0.5), 'one undo takes back only the pan');
+  addon.undo_redo();
+  check(currentClip(clipId).pan === -1, 'redo restores the pan');
+  check(addon.timeline_setClipParams(clipId, { velocity: 0.5 }).pan === -1, 'setClipParams without a pan keeps it');
+  check(addon.timeline_setClipParams(clipId, { pan: NaN }).pan === 0, 'a pan that is not a number is the centre');
+
   // ── Concurrent sessions (multi-clip volume/fade drag) ─────────────────────
   // A multi-clip drag opens one session per selected clip and commits them one
   // by one. Opening the second session must NOT roll back or invalidate the

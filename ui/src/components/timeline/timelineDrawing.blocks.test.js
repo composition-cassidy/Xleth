@@ -136,6 +136,19 @@ describe('drawClips', () => {
     expect(curves([a, { ...b, positionTicks: beatsToTicks(4) }]).starts).toEqual([])
   })
 
+  it('a panned clip has a pan chip after the others, which goes first when there is no room', () => {
+    const chips = (over, ppb = 40) => {
+      const { ctx, of } = recordingCtx()
+      drawClips(makeView(ctx, { ppb }), clipData([clip(over)]))
+      return of('fillText').filter((c) => c.fillStyle === PALETTE.clipPitchBoxFg).map((c) => c.args[0])
+    }
+    expect(chips({ pan: -0.5 })).toEqual(['50% L'])
+    expect(chips({ pan: 0.004 })).toEqual([])
+    const all = { pan: 1, velocity: 0.5, pitchOffset: 3 }
+    expect(chips(all)).toEqual(['+3st', '-6.0dB', '100% R'])
+    expect(chips(all, 25)).toEqual(['+3st', '-6.0dB'])
+  })
+
   it('draws a 1px border inside the block, on whole pixels', () => {
     const c = clip({ positionTicks: beatsToTicks(4.3) })
     const { ctx, of } = recordingCtx()

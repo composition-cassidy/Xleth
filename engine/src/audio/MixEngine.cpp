@@ -2787,6 +2787,7 @@ void MixEngine::prepare(double sampleRate, int maxBlockSize)
 
     // Phase C: clear any per-clip vibrato readhead state on device prepare.
     clipModReader_.resetAllStates();
+    clipPan_.reset();
 
     // The envelope applier is the non-realtime last hop of the modulation path.
     // Starting it here (rather than in the constructor) keeps it off in
@@ -7366,6 +7367,10 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             fadeOutLUT.build(ac.clip->fadeOutX1, ac.clip->fadeOutY1,
                             ac.clip->fadeOutX2, ac.clip->fadeOutY2);
 
+        // The clip's own pan, resolved once per block for every path below.
+        const xleth::audio::ClipPanRamp pan =
+            clipPan_.next(ac.clip->id, ac.clip->pan, bufStart, numSamples, preparedSampleRate_);
+
         // ── Phase C / D.1: Clip Modulation FX — vibrato + vinyl scratch ─────
         // Plain clips read raw source PCM through a fractional, modulated
         // readhead. Stretched clips read ClipRenderCache's processed buffer:
@@ -7427,6 +7432,7 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             p.crossfadeInSamples  = ac.crossfadeInSamples;
             p.crossfadeOutSamples = ac.crossfadeOutSamples;
             p.velocity            = ac.clip->velocity;
+            p.pan                 = pan;
             p.modulation          = &ac.clip->modulation;
 
             clipModReader_.renderBlock(p, trackBuf, ac.clip->id);
@@ -7490,6 +7496,9 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             {
                 gain *= xleth::dsp::DeclickEnvelope::tail(static_cast<int>(posInClip - clipLen), clipFadeN);
             }
+
+            const float gainL = pan.active ? gain * pan.left(s)  : gain;
+            const float gainR = pan.active ? gain * pan.right(s) : gain;
 
             // ── Dry: the clip's original signal, exactly today's three reads ──
             // Each branch produces the unscaled L/R sample (a mono source reads
@@ -7557,8 +7566,8 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             if (fxBlend == FxBlend::Off)
             {
                 if (!haveDry) continue;
-                trackBuf.addSample(0, s, dryL * gain);
-                trackBuf.addSample(1, s, dryR * gain);
+                trackBuf.addSample(0, s, dryL * gainL);
+                trackBuf.addSample(1, s, dryR * gainR);
                 continue;
             }
 
@@ -7582,8 +7591,8 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             if (fxBlend == FxBlend::WetOnly)
             {
                 if (!haveWet) continue;
-                trackBuf.addSample(0, s, wetL * gain);
-                trackBuf.addSample(1, s, wetR * gain);
+                trackBuf.addSample(0, s, wetL * gainL);
+                trackBuf.addSample(1, s, wetR * gainR);
                 continue;
             }
 
@@ -7591,8 +7600,8 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             // s + 1 advances, which is what its next() would return at sample s.
             if (!haveDry && !haveWet) continue;
             const float mix = mixStart + mixStep * static_cast<float>(s + 1);
-            trackBuf.addSample(0, s, (dryL * (1.0f - mix) + wetL * mix) * gain);
-            trackBuf.addSample(1, s, (dryR * (1.0f - mix) + wetR * mix) * gain);
+            trackBuf.addSample(0, s, (dryL * (1.0f - mix) + wetL * mix) * gainL);
+            trackBuf.addSample(1, s, (dryR * (1.0f - mix) + wetR * mix) * gainR);
         }
     }
 

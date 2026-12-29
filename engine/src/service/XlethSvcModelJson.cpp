@@ -222,6 +222,7 @@ JsonApi::Object clipToJs(JsonApi::Env env, const Clip& c) {
     o.Set("regionOffsetTicks", JsonApi::Number::New(env, static_cast<double>(c.regionOffset.ticks)));
     o.Set("syllableIndex",     JsonApi::Number::New(env, c.syllableIndex));
     o.Set("velocity",          JsonApi::Number::New(env, c.velocity));
+    o.Set("pan",               JsonApi::Number::New(env, c.pan));
     o.Set("pitchOffset",       JsonApi::Number::New(env, c.pitchOffset));
     o.Set("pitchOffsetCents",  JsonApi::Number::New(env, c.pitchOffsetCents));
     o.Set("reversed",          JsonApi::Boolean::New(env, c.reversed));
@@ -1570,6 +1571,8 @@ Clip jsToClip(const JsonApi::Object& o)
         clip.pitchOffset = o.Get("pitchOffset").As<JsonApi::Number>().Int32Value();
     if (o.Has("velocity") && o.Get("velocity").IsNumber())
         clip.velocity = o.Get("velocity").As<JsonApi::Number>().FloatValue();
+    if (o.Has("pan") && o.Get("pan").IsNumber())
+        clip.pan = clampClipPan(o.Get("pan").As<JsonApi::Number>().FloatValue());
     if (o.Has("pitchOffsetCents") && o.Get("pitchOffsetCents").IsNumber()) {
         int cents = o.Get("pitchOffsetCents").As<JsonApi::Number>().Int32Value();
         clip.pitchOffsetCents = std::max(-99, std::min(99, cents));

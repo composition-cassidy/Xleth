@@ -1042,6 +1042,9 @@ export function createSelectTool(deps) {
         dragCancelled = false
         return
       }
+      // No press of ours, so a right-click's release: it must not clear the
+      // selection its menu is about to act on.
+      if (!dragMode) return
       // ── Automation point: single commit on mouseup ───────────────────────
       if (dragMode === 'automation-point' && dragAutomationPoint) {
         const d = dragAutomationPoint

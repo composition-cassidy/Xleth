@@ -122,7 +122,7 @@ extern std::unique_ptr<xleth::sandbox::SandboxSpectrogramAnalyzer> g_sandboxSpec
 // differs from the spectrogram cache above.
 extern std::unique_ptr<xleth::sandbox::SandboxPitchTrackAnalyzer> g_sandboxPitchTrack;
 
-// Clip gain/fade drags are previewed directly on the model so the audio engine
+// Clip gain/pan/fade drags are previewed directly on the model so the audio engine
 // can audition them without flooding undo history.  There is deliberately only
 // one session: renderer messages are ordered, and the monotonically increasing
 // id lets us reject late animation-frame previews after commit/cancel.
@@ -130,6 +130,7 @@ struct ClipControlEditSession {
     uint32_t sessionId = 0;
     int clipId = -1;
     float initialVelocity = 1.0f;
+    float initialPan = 0.0f;
     float initialFadeInPercent = 0.0f;
     float initialFadeOutPercent = 0.0f;
 };

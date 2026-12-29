@@ -74,17 +74,22 @@ describe('buildTimelineClipboard', () => {
   it('carries every playback modifier, not just position and duration', () => {
     const cb = buildTimelineClipboard({
       clips: [clip({
-        stretchRatio: 2.5, pitchOffsetCents: -37, reversed: true,
+        stretchRatio: 2.5, pitchOffsetCents: -37, pan: -0.5, reversed: true,
         formantPreserve: true, fadeInPercent: 12,
         modulation: { vibratoDepth: 0.4 },
       })],
       tracks: TRACKS,
     })
     expect(cb.clips[0]).toMatchObject({
-      stretchRatio: 2.5, pitchOffsetCents: -37, reversed: true,
+      stretchRatio: 2.5, pitchOffsetCents: -37, pan: -0.5, reversed: true,
       formantPreserve: true, fadeInPercent: 12,
       modulation: { vibratoDepth: 0.4 },
     })
+  })
+
+  it('pastes a panned clip panned, and an unpanned one centred', () => {
+    const cb = buildTimelineClipboard({ clips: [clip({ pan: 0.25 }), clip({ id: 2, positionTicks: 480 })], tracks: TRACKS })
+    expect(cb.clips.map((c) => clipPayloadFromSnapshot(c, 10, 0).pan)).toEqual([0.25, 0])
   })
 
   it('drops items whose track no longer exists', () => {
