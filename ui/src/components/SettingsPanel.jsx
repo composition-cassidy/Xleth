@@ -270,6 +270,7 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
   // null until the engine answers.
   const [motionBlur, setMotionBlur] = useState(null)
   const [spacebarMode, setSpacebarMode] = useState('play-pause')
+  const [showWelcome, setShowWelcome] = useState(true)
   const [autosaveInterval, setAutosaveInterval] = useState(5)
   const [gpuStatus, setGpuStatus] = useState({ state: 'loading', adapters: [] })
   const [hwEncoderStatus, setHwEncoderStatus] = useState({ state: 'loading', encoders: [] })
@@ -384,6 +385,10 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
 
     xl?.settings?.get?.('spacebarMode')?.then(v => {
       setSpacebarMode(v === 'play-stop' ? 'play-stop' : 'play-pause')
+    }).catch(() => {})
+
+    xl?.settings?.get?.('showWelcomeOnStartup')?.then(v => {
+      setShowWelcome(v !== false)
     }).catch(() => {})
 
     xl?.settings?.get?.('autosaveInterval')?.then(v => {
@@ -591,6 +596,11 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
     setSpacebarMode(mode)
     await getXleth()?.settings?.set?.('spacebarMode', mode)
     window.dispatchEvent(new CustomEvent('xleth:spacebarMode-changed', { detail: { mode } }))
+  }
+
+  async function applyShowWelcome(on) {
+    setShowWelcome(on)
+    await getXleth()?.settings?.set?.('showWelcomeOnStartup', on)
   }
 
   async function applyAutosaveInterval(minutes) {
@@ -1624,6 +1634,21 @@ export default function SettingsPanel({ onClose, initialCategory = 'project' }) 
         <SettingsHint>
           The playhead, the meters and anything you drag are never animated, in any setting: they always show exactly where things are.
         </SettingsHint>
+      </SettingsSection>
+
+      <SettingsSection title="Startup">
+        <SettingsRow
+          label="Show welcome screen on startup"
+          htmlFor="settings-startup-welcome"
+          description="When off, XLETH opens your last project instead."
+        >
+          <OnOff
+            id="settings-startup-welcome"
+            label="Show welcome screen on startup"
+            on={showWelcome}
+            onChange={applyShowWelcome}
+          />
+        </SettingsRow>
       </SettingsSection>
     </>
   )

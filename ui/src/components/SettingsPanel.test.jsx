@@ -72,6 +72,24 @@ describe('SettingsPanel consolidated shell', () => {
     await act(async () => root.unmount())
   })
 
+  it('loads a missing welcome-screen setting as on and saves false when switched off', async () => {
+    const set = vi.fn().mockResolvedValue()
+    window.xleth = { settings: { get: vi.fn().mockResolvedValue(undefined), set } }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(<SettingsPanel initialCategory="appearance" onClose={() => {}} />)
+    })
+
+    const toggle = document.getElementById('settings-startup-welcome')
+    expect(toggle.textContent).toContain('On')
+    await act(async () => toggle.click())
+    expect(set).toHaveBeenCalledWith('showWelcomeOnStartup', false)
+    expect(toggle.textContent).toContain('Off')
+    await act(async () => root.unmount())
+  })
+
   it('renders one nav with both scope groups and marks the open page', () => {
     const projectHtml = renderToStaticMarkup(<SettingsPanel initialCategory="project" onClose={() => {}} />)
 

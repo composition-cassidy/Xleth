@@ -30,6 +30,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 - **Slip editing on clips.** Alt+drag the middle of a clip to shift what it plays while
   the clip stays put. Selected clips slip together as one undo step, and a readout shows
   the offset in ms. To move a clip without snapping, start dragging first, then hold Alt.
+- **Version in the hint bar, and a welcome screen switch.** The running version sits at the
+  bottom right; click it to copy it into a bug report. Settings > Appearance > Startup turns
+  the welcome screen back on after it has been switched off.
 - **Four more XLETH pitch and stretch engines, for any sound.** XLETH Hybrid keeps lows smooth
   and highs crisp by treating them separately; XLETH Spectral is the smoothest on chords and
   pads, and softens attacks. Both keep their own character on purpose. XLETH Hybrid+ and

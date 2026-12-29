@@ -519,6 +519,7 @@ window.xleth = ({
   shell: {
     showItemInFolder: (path) => invoke('xleth:shell:showItemInFolder', path),
     openPath:         (path) => invoke('xleth:shell:openPath', path),
+    getVersion:       ()     => invoke('xleth:shell:getVersion'),
   },
 
   // ── Quick Launchers ────────────────────────────────────────────────────────

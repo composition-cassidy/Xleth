@@ -5,6 +5,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import HintBar, { HINT_REFRESH_EVENT, requestHintRefresh } from './HintBar.jsx'
+import { ToastProvider } from './Toast.jsx'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -21,7 +22,7 @@ beforeEach(async () => {
   mount = document.createElement('div')
   document.body.appendChild(mount)
   root = createRoot(mount)
-  await act(async () => root.render(<HintBar />))
+  await act(async () => root.render(<ToastProvider><HintBar /></ToastProvider>))
 })
 
 it('ends with where keys go: the focused panel while the pointer is over none', async () => {

@@ -1943,6 +1943,8 @@ ipcMain.handle('xleth:shell:openPath', async (_, filePath) => {
   return shell.openPath(filePath);
 });
 
+ipcMain.handle('xleth:shell:getVersion', () => (app.isPackaged ? app.getVersion() : null));
+
 // ── Media server port (for <video> elements) ──────────────────────────────────
 
 ipcMain.handle('xleth:getMediaPort', () => getMediaPort());

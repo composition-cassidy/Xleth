@@ -260,7 +260,7 @@
     </div>
     <div class="tagline">The YTPMVer's DAW</div>
     <div class="dedication">In honor of Adubuyrus</div>
-    <div class="version" id="versionLabel">Version 1.2.2-beta 64-bit</div>
+    <div class="version" id="versionLabel"></div>
 
     <div class="boot">
       <div class="ruler" id="ruler" role="progressbar" aria-label="Startup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -300,7 +300,7 @@
   */
   const versionLabel = document.getElementById('versionLabel');
   const versionParam = new URLSearchParams(window.location.search).get('v');
-  versionLabel.textContent = 'Version ' + (versionParam || '1.2.2-beta') + ' 64-bit';
+  versionLabel.textContent = versionParam ? 'Version ' + versionParam + ' 64-bit' : '64-bit';
 
   const statusText = document.getElementById('statusText');
   const statusPct = document.getElementById('statusPct');

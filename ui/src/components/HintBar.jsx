@@ -3,6 +3,7 @@ import { HINT_REFRESH_EVENT, requestHintRefresh, resolveHint } from '../ui-kit/h
 import { resolveKeyTargetPanel } from '../windowing/managers/KeyboardManager'
 import { selectionSummary } from '../windowing/managers/EditorCommandRegistry'
 import { PANEL_CATALOG } from '../windowing/registry/panelCatalog'
+import { useToast } from './Toast.jsx'
 import styles from './HintBar.module.css'
 
 // Where a key pressed now goes (KeyboardManager's pointer-first rule, made visible) and
@@ -23,7 +24,7 @@ export { resolveHint, requestHintRefresh, HINT_REFRESH_EVENT }
 /**
  * The 22px bar along the bottom of the window. It never shows a value that is
  * not in a store: engine status (rate, buffer, CPU) appears here only once a
- * store carries it. Today none does, so the bar is hints only.
+ * store carries it. Today none does, so the bar is hints plus the app version.
  *
  * It reads the hovered element's hint on `pointerover`. A canvas whose hint
  * depends on the row under the pointer (no new pointerover fires inside one
@@ -35,6 +36,20 @@ export default function HintBar() {
   const [hint, setHint] = useState(EMPTY)
   const [keys, setKeys] = useState('')
   const hoveredRef = useRef(null)
+  const [version, setVersion] = useState('')
+  const { showToast } = useToast()
+
+  useEffect(() => {
+    // null means unpackaged: package.json's number is only right once build-portable.bat sets it.
+    window.xleth?.shell?.getVersion?.()
+      .then((v) => setVersion(v ? `v${v}` : 'dev build'))
+      .catch(() => {})
+  }, [])
+
+  const copyVersion = () => navigator.clipboard.writeText(version).then(
+    () => showToast(`Copied ${version}`, 'success'),
+    () => showToast('Could not copy the version.', 'error'),
+  )
 
   useEffect(() => {
     const show = (next) => setHint((prev) => (prev.text === next.text && prev.mods === next.mods ? prev : next))
@@ -82,6 +97,17 @@ export default function HintBar() {
       <span className={styles.hint}>{hint.text}</span>
       {hint.mods ? <span className={styles.mods}>{hint.mods}</span> : null}
       {keys ? <span className={styles.keys} data-testid="hint-bar-keys">{keys}</span> : null}
+      {version ? (
+        <button
+          type="button"
+          className={styles.version}
+          data-testid="hint-bar-version"
+          data-hint="XLETH version: click to copy it for a bug report"
+          onClick={copyVersion}
+        >
+          {version}
+        </button>
+      ) : null}
     </footer>
   )
 }

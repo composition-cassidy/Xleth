@@ -41,4 +41,24 @@
     border-left: 1px solid var(--ui-g4);
     color: var(--ui-ink-3);
   }
+
+  .version {
+    flex: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ui-ink-3);
+    font: inherit;
+    cursor: var(--cursor-pointer);
+  }
+
+  .version:hover {
+    color: var(--ui-ink);
+  }
+
+  /* Inset: the bar clips anything drawn outside its 22px. */
+  .version:focus-visible {
+    outline: 1px solid var(--ui-select);
+    outline-offset: -1px;
+  }
 }
