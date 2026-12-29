@@ -259,6 +259,63 @@ describe('split tool', () => {
   })
 })
 
+describe('select tool: crossfading clips', () => {
+  // `a` [0, 4) and `b` [2, 6): in start order `b` is painted over a's right edge.
+  const a = clip('a', 0, 4)
+  const b = clip('b', 2, 4)
+  const drag = (deps, fromX, toX, over) => {
+    const tool = createSelectTool(deps)
+    tool.onMouseDown(fromX, rowY(0), mods(over))
+    tool.onMouseMove(toX, rowY(0), mods(over))
+    tool.onMouseUp(toX, rowY(0), mods(over))
+  }
+
+  it('grabs both inner edges of the overlap', () => {
+    const right = makeDeps({ clips: [a, b], selected: ['a', 'b'] })
+    drag(right, 4 * PPB - 2, 3 * PPB)
+    expect(right.onResizeClip).toHaveBeenCalledWith('a', beatsToTicks(3))
+
+    const left = makeDeps({ clips: [a, b], selected: ['a', 'b'] })
+    drag(left, 2 * PPB + 2, 3 * PPB)
+    expect(left.onResizeClipLeft.mock.calls[0].slice(0, 2)).toEqual(['b', beatsToTicks(3)])
+  })
+
+  it('shares a narrow overlap between the two edges', () => {
+    const near = clip('b', 3.8, 4)          // 8px of overlap: [152, 160)
+    const right = makeDeps({ clips: [a, near], selected: ['a', 'b'] })
+    drag(right, 157, 3 * PPB)
+    expect(right.onResizeClip.mock.calls[0][0]).toBe('a')
+    const left = makeDeps({ clips: [a, near], selected: ['a', 'b'] })
+    drag(left, 153, 5 * PPB)
+    expect(left.onResizeClipLeft.mock.calls[0][0]).toBe('b')
+  })
+
+  it('leaves the covered edge alone when its clip is not selected', () => {
+    const deps = makeDeps({ clips: [a, b], selected: ['b'] })
+    drag(deps, 4 * PPB - 2, 5 * PPB)
+    expect(deps.onMoveClips).toHaveBeenCalledTimes(1)
+    expect(deps.onResizeClip).not.toHaveBeenCalled()
+  })
+
+  it('stops a trim and a stretch 60 ticks before swallowing the neighbour', () => {
+    const butted = [clip('a', 0, 4), clip('b', 4, 2)]
+    const trim = makeDeps({ clips: butted, selected: ['a'] })
+    drag(trim, 4 * PPB - 2, 12 * PPB)
+    expect(trim.onResizeClip).toHaveBeenCalledWith('a', beatsToTicks(6) - 60)
+    const stretch = makeDeps({ clips: butted, selected: ['a'] })
+    drag(stretch, 4 * PPB - 2, 12 * PPB, { shiftKey: true })
+    expect(stretch.onStretchClip).toHaveBeenCalledWith('a', beatsToTicks(6) - 60)
+
+    const trimLeft = makeDeps({ clips: butted, selected: ['b'] })
+    trimLeft.clipsRef.current[1].regionOffsetTicks = beatsToTicks(8)
+    drag(trimLeft, 4 * PPB + 2, 0)
+    expect(trimLeft.onResizeClipLeft.mock.calls[0][1]).toBe(60)
+    const stretchLeft = makeDeps({ clips: butted, selected: ['b'] })
+    drag(stretchLeft, 4 * PPB + 2, 0, { shiftKey: true })
+    expect(stretchLeft.onStretchClipLeft).toHaveBeenCalledWith('b', 60, beatsToTicks(6) - 60)
+  })
+})
+
 describe('pencil tool ghost', () => {
   const ghostRect = (tool) => {
     const { ctx, rects } = makeCtx()
@@ -266,16 +323,16 @@ describe('pencil tool ghost', () => {
     return rects[0] ?? null
   }
 
-  it('previews a clip where the click will actually put it, past what it would overlap', () => {
-    // Sticky length is 4 beats. Proposed at beat 3 it would run into the clip
-    // at [4, 6), so the click slides it to beat 6; the ghost must show that.
+  it('previews a clip where the click will actually put it, also over a neighbour', () => {
+    // Sticky length is 4 beats: at beat 3 it reaches over the clip at [4, 6).
+    // It stays where it was drawn; planClipOverlap settles the overlap.
     const deps = makeDeps({ clips: [clip('x', 4, 2)] })
     const tool = createPencilTool(deps)
     tool.onMouseMove(3 * PPB, rowY(0), mods())
-    expect(ghostRect(tool)).toMatchObject({ x: 6 * PPB, w: 4 * PPB })
+    expect(ghostRect(tool)).toMatchObject({ x: 3 * PPB, w: 4 * PPB })
 
     tool.onMouseDown(3 * PPB, rowY(0), mods())
-    expect(deps.onCreateClip).toHaveBeenCalledWith('t1', 'r1', beatsToTicks(6), beatsToTicks(4))
+    expect(deps.onCreateClip).toHaveBeenCalledWith('t1', 'r1', beatsToTicks(3), beatsToTicks(4))
   })
 
   it('previews a pattern block, at the pattern length, on a pattern track', () => {

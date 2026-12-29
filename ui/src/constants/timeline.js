@@ -134,28 +134,3 @@ export function regionDurationToTicks(startTime, endTime, bpm) {
   const durationBeats = Math.abs(endTime - startTime) * (bpm / 60)
   return Math.round(durationBeats * PPQ)
 }
-
-/**
- * findFreePosition — slide a proposed clip position to the right until it
- * doesn't overlap any existing clip on the same track.
- *
- * @param {string} trackId       Track where the new clip will land
- * @param {number} startTicks    Proposed position (in ticks)
- * @param {number} durationTicks Proposed duration
- * @param {Array}  clips         Current clip list
- * @returns {number} Safe position (>= startTicks)
- */
-export function findFreePosition(trackId, startTicks, durationTicks, clips) {
-  if (!clips || clips.length === 0) return startTicks
-  const trackClips = clips
-    .filter(c => c.trackId === trackId)
-    .sort((a, b) => a.positionTicks - b.positionTicks)
-  let candidate = startTicks
-  for (const clip of trackClips) {
-    const clipEnd = clip.positionTicks + clip.durationTicks
-    if (candidate < clipEnd && candidate + durationTicks > clip.positionTicks) {
-      candidate = clipEnd
-    }
-  }
-  return candidate
-}

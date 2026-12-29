@@ -34,6 +34,12 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **Moving a clip no longer deletes the neighbour it only partly covers.** Both stay
+  and crossfade, shown as two crossing curves. A clip dropped inside a longer one
+  cuts it, one that is covered completely is replaced, and three never overlap.
+  The same goes for duplicating, pasting, dropping a sample and the Pencil, which
+  no longer pushes the new clip to the next free spot. Trimming and stretching stop
+  just before a neighbour would disappear. Pattern blocks work as before.
 - **The engine functions of the old grid are gone.** Nothing in the app called the 17
   functions for snapshots, cues, cue transitions, Landings and placing a track in a
   grid cell. Free layers replaced them. Projects saved with a grid still open and

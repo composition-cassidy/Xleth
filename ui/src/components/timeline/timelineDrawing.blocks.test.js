@@ -116,6 +116,26 @@ describe('drawClips', () => {
     }
   })
 
+  it('draws two crossing curves over a crossfade, and none where clips only touch', () => {
+    const a = clip({ id: 1, positionTicks: 0, durationTicks: beatsToTicks(4) })
+    const b = clip({ id: 2, positionTicks: beatsToTicks(2), durationTicks: beatsToTicks(4) })
+    const curves = (clips) => {
+      const { ctx, of } = recordingCtx()
+      drawClips(makeView(ctx), clipData(clips))
+      // The clips draw lines of their own (title strip); a curve starts at the top
+      // or the bottom of the block.
+      const r = blockRect(clips[1], 0, 0, 40)
+      const starts = of('moveTo').map((c) => c.args).filter(([, y]) => y === r.y + 1 || y === r.y + r.h - 1)
+      return { starts, ends: of('lineTo').map((c) => c.args) }
+    }
+    const { starts, ends } = curves([a, b])
+    const r = blockRect(b, 0, 0, 40)
+    expect(starts).toEqual([[80, r.y + 1], [80, r.y + r.h - 1]])       // out from the top, in from the bottom
+    const last = ends.filter(([x]) => x === 160).slice(-2).map(([, y]) => Math.round(y))
+    expect(last).toEqual([r.y + r.h - 1, r.y + 1])
+    expect(curves([a, { ...b, positionTicks: beatsToTicks(4) }]).starts).toEqual([])
+  })
+
   it('draws a 1px border inside the block, on whole pixels', () => {
     const c = clip({ positionTicks: beatsToTicks(4.3) })
     const { ctx, of } = recordingCtx()

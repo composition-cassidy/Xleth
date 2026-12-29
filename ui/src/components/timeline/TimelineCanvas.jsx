@@ -110,7 +110,11 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     : null)
 
   // ── Stable refs for drawing data (avoid stale closures) ──────────────────
-  const clipsRef = useRef(clips)
+  // Start order, so the later of two overlapping clips is painted, and hit, on
+  // top. Everything below reads the clips through this ref.
+  const orderedClips = useMemo(
+    () => [...(clips || [])].sort((a, b) => a.positionTicks - b.positionTicks), [clips])
+  const clipsRef = useRef(orderedClips)
   const regionsRef = useRef(regions)
   const tracksRef = useRef(tracks)
   const selectedRef = useRef(selectedClipIds)
@@ -147,7 +151,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
   noteSelectionRef.current = noteSelection
   const badgeElsRef = useRef(new Map())   // clip id -> FX badge element
 
-  clipsRef.current = clips
+  clipsRef.current = orderedClips
   regionsRef.current = regions
   tracksRef.current = tracks
   selectedRef.current = selectedClipIds
@@ -1087,6 +1091,9 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
         allowGain: Boolean(onSetClipVelocity || onBeginClipControlEdit),
         allowFade: Boolean(onSetClipFade || onBeginClipControlEdit),
       })
+      // A handle that another clip is painted over cannot be the one meant.
+      if (result && localX >= rect.x && localX < rect.x + rect.w
+          && hitTestBlockAt(clipList, localX, trackIdx, { scrollOffset: so, ppb, trackIdToIndex }) !== clip) continue
       if (result) return { ...result, clip, rect, fades: normalizeClipFades(clip) }
     }
     return null

@@ -326,29 +326,22 @@ describe('itemsCoveredByPlacements — gesture members', () => {
 })
 
 describe('resolveOverwritePlan', () => {
-  it('resolves clips and pattern blocks in one call, each against its own list', () => {
-    const plan = resolveOverwritePlan({
-      existingClips: [clip({ id: 1, trackId: 10, positionTicks: 0, durationTicks: 480 })],
+  it('overwrites a whole pattern block on any overlap', () => {
+    expect(resolveOverwritePlan({
       existingBlocks: [block({ id: 100, trackId: 12, positionTicks: 0, durationTicks: 960 })],
-      clipPlacements: [{ trackId: 10, positionTicks: 240, durationTicks: 480 }],
       blockPlacements: [{ trackId: 12, positionTicks: 480, durationTicks: 960 }],
-    })
-    expect(plan).toEqual({ doomedClipIds: [1], doomedBlockIds: [100] })
+    })).toEqual({ doomedBlockIds: [100] })
   })
 
-  it('excludes each kind with its OWN moving set', () => {
-    const plan = resolveOverwritePlan({
-      existingClips: [clip({ id: 1, trackId: 10, positionTicks: 0, durationTicks: 480 })],
+  it("leaves out the gesture's own blocks", () => {
+    expect(resolveOverwritePlan({
       existingBlocks: [block({ id: 100, trackId: 12, positionTicks: 0, durationTicks: 960 })],
-      clipPlacements: [{ trackId: 10, positionTicks: 240, durationTicks: 480 }],
       blockPlacements: [{ trackId: 12, positionTicks: 480, durationTicks: 960 }],
-      movingClipIds: new Set([1]),
       movingBlockIds: new Set([100]),
-    })
-    expect(plan).toEqual({ doomedClipIds: [], doomedBlockIds: [] })
+    })).toEqual({ doomedBlockIds: [] })
   })
 
   it('is empty for a gesture with no placements', () => {
-    expect(resolveOverwritePlan()).toEqual({ doomedClipIds: [], doomedBlockIds: [] })
+    expect(resolveOverwritePlan()).toEqual({ doomedBlockIds: [] })
   })
 })

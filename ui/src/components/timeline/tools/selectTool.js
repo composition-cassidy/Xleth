@@ -6,11 +6,12 @@ import { labelHexColor } from '../../../constants/labels.js'
 import { uiCanvasFont } from '../../../styles/typography.js'
 import { drawRubberBand, drawMovePreview, hexToRgba, resolveTimelinePalette } from '../timelineDrawing.js'
 import {
-  blockRect, blockEdgeAt, blocksInPixelRect, hitTestBlockAt, trackIndexAtY, trackTopOf,
+  blockRect, blockEdgeAt, blockEdgeHitWidth, blocksInPixelRect, hitTestBlockAt, trackIndexAtY, trackTopOf,
 } from '../blockGeometry.js'
 import { resolveGroupTranslation, splitPlacementsByKind } from '../groupTransform.js'
 import { getRegionPlaybackDurationSec } from '../regionDuration.js'
 import { resolveLeftTrim, resolveRightTrim } from '../clipTrim.js'
+import { clipEdgeRange } from '../clipOverlap.js'
 import {
   AUTOMATION_MIN_DURATION_TICKS,
   automationClipBodyRect,
@@ -376,18 +377,31 @@ export function createSelectTool(deps) {
     return Math.round(durSec * (bpm / 60) * PPQ)
   }
 
-  // The trim the pointer is currently asking for on the dragged clip's edge.
+  // The trim (or, with Shift, the stretch) the pointer is currently asking for
+  // on the dragged clip's edge, kept clear of its neighbours (clipEdgeRange).
   // Used by the drag preview AND by the commit, so the edge that is drawn is
   // the edge that is applied. Which end of the source window a trim takes from,
   // and how far an edge can be dragged outward, depends on whether the clip is
   // reversed: see clipTrim.js.
   function clipTrimFromPointer(modifiers, scrollOffset, ppb) {
     const beat = pixelToBeat(dragCurrentX, scrollOffset, ppb)
-    const pointerTicks = beatsToTicks(
-      snapBeatToGrid(Math.max(0, beat), modifiers, snapGranularityRef?.current))
+    const { min, max } = clipEdgeRange(dragClip, dragMode === 'resize' ? 'right' : 'left', clipsRef.current)
+    const pointerTicks = Math.max(min, Math.min(max, beatsToTicks(
+      snapBeatToGrid(Math.max(0, beat), modifiers, snapGranularityRef?.current))))
+    const clipEnd = dragClip.positionTicks + dragClip.durationTicks
+    // The minimum length must not push the edge past a neighbour either.
+    const room = dragMode === 'resize' ? max - dragClip.positionTicks : clipEnd - Math.max(0, min)
     const limits = {
       regionSourceTicks: dragClipRegionSourceTicks,
-      minDurationTicks: modifiers.alt ? MIN_DURATION_TICKS_FREE : MIN_DURATION_TICKS,
+      minDurationTicks: Math.min(modifiers.alt ? MIN_DURATION_TICKS_FREE : MIN_DURATION_TICKS, room),
+    }
+    if (modifiers.shift) {
+      // A stretch plays the same audio at another length, so the region's audio
+      // does not limit it.
+      const right = dragMode === 'resize'
+      const durationTicks = Math.max(limits.minDurationTicks,
+        right ? pointerTicks - dragClip.positionTicks : clipEnd - pointerTicks)
+      return { positionTicks: right ? dragClip.positionTicks : clipEnd - durationTicks, durationTicks }
     }
     if (dragMode === 'resize') {
       return {
@@ -448,6 +462,27 @@ export function createSelectTool(deps) {
     return null
   }
 
+  // The clip and resize edge under the pointer: { clip, edge }. Where two clips
+  // crossfade the later one is painted over the earlier one's right edge, so
+  // that edge is looked for underneath; in a narrow overlap each inner edge
+  // gets the half nearest to it.
+  function hitTestClipEdge(localX, trackIndex) {
+    const canResize = (clip) => allowUnselectedEdgeResize || selectedRef.current.has(clip.id)
+    const top = hitTestClip(localX, trackIndex)
+    if (!top) return { clip: null, edge: null }
+    const rectOf = (clip) => blockRect(clip, trackIndex, scrollOffsetRef.current, pixelsPerBeatRef.current)
+    const topRect = rectOf(top)
+    for (const clip of clipsRef.current) {
+      if (clip.trackId !== top.trackId || clip.positionTicks >= top.positionTicks || !canResize(clip)) continue
+      const rect = rectOf(clip)
+      const right = rect.x + rect.w
+      if (localX >= right || right > topRect.x + topRect.w) continue
+      const zone = Math.min(blockEdgeHitWidth(rect.w), Math.floor((right - topRect.x) / 2))
+      if (localX >= right - zone) return { clip, edge: 'right' }
+    }
+    return { clip: top, edge: canResize(top) ? blockEdgeAt(topRect, localX) : null }
+  }
+
   // Which resize edge of a hit block the pointer is on: 'left', 'right' or
   // null (the body, which moves it). The zones shrink on narrow blocks so the
   // body never disappears.
@@ -466,9 +501,7 @@ export function createSelectTool(deps) {
       setHoverEdge(canResize ? edgeOf(hitBlock, trackIndex, localX) : null)
       return
     }
-    const hitClip = hitTestClip(localX, trackIndex)
-    const canResize = hitClip && (allowUnselectedEdgeResize || selectedRef.current.has(hitClip.id))
-    setHoverEdge(canResize ? edgeOf(hitClip, trackIndex, localX) : null)
+    setHoverEdge(hitTestClipEdge(localX, trackIndex).edge)
   }
 
   // Track+time extent of a clicked clip/block, or of a bare click point when
@@ -649,11 +682,9 @@ export function createSelectTool(deps) {
         return
       }
 
-      const hitClip = hitTestClip(localX, trackIndex)
+      const { clip: hitClip, edge } = hitTestClipEdge(localX, trackIndex)
 
       if (hitClip) {
-        const canResizeEdge = allowUnselectedEdgeResize || selectedRef.current.has(hitClip.id)
-        const edge = canResizeEdge ? edgeOf(hitClip, trackIndex, localX) : null
         const isRightEdge = edge === 'right'
         const isLeftEdge = edge === 'left'
         pendingHit = { clip: hitClip, isRightEdge, isLeftEdge, e }
@@ -1133,12 +1164,8 @@ export function createSelectTool(deps) {
 
       // ── Clip stretch commit (Shift+drag mouseup only) ──────────────────────
       if (dragMode === 'resize' && dragClip && modifiers.shift) {
-        const currentBeat = pixelToBeat(dragCurrentX, scrollOffsetRef.current, pixelsPerBeatRef.current)
-        const snappedEnd = snapBeatToGrid(Math.max(0, currentBeat), modifiers, snapGranularityRef?.current)
-        const clipStartBeat = dragClip.positionTicks / PPQ
-        const minDur = modifiers.alt ? MIN_DURATION_TICKS_FREE : MIN_DURATION_TICKS
-        let newDurationTicks = beatsToTicks(Math.max(snappedEnd - clipStartBeat, 0))
-        if (newDurationTicks < minDur) newDurationTicks = minDur
+        const { durationTicks: newDurationTicks } =
+          clipTrimFromPointer(modifiers, scrollOffsetRef.current, pixelsPerBeatRef.current)
         if (newDurationTicks !== dragClipOrigDuration) {
           onStretchClip?.(dragClip.id, newDurationTicks)
           setStickyNoteLength(newDurationTicks)
@@ -1147,14 +1174,8 @@ export function createSelectTool(deps) {
       }
 
       if (dragMode === 'resize-left' && dragClip && modifiers.shift) {
-        const currentBeat = pixelToBeat(dragCurrentX, scrollOffsetRef.current, pixelsPerBeatRef.current)
-        const snappedStart = snapBeatToGrid(Math.max(0, currentBeat), modifiers, snapGranularityRef?.current)
-        const clipEndBeat = (dragClip.positionTicks + dragClip.durationTicks) / PPQ
-        const minDur = modifiers.alt ? MIN_DURATION_TICKS_FREE : MIN_DURATION_TICKS
-        let newStartBeat = Math.min(snappedStart, clipEndBeat - minDur / PPQ)
-        newStartBeat = Math.max(0, newStartBeat)
-        const newPositionTicks = beatsToTicks(newStartBeat)
-        const newDurationTicks = (dragClip.positionTicks + dragClip.durationTicks) - newPositionTicks
+        const { positionTicks: newPositionTicks, durationTicks: newDurationTicks } =
+          clipTrimFromPointer(modifiers, scrollOffsetRef.current, pixelsPerBeatRef.current)
         if (newPositionTicks !== dragClip.positionTicks) {
           onStretchClipLeft?.(dragClip.id, newPositionTicks, newDurationTicks)
           setStickyNoteLength(newDurationTicks)
@@ -1429,16 +1450,10 @@ export function createSelectTool(deps) {
       }
 
       if (dragMode === 'resize' && dragClip) {
-        const currentBeat = pixelToBeat(dragCurrentX, scrollOffset, ppb)
-        const snappedEnd = snapBeatToGrid(Math.max(0, currentBeat), lastModifiers, snapGranularityRef?.current)
         const clipStartBeat = dragClip.positionTicks / PPQ
-        const minDurBeats = MIN_DURATION_TICKS / PPQ
         const trackIdx = trackIdToIndexRef.current[dragClip.trackId] ?? 0
-        // A trim previews exactly what the commit will apply; a stretch
-        // (Shift) is bounded only by the minimum length.
-        const newDurationBeats = lastModifiers.shift
-          ? Math.max(snappedEnd - clipStartBeat, minDurBeats)
-          : ticksToBeats(clipTrimFromPointer(lastModifiers, scrollOffset, ppb).durationTicks)
+        // The preview is exactly what the commit will apply.
+        const newDurationBeats = ticksToBeats(clipTrimFromPointer(lastModifiers, scrollOffset, ppb).durationTicks)
         ctx.setLineDash([3, 3])
         drawMovePreview(ctx, w, h, scrollOffset, ppb, {
           beat: clipStartBeat,
@@ -1462,19 +1477,11 @@ export function createSelectTool(deps) {
       }
 
       if (dragMode === 'resize-left' && dragClip) {
-        const currentBeat = pixelToBeat(dragCurrentX, scrollOffset, ppb)
-        const snappedStart = snapBeatToGrid(Math.max(0, currentBeat), lastModifiers, snapGranularityRef?.current)
         const clipEndBeat = (dragClip.positionTicks + dragClip.durationTicks) / PPQ
-        const minDur = (lastModifiers.alt ? MIN_DURATION_TICKS_FREE : MIN_DURATION_TICKS) / PPQ
         const trackIdx = trackIdToIndexRef.current[dragClip.trackId] ?? 0
-        let newStartBeat
-        if (lastModifiers.shift) {
-          newStartBeat = Math.max(0, Math.min(snappedStart, clipEndBeat - minDur))
-        } else {
-          // The same resolver the commit uses, so the preview edge and the
-          // applied edge agree on stretched and reversed clips alike.
-          newStartBeat = ticksToBeats(clipTrimFromPointer(lastModifiers, scrollOffset, ppb).positionTicks)
-        }
+        // The same resolver the commit uses, so the preview edge and the applied
+        // edge agree on stretched and reversed clips alike.
+        const newStartBeat = ticksToBeats(clipTrimFromPointer(lastModifiers, scrollOffset, ppb).positionTicks)
         const newDurationBeats = clipEndBeat - newStartBeat
         ctx.setLineDash([3, 3])
         drawMovePreview(ctx, w, h, scrollOffset, ppb, {

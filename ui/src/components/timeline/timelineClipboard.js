@@ -8,10 +8,10 @@
  *
  * The previous implementation stored only a tick offset, forced every clip
  * back onto its original track, and slid individual clips rightward to dodge
- * occupied space — which silently broke the group's internal timing. Overlaps
- * are now resolved by OVERWRITING what the group lands on, the way Ableton /
- * Reaper / FL do it, which also avoids stacking two clips on one track (a
- * stack double-triggers the sampler).
+ * occupied space — which silently broke the group's internal timing. What the
+ * group lands on gives way instead: a pattern block it touches is overwritten
+ * (resolveOverwritePlan below), an audio clip it only partly covers stays and
+ * crossfades (clipOverlap.js).
  *
  * These helpers are pure so the geometry is testable without an engine.
  */
@@ -259,34 +259,26 @@ export function itemsCoveredByPlacements(existing, placements, excludeIds = null
 }
 
 /**
- * resolveOverwritePlan — the ONE overlap policy for track-addressed items.
+ * resolveOverwritePlan — the ONE overlap policy for PATTERN BLOCKS.
  *
- * Clips and pattern blocks are OVERWRITTEN by whatever lands on them, the way
- * Ableton / Reaper / FL do it. Every gesture that addresses a track resolves
- * here — Ctrl+V paste, drag-move, Shift+drag duplicate and Ctrl+D — so the four
- * can no longer disagree about what happens to occupied space.
+ * A pattern block is overwritten, whole, by any block that lands on part of it.
+ * Every gesture that places blocks resolves here — Ctrl+V paste, drag-move,
+ * Shift+drag duplicate and Ctrl+D — so the four can not disagree. The engine
+ * never checks occupancy, and two blocks on the same ticks of one track
+ * double-trigger the sampler.
  *
- * Before this, only paste overwrote. Move, Ctrl+D and Shift+drag STACKED: the
- * engine validates ids and track type but never occupancy (Timeline::moveClip,
- * Timeline::addClip), so two clips really did end up on the same ticks of the
- * same track — which double-triggers the sampler.
+ * Audio clips have their own policy, planClipOverlap (clipOverlap.js).
+ * Automation clips are absent too: the engine rejects same-lane overlap
+ * outright, so those callers slide right into a free slot instead.
  *
- * Automation clips are deliberately absent. The engine rejects same-lane
- * overlap outright, so those callers slide right into a free slot instead
- * (findFreeAutomationLanePosition); there is nothing to overwrite.
+ * `movingBlockIds` are the gesture's OWN blocks — see itemsCoveredByPlacements.
  *
- * `movingClipIds` / `movingBlockIds` are the gesture's OWN items — see
- * itemsCoveredByPlacements.
- *
- * @returns {{doomedClipIds: Array, doomedBlockIds: Array}}
+ * @returns {{doomedBlockIds: Array}}
  */
 export function resolveOverwritePlan({
-  existingClips = [], existingBlocks = [],
-  clipPlacements = [], blockPlacements = [],
-  movingClipIds = null, movingBlockIds = null,
+  existingBlocks = [], blockPlacements = [], movingBlockIds = null,
 } = {}) {
   return {
-    doomedClipIds: itemsCoveredByPlacements(existingClips, clipPlacements, movingClipIds),
     doomedBlockIds: itemsCoveredByPlacements(existingBlocks, blockPlacements, movingBlockIds),
   }
 }

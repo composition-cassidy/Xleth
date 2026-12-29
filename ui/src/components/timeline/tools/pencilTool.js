@@ -1,4 +1,4 @@
-import { PPQ, pixelToBeat, snapBeatToGrid, beatsToTicks, ticksToBeats, findFreePosition } from '../../../constants/timeline.js'
+import { PPQ, pixelToBeat, snapBeatToGrid, beatsToTicks, ticksToBeats } from '../../../constants/timeline.js'
 import { labelHexColor } from '../../../constants/labels.js'
 import { drawGhostPreview } from '../timelineDrawing.js'
 import { buildTrackIdToIndex, hitTestBlockAt, trackIndexAtY } from '../blockGeometry.js'
@@ -105,12 +105,12 @@ export function createPencilTool(deps) {
           delegatedToSelect = true
           selectTool.onMouseDown(localX, localY, e)
         } else {
-          // Click empty → create clip (slide past any overlap on this track)
+          // Click empty → create clip right there. If it reaches over a
+          // neighbour, planClipOverlap decides (clipOverlap.js).
           const template = pencilTemplateRef?.current
           const track = tracks[trackIndex]
-          const proposedTicks = beatsToTicks(snappedBeat)
+          const positionTicks = beatsToTicks(snappedBeat)
           const durationTicks = stickyNoteLengthRef.current
-          const positionTicks = findFreePosition(track.id, proposedTicks, durationTicks, clipsRef.current)
 
           if (template) {
             // Use middle-click template (preserves regionOffset, velocity, pitch, syllable)
@@ -169,7 +169,6 @@ export function createPencilTool(deps) {
 
       // The ghost previews exactly what a click here creates, in the colour it
       // will be painted in (the destination track's).
-      const proposedTicks = beatsToTicks(snappedBeat)
       if (onPatternTrack) {
         // A pattern block of the track's current pattern, at its full length.
         // No current pattern means a click creates nothing, so no ghost.
@@ -188,14 +187,10 @@ export function createPencilTool(deps) {
         const region = template
           ? regionsRef.current?.[template.regionId]
           : getActiveRegion()
-        // Same placement rule as the click: slide right past whatever the new
-        // clip would overlap on this track.
-        const durationTicks = stickyNoteLengthRef.current
-        const positionTicks = findFreePosition(track.id, proposedTicks, durationTicks, clipsRef.current)
         ghost = {
-          beat: ticksToBeats(positionTicks),
+          beat: snappedBeat,
           trackIndex,
-          durationBeats: ticksToBeats(durationTicks),
+          durationBeats: ticksToBeats(stickyNoteLengthRef.current),
           color: trackColorOf?.(track.id) || (region ? labelHexColor(region.label) : '#888888'),
           name: region?.name || '',
         }

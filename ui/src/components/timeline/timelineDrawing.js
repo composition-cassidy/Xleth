@@ -36,6 +36,7 @@ import {
   normalizeClipControlSpec,
   normalizeClipFades,
 } from './clipControlSpec.js'
+import { clipCrossfades } from './clipOverlap.js'
 import {
   applyPointDragPreview,
   automationClipBodyRect,
@@ -1696,13 +1697,54 @@ function paintClip(frame, pass, clip, r) {
   }
 }
 
+// The automatic crossfades: two crossing equal-power curves over each overlap,
+// the shape the engine plays (model/ClipCrossfade.h).
+const _crossfadeRects = [{}, {}]
+function paintClipCrossfades(frame, pass, clips) {
+  const { ctx, p, w, ppb, scrollOffset, trackIdToIndex, trackLayout } = frame
+  for (const { earlier, later } of clipCrossfades(clips)) {
+    const trackIdx = trackIdToIndex[later.trackId]
+    if (trackIdx == null) continue
+    const a = blockRect(earlier, trackIdx, scrollOffset, ppb, trackLayout, _crossfadeRects[0])
+    const b = blockRect(later, trackIdx, scrollOffset, ppb, trackLayout, _crossfadeRects[1])
+    const x = b.x, width = a.x + a.w - b.x
+    if (width < 2 || x + width < 0 || x > w) continue
+
+    // The later clip is painted over the earlier one's right handle.
+    if (pass.selectedClipIds?.has(earlier.id) && blockShowsHandles(a)) {
+      const region = pass.regions[earlier.regionId]
+      paintResizeHandles(ctx, a, hexToRgba(blockColor(frame, earlier.trackId, region?.label), 1.0), false, true)
+    }
+
+    const steps = Math.min(32, Math.max(2, Math.ceil(width / 3)))
+    ctx.save()
+    for (const gain of [Math.cos, Math.sin]) {
+      ctx.beginPath()
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps
+        const y = b.y + 1 + (b.h - 2) * (1 - gain(t * Math.PI / 2))
+        if (i === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x + t * width, y)
+      }
+      // A dark edge under the line keeps it readable over the waveform.
+      ctx.lineWidth = 4
+      ctx.strokeStyle = p.clipFadeOverlay
+      ctx.stroke()
+      ctx.lineWidth = 1.5
+      ctx.strokeStyle = p.clipWaveformFg
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+}
+
 /**
  * Paint every audio clip in the viewport. Clears the content layer first: this
  * is the first content draw of a frame.
  *
  * @param {TimelineDrawView} view
  * @param {object} data
- * @param {Array}  data.clips
+ * @param {Array}  data.clips              in start order: later clips are painted on top
  * @param {object} data.regions            regionId -> region
  * @param {Set}    data.selectedClipIds
  * @param {number} data.bpm
@@ -1741,6 +1783,7 @@ export function drawClips(view, data) {
     if (r.x + r.w < 0 || r.x > w) continue // off-screen
     paintClip(frame, pass, clip, r)
   }
+  paintClipCrossfades(frame, pass, clips)
 }
 
 // ── WORLD processing spinners ────────────────────────────────────────────────

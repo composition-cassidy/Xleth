@@ -89,6 +89,7 @@ import {
   resolveOverwritePlan,
   resolveTimelinePaste,
 } from './timeline/timelineClipboard.js'
+import { applyClipCarves, planClipOverlap } from './timeline/clipOverlap.js'
 import { planAutomationLoop } from './timeline/automationLoop.js'
 import {
   flatTrackLayout,
@@ -301,7 +302,7 @@ export default function TimelineView({
   // group half-way (two groupers would each close the other's group).
   const withUndoGroup = withSharedUndoGroup
 
-  // Serializes every gesture that resolves an overwrite plan against
+  // Serializes every gesture that resolves an overlap plan against
   // clipsRef.current / patternBlocks. Those handlers read the CURRENT contents
   // of a track to decide what the incoming items bury, but the previous
   // gesture's writeback only lands after its refetch resolves — so a held
@@ -1052,6 +1053,47 @@ export default function TimelineView({
     if (removed?.length) reconcileClipFxEditors(next)
   }, [])
 
+  // Splitting is the engine's job (model/ClipSplit.h). It knows which piece
+  // keeps which part of the source, including on stretched and reversed clips,
+  // and what happens to the fades; this used to rebuild both halves here from a
+  // snapshot, a second copy of that arithmetic that handed a reversed clip's
+  // halves each other's audio and put both fades on both pieces. One call, one
+  // undo entry, and the reply carries the two new clips.
+  const splitClipsAt = useCallback(async (entries) => {
+    const res = await window.xleth?.timeline?.spliceClipsAtPlayhead(entries)
+    const pairs = Array.isArray(res) ? res : (res?.pairs ?? [])
+    if (Array.isArray(res?.clips)) {
+      applyClipDelta({ updated: res.clips, removed: res.removedIds ?? [] })
+    } else {
+      // An engine that still answers with bare id pairs: resync the old way.
+      await fetchClips()
+    }
+    return pairs
+  }, [applyClipDelta, fetchClips])
+
+  // Trims and cuts the clips a placement lands on (planClipOverlap's `carves`).
+  // Its `removeIds` are left to the caller, whose own batch call takes them.
+  const carveClips = useCallback(async ({ removeIds, carves }) => {
+    if (removeIds.length + carves.length > 0) {
+      console.log(`[Crossfade] Making room: ${removeIds.length} clip(s) covered, ${carves.length} trimmed or cut`)
+    }
+    const xl = window.xleth?.timeline
+    await applyClipCarves(carves, {
+      resizeClip: async (...args) => {
+        const clip = await xl?.resizeClip(...args)
+        applyClipDelta({ updated: clip ? [clip] : [] })
+      },
+      resizeClipLeft: async (...args) => {
+        const clip = await xl?.resizeClipLeft(...args)
+        applyClipDelta({ updated: clip ? [clip] : [] })
+      },
+      splitClips: splitClipsAt,
+      removeClips: async (ids) => {
+        applyClipDelta({ removed: (await xl?.removeClipsBatch(ids)) ?? ids })
+      },
+    })
+  }, [applyClipDelta, splitClipsAt])
+
   // Adds clips and splices them in from the engine's reply.
   //
   // Goes through pasteClipsBatch with nothing to remove rather than
@@ -1061,8 +1103,13 @@ export default function TimelineView({
   // process hops, for every single clip drawn with the pencil. Field handling is
   // identical (both unmarshal through jsToClip) and it is one undo entry either
   // way.
+  //
+  // Call it inside runSerializedEdit: it reads the current clips to decide what
+  // the new ones do to them (clipOverlap.js).
   const addClipsAndSplice = useCallback(async (payloads) => {
-    const res = await window.xleth?.timeline?.pasteClipsBatch({ removeClipIds: [], clips: payloads })
+    const plan = planClipOverlap({ existingClips: clipsRef.current, placements: payloads })
+    await carveClips(plan)
+    const res = await window.xleth?.timeline?.pasteClipsBatch({ removeClipIds: plan.removeIds, clips: payloads })
     if (Array.isArray(res?.clips)) {
       applyClipDelta({ updated: res.clips, removed: res.removedIds ?? [] })
     } else {
@@ -1070,7 +1117,7 @@ export default function TimelineView({
       await fetchClips()
     }
     return res?.newIds ?? []
-  }, [applyClipDelta, fetchClips])
+  }, [applyClipDelta, carveClips, fetchClips])
 
   const fetchRegions = useCallback(async () => {
     try {
@@ -2518,17 +2565,17 @@ export default function TimelineView({
     const { regionOffsetTicks = 0, velocity = 1.0, pitchOffset = 0, syllableIndex = -1 } = opts
     console.log(`[PencilTool] Creating clip: region=${regionId}, track=${trackId}, pos=${positionTicks}t, dur=${durationTicks}t`)
     try {
-      const [clipId] = await addClipsAndSplice([{
+      const [clipId] = await runSerializedEdit(() => addClipsAndSplice([{
         trackId, regionId, positionTicks, durationTicks,
         regionOffsetTicks, velocity, pitchOffset, syllableIndex,
-      }])
+      }]))
       console.log(`[PencilTool] Clip created: id=${clipId}`)
     } catch (err) {
       console.error('[PencilTool] addClip failed:', err)
       // The engine may or may not have taken the clip: resync rather than guess.
       await fetchClips()
     }
-  }, [addClipsAndSplice, fetchClips])
+  }, [addClipsAndSplice, fetchClips, runSerializedEdit])
 
   const handleDeleteClip = useCallback(async (clipId) => {
     console.log(`[DeleteTool] Deleting clip ${clipId}`)
@@ -2548,8 +2595,9 @@ export default function TimelineView({
 
   // moves: [{ clipId, trackId, positionTicks }, ...]
   //
-  // At most two engine round trips for the whole selection — one batched remove
-  // for whatever the move buries, one batched move — instead of N of each. The
+  // Usually at most two engine round trips for the whole selection — one batched
+  // remove for whatever the move covers completely, one batched move — instead
+  // of N of each (plus the trims and cuts, when a move needs any). The
   // canvas is repainted from local state immediately and reconciled against
   // the engine afterwards, so a large drag lands instantly instead of waiting
   // on the round trips to come back.
@@ -2557,21 +2605,22 @@ export default function TimelineView({
     if (!Array.isArray(moves) || moves.length === 0) return
     await runSerializedEdit(async () => {
       const byId = new Map(moves.map(m => [m.clipId, m]))
-      // A move overwrites what it lands on, exactly like a paste. The moved
+      // A clip the move only partly covers stays, and crossfades. The moved
       // clips carry their own durations over from the pre-move snapshot —
       // `moves` only names a destination. One pass to index those durations: a
       // find() per move walked the whole clip list once per moved clip.
       const durationById = new Map()
       for (const c of clipsRef.current) if (byId.has(c.id)) durationById.set(c.id, c.durationTicks)
-      const { doomedClipIds } = resolveOverwritePlan({
+      const plan = planClipOverlap({
         existingClips: clipsRef.current,
-        clipPlacements: moves.map(m => ({
+        placements: moves.map(m => ({
           trackId: m.trackId,
           positionTicks: m.positionTicks,
           durationTicks: durationById.get(m.clipId) ?? 0,
         })),
         movingClipIds: new Set(byId.keys()),
       })
+      const doomedClipIds = plan.removeIds
       const doomed = new Set(doomedClipIds)
       const optimistic = clipsRef.current
         .filter(c => !doomed.has(c.id))
@@ -2582,8 +2631,8 @@ export default function TimelineView({
       setClips(optimistic)
       clipsRef.current = optimistic
       try {
-        // Remove first: the engine does not police occupancy, so moving onto a
-        // still-occupied slot is what produced the silent stack.
+        // Make room first: the engine does not police occupancy.
+        await carveClips(plan)
         if (doomedClipIds.length > 0) {
           const removedIds = await window.xleth?.timeline?.removeClipsBatch(doomedClipIds)
           applyClipDelta({ removed: removedIds ?? doomedClipIds })
@@ -2598,48 +2647,26 @@ export default function TimelineView({
         // The optimistic repaint above is now a guess: resync against the engine.
         await fetchClips()
       }
-      if (doomedClipIds.length > 0) {
-        console.log(`[SelectTool] Move overwrote ${doomedClipIds.length} clip(s)`)
-      }
     })
-  }, [fetchClips, applyClipDelta, runSerializedEdit])
+  }, [fetchClips, applyClipDelta, carveClips, runSerializedEdit])
 
-  // Shift+drag duplicate. One atomic overwrite+insert, one undo entry — this
-  // used to be an awaited addClip per placement, and it stacked on whatever it
-  // landed on. (Alt is the free/no-snap modifier, not the duplicate one; see
-  // selectTool.js.)
+  // Shift+drag duplicate: one undo entry. (Alt is the free/no-snap modifier,
+  // not the duplicate one; see selectTool.js.)
   const handleDuplicateClips = useCallback(async (placements) => {
     if (!Array.isArray(placements) || placements.length === 0) return
     await runSerializedEdit(async () => {
       try {
         // The sources stay put, so nothing is excluded — a duplicate dropped
-        // back onto its own source legitimately buries it.
-        const { doomedClipIds } = resolveOverwritePlan({
-          existingClips: clipsRef.current,
-          clipPlacements: placements.map(({ clip, trackId, positionTicks }) => ({
-            trackId, positionTicks, durationTicks: clip.durationTicks,
-          })),
-        })
-        const payloads = placements.map(({ clip, trackId, positionTicks }) =>
-          clipPayloadFromSnapshot(clip, trackId, positionTicks))
-        // pasteClipsBatch, not addClipsBatch: remove + insert land as ONE undo
-        // entry, so Ctrl+Z cannot peel off the insert and leave the buried
-        // clips deleted.
-        const res = await window.xleth?.timeline?.pasteClipsBatch({
-          removeClipIds: doomedClipIds,
-          clips: payloads,
-        })
-        applyClipDelta({ updated: res?.clips ?? [], removed: res?.removedIds ?? [] })
-        setSelectedClipIds(new Set(res?.newIds ?? []))
-        if (doomedClipIds.length > 0) {
-          console.log(`[SelectTool] Duplicate overwrote ${doomedClipIds.length} clip(s)`)
-        }
+        // back onto its own source legitimately replaces it.
+        const newIds = await addClipsAndSplice(placements.map(({ clip, trackId, positionTicks }) =>
+          clipPayloadFromSnapshot(clip, trackId, positionTicks)))
+        setSelectedClipIds(new Set(newIds))
       } catch (err) {
         console.error('[SelectTool] Duplicate drag failed:', err)
         await fetchClips()
       }
     })
-  }, [fetchClips, applyClipDelta, runSerializedEdit])
+  }, [fetchClips, addClipsAndSplice, runSerializedEdit])
 
   // newRegionOffset is only passed for a reversed clip, whose right edge sits
   // on the START of its source window (timeline/clipTrim.js).
@@ -2656,24 +2683,6 @@ export default function TimelineView({
       await fetchClips()
     }
   }, [fetchClips, applyClipDelta])
-
-  // Splitting is the engine's job (model/ClipSplit.h). It knows which piece
-  // keeps which part of the source, including on stretched and reversed clips,
-  // and what happens to the fades; this used to rebuild both halves here from a
-  // snapshot, a second copy of that arithmetic that handed a reversed clip's
-  // halves each other's audio and put both fades on both pieces. One call, one
-  // undo entry, and the reply carries the two new clips.
-  const splitClipsAt = useCallback(async (entries) => {
-    const res = await window.xleth?.timeline?.spliceClipsAtPlayhead(entries)
-    const pairs = Array.isArray(res) ? res : (res?.pairs ?? [])
-    if (Array.isArray(res?.clips)) {
-      applyClipDelta({ updated: res.clips, removed: res.removedIds ?? [] })
-    } else {
-      // An engine that still answers with bare id pairs: resync the old way.
-      await fetchClips()
-    }
-    return pairs
-  }, [applyClipDelta, fetchClips])
 
   const handleSplitClip = useCallback(async (clipId, leftDuration) => {
     const clip = clipsRef.current.find((c) => c.id === clipId)
@@ -2739,7 +2748,7 @@ export default function TimelineView({
     if (!Array.isArray(moves) || moves.length === 0) return
     await runSerializedEdit(async () => {
       const byId = new Map(moves.map(m => [m.blockId, m]))
-      // Same overwrite policy as clips — a block move used to stack silently.
+      // A block move used to stack silently; it overwrites, like a paste.
       const { doomedBlockIds } = resolveOverwritePlan({
         existingBlocks: patternBlocksRef.current,
         blockPlacements: moves.map(m => ({
@@ -3506,7 +3515,7 @@ export default function TimelineView({
       console.log(`[TimelineClips] Source drop: "${src.fileName}" on track "${track.name}" at beat ${snappedBeat.toFixed(2)} (pos=${positionTicks}t, dur=${durationTicks}t)`)
       try {
         // The region and its clip are one drop, so they are one undo entry.
-        const created = await withUndoGroup('Add source clip', async () => {
+        const created = await runSerializedEdit(async () => {
           const existing = src.still
             ? (await window.xleth?.timeline?.getRegions() ?? []).find(r => r.sourceId === src.sourceId)
             : null
@@ -3529,7 +3538,7 @@ export default function TimelineView({
             velocity: 1.0,
           }])
           return { regionId, clipId }
-        })
+        }, 'Add source clip')
         if (!created) return
         console.log(`[TimelineClips] Source clip created: region=${created.regionId} clip=${created.clipId}`)
         // rebuildAudioMappings() picks up the new region and loads it into SampleBank.
@@ -3617,18 +3626,18 @@ export default function TimelineView({
     console.log(`[TimelineClips] Clip created via drop: "${data.name}" on track "${track.name}" at beat ${snappedBeat.toFixed(2)} (pos=${positionTicks}t, dur=${durationTicks}t)`)
 
     try {
-      const [clipId] = await addClipsAndSplice([{
+      const [clipId] = await runSerializedEdit(() => addClipsAndSplice([{
         trackId: track.id,
         regionId: data.regionId,
         positionTicks,
         durationTicks,
         velocity: 1.0,
-      }])
+      }]))
       console.log(`[TimelineClips] Clip created: id=${clipId}`)
     } catch (err) {
       console.error('[TimelineClips] addClip failed:', err)
     }
-  }, [visibleTracks, trackLayout, addClipsAndSplice, fetchPatterns, patterns, currentPatternIdByTrack, nextPatternName, setCurrentPatternIdByTrack, withUndoGroup])
+  }, [visibleTracks, trackLayout, addClipsAndSplice, fetchPatterns, patterns, currentPatternIdByTrack, nextPatternName, setCurrentPatternIdByTrack, runSerializedEdit])
 
   // ── Drag leave (clear preview) ─────────────────────────────────────────────
 
@@ -3759,9 +3768,10 @@ export default function TimelineView({
       // ── Paste clips + pattern blocks at edit cursor (Ctrl+V) ─────────
       //
       // The group is rigid: it lands at (edit cursor, focused track) with every
-      // internal tick and track offset preserved, and OVERWRITES whatever it
-      // covers. The clip half is a single atomic pasteClipsBatch, so a 200-clip
-      // paste is ONE round trip and ONE undo entry instead of 200 of each.
+      // internal tick and track offset preserved. Pattern blocks overwrite what
+      // they touch; clips follow planClipOverlap. The clip half is a single
+      // atomic pasteClipsBatch (plus any trims), so a 200-clip paste is ONE undo
+      // entry instead of 200.
       if (command.id === 'paste') {
 
         const cb = clipboardRef.current
@@ -3797,23 +3807,14 @@ export default function TimelineView({
         await runSerializedEdit(async () => {
           const xl = window.xleth?.timeline
           try {
-            const { doomedClipIds: doomedClips, doomedBlockIds: doomedBlocks } = resolveOverwritePlan({
-              existingClips: clipsRef.current,
+            const { doomedBlockIds: doomedBlocks } = resolveOverwritePlan({
               existingBlocks: patternBlocksRef.current,
-              clipPlacements,
               blockPlacements,
             })
 
-            // ── Clips: overwrite + insert, atomically ───────────────────────
-            if (clipPlacements.length > 0 || doomedClips.length > 0) {
-              const payloads = clipPlacements.map(p =>
-                clipPayloadFromSnapshot(p.item, p.trackId, p.positionTicks))
-              const res = await xl?.pasteClipsBatch({
-                removeClipIds: doomedClips,
-                clips: payloads,
-              })
-              applyClipDelta({ updated: res?.clips ?? [], removed: res?.removedIds ?? [] })
-              setSelectedClipIds(new Set(res?.newIds ?? []))
+            if (clipPlacements.length > 0) {
+              setSelectedClipIds(new Set(await addClipsAndSplice(clipPlacements.map(p =>
+                clipPayloadFromSnapshot(p.item, p.trackId, p.positionTicks)))))
             }
 
             // ── Pattern blocks: overwrite + insert, atomically ──────────────
@@ -3864,7 +3865,7 @@ export default function TimelineView({
             }
             console.log(`[Keyboard] Pasted ${clipPlacements.length} clip(s) + `
               + `${blockPlacements.length} block(s) + ${automationPlacements.length} automation clip(s) `
-              + `at ${baseTicks}t (overwrote ${doomedClips.length + doomedBlocks.length}), cursor → ${endTicks}t`)
+              + `at ${baseTicks}t (overwrote ${doomedBlocks.length} block(s)), cursor → ${endTicks}t`)
           } catch (err) {
             console.error('[Keyboard] Paste failed:', err)
           }
@@ -3906,33 +3907,20 @@ export default function TimelineView({
           const shift = spanEnd - spanStart
           const xl = window.xleth?.timeline
 
-          // Same overwrite policy as paste and drag: a shifted copy buries what
-          // it lands on instead of stacking on it. The shift is the selection's
+          // Same overlap policies as paste and drag. The shift is the selection's
           // own span, so the copies always clear their own sources — but a sparse
-          // selection can still land a copy on an untouched item, and that goes.
-          const { doomedClipIds, doomedBlockIds } = resolveOverwritePlan({
-            existingClips: clipsRef.current,
+          // selection can still land a copy on an untouched item.
+          const { doomedBlockIds } = resolveOverwritePlan({
             existingBlocks: patternBlocksRef.current,
-            clipPlacements: srcClips.map(c => ({
-              trackId: c.trackId, positionTicks: c.positionTicks + shift, durationTicks: c.durationTicks,
-            })),
             blockPlacements: srcBlocks.map(b => ({
               trackId: b.trackId, positionTicks: b.positionTicks + shift, durationTicks: b.durationTicks,
             })),
           })
 
           try {
-            if (srcClips.length > 0 || doomedClipIds.length > 0) {
-              const payloads = srcClips.map(c =>
-                clipPayloadFromSnapshot(c, c.trackId, c.positionTicks + shift))
-              // pasteClipsBatch, not addClipsBatch — overwrite + insert as ONE
-              // undo entry, so Ctrl+Z cannot leave the buried clips deleted.
-              const res = await xl?.pasteClipsBatch({
-                removeClipIds: doomedClipIds,
-                clips: payloads,
-              })
-              applyClipDelta({ updated: res?.clips ?? [], removed: res?.removedIds ?? [] })
-              setSelectedClipIds(new Set(res?.newIds ?? []))
+            if (srcClips.length > 0) {
+              setSelectedClipIds(new Set(await addClipsAndSplice(srcClips.map(c =>
+                clipPayloadFromSnapshot(c, c.trackId, c.positionTicks + shift)))))
             }
             if (srcBlocks.length > 0 || doomedBlockIds.length > 0) {
               // One atomic overwrite+insert, same as the paste path above — this
@@ -3975,7 +3963,7 @@ export default function TimelineView({
             handleSeek((spanEnd + shift) / PPQ)
             console.log(`[Keyboard] Duplicated ${srcClips.length} clip(s) + `
               + `${srcBlocks.length} block(s) + ${srcAutomation.length} automation clip(s) by ${shift}t `
-              + `(overwrote ${doomedClipIds.length + doomedBlockIds.length})`)
+              + `(overwrote ${doomedBlockIds.length} block(s))`)
             showToast(`Arrangement: duplicated ${timelineCountPhrase(srcClips.length, srcBlocks.length, srcAutomation.length)}`, 'info')
           } catch (err) {
             console.error('[Keyboard] Duplicate failed:', err)
