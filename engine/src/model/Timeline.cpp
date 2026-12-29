@@ -1882,6 +1882,14 @@ bool Timeline::setColorGrade(xleth::grade::Level level, int id, const ColorGrade
 
 // ─── Restore (undo/redo) ──────────────────────────────────────────────────────
 
+bool Timeline::restoreSource(const SourceMedia& source) {
+    m_sources[source.id] = source;
+    if (source.id >= m_nextId) m_nextId = source.id + 1;
+    std::cout << "[Timeline] Restored source id=" << source.id
+              << " fileName=\"" << source.fileName << "\"\n";
+    return true;
+}
+
 bool Timeline::restoreClip(const Clip& clip) {
     Clip normalized = clip;
     normalizeClipFadePercents(normalized);

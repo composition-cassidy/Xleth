@@ -1207,6 +1207,82 @@ std::string RemoveRegionCommand::describe() const {
     return "Remove Region '" + region_.name + "'";
 }
 
+// ─── RemoveSourceCommand ──────────────────────────────────────────────────────
+
+SourceUsage findSourceUsage(const Timeline& timeline, int sourceId) {
+    SourceUsage usage;
+    std::unordered_set<int> regions;
+    for (const SampleRegion* r : timeline.getAllRegions()) {
+        if (r->sourceId != sourceId) continue;
+        usage.regionIds.push_back(r->id);
+        regions.insert(r->id);
+    }
+    for (const Clip* c : timeline.getAllClips())
+        if (regions.count(c->regionId)) usage.clipIds.push_back(c->id);
+    for (const auto& [id, p] : timeline.getAllPatterns())
+        if (regions.count(p.regionId)) usage.patternIds.push_back(id);
+    return usage;
+}
+
+RemoveSourceCommand::RemoveSourceCommand(int sourceId, bool cascade, const Timeline& timeline)
+    : sourceId_(sourceId), cascade_(cascade)
+{
+    snapshot(timeline);
+}
+
+void RemoveSourceCommand::snapshot(const Timeline& timeline) {
+    const SourceMedia* s = timeline.getSource(sourceId_);
+    if (!s) return;   // execute() refuses the edit
+    source_ = *s;
+
+    regions_.clear();
+    clips_.clear();
+    patterns_.clear();
+    lenses_.clear();
+    if (!cascade_) return;
+
+    usage_ = findSourceUsage(timeline, sourceId_);
+    for (int id : usage_.regionIds)  regions_.push_back(*timeline.getRegion(id));
+    for (int id : usage_.clipIds)    clips_.push_back(*timeline.getClip(id));
+    for (int id : usage_.patternIds) patterns_.push_back({ id, timeline.getPattern(id)->regionId });
+    // Left behind, an entry would frame the next sample to be given this id: the
+    // project file does not remember used ids, so a reload can hand it out again.
+    for (const TrackInfo* t : timeline.getAllTracks())
+        for (int id : usage_.regionIds)
+            if (const auto it = t->trackLens.find(id); it != t->trackLens.end())
+                lenses_.push_back({ t->id, id, it->second });
+}
+
+void RemoveSourceCommand::execute(Timeline& timeline) {
+    if (!timeline.getSource(sourceId_)) {
+        setApplied(false);
+        return;
+    }
+    snapshot(timeline);
+
+    Timeline::ScopedBulkEdit bulk(timeline);
+    for (const Clip& c : clips_)            timeline.removeClip(c.id);
+    for (const PatternLink& p : patterns_)  timeline.getPatternMutable(p.patternId)->regionId = -1;
+    for (const TrackLensEntry& l : lenses_) timeline.getTrackMutable(l.trackId)->trackLens.erase(l.regionId);
+    for (const SampleRegion& r : regions_)  timeline.removeRegion(r.id);
+    timeline.removeSource(sourceId_);
+}
+
+void RemoveSourceCommand::undo(Timeline& timeline) {
+    Timeline::ScopedBulkEdit bulk(timeline);
+    timeline.restoreSource(source_);
+    for (const SampleRegion& r : regions_)  timeline.restoreRegion(r);
+    for (const TrackLensEntry& l : lenses_)
+        if (TrackInfo* t = timeline.getTrackMutable(l.trackId)) t->trackLens[l.regionId] = l.lens;
+    for (const PatternLink& p : patterns_)
+        if (Pattern* pat = timeline.getPatternMutable(p.patternId)) pat->regionId = p.regionId;
+    for (const Clip& c : clips_)            timeline.restoreClip(c);
+}
+
+std::string RemoveSourceCommand::describe() const {
+    return "Remove Media '" + source_.fileName + "'";
+}
+
 // ─── SetBPMCommand ────────────────────────────────────────────────────────────
 
 SetBPMCommand::SetBPMCommand(double newBpm, const Timeline& timeline)

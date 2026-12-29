@@ -113,7 +113,7 @@ window.xleth = ({
   readStartupLog:     ()      => invoke('xleth:readStartupLog'),
 
   // ── Phase 1: project ──────────────────────────────────────────────────────
-  // create / save / saveAs / hasProjectDir / importSource / removeSource /
+  // create / save / saveAs / hasProjectDir / importSource / getSourceUsage / removeSource /
   // validateMedia / relinkSource / relinkRegionAudio / getInfo / isDirty /
   // isExportRunning come from the RPC manifest (attachRpcWrappers below).
   // load + newBlank stay here — main.js broadcasts xleth:project-loaded and

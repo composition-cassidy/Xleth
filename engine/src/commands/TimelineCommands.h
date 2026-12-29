@@ -407,6 +407,49 @@ private:
     SampleRegion region_;
 };
 
+// ─── RemoveSourceCommand ──────────────────────────────────────────────────────
+// Removes a source from the Media Pool. With `cascade` it also removes every
+// sample cut from it, every clip that plays those samples and their per-track
+// Lens entries, and unlinks the patterns that play them (regionId -1; notes and
+// blocks stay). Without it the samples and clips stay, as they were.
+//
+// The snapshot is taken at construction and again by every execute(): a proxy
+// that finished between an undo and the redo is part of what the next undo puts
+// back. Never touches files on disk.
+
+// What uses a source. The one count, for the dialog and for the command.
+struct SourceUsage {
+    std::vector<int> regionIds;    // samples cut from it
+    std::vector<int> clipIds;      // clips that play those samples
+    std::vector<int> patternIds;   // patterns that play those samples
+};
+SourceUsage findSourceUsage(const Timeline& timeline, int sourceId);
+
+class RemoveSourceCommand : public Command {
+public:
+    RemoveSourceCommand(int sourceId, bool cascade, const Timeline& timeline);
+    void execute(Timeline& timeline) override;
+    void undo(Timeline& timeline) override;
+    std::string describe() const override;
+
+    // What the last execute() removed or unlinked besides the source itself.
+    const SourceUsage& removed() const { return usage_; }
+private:
+    void snapshot(const Timeline& timeline);
+
+    struct PatternLink { int patternId; int regionId; };
+    struct TrackLensEntry { int trackId; int regionId; LensTrack lens; };
+
+    int                         sourceId_;
+    bool                        cascade_;
+    SourceMedia                 source_;
+    SourceUsage                 usage_;     // empty without cascade
+    std::vector<SampleRegion>   regions_;
+    std::vector<Clip>           clips_;
+    std::vector<PatternLink>    patterns_;
+    std::vector<TrackLensEntry> lenses_;
+};
+
 // ─── SetBPMCommand ────────────────────────────────────────────────────────────
 
 class SetBPMCommand : public Command {

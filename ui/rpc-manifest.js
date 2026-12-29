@@ -1334,6 +1334,14 @@ const METHODS = [
     binary: null,
   },
   {
+    method: 'project_getSourceUsage',
+    channels: ['xleth:project:getSourceUsage'],
+    api: { 'project.getSourceUsage': 'xleth:project:getSourceUsage' },
+    handler: 'Project_GetSourceUsage',
+    returns: 'value',
+    binary: null,
+  },
+  {
     method: 'project_removeSource',
     channels: ['xleth:project:removeSource'],
     api: { 'project.removeSource': 'xleth:project:removeSource' },

@@ -868,6 +868,158 @@ static void test19_tempoChangeKeepsTrimsOnTheSource() {
     CHECK(f.tl.getClip(trimmed)->regionOffset.ticks == 240, "redo lands on the same number again");
 }
 
+// A project with two sources whose samples, clips and pattern share one track set.
+struct SourceFixture {
+    Timeline    tl;
+    UndoManager um;
+    int clipTrack = -1, patternTrack = -1;
+    int doomed = -1, kept = -1;                 // sources
+    int doomedA = -1, doomedB = -1, keptA = -1; // samples
+    int pattern = -1, keptPattern = -1;
+
+    int addSource(const char* name) {
+        SourceMedia s;
+        s.filePath = std::string("media/") + name;
+        s.fileName = name;
+        s.width = 640; s.height = 360; s.fps = 30.0; s.duration = 4.0; s.totalFrames = 120;
+        s.hasVideo = true;
+        s.colorGrade.exposure = 0.5f;
+        return tl.addSource(s);
+    }
+    int addSample(int sourceId, const char* name) {
+        SampleRegion r;
+        r.name = name;
+        r.sourceId = sourceId;
+        r.endTime = 1.0;
+        r.hasSwappedAudio = true;
+        r.swappedAudioPath = std::string("swaps/") + name + ".wav";
+        r.syllables.push_back({ 0.1, 0.4, 1, "la", 25.0 });
+        r.slot(0).rootNote = 48;
+        r.colorGrade.contrast = 0.25f;
+        return tl.addRegion(r);
+    }
+    int addPattern(int regionId) {
+        Pattern p;
+        p.name = "P";
+        p.regionId = regionId;
+        p.length = TickTime::fromBeats(4);
+        PatternNote n;
+        n.id = 1; n.pitch = 64; n.duration = TickTime::fromBeats(1);
+        p.notes.push_back(n);
+        p.nextNoteId = 2;
+        const int id = tl.addPattern(p);
+        PatternBlock b;
+        b.trackId = patternTrack; b.patternId = id;
+        b.position = TickTime::fromBeats(id * 4.0); b.duration = p.length;
+        tl.addPatternBlock(b);
+        return id;
+    }
+
+    SourceFixture() : um(100) {
+        TrackInfo t;
+        t.name = "Clips";
+        clipTrack = tl.addTrack(t);
+        t.name = "Patterns";
+        patternTrack = tl.addTrack(t);
+        doomed = addSource("video.mp4");
+        kept   = addSource("other.mp4");
+        doomedA = addSample(doomed, "a");
+        keptA   = addSample(kept, "k");
+        doomedB = addSample(doomed, "b");
+        // Interleaved, so an undo that only appended would come back in another order.
+        for (int i = 0; i < 6; ++i) {
+            Clip c = makeClip(clipTrack, i % 3 == 0 ? doomedA : i % 3 == 1 ? keptA : doomedB, i);
+            c.pitchOffset = i;
+            c.colorGrade.exposure = 0.1f * static_cast<float>(i);
+            tl.addClip(c);
+        }
+        pattern     = addPattern(doomedA);
+        keptPattern = addPattern(keptA);
+        tl.getTrackMutable(patternTrack)->trackLens[doomedA] = LensTrack{ LensParams::newContentDefault(), {} };
+        tl.getTrackMutable(patternTrack)->trackLens[keptA]   = LensTrack{ LensParams::newContentDefault(), {} };
+    }
+    std::string json() const { return tl.toJSON().dump(); }
+};
+
+static void test20_removeSourceWithEverything() {
+    std::cout << "\n[20] removing media with everything made from it is one exact undo step\n";
+    SourceFixture f;
+    const std::string original = f.json();
+
+    const SourceUsage usage = findSourceUsage(f.tl, f.doomed);
+    CHECK(usage.regionIds.size() == 2 && usage.clipIds.size() == 4 && usage.patternIds.size() == 1,
+          "two samples, four clips and one pattern use it");
+
+    auto cmd = std::make_unique<RemoveSourceCommand>(f.doomed, true, f.tl);
+    const RemoveSourceCommand* applied = cmd.get();
+    f.um.execute(std::move(cmd), f.tl);
+    CHECK(applied->removed().regionIds == usage.regionIds && applied->removed().clipIds == usage.clipIds
+          && applied->removed().patternIds == usage.patternIds, "the command removed what was counted");
+    CHECK(f.um.getUndoCount() == 1, "one undo step");
+    CHECK(f.um.getUndoDescription() == "Remove Media 'video.mp4'", "named after the file");
+
+    CHECK(!f.tl.getSource(f.doomed) && f.tl.getSource(f.kept), "only that source is gone");
+    CHECK(!f.tl.getRegion(f.doomedA) && !f.tl.getRegion(f.doomedB) && f.tl.getRegion(f.keptA),
+          "only its samples are gone");
+    CHECK(f.tl.getAllClips().size() == 2, "the clips of the other source stay");
+    for (const Clip* c : f.tl.getAllClips()) CHECK(c->regionId == f.keptA, "and only those");
+
+    const Pattern* p = f.tl.getPattern(f.pattern);
+    CHECK(p && p->regionId == -1 && p->notes.size() == 1 && p->notes[0].pitch == 64,
+          "the pattern keeps its notes and loses its sample");
+    CHECK(f.tl.getPattern(f.keptPattern)->regionId == f.keptA, "the other pattern keeps its sample");
+    CHECK(f.tl.getAllPatternBlocks().size() == 2, "both blocks stay");
+    const auto& lens = f.tl.getTrack(f.patternTrack)->trackLens;
+    CHECK(lens.size() == 1 && lens.count(f.keptA) == 1, "no Lens entry is left for a sample that is gone");
+    const std::string removed = f.json();
+
+    f.um.undo(f.tl);
+    CHECK(f.json() == original, "undo gives back the exact project");
+    f.um.redo(f.tl);
+    CHECK(f.json() == removed, "redo removes it all again");
+    f.um.undo(f.tl);
+    CHECK(f.json() == original, "and undo gives it back again");
+}
+
+static void test21_removeSourceMediaOnly() {
+    std::cout << "\n[21] removing only the media leaves its samples, clips and patterns alone\n";
+    SourceFixture f;
+    const nlohmann::json original = f.tl.toJSON();
+
+    auto cmd = std::make_unique<RemoveSourceCommand>(f.doomed, false, f.tl);
+    const RemoveSourceCommand* applied = cmd.get();
+    f.um.execute(std::move(cmd), f.tl);
+    CHECK(applied->removed().regionIds.empty() && applied->removed().clipIds.empty()
+          && applied->removed().patternIds.empty(), "nothing else was removed");
+    nlohmann::json now = f.tl.toJSON();
+    CHECK(now["sources"].size() == 1 && now != original, "the source is gone");
+    now["sources"] = original["sources"];
+    CHECK(now == original, "and it is the only difference");
+
+    f.um.undo(f.tl);
+    CHECK(f.tl.toJSON() == original, "undo gives back the exact project");
+    f.um.redo(f.tl);
+    CHECK(!f.tl.getSource(f.doomed) && f.tl.getAllClips().size() == 6, "redo removes only the media");
+    f.um.undo(f.tl);
+    CHECK(f.tl.toJSON() == original, "and undo gives it back again");
+}
+
+static void test22_removeSourceEdgeCases() {
+    std::cout << "\n[22] unknown media is refused; a redo snapshots again\n";
+    SourceFixture f;
+    f.um.execute(std::make_unique<RemoveSourceCommand>(999, true, f.tl), f.tl);
+    CHECK(f.um.getUndoCount() == 0, "removing media that is not there is not a step");
+
+    f.um.execute(std::make_unique<RemoveSourceCommand>(f.doomed, true, f.tl), f.tl);
+    f.um.undo(f.tl);
+    // A background proxy finishes between the undo and the redo.
+    f.tl.getSourceMutable(f.doomed)->proxyReady = true;
+    const std::string withProxy = f.json();
+    f.um.redo(f.tl);
+    f.um.undo(f.tl);
+    CHECK(f.tl.getSource(f.doomed)->proxyReady && f.json() == withProxy, "the next undo keeps the proxy");
+}
+
 int main() {
     test1_addTrackAndClips();
     test2_undoRedoClearRedo();
@@ -888,6 +1040,9 @@ int main() {
     test17_refusedAndEmptyEditsAreNotRecorded();
     test18_splitKeepsWhatWasPlaying();
     test19_tempoChangeKeepsTrimsOnTheSource();
+    test20_removeSourceWithEverything();
+    test21_removeSourceMediaOnly();
+    test22_removeSourceEdgeCases();
 
     std::cout << "\n";
     if (g_failed == 0) {

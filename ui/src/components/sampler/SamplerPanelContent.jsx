@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { timelineEvents } from '../../timelineEvents.js'
-import { Tabs, hadUserInput } from '../../ui-kit'
+import { EmptyState, Tabs, hadUserInput } from '../../ui-kit'
 import { pearlPlan } from '../../ui-kit/pearlRules'
 import SlotTabs, { MAX_SLOTS } from './SlotTabs.jsx'
 import AuditionBar from './AuditionBar.jsx'
@@ -83,6 +83,7 @@ export default function SamplerPanelContent({ regionId, onClose }) {
   const [tab, setTab] = useState('main')
   // The region as fetched: its name and whether its audio was replaced (the Sample view's file row).
   const [region, setRegion] = useState(null)
+  const [removed, setRemoved] = useState(false)   // its sample left the project; undo can bring it back
   const [audioInfo, setAudioInfo] = useState(null)
   // Project tempo: the modulation editors show BPM-synced times with it.
   const [bpm, setBpm] = useState(140)
@@ -200,6 +201,7 @@ export default function SamplerPanelContent({ regionId, onClose }) {
         window.xleth?.timeline?.getRegionAudioInfo?.(regionId, slotIdx),
       ])
       const r = Array.isArray(regions) ? regions.find((x) => x.id === regionId) : null
+      if (Array.isArray(regions)) setRemoved(!r)
       if (r) {
         setRegion(r)
         // Slot list, clamped to the engine's ceiling. The engine guarantees at
@@ -984,6 +986,8 @@ export default function SamplerPanelContent({ regionId, onClose }) {
     runAutoLoop,
     slot: slotActions,
   }
+
+  if (removed) return <EmptyState message="This sample is no longer in the project." />
 
   return (
     <div className={styles.root} ref={rootRef}>

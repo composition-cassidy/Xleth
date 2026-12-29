@@ -6,7 +6,7 @@ import { DEVICE_NAMES } from '../components/devices/deviceNames.js'
 // clip move. Every event here makes the panels that draw that data read it again.
 export const HISTORY_EVENTS = [
   'timeline-tracks-changed', 'timeline-track-layout-changed', 'timeline-grid-changed',
-  'timeline-clips-changed', 'timeline-regions-changed',
+  'timeline-clips-changed', 'timeline-regions-changed', 'timeline-sources-changed',
   'timeline-patterns-changed', 'timeline-pattern-blocks-changed',
   'timeline-automation-changed', 'timeline-sampler-changed',
 ]

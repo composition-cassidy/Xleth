@@ -25,6 +25,7 @@ import { getGrade } from '../colorGrade/gradeApi.js'
 import BulkApplyDialog from './colorGrade/BulkApplyDialog.jsx'
 import GeneratedMediaDialog from './GeneratedMediaDialog.jsx'
 import { isStillSource } from './stillSource.js'
+import { announceHistoryStep, countPhrase } from '../utils/historyStep.js'
 
 const IcArrowsClockwise = iconComponent('arrows-clockwise')
 const IcFolderOpen = iconComponent('folder-open')
@@ -51,6 +52,17 @@ function previewRegionFor(source) {
     startTime: 0,
     endTime: source.duration || 0,
   }
+}
+
+/** What the remove dialog says: "6 samples and 24 clips use 'a.mp4'. 2 patterns will keep ..." */
+export function sourceUsageText(name, { samples, clips, patterns }) {
+  const users = countPhrase([[samples, 'sample'], [clips, 'clip']])
+  return [
+    users && `${users} ${samples + clips === 1 ? 'uses' : 'use'} '${name}'.`,
+    patterns > 0 && (patterns === 1
+      ? '1 pattern will keep its notes but lose its sample.'
+      : `${patterns} patterns will keep their notes but lose their sample.`),
+  ].filter(Boolean).join(' ')
 }
 
 export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
@@ -112,6 +124,10 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
 
     setSources(srcs)
     const currentIds = new Set(srcs.map(s => String(s.id)))
+    // A source that is gone can come back (undo): its still is fetched again then.
+    for (const id of prevSourceIds.current) {
+      if (!currentIds.has(String(id))) prevSourceIds.current.delete(id)
+    }
     setThumbnails(prev => Object.fromEntries(
       Object.entries(prev).filter(([id]) => currentIds.has(id))
     ))
@@ -318,31 +334,29 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
       danger: true,
       onClick: async () => {
         const { id, name } = contextMenu.source
-        // Not in the undo history, and the samples cut from it stay behind without a
-        // picture or sound. Nothing is asked when no sample uses it: import brings it back.
-        const regions = await window.xleth?.timeline?.getRegions?.().catch(() => null)
-        const used = Array.isArray(regions) ? regions.filter((r) => r.sourceId === id).length : 0
-        if (used > 0 && !(await showConfirm({
-          title: 'Remove media in use',
-          text: `${used} sample${used === 1 ? ' is' : 's are'} cut from "${name}". Without it ${used === 1 ? 'it loses its' : 'they lose their'} picture and sound. Ctrl+Z does not bring it back.`,
-          confirmLabel: 'Remove',
-        }))) return
         try {
-          await window.xleth?.project?.removeSource(id)
+          const project = window.xleth.project
+          const usage = await project.getSourceUsage(id)
+          // The one sample a placed still has is never shown as a sample, so it is not
+          // counted; if nothing else uses the still, that sample just goes with it.
+          const shown = isStillSource(contextMenu.source) ? { ...usage, samples: 0 } : usage
+          const inUse = shown.samples + shown.clips + shown.patterns > 0
+          const answer = !inUse || await showConfirm({
+            title: 'Remove media in use',
+            text: sourceUsageText(name, shown),
+            confirmLabel: 'Remove everything',
+            altLabel: 'Media only',
+          })
+          if (!answer) return
+          await project.removeSource(id, answer === true)
         } catch (e) {
           console.error(`[Browser] Engine removeSource failed: id=${id}`, e)
           showToast(`Could not remove "${name}": ${e?.message ?? e}`, 'error')
           return
         }
-        setSources(prev => prev.filter(s => s.id !== id))
-        setThumbnails(prev => {
-          const next = { ...prev }
-          delete next[id]
-          return next
-        })
-        prevSourceIds.current.delete(id)
-        setSelectedId(cur => (cur === id ? null : cur))
-        timelineEvents.dispatchEvent(new Event('timeline-sources-changed'))
+        // It can change the samples, clips and patterns too: every panel reads again,
+        // this one included.
+        announceHistoryStep()
       },
     },
   ] : []

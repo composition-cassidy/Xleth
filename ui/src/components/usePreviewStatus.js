@@ -49,6 +49,7 @@ export default function usePreviewStatus(mode) {
     const latest = {}   // per list, the newest read: an older reply must not land after it
     let run = 0
     let loaded = false  // until the first full read lands, every event asks for everything
+    let sourceIds = null   // the media the last undo or redo left, to see when one changes it
     const flush = coalesce(async () => {
       const keys = [...due]
       due.clear()
@@ -58,6 +59,11 @@ export default function usePreviewStatus(mode) {
       for (const key of keys) if (latest[key] !== mine) delete next[key]
       if (!alive || Object.keys(next).length === 0) return
       loaded = true
+      if (next.sources) {
+        const ids = next.sources.map((s) => s.id).join()
+        if (sourceIds !== null && ids !== sourceIds) checkMedia()
+        sourceIds = ids
+      }
       setProject((prev) => ({ ...prev, ...next }))
     })
     const refresh = (keys) => { keys.forEach((key) => due.add(key)); flush() }
@@ -68,23 +74,25 @@ export default function usePreviewStatus(mode) {
       latest.clips = ++run
       setProject((prev) => ({ ...prev, clips: e.detail.clips }))
     }
-    // Missing media changes only on load and relink, and the check touches the disk.
+    // Missing media changes only on load, on relink and when a source comes or goes (seen
+    // in flush), and the check touches the disk: not on every undo and redo.
     const checkMedia = async () => {
       try {
         const media = await window.xleth?.project?.validateMedia?.()
         if (alive) setMissing(Array.isArray(media) ? media.filter((m) => m && m.found === false) : [])
       } catch { /* keep the last answer */ }
     }
+    const onSources = (e) => { if (!e.detail?.history) checkMedia() }
     refreshAll(); checkMedia()
     for (const type of Object.keys(EVENT_READS)) timelineEvents.addEventListener(type, onEvent)
     timelineEvents.addEventListener('timeline-clips-list', onClipsList)
-    timelineEvents.addEventListener('timeline-sources-changed', checkMedia)
+    timelineEvents.addEventListener('timeline-sources-changed', onSources)
     const offLoad = window.xleth?.onProjectLoaded?.(() => { refreshAll(); checkMedia() })
     return () => {
       alive = false
       for (const type of Object.keys(EVENT_READS)) timelineEvents.removeEventListener(type, onEvent)
       timelineEvents.removeEventListener('timeline-clips-list', onClipsList)
-      timelineEvents.removeEventListener('timeline-sources-changed', checkMedia)
+      timelineEvents.removeEventListener('timeline-sources-changed', onSources)
       if (typeof offLoad === 'function') offLoad()
     }
   }, [])

@@ -4,12 +4,14 @@
 #include "commands/UndoManager.h"
 #include "model/Timeline.h"
 #include "render/RenderClock.h"
+#include "video/FrameServer.h"
 
 #include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -344,6 +346,40 @@ void Timeline_SetTempoLocked(const JsonApi::CallbackInfo& info)
 // Phase 1 — Undo / Redo
 // ─────────────────────────────────────────────────────────────────────────────
 
+static std::set<int> timelineSourceIds()
+{
+    std::set<int> ids;
+    for (const SourceMedia* s : g_timeline->getAllSources()) ids.insert(s->id);
+    return ids;
+}
+
+// An undo or redo can bring media back or take it away (RemoveSourceCommand).
+// Close and open its frame-server decoder to match.
+static void followSourceChanges(const std::set<int>& before)
+{
+    const std::set<int> now = timelineSourceIds();
+    if (now == before) return;
+    for (int id : before)
+        if (!now.count(id) && g_frameServer) g_frameServer->closeSource(id);
+
+    bool restored = false;
+    for (int id : now) {
+        if (before.count(id)) continue;
+        restored = true;
+        if (g_frameServer && g_timeline->getSource(id)->hasVideo)
+            g_frameServer->openSourceFromTimeline(id, *g_timeline);
+    }
+    if (!restored) return;
+    // A proxy or poster that finished while its source was away was dropped, and
+    // these sets allow one try per session. Let the video thread look again; a
+    // file already on disk is picked up without a rebuild.
+    std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
+    g_posterEnqueued.clear();
+    g_proxyEnqueuedRegions.clear();
+    g_thumbnailEnqueued.clear();
+    g_sourcePreviewEnqueued.clear();
+}
+
 JsonApi::Value Undo_Undo(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
@@ -354,6 +390,7 @@ JsonApi::Value Undo_Undo(const JsonApi::CallbackInfo& info)
     BridgeCallLog log("undo.undo");
     restoreAndClearClipControlEdit();
     restoreAndClearColorGradeEdits();
+    const std::set<int> sourcesBefore = timelineSourceIds();
     bool ok;
     {
         // Undo may touch GridLayout (grid-slot/chorus/crash/preview-fps commands) —
@@ -361,6 +398,7 @@ JsonApi::Value Undo_Undo(const JsonApi::CallbackInfo& info)
         std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
         ok = g_undoManager->undo(*g_timeline);
     }
+    if (ok) followSourceChanges(sourcesBefore);
     // Sync transport BPM in case a SetBPMCommand was undone
     if (ok && audioEngine)
         audioEngine->getTransport().setBPM(g_timeline->getBPM());
@@ -386,11 +424,13 @@ JsonApi::Value Undo_Redo(const JsonApi::CallbackInfo& info)
     BridgeCallLog log("undo.redo");
     restoreAndClearClipControlEdit();
     restoreAndClearColorGradeEdits();
+    const std::set<int> sourcesBefore = timelineSourceIds();
     bool ok;
     {
         std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
         ok = g_undoManager->redo(*g_timeline);
     }
+    if (ok) followSourceChanges(sourcesBefore);
     if (ok && audioEngine)
         audioEngine->getTransport().setBPM(g_timeline->getBPM());
     if (ok) syncTransportLoopFromTimeline();

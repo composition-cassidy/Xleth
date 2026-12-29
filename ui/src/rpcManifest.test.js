@@ -81,7 +81,7 @@ describe('rpc-manifest invariants', () => {
     // Every migrated project pass-through dispatches with the value shape and
     // keeps its verbatim xleth:project:* channel + project.* wrapper path.
     for (const short of ['create', 'save', 'saveAs', 'hasProjectDir',
-                         'importSource', 'removeSource', 'validateMedia',
+                         'importSource', 'getSourceUsage', 'removeSource', 'validateMedia',
                          'relinkSource', 'relinkRegionAudio', 'getInfo',
                          'isDirty', 'isExportRunning']) {
       const method = `project_${short}`;

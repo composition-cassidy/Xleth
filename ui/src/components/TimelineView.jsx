@@ -3734,12 +3734,12 @@ export default function TimelineView({
 
   // Everything an undo or redo can have touched.
   //
-  // Tracks, clips and regions are requested together, so the reads reach the engine
+  // Tracks, clips, regions and sources are requested together, so the reads reach the engine
   // back to back instead of one waiting on the other's reply, and this component's
   // listeners for them skip the announcement (selfHistoryRef). Patterns, blocks and
   // automation are NOT fetched here: their own listeners do it on the same events.
   const refreshAfterHistoryStep = async () => {
-    const core = Promise.all([loadTracks(), fetchClips(), fetchRegions()])
+    const core = Promise.all([loadTracks(), fetchClips(), fetchRegions(), fetchSources()])
     selfHistoryRef.current = true
     try { announceHistoryStep() } finally { selfHistoryRef.current = false }
     await core

@@ -452,6 +452,7 @@ public:
     // ── Restore (undo/redo) ───────────────────────────────────────────────────
     // Insert with the original ID, skipping auto-increment. Used by commands to
     // re-insert previously removed entities during undo/redo without ID drift.
+    bool restoreSource(const SourceMedia& source);
     bool restoreClip(const Clip& clip);
     bool restoreTrack(const TrackInfo& track);
     bool restoreRegion(const SampleRegion& region);

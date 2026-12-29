@@ -2406,36 +2406,93 @@ JsonApi::Value Project_ImportSource(const JsonApi::CallbackInfo& info)
     return JsonApi::Number::New(env, id);
 }
 
-JsonApi::Value Project_RemoveSource(const JsonApi::CallbackInfo& info)
+static JsonApi::Value sourceUsageToJs(JsonApi::Env env, const SourceUsage& usage)
+{
+    JsonApi::Object o = JsonApi::Object::New(env);
+    o.Set("samples",  JsonApi::Number::New(env, static_cast<double>(usage.regionIds.size())));
+    o.Set("clips",    JsonApi::Number::New(env, static_cast<double>(usage.clipIds.size())));
+    o.Set("patterns", JsonApi::Number::New(env, static_cast<double>(usage.patternIds.size())));
+    return o;
+}
+
+// project_getSourceUsage(sourceId) → { samples, clips, patterns }
+// What project_removeSource(sourceId, true) would remove or unlink.
+JsonApi::Value Project_GetSourceUsage(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
-    if (!isInitialised() || !g_projectManager || !g_timeline) {
+    if (!isInitialised() || !g_timeline) {
         JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
         return env.Undefined();
     }
     if (info.Length() < 1 || !info[0].IsNumber()) {
-        JsonApi::TypeError::New(env, "project_removeSource(sourceId: number)")
+        JsonApi::TypeError::New(env, "project_getSourceUsage(sourceId: number)")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    return sourceUsageToJs(env, findSourceUsage(*g_timeline,
+                                                info[0].As<JsonApi::Number>().Int32Value()));
+}
+
+// project_removeSource(sourceId, [cascade = false]) → { samples, clips, patterns } | false
+// One undo step. `cascade` also removes what uses the source (RemoveSourceCommand);
+// the reply counts what was removed or unlinked besides it. False: no such source.
+JsonApi::Value Project_RemoveSource(const JsonApi::CallbackInfo& info)
+{
+    JsonApi::Env env = info.Env();
+    if (!isInitialised() || !g_undoManager || !g_timeline) {
+        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    if (info.Length() < 1 || !info[0].IsNumber()
+        || (info.Length() > 1 && !info[1].IsBoolean() && !info[1].IsUndefined() && !info[1].IsNull())) {
+        JsonApi::TypeError::New(env, "project_removeSource(sourceId: number, cascade?: boolean)")
             .ThrowAsJavaScriptException();
         return env.Undefined();
     }
 
-    int sourceId = info[0].As<JsonApi::Number>().Int32Value();
+    const int  sourceId = info[0].As<JsonApi::Number>().Int32Value();
+    const bool cascade  = info.Length() > 1 && info[1].IsBoolean()
+                       && info[1].As<JsonApi::Boolean>().Value();
     BridgeCallLog log("project.removeSource");
 
-    // Close frame-server resources before removing from timeline.
+    if (!g_timeline->getSource(sourceId)) {
+        log.done("not found");
+        return JsonApi::Boolean::New(env, false);
+    }
+
+    // The command snapshots what it removes: a live drag must not be in it.
+    // As in Timeline_RemoveRegion, only the drags whose clip is going away.
+    if (cascade) {
+        std::erase_if(g_clipControlEdits, [&](const auto& kv) {
+            const Clip* c = g_timeline->getClip(kv.second.clipId);
+            const SampleRegion* r = c ? g_timeline->getRegion(c->regionId) : nullptr;
+            if (c && (!r || r->sourceId != sourceId)) return false;
+            restoreClipControlEditSession(kv.second);
+            return true;
+        });
+    }
+    restoreAndClearColorGradeEdits();
+
     if (g_frameServer)
         g_frameServer->closeSource(sourceId);
 
-    bool ok = false;
+    SourceUsage removed;
     {
-        // Erases from the source map the video thread reads every frame.
+        // Edits the maps the video thread reads every frame, and copies source
+        // fields it writes. The post-mutation hook marks the video events changed.
         std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
-        ok = g_timeline->removeSource(sourceId);
+        auto cmd = std::make_unique<RemoveSourceCommand>(sourceId, cascade, *g_timeline);
+        const RemoveSourceCommand* applied = cmd.get();
+        g_undoManager->execute(std::move(cmd), *g_timeline);
+        removed = applied->removed();
     }
-    // Events that pointed at the source are stale now.
-    g_videoEventsDirty.store(true, std::memory_order_release);
-    log.done(ok ? "ok" : "not found");
-    return JsonApi::Boolean::New(env, ok);
+    if (audioEngine)
+        audioEngine->getMixEngine().invalidateClipCaches(removed.clipIds, "removeSource");
+    refreshStaleSamplers();
+
+    log.done(std::to_string(removed.regionIds.size()) + " samples, "
+             + std::to_string(removed.clipIds.size()) + " clips");
+    return sourceUsageToJs(env, removed);
 }
 
 JsonApi::Value Project_ValidateMedia(const JsonApi::CallbackInfo& info)

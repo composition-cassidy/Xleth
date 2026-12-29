@@ -54,6 +54,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **Removing media cleans up after itself, and Ctrl+Z brings it back.** When samples, clips or patterns
+  use a video you remove from Media, a dialog counts them and offers Media only or Remove everything,
+  which takes its samples and clips along. Patterns keep their notes and blocks. Either way it is one
+  undo step, and picture and sound return without a reload. Files on disk are never touched.
 - **Trimming shows the picture.** While you trim a clip that has video, its first or last frame is
   shown beside the edge you are dragging, right for reversed and stretched clips too.
 - **Clips are dragged for real.** Moving, duplicating, trimming or stretching a clip shows the clip

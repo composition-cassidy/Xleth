@@ -15,7 +15,7 @@ describe('a history step', () => {
     announceHistoryStep()
     HISTORY_EVENTS.forEach((t) => timelineEvents.removeEventListener(t, on))
     expect(seen).toEqual(HISTORY_EVENTS.map((t) => [t, true]))
-    expect(HISTORY_EVENTS).toEqual(expect.arrayContaining(['timeline-regions-changed', 'timeline-sampler-changed', 'timeline-clips-changed']))
+    expect(HISTORY_EVENTS).toEqual(expect.arrayContaining(['timeline-regions-changed', 'timeline-sources-changed', 'timeline-sampler-changed', 'timeline-clips-changed']))
   })
 
   it('a panel listening to several of them refetches once', async () => {
