@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { resolveLeftTrim, resolveRightTrim } from './clipTrim.js'
+import { resolveLeftTrim, resolveRightTrim, resolveSlip } from './clipTrim.js'
 
 // What a clip plays at each timeline tick, as source ticks. This is the
 // reference the trims are judged against: it is how ClipRenderCache reads the
@@ -146,6 +146,63 @@ describe('trims compose', () => {
       const later = apply(clip, resolveLeftTrim(clip, clip.positionTicks + 480, limits))
       const back = apply(later, resolveLeftTrim(later, clip.positionTicks, limits))
       expect(back).toEqual(clip)
+    }
+  })
+})
+
+describe('resolveSlip', () => {
+  const limits = { regionSourceTicks: REGION }
+  const slip = (clip, delta) => resolveSlip(clip, delta, limits).regionOffsetTicks
+
+  it('forward clip: dragging the contents right plays an earlier part', () => {
+    expect(slip(forward, 240)).toBe(240)
+    expect(slip(forward, -240)).toBe(720)
+  })
+
+  it('reversed clip: the direction flips, so the picture still follows the mouse', () => {
+    expect(slip(reversed, 240)).toBe(720)
+    expect(slip(reversed, -240)).toBe(240)
+  })
+
+  it('the contents move with the mouse, forward, reversed and stretched', () => {
+    for (const clip of [forward, reversed, { ...forward, stretchRatio: 1.5 }, { ...reversed, stretchRatio: 1.5 }]) {
+      const after = apply(clip, resolveSlip(clip, 300, limits))
+      expect(sourceAt(after, clip.positionTicks + 900)).toBeCloseTo(sourceAt(clip, clip.positionTicks + 600), 6)
+    }
+  })
+
+  it('stretched 1.5x: the offset moves in SOURCE ticks', () => {
+    expect(slip({ ...forward, stretchRatio: 1.5 }, 300)).toBe(280)
+    expect(slip({ ...reversed, stretchRatio: 1.5 }, 300)).toBe(680)
+  })
+
+  it('stops at the start and the end of the audio', () => {
+    expect(slip(forward, 99999)).toBe(0)
+    expect(slip(forward, -99999)).toBe(REGION - 1920)
+    expect(slip(reversed, -99999)).toBe(0)
+    expect(slip(reversed, 99999)).toBe(REGION - 1920)
+    expect(slip({ ...forward, stretchRatio: 1.5 }, -99999)).toBe(REGION - 1280)
+  })
+
+  it('a clip with nothing spare does not move', () => {
+    for (const durationTicks of [REGION, REGION + 960]) {
+      for (const clip of [{ ...forward, regionOffsetTicks: 0, durationTicks }, { ...reversed, regionOffsetTicks: 0, durationTicks }]) {
+        expect(slip(clip, 500)).toBe(0)
+        expect(slip(clip, -500)).toBe(0)
+      }
+    }
+  })
+
+  it('a window already past the end can come back, not go further', () => {
+    const over = { ...forward, regionOffsetTicks: 3600 }
+    expect(slip(over, -500)).toBe(3600)
+    expect(slip(over, 600)).toBe(3000)
+  })
+
+  it('unknown source length: only the start limits it', () => {
+    for (const given of [undefined, { regionSourceTicks: Number.MAX_SAFE_INTEGER }]) {
+      expect(resolveSlip(forward, -99999, given).regionOffsetTicks).toBe(480 + 99999)
+      expect(resolveSlip(forward, 99999, given).regionOffsetTicks).toBe(0)
     }
   })
 })

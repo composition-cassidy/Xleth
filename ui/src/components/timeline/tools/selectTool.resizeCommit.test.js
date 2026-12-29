@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createSelectTool } from './selectTool.js'
 import { PPQ, beatsToTicks } from '../../../constants/timeline.js'
+import { resetSharedUndoGrouper } from '../undoGroup.js'
 
 // Regression test for the trim/left-trim scheduling fix: a clip resize drag
 // must preview locally (no IPC) and commit onResizeClip/onResizeClipLeft
@@ -254,5 +255,120 @@ describe('createSelectTool — the live clip is what the release commits', () =>
       draw()
       expect(tool.livePreview()).toBeNull()
     }
+  })
+})
+
+// Slip: Alt held at mouse-down drags the audio under a clip that stays put.
+describe('createSelectTool — slip', () => {
+  const alt = () => mods({ altKey: true })
+  // 10 s of audio = 19200 ticks at 120 bpm. PPB 40: one pixel is 24 ticks.
+  function make({ clip = makeClip({ regionOffsetTicks: beatsToTicks(2) }), others = [], region } = {}) {
+    const made = makeDeps({ clip })
+    made.deps.clipsRef.current = [clip, ...others]
+    made.deps.selectedRef.current = new Set([clip.id, ...others.map((c) => c.id)])
+    made.deps.regionsRef.current = { r1: { startTime: 0, endTime: 10, ...region } }
+    return { ...made, tool: createSelectTool(made.deps) }
+  }
+  function drag(tool, fromX, toX, down, rest = down) {
+    tool.onMouseDown(fromX, 0, down)
+    for (let i = 1; i <= 10; i++) tool.onMouseMove(fromX + (toX - fromX) * i / 10, 0, rest)
+    tool.onMouseUp(toX, 0, rest)
+  }
+
+  it('Alt at mouse-down slips: same place and length, one commit', () => {
+    const { tool, deps, onResizeClipLeft } = make()
+    drag(tool, 80, 120, alt())
+    expect(onResizeClipLeft.mock.calls).toEqual([['c1', 0, beatsToTicks(4), beatsToTicks(1)]])
+    expect(deps.onMoveClips).not.toHaveBeenCalled()
+  })
+
+  it('releasing Alt mid-drag stays a slip, and nothing snaps', () => {
+    const { tool, deps, onResizeClipLeft } = make()
+    drag(tool, 80, 87, alt(), mods())
+    expect(onResizeClipLeft.mock.calls).toEqual([['c1', 0, beatsToTicks(4), beatsToTicks(2) - 168]])
+    expect(deps.onMoveClips).not.toHaveBeenCalled()
+  })
+
+  it('Alt added after the drag started moves without snapping', () => {
+    const { tool, deps, onResizeClipLeft } = make()
+    tool.onMouseDown(80, 0, mods())
+    tool.onMouseMove(84, 0, mods())
+    tool.onMouseMove(87, 0, alt())
+    tool.onMouseUp(87, 0, alt())
+    expect(deps.onMoveClips.mock.calls[0][0]).toEqual([{ clipId: 'c1', trackId: 't1', positionTicks: 168 }])
+    expect(onResizeClipLeft).not.toHaveBeenCalled()
+  })
+
+  it('Alt leaves Shift+drag and the edges as they were', () => {
+    const copy = make()
+    drag(copy.tool, 80, 120, mods({ shiftKey: true, altKey: true }))
+    expect(copy.deps.onDuplicateClips).toHaveBeenCalledTimes(1)
+    expect(copy.onResizeClipLeft).not.toHaveBeenCalled()
+
+    const trim = make()
+    drag(trim.tool, 158, 80, alt())
+    expect(trim.deps.onResizeClip).toHaveBeenCalledTimes(1)
+    expect(trim.onResizeClipLeft).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['reversed', { reversed: true }, beatsToTicks(3)],
+    ['stretched', { stretchRatio: 2 }, beatsToTicks(1.5)],
+    ['reversed and stretched', { reversed: true, stretchRatio: 2 }, beatsToTicks(2.5)],
+  ])('%s: the preview shows what the release commits', (_name, over, offset) => {
+    const { tool, onResizeClipLeft } = make({ clip: makeClip({ regionOffsetTicks: beatsToTicks(2), ...over }) })
+    tool.onMouseDown(80, 0, alt())
+    tool.onMouseMove(120, 0, alt())
+    expect(onResizeClipLeft).not.toHaveBeenCalled()
+    const [shown] = tool.livePreview().clips
+    expect([shown.positionTicks, shown.durationTicks, shown.regionOffsetTicks]).toEqual([0, beatsToTicks(4), offset])
+    tool.onMouseUp(120, 0, alt())
+    expect(onResizeClipLeft.mock.calls).toEqual([['c1', 0, beatsToTicks(4), offset]])
+  })
+
+  it('a syllable clip stops at the end of the audio, counted from its syllable', () => {
+    const { tool, onResizeClipLeft } = make({
+      clip: makeClip({ syllableIndex: 1 }),
+      region: { syllables: [{ startTime: 0 }, { startTime: 7 }] },
+    })
+    drag(tool, 140, 20, alt())
+    // 3 s of audio after the syllable = 5760 ticks, less the clip's 3840.
+    expect(onResizeClipLeft.mock.calls).toEqual([['c1', 0, beatsToTicks(4), 1920]])
+  })
+
+  it('a clip with nothing spare commits nothing', () => {
+    const { tool, onResizeClipLeft } = make({ clip: makeClip(), region: { endTime: 2 } })
+    drag(tool, 80, 20, alt())
+    expect(onResizeClipLeft).not.toHaveBeenCalled()
+  })
+
+  it('Esc mid-slip restores the clip, and the release commits nothing', () => {
+    const { tool, onResizeClipLeft } = make()
+    tool.onMouseDown(80, 0, alt())
+    tool.onMouseMove(120, 0, alt())
+    expect(tool.cancelDrag()).toBe(true)
+    expect(tool.livePreview()).toBeNull()
+    tool.onMouseUp(120, 0, alt())
+    expect(onResizeClipLeft).not.toHaveBeenCalled()
+  })
+
+  it('a selection slips by the same distance, each within its own audio, as one undo step', async () => {
+    const calls = []
+    vi.stubGlobal('window', { xleth: { undo: {
+      beginGroup: (label) => { calls.push('begin ' + label); return 1 },
+      endGroup: () => calls.push('end'),
+    } } })
+    resetSharedUndoGrouper()
+    const other = makeClip({ id: 'c2', positionTicks: beatsToTicks(8), regionOffsetTicks: beatsToTicks(0.5) })
+    const { tool, onResizeClipLeft } = make({ others: [other] })
+    onResizeClipLeft.mockImplementation((id) => { calls.push(id) })
+    drag(tool, 80, 120, alt())
+    await vi.waitFor(() => expect(calls).toEqual(['begin Slip', 'c1', 'c2', 'end']))
+    expect(onResizeClipLeft.mock.calls).toEqual([
+      ['c1', 0, beatsToTicks(4), beatsToTicks(1)],
+      ['c2', beatsToTicks(8), beatsToTicks(4), 0],
+    ])
+    vi.unstubAllGlobals()
+    resetSharedUndoGrouper()
   })
 })

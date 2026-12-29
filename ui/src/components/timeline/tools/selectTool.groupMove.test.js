@@ -224,7 +224,8 @@ describe('selectTool group move — the preview IS the commit', () => {
     const tool = createSelectTool(deps)
     const alt = mods({ altKey: true })
 
-    tool.onMouseDown(xOfBeat(1.2), rowY(0), alt)
+    // Alt goes down after the press: at the press itself it would slip.
+    tool.onMouseDown(xOfBeat(1.2), rowY(0), mods())
     for (let px = 1; px <= 50; px++) tool.onMouseMove(xOfBeat(1.2) + px, rowY(0), alt)
     tool.onMouseUp(xOfBeat(1.2) + 50, rowY(0), alt)
 

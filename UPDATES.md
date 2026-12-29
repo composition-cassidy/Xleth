@@ -27,6 +27,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   select blocks and press + / - (Shift for an octave), or right-click > Transpose. The notes
   in the piano roll never change, it adds to the Pitch Shifter, and the block shows its
   value ("+1", "-2"). Selected clips move along in the same undo step.
+- **Slip editing on clips.** Alt+drag the middle of a clip to shift what it plays while
+  the clip stays put. Selected clips slip together as one undo step, and a readout shows
+  the offset in ms. To move a clip without snapping, start dragging first, then hold Alt.
 - **Four more XLETH pitch and stretch engines, for any sound.** XLETH Hybrid keeps lows smooth
   and highs crisp by treating them separately; XLETH Spectral is the smoothest on chords and
   pads, and softens attacks. Both keep their own character on purpose. XLETH Hybrid+ and

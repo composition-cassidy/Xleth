@@ -11,7 +11,8 @@ import {
 import { resolveGroupTranslation, splitPlacementsByKind } from '../groupTransform.js'
 import { replaceSelection } from '../replaceSelection.js'
 import { getRegionPlaybackDurationSec } from '../regionDuration.js'
-import { resolveLeftTrim, resolveRightTrim } from '../clipTrim.js'
+import { resolveLeftTrim, resolveRightTrim, resolveSlip } from '../clipTrim.js'
+import { withSharedUndoGroup } from '../undoGroup.js'
 import { clipEdgeRange } from '../clipOverlap.js'
 import { isStrictlyInside, snapClipTick } from '../clipSnap.js'
 import { previewDrag } from '../liveDrag.js'
@@ -141,7 +142,7 @@ export function createSelectTool(deps) {
 
   // Drag state
   let dragKind = null  // null | 'clip' | 'block'
-  let dragMode = null  // null | 'pending' | 'move' | 'duplicate' | 'resize' | 'resize-left' | 'rubberband'
+  let dragMode = null  // null | 'pending' | 'move' | 'duplicate' | 'slip' | 'resize' | 'resize-left' | 'rubberband'
   let dragCancelled = false
   let lastModifiers = {}
   let dragOriginX = 0, dragOriginY = 0
@@ -472,6 +473,16 @@ export function createSelectTool(deps) {
     return { ...dragClip, positionTicks, durationTicks, regionOffsetTicks, stretchRatio }
   }
 
+  // A slip drags the contents under the clips; no grid catches it.
+  function slipOffset(clip) {
+    const delta = beatsToTicks((dragCurrentX - dragOriginX) / pixelsPerBeatRef.current)
+    // A syllable clip's offset counts from where its syllable starts.
+    const syllableSec = regionsRef.current?.[clip.regionId]?.syllables?.[clip.syllableIndex]?.startTime ?? 0
+    const regionSourceTicks = computeRegionDurTicks(clip) - beatsToTicks(syllableSec * ((bpmRef?.current ?? 0) / 60))
+    return resolveSlip(clip, delta, { regionSourceTicks }).regionOffsetTicks
+  }
+  const slipClips = () => (dragSelectedClips.length > 0 ? dragSelectedClips.map((s) => s.clip) : [dragClip])
+
   // The clips as the drag stands (liveDrag.js), from the same resolvers the
   // commit uses. null = nothing to show: no clip is dragged, or the drop would
   // change nothing.
@@ -490,6 +501,11 @@ export function createSelectTool(deps) {
     if ((dragMode === 'resize' || dragMode === 'resize-left') && dragClip) {
       const trim = clipTrimFromPointer(lastModifiers, scrollOffsetRef.current, pixelsPerBeatRef.current)
       return previewDrag({ clips, gesture: 'edge', placed: [edgeDragClip(trim)] })
+    }
+    if (dragMode === 'slip' && dragClip) {
+      // Like an edge drag, a slip makes no room: nothing changes place.
+      const placed = slipClips().map((clip) => ({ ...clip, regionOffsetTicks: slipOffset(clip) }))
+      return previewDrag({ clips, gesture: 'edge', placed })
     }
     return heldPreview
   }
@@ -979,8 +995,10 @@ export function createSelectTool(deps) {
             }
             console.log(`[SelectTool] Left-resize drag started on clip ${pendingHit.clip.id}`)
           } else {
-            dragMode = pendingHit.e.shiftKey ? 'duplicate' : 'move'
-            setDragClass(dragMode === 'duplicate' ? 'duplicating' : 'dragging')
+            // Alt held at mouse-down slips. Alt added later only turns snapping off.
+            dragMode = pendingHit.e.shiftKey ? 'duplicate' : pendingHit.e.altKey ? 'slip' : 'move'
+            // A slip borrows the edge drag's left-right cursor.
+            setDragClass({ duplicate: 'duplicating', slip: 'resizing-right', move: 'dragging' }[dragMode])
             if (!selectedRef.current.has(pendingHit.clip.id)) {
               if (pendingHit.e.ctrlKey || pendingHit.e.metaKey) {
                 setSelectedClipIds((prev) => new Set([...prev, pendingHit.clip.id]))
@@ -989,7 +1007,7 @@ export function createSelectTool(deps) {
                 select({ clips: [pendingHit.clip.id] })
               }
             }
-            console.log(`[SelectTool] ${dragMode === 'duplicate' ? 'Duplicate' : 'Move'} drag started on clip ${pendingHit.clip.id}`)
+            console.log(`[SelectTool] ${dragMode} drag started on clip ${pendingHit.clip.id}`)
           }
         } else {
           dragMode = 'rubberband'
@@ -1177,6 +1195,15 @@ export function createSelectTool(deps) {
         }
         resetDragState()
         return
+      }
+
+      // ── Slip commit — the same place and length, another offset ─────────
+      if (dragMode === 'slip' && dragClip) {
+        const slipped = slipClips().filter((c) => slipOffset(c) !== (c.regionOffsetTicks ?? 0))
+        if (slipped.length > 0) {
+          commitClips('Slip', () => withSharedUndoGroup('Slip', () => Promise.all(slipped.map((c) =>
+            onResizeClipLeft(c.id, c.positionTicks, c.durationTicks, slipOffset(c))))))
+        }
       }
 
       // ── Move commit — ONE rigid translation for the whole gesture ───────
@@ -1591,6 +1618,20 @@ export function createSelectTool(deps) {
           strokeColor: dragBlockOrigColors.strokeColor,
         }, trackLayoutRef?.current)
         ctx.setLineDash([])
+      }
+
+      // How far into its audio the grabbed clip now starts, beside the pointer.
+      if (dragMode === 'slip' && dragClip) {
+        const ms = Math.round(ticksToBeats(slipOffset(dragClip)) * 60000 / bpmRef.current)
+        ctx.save()
+        ctx.font = uiCanvasFont('11px')
+        ctx.fillStyle = resolveTimelinePalette().fgInverse
+        // Left of the pointer where the right would run off the canvas.
+        const left = dragCurrentX > w - 80
+        ctx.textAlign = left ? 'right' : 'left'
+        ctx.fillText(`${ms} ms`, dragCurrentX + (left ? -12 : 12),
+          topOf(trackIdToIndexRef.current[dragClip.trackId] ?? 0) + TRACK_HEIGHT * 0.5 - 2)
+        ctx.restore()
       }
 
       const trimming = (dragMode === 'resize' || dragMode === 'resize-left') && !!dragClip

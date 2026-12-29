@@ -29,8 +29,8 @@
  * can grow at its start only until regionOffset reaches 0, and at its end only
  * until it reaches the end of the region's audio.
  *
- * Both functions are pure and are used by the drag preview and by the commit,
- * so the edge drawn while dragging is the edge that is applied on release.
+ * These functions are pure and are used by the drag preview and by the commit,
+ * so what is drawn while dragging is what is applied on release.
  *
  * Splitting is not here: the engine owns it (model/ClipSplit.h) and the
  * renderer asks it to split.
@@ -106,4 +106,26 @@ export function resolveLeftTrim(clip, requestedPositionTicks, { regionSourceTick
   if (c.reversed) return { positionTicks: position, durationTicks: duration, regionOffsetTicks: c.offset }
   const moved = sourceTicksForTimelineTicks(position - c.position, c.ratio)
   return { positionTicks: position, durationTicks: duration, regionOffsetTicks: Math.max(0, c.offset + moved) }
+}
+
+/**
+ * Slip: the clip stays where it is and plays another part of its audio. A
+ * positive delta moves the contents right, so a forward clip reads earlier and a
+ * reversed one later.
+ *
+ * @param {number} deltaTimelineTicks  how far the contents are dragged
+ * @param {object} [limits]
+ * @param {number} [limits.regionSourceTicks]  source ticks the offset may reach into
+ * @returns {{ regionOffsetTicks: number }}
+ */
+export function resolveSlip(clip, deltaTimelineTicks, { regionSourceTicks = Infinity } = {}) {
+  const c = describe(clip)
+  const delta = sourceTicksForTimelineTicks(ticks(deltaTimelineTicks), c.ratio)
+  const known = Number.isFinite(regionSourceTicks) && regionSourceTicks < Number.MAX_SAFE_INTEGER
+  // A window already past the end of the audio may stay there, not go further.
+  const max = known
+    ? Math.max(c.offset, regionSourceTicks - sourceTicksForTimelineTicks(c.duration, c.ratio))
+    : Infinity
+  const offset = c.offset + (c.reversed ? delta : -delta)
+  return { regionOffsetTicks: Math.max(0, Math.min(max, offset)) }
 }
