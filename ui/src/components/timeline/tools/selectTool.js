@@ -9,6 +9,7 @@ import {
   blockRect, blockEdgeAt, blockEdgeHitWidth, blocksInPixelRect, hitTestBlockAt, trackIndexAtY, trackTopOf,
 } from '../blockGeometry.js'
 import { resolveGroupTranslation, splitPlacementsByKind } from '../groupTransform.js'
+import { replaceSelection } from '../replaceSelection.js'
 import { getRegionPlaybackDurationSec } from '../regionDuration.js'
 import { resolveLeftTrim, resolveRightTrim } from '../clipTrim.js'
 import { clipEdgeRange } from '../clipOverlap.js'
@@ -79,6 +80,9 @@ export function createSelectTool(deps) {
     automationPointDragRef,
     redrawContent,
   } = deps
+
+  // A plain click, or a drag that starts on an unselected item.
+  const select = (items) => replaceSelection(deps, items)
 
   // Resolve a Y coordinate to a track index (lane bands map to their parent
   // track) and a track index back to its Y top, via the row layout when present.
@@ -593,7 +597,9 @@ export function createSelectTool(deps) {
           }
           dragAutomationPointPreviewTick = hitPoint.point.tick
           dragAutomationPointPreviewValue = hitPoint.point.value
-          setSelectedAutomationPoint?.({ envelopeId: hitPoint.envelope.id, pointIndex: hitPoint.index })
+          const point = { envelopeId: hitPoint.envelope.id, pointIndex: hitPoint.index }
+          if (e.ctrlKey || e.metaKey || e.shiftKey) setSelectedAutomationPoint?.(point)
+          else select({ point })
           dragMode = 'pending'
           return
         }
@@ -771,22 +777,23 @@ export function createSelectTool(deps) {
             dragMode = 'resize'
             setDragClass('resizing-right')
             if (!selectedAutomationClipIdsRef?.current?.has(clip.id)) {
-              setSelectedAutomationClipIds?.(new Set([clip.id]))
+              select({ automation: [clip.id] })
             }
           } else if (pendingHit.isLeftEdge) {
             dragMode = 'resize-left'
             setDragClass('resizing-left')
             if (!selectedAutomationClipIdsRef?.current?.has(clip.id)) {
-              setSelectedAutomationClipIds?.(new Set([clip.id]))
+              select({ automation: [clip.id] })
             }
           } else {
             dragMode = pendingHit.e.shiftKey ? 'duplicate' : 'move'
             setDragClass(dragMode === 'duplicate' ? 'duplicating' : 'dragging')
             if (!selectedAutomationClipIdsRef?.current?.has(clip.id)) {
-              if (pendingHit.e.ctrlKey || pendingHit.e.metaKey || pendingHit.e.shiftKey) {
+              if (pendingHit.e.ctrlKey || pendingHit.e.metaKey) {
                 setSelectedAutomationClipIds?.((prev) => new Set([...prev, clip.id]))
+                setSelectedAutomationPoint?.(null)
               } else {
-                setSelectedAutomationClipIds?.(new Set([clip.id]))
+                select({ automation: [clip.id] })
               }
             }
             console.log(`[SelectTool] ${dragMode === 'duplicate' ? 'Duplicate' : 'Move'} drag started on automation clip ${clip.id}`)
@@ -797,24 +804,25 @@ export function createSelectTool(deps) {
             dragMode = 'resize'
             setDragClass('resizing-right')
             if (!selectedBlockIdsRef?.current?.has(pendingHit.block.id)) {
-              setSelectedBlockIds?.(new Set([pendingHit.block.id]))
+              select({ blocks: [pendingHit.block.id] })
             }
             console.log(`[SelectTool] Resize drag started on block ${pendingHit.block.id}`)
           } else if (pendingHit.isLeftEdge) {
             dragMode = 'resize-left'
             setDragClass('resizing-left')
             if (!selectedBlockIdsRef?.current?.has(pendingHit.block.id)) {
-              setSelectedBlockIds?.(new Set([pendingHit.block.id]))
+              select({ blocks: [pendingHit.block.id] })
             }
             console.log(`[SelectTool] Left-resize drag started on block ${pendingHit.block.id}`)
           } else {
             dragMode = pendingHit.e.shiftKey ? 'duplicate' : 'move'
             setDragClass(dragMode === 'duplicate' ? 'duplicating' : 'dragging')
             if (!selectedBlockIdsRef?.current?.has(pendingHit.block.id)) {
-              if (pendingHit.e.ctrlKey || pendingHit.e.metaKey || pendingHit.e.shiftKey) {
+              if (pendingHit.e.ctrlKey || pendingHit.e.metaKey) {
                 setSelectedBlockIds?.((prev) => new Set([...prev, pendingHit.block.id]))
+                setSelectedAutomationPoint?.(null)
               } else {
-                setSelectedBlockIds?.(new Set([pendingHit.block.id]))
+                select({ blocks: [pendingHit.block.id] })
               }
             }
             console.log(`[SelectTool] ${dragMode === 'duplicate' ? 'Duplicate' : 'Move'} drag started on block ${pendingHit.block.id}`)
@@ -824,24 +832,25 @@ export function createSelectTool(deps) {
             dragMode = 'resize'
             setDragClass('resizing-right')
             if (!selectedRef.current.has(pendingHit.clip.id)) {
-              setSelectedClipIds(new Set([pendingHit.clip.id]))
+              select({ clips: [pendingHit.clip.id] })
             }
             console.log(`[SelectTool] Resize drag started on clip ${pendingHit.clip.id}`)
           } else if (pendingHit.isLeftEdge) {
             dragMode = 'resize-left'
             setDragClass('resizing-left')
             if (!selectedRef.current.has(pendingHit.clip.id)) {
-              setSelectedClipIds(new Set([pendingHit.clip.id]))
+              select({ clips: [pendingHit.clip.id] })
             }
             console.log(`[SelectTool] Left-resize drag started on clip ${pendingHit.clip.id}`)
           } else {
             dragMode = pendingHit.e.shiftKey ? 'duplicate' : 'move'
             setDragClass(dragMode === 'duplicate' ? 'duplicating' : 'dragging')
             if (!selectedRef.current.has(pendingHit.clip.id)) {
-              if (pendingHit.e.ctrlKey || pendingHit.e.metaKey || pendingHit.e.shiftKey) {
+              if (pendingHit.e.ctrlKey || pendingHit.e.metaKey) {
                 setSelectedClipIds((prev) => new Set([...prev, pendingHit.clip.id]))
+                setSelectedAutomationPoint?.(null)
               } else {
-                setSelectedClipIds(new Set([pendingHit.clip.id]))
+                select({ clips: [pendingHit.clip.id] })
               }
             }
             console.log(`[SelectTool] ${dragMode === 'duplicate' ? 'Duplicate' : 'Move'} drag started on clip ${pendingHit.clip.id}`)
@@ -918,14 +927,17 @@ export function createSelectTool(deps) {
               if (next.has(clip.id)) next.delete(clip.id); else next.add(clip.id)
               return next
             })
-          } else {
+            setSelectedAutomationPoint?.(null)
+          } else if (origE.shiftKey) {
             setSelectedAutomationClipIds?.(new Set([clip.id]))
+            setSelectedAutomationPoint?.(null)
+          } else {
+            select({ automation: [clip.id] })
           }
           console.log(`[SelectTool] Selected automation clip ${clip.id}`)
         } else if (pendingHit?.emptyAutomation) {
-          if (selectedAutomationClipIdsRef?.current?.size > 0) {
-            setSelectedAutomationClipIds?.(new Set())
-          }
+          select()
+          selectionAnchor = null
         } else if (pendingHit?.block) {
           const hitBlock = pendingHit.block
           const origE = pendingHit.e
@@ -935,15 +947,16 @@ export function createSelectTool(deps) {
               if (next.has(hitBlock.id)) { next.delete(hitBlock.id) } else { next.add(hitBlock.id) }
               return next
             })
+            setSelectedAutomationPoint?.(null)
             selectionAnchor = blockExtent(hitBlock)
           } else if (origE.shiftKey && selectionAnchor) {
             const { clipIds, blockIds } = selectRange(selectionAnchor, blockExtent(hitBlock))
             setSelectedClipIds(clipIds)
             setSelectedBlockIds?.(blockIds)
+            setSelectedAutomationPoint?.(null)
             console.log(`[SelectTool] Range-selected ${clipIds.size} clip(s), ${blockIds.size} block(s) to block ${hitBlock.id}`)
           } else {
-            setSelectedBlockIds?.(new Set([hitBlock.id]))
-            setSelectedClipIds(new Set())
+            select({ blocks: [hitBlock.id] })
             selectionAnchor = blockExtent(hitBlock)
           }
           console.log(`[SelectTool] Selected block ${hitBlock.id}`)
@@ -956,15 +969,16 @@ export function createSelectTool(deps) {
               if (next.has(hitClip.id)) { next.delete(hitClip.id) } else { next.add(hitClip.id) }
               return next
             })
+            setSelectedAutomationPoint?.(null)
             selectionAnchor = clipExtent(hitClip)
           } else if (origE.shiftKey && selectionAnchor) {
             const { clipIds, blockIds } = selectRange(selectionAnchor, clipExtent(hitClip))
             setSelectedClipIds(clipIds)
             setSelectedBlockIds?.(blockIds)
+            setSelectedAutomationPoint?.(null)
             console.log(`[SelectTool] Range-selected ${clipIds.size} clip(s), ${blockIds.size} block(s) to clip ${hitClip.id}`)
           } else {
-            setSelectedClipIds(new Set([hitClip.id]))
-            setSelectedBlockIds?.(new Set())
+            select({ clips: [hitClip.id] })
             selectionAnchor = clipExtent(hitClip)
           }
           // Selecting a clip publishes its length as the global draw length.
@@ -981,14 +995,10 @@ export function createSelectTool(deps) {
             const { clipIds, blockIds } = selectRange(selectionAnchor, target)
             setSelectedClipIds(clipIds)
             setSelectedBlockIds?.(blockIds)
+            setSelectedAutomationPoint?.(null)
             console.log(`[SelectTool] Range-selected ${clipIds.size} clip(s), ${blockIds.size} block(s) to empty point`)
           } else {
-            if (selectedRef.current.size > 0) {
-              setSelectedClipIds(new Set())
-            }
-            if (selectedBlockIdsRef?.current?.size > 0) {
-              setSelectedBlockIds?.(new Set())
-            }
+            select()
             selectionAnchor = null
             console.log('[SelectTool] Deselected all')
           }
@@ -1018,6 +1028,8 @@ export function createSelectTool(deps) {
           // Same resolver, same array the preview drew.
           const { clip: clipPlacements, block: blockPlacements, automation: automationPlacements } =
             resolveDragTranslation(modifiers)
+          // Clear first: each handler then selects the copies of its own kind.
+          if (clipPlacements.length + blockPlacements.length + automationPlacements.length > 0) select()
           if (clipPlacements.length > 0) onDuplicateClips?.(clipPlacements)
           if (blockPlacements.length > 0) onDuplicatePatternBlocks?.(blockPlacements)
           if (automationPlacements.length > 0) onDuplicateAutomationClips?.(automationPlacements)
@@ -1205,11 +1217,7 @@ export function createSelectTool(deps) {
           trackLayoutRef?.current?.getAutomationLaneRows?.(),
           x1, y1, x2, y2, pixelsPerBeatRef.current, scrollOffsetRef.current,
         )
-        setSelectedClipIds(clipIds)
-        setSelectedBlockIds?.(blockIds)
-        if (setSelectedAutomationClipIds && (automationIds.size > 0 || selectedAutomationClipIdsRef?.current?.size > 0)) {
-          setSelectedAutomationClipIds(automationIds)
-        }
+        select({ clips: clipIds, blocks: blockIds, automation: automationIds })
         console.log(`[SelectTool] Rubberband selected ${clipIds.size} clip(s), ${blockIds.size} block(s), ${automationIds.size} automation clip(s)`)
       }
 
@@ -1279,7 +1287,7 @@ export function createSelectTool(deps) {
         const hitAutoClip = hitTestAutomationClip(beatsToTicks(beat), automationLaneRow.laneId)
         if (hitAutoClip && onRequestAutomationClipContextMenu) {
           if (!selectedAutomationClipIdsRef?.current?.has(hitAutoClip.id)) {
-            setSelectedAutomationClipIds?.(new Set([hitAutoClip.id]))
+            select({ automation: [hitAutoClip.id] })
           }
           onRequestAutomationClipContextMenu(hitAutoClip, e.clientX, e.clientY)
         }
@@ -1292,7 +1300,7 @@ export function createSelectTool(deps) {
         const hitBlock = hitTestPatternBlock(localX, trackIndex)
         if (hitBlock && onRequestPatternBlockContextMenu) {
           if (!selectedBlockIdsRef?.current?.has(hitBlock.id)) {
-            setSelectedBlockIds(new Set([hitBlock.id]))
+            select({ blocks: [hitBlock.id] })
           }
           onRequestPatternBlockContextMenu(hitBlock, e.clientX, e.clientY)
         }
@@ -1301,7 +1309,7 @@ export function createSelectTool(deps) {
       const hitClip = hitTestClip(localX, trackIndex)
       if (hitClip && onRequestClipContextMenu) {
         if (!selectedRef.current.has(hitClip.id)) {
-          setSelectedClipIds(new Set([hitClip.id]))
+          select({ clips: [hitClip.id] })
         }
         onRequestClipContextMenu(hitClip.id, e.clientX, e.clientY)
         console.log(`[SelectTool] Right-click context menu for clip ${hitClip.id}`)

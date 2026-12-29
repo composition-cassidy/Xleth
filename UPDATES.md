@@ -56,6 +56,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **A plain click replaces the whole arrangement selection.** An automation clip or envelope
+  point selected earlier no longer gets cut or deleted along with the clip you just clicked.
+  Ctrl/Shift-click, the rubber band and Ctrl+A still mix kinds.
 - **The Zoom/Pan/Rotation viewport matches the picture.** It was drawn in the canvas
   shape with the whole video stretched into it. It now takes the layer's shape and
   shows the clip as PanCrop frames it. Saved values are not changed.

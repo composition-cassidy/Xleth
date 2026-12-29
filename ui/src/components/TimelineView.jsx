@@ -3,6 +3,7 @@ import { pearlPlan } from '../ui-kit/pearlRules'
 import TrackHeaderList from './timeline/TrackHeaderList.jsx'
 import PatternListPanel from './timeline/PatternListPanel.jsx'
 import TimelineCanvas from './timeline/TimelineCanvas.jsx'
+import { replaceSelection } from './timeline/replaceSelection.js'
 import MacroAutomationLanes from './timeline/MacroAutomationLanes.jsx'
 import { buildTrackLayout } from './timeline/timelineRowLayout.js'
 import { buildReelModel } from './timeline/reelLaneModel.js'
@@ -558,6 +559,10 @@ export default function TimelineView({
   })
   const motionTrackIds = motionData.motionTrackIds
   const [selectedBlockIds, setSelectedBlockIds] = useState(new Set())
+  const select = useCallback((items) => replaceSelection(
+    { setSelectedClipIds, setSelectedBlockIds, setSelectedAutomationClipIds, setSelectedAutomationPoint },
+    items,
+  ), [])
 
   // ── Transport state ────────────────────────────────────────────────────────
   // A ref, not state: every reader is an event handler or a frame callback,
@@ -1308,7 +1313,7 @@ export default function TimelineView({
         })
       }
       fetchAutomationAll().then(() => {
-        if (Number.isInteger(clipId) && clipId >= 0) setSelectedAutomationClipIds(new Set([clipId]))
+        if (Number.isInteger(clipId) && clipId >= 0) select({ automation: [clipId] })
       })
     }
     const onTracksChanged = (e) => {
@@ -2436,8 +2441,7 @@ export default function TimelineView({
   // Inspector shows the track) and reveal the Inspector.
   const selectTrackInInspector = useCallback((trackId) => {
     setSelectedTrackIds(new Set([trackId]))
-    setSelectedClipIds(new Set())
-    setSelectedBlockIds(new Set())
+    select()
     revealInspector()
   }, [])
 
@@ -2690,8 +2694,8 @@ export default function TimelineView({
     const splitTick = clip.positionTicks + leftDuration
     console.log(`[SplitTool] Splitting clip ${clipId} at ${splitTick}t`)
     try {
-      await splitClipsAt([{ clipId, splitTick }])
-      setSelectedClipIds(new Set())
+      const [pair] = await splitClipsAt([{ clipId, splitTick }])
+      if (pair) select({ clips: [pair[1]] })
       console.log(`[SplitTool] Split complete`)
     } catch (err) {
       console.error(`[SplitTool] split failed:`, err)
@@ -2711,7 +2715,9 @@ export default function TimelineView({
     const entries = qualifying.map((c) => ({ clipId: c.id, splitTick }))
     try {
       const pairs = await splitClipsAt(entries)
-      setSelectedClipIds(new Set(pairs.flat()))
+      // Each pair is [left, right]: the right half is what gets dragged next.
+      if (pairs.length > 0) select({ clips: pairs.map(([, right]) => right) })
+      console.log(`[CutFlow] Split ${pairs.length} clip(s) at ${splitTick}t`)
     } catch (err) {
       console.error('[Splice] spliceClipsAtPlayhead failed:', err)
     }
@@ -2972,7 +2978,7 @@ export default function TimelineView({
       timelineEvents.dispatchEvent(new Event('timeline-patterns-changed'))
       timelineEvents.dispatchEvent(new Event('timeline-pattern-blocks-changed'))
       if (newBlockId != null && newBlockId >= 0) {
-        setSelectedBlockIds(new Set([newBlockId]))
+        select({ blocks: [newBlockId] })
         setCurrentPatternIdByTrack(prev => ({ ...prev, [block.trackId]: newPatternId }))
         // A roll opened from THIS block follows it to the copy, so the next edit lands
         // on the one placement and not on the others. Opened elsewhere, it stays put.
@@ -3103,6 +3109,7 @@ export default function TimelineView({
       console.log('[Loop] Nothing to loop — move the edit cursor to the right of the selected automation clip(s)')
       return
     }
+    select()
     await handleDuplicateAutomationClips(plan)
     console.log(`[Loop] Looped ${sources.length} automation clip(s) to tick ${endTick} (${plan.length} copies)`)
   }, [handleDuplicateAutomationClips])
@@ -3238,9 +3245,7 @@ export default function TimelineView({
     const xl = window.xleth
     console.log(`[Keyboard] Deleting ${clipIdList.length} clip(s), ${blockIdList.length} block(s), ${automationClipIdList.length} automation clip(s)`)
     showToast(`Arrangement: deleted ${timelineCountPhrase(clipIdList.length, blockIdList.length, automationClipIdList.length)}`, 'info')
-    setSelectedClipIds(new Set())
-    setSelectedBlockIds(new Set())
-    setSelectedAutomationClipIds(new Set())
+    select()
     // Repaint from local state first — the engine round trip below no longer
     // gates the canvas, so deleting a big selection feels instant.
     if (clipIdList.length > 0) {
@@ -3344,6 +3349,8 @@ export default function TimelineView({
         if (rightId == null || rightId < 0) {
           console.warn(`[SplitTool] Split of block ${blockId} refused: a block already starts at ${splitPositionTicks}t; restoring its length`)
           await window.xleth?.timeline?.resizePatternBlock(blockId, block.durationTicks)
+        } else {
+          select({ blocks: [rightId] })
         }
       })
       timelineEvents.dispatchEvent(new Event('timeline-pattern-blocks-changed'))
@@ -3721,11 +3728,14 @@ export default function TimelineView({
 
       // ── Select all (global) ───────────────────────────────────────────
       if (command.id === 'selectAll') {
-        setSelectedClipIds(new Set(clipsRef.current.map((c) => c.id)))
         // Pattern blocks are timeline items like any other: Select All used to
         // skip them, so Ctrl+A then Delete (or a drag) left every block behind.
-        setSelectedBlockIds(new Set((patternBlocksRef.current ?? []).map((b) => b.id)))
-        setSelectedAutomationClipIds(new Set((automationClipsRef.current ?? []).map((c) => c.id)))
+        // No envelope point: Delete would take only the point.
+        select({
+          clips: clipsRef.current.map((c) => c.id),
+          blocks: (patternBlocksRef.current ?? []).map((b) => b.id),
+          automation: (automationClipsRef.current ?? []).map((c) => c.id),
+        })
         console.log('[Keyboard] Select all')
         return
       }
@@ -3806,6 +3816,8 @@ export default function TimelineView({
         // stacking forward even while the engine is still catching up.
         await runSerializedEdit(async () => {
           const xl = window.xleth?.timeline
+          // What the paste made; it becomes the whole selection.
+          const made = {}
           try {
             const { doomedBlockIds: doomedBlocks } = resolveOverwritePlan({
               existingBlocks: patternBlocksRef.current,
@@ -3813,8 +3825,8 @@ export default function TimelineView({
             })
 
             if (clipPlacements.length > 0) {
-              setSelectedClipIds(new Set(await addClipsAndSplice(clipPlacements.map(p =>
-                clipPayloadFromSnapshot(p.item, p.trackId, p.positionTicks)))))
+              made.clips = await addClipsAndSplice(clipPlacements.map(p =>
+                clipPayloadFromSnapshot(p.item, p.trackId, p.positionTicks)))
             }
 
             // ── Pattern blocks: overwrite + insert, atomically ──────────────
@@ -3838,7 +3850,7 @@ export default function TimelineView({
               })
               applyPatternBlockDelta({ updated: res?.blocks ?? [], removed: res?.removedIds ?? [] })
               timelineEvents.dispatchEvent(new Event('timeline-pattern-blocks-changed'))
-              setSelectedBlockIds(new Set((res?.blocks ?? []).map(b => b.id)))
+              made.blocks = (res?.blocks ?? []).map(b => b.id)
             }
 
             // Automation clips: the engine REJECTS same-lane overlap outright
@@ -3861,7 +3873,7 @@ export default function TimelineView({
                 })))
               await fetchAutomationClips()
               timelineEvents.dispatchEvent(new Event('timeline-automation-changed'))
-              setSelectedAutomationClipIds(new Set((landed ?? []).map(c => c.id)))
+              made.automation = (landed ?? []).map(c => c.id)
             }
             console.log(`[Keyboard] Pasted ${clipPlacements.length} clip(s) + `
               + `${blockPlacements.length} block(s) + ${automationPlacements.length} automation clip(s) `
@@ -3869,6 +3881,7 @@ export default function TimelineView({
           } catch (err) {
             console.error('[Keyboard] Paste failed:', err)
           }
+          if (Object.keys(made).length > 0) select(made)
         })
 
         const messages = []
@@ -3917,10 +3930,11 @@ export default function TimelineView({
             })),
           })
 
+          const made = {}
           try {
             if (srcClips.length > 0) {
-              setSelectedClipIds(new Set(await addClipsAndSplice(srcClips.map(c =>
-                clipPayloadFromSnapshot(c, c.trackId, c.positionTicks + shift)))))
+              made.clips = await addClipsAndSplice(srcClips.map(c =>
+                clipPayloadFromSnapshot(c, c.trackId, c.positionTicks + shift)))
             }
             if (srcBlocks.length > 0 || doomedBlockIds.length > 0) {
               // One atomic overwrite+insert, same as the paste path above — this
@@ -3938,7 +3952,7 @@ export default function TimelineView({
               })
               applyPatternBlockDelta({ updated: res?.blocks ?? [], removed: res?.removedIds ?? [] })
               timelineEvents.dispatchEvent(new Event('timeline-pattern-blocks-changed'))
-              setSelectedBlockIds(new Set((res?.blocks ?? []).map(b => b.id)))
+              made.blocks = (res?.blocks ?? []).map(b => b.id)
             }
             if (srcAutomation.length > 0) {
               // Same-lane overlap is engine-rejected, so each duplicate's shifted
@@ -3958,7 +3972,7 @@ export default function TimelineView({
                 })))
               await fetchAutomationClips()
               timelineEvents.dispatchEvent(new Event('timeline-automation-changed'))
-              setSelectedAutomationClipIds(new Set((landed ?? []).map(c => c.id)))
+              made.automation = (landed ?? []).map(c => c.id)
             }
             handleSeek((spanEnd + shift) / PPQ)
             console.log(`[Keyboard] Duplicated ${srcClips.length} clip(s) + `
@@ -3968,6 +3982,7 @@ export default function TimelineView({
           } catch (err) {
             console.error('[Keyboard] Duplicate failed:', err)
           }
+          if (Object.keys(made).length > 0) select(made)
         })
         return
       }
@@ -4342,8 +4357,8 @@ export default function TimelineView({
     // the Inspector name different things, and Delete removes whichever stale set
     // is left (a track, after the clip you meant is gone).
     if (changed === 'tracks') {
-      if (selectedClipIds.size > 0) setSelectedClipIds(new Set())
-      if (selectedBlockIds.size > 0) setSelectedBlockIds(new Set())
+      if (selectedClipIds.size > 0 || selectedBlockIds.size > 0
+          || selectedAutomationClipIds.size > 0 || selectedAutomationPoint) select()
     } else if (changed && selectedTrackIds.size > 0) {
       setSelectedTrackIds(new Set())
     }
@@ -4367,8 +4382,7 @@ export default function TimelineView({
     if (!trackSelectRequest) return
     setFocusedTrackId(trackSelectRequest.trackId)   // Devices and the mixer follow, as on a header click
     setSelectedTrackIds(new Set([trackSelectRequest.trackId]))
-    setSelectedClipIds(new Set())
-    setSelectedBlockIds(new Set())
+    select()
   }, [trackSelectRequest, setFocusedTrackId])
 
   // The Inspector's clip: the pinned one while it is pinned, else the single
@@ -4420,8 +4434,7 @@ export default function TimelineView({
   }, [setInspectorClipActions, setInspectorClip])
 
   const openClipInInspector = useCallback((clipId) => {
-    setSelectedClipIds(new Set([clipId]))
-    setSelectedBlockIds(new Set())
+    select({ clips: [clipId] })
     revealInspector()
   }, [])
 

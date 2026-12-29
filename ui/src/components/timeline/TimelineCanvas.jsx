@@ -18,6 +18,7 @@ import {
 } from './blockGeometry.js'
 import { playheadClock } from '../../services/PlayheadClock.js'
 import { timelineEvents } from '../../timelineEvents.js'
+import { replaceSelection } from './replaceSelection.js'
 import { createSelectTool } from './tools/selectTool.js'
 import { createPencilTool } from './tools/pencilTool.js'
 import { createSplitTool } from './tools/splitTool.js'
@@ -1109,7 +1110,12 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     // collapses the selection onto that clip, as a single-clip drag always did.
     const selectedIds = selectedRef.current
     const isGroup = Boolean(selectedIds?.has(hit.clip.id) && selectedIds.size > 1)
-    if (!isGroup) setSelectedClipIds?.(new Set([hit.clip.id]))
+    if (!isGroup) {
+      replaceSelection(
+        { setSelectedClipIds, setSelectedBlockIds, setSelectedAutomationClipIds, setSelectedAutomationPoint },
+        { clips: [hit.clip.id] },
+      )
+    }
     onFocusTrack?.(hit.clip.trackId)
     isDraggingRef.current = true
     setIsDraggingState(true)
@@ -1355,6 +1361,9 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     onSetClipFade,
     onSetClipVelocity,
     setSelectedClipIds,
+    setSelectedBlockIds,
+    setSelectedAutomationClipIds,
+    setSelectedAutomationPoint,
   ])
 
   clipControlHandlersRef.current.hitTest = hitTestClipControl
