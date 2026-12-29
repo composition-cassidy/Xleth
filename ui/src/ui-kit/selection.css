@@ -1,0 +1,13 @@
+/* The app's text is not selectable. A drag or Ctrl+A that highlights page text makes
+   Chromium treat the next press on it as a native text drag, which swallows the mouseup. */
+@layer reset {
+  body {
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable]:not([contenteditable="false"]) {
+    user-select: text;
+  }
+}

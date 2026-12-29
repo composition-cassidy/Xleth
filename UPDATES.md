@@ -92,6 +92,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 - **Syllable clips stop at the end of their audio when you drag an edge out.** A clip cut
   from a syllable could be dragged past the end into silence, by as long as the syllable
   starts into its region.
+- **Clips still drag after Ctrl+A or a box selection.** Page text could get highlighted, and the
+  next drag picked up the text instead of the clips. Text outside text fields is no longer selectable.
 - **Moved projects find their extra sampler layers and swapped videos.** Opening a project
   from another folder or PC relinked its main media, but not the audio of added sample slots
   or a sample's replacement video, so those kept pointing at the old place.
