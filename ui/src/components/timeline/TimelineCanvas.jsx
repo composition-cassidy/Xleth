@@ -19,7 +19,7 @@ import {
 import { playheadClock } from '../../services/PlayheadClock.js'
 import { timelineEvents } from '../../timelineEvents.js'
 import { replaceSelection } from './replaceSelection.js'
-import { createSelectTool } from './tools/selectTool.js'
+import { createSelectTool, DRAG_THRESHOLD } from './tools/selectTool.js'
 import { createPencilTool } from './tools/pencilTool.js'
 import { createSplitTool } from './tools/splitTool.js'
 import { createDeleteTool } from './tools/deleteTool.js'
@@ -236,7 +236,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
   const clipControlDraftRef = useRef(null)
   const hoveredClipControlRef = useRef(null)
   const clipControlCancelRef = useRef(null)
-  const clipControlHandlersRef = useRef({ hitTest: null, beginDrag: null })
+  const clipControlHandlersRef = useRef({ hitTest: null, press: null })
 
   function showCopiedTooltip(x, y) {
     if (copiedTooltipTimer.current) clearTimeout(copiedTooltipTimer.current)
@@ -827,7 +827,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     if (e.button === 0 && activeTool !== 'pencil') {
       const handlers = clipControlHandlersRef.current
       const clipControlHit = handlers.hitTest?.(pos.localX, pos.localY)
-      if (clipControlHit && handlers.beginDrag?.(clipControlHit, e)) return
+      if (clipControlHit) { handlers.press(clipControlHit, pos, e); return }
     }
 
     // ── Focus shift on left-click anywhere in a track row ─────────────────
@@ -1154,11 +1154,8 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     return null
   }, [onBeginClipControlEdit, onSetClipFade, onSetClipVelocity])
 
-  const beginClipControlDrag = useCallback((hit, startEvent) => {
-    if (!hit) return false
-    startEvent.preventDefault()
-    startEvent.stopPropagation()
-
+  // startEvent is the press; moveEvent the move that took it past the threshold.
+  const beginClipControlDrag = useCallback((hit, startEvent, moveEvent) => {
     // Grabbing a control on a clip that is part of a multi-clip selection edits
     // the WHOLE selection (see applyGroupGainDrag). Grabbing anything else
     // collapses the selection onto that clip, as a single-clip drag always did.
@@ -1404,7 +1401,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     window.addEventListener('mouseup', onWindowUp)
     window.addEventListener('keydown', onWindowKeyDown)
     window.addEventListener('blur', onWindowBlur)
-    return true
+    setDraftFromEvent(moveEvent)
   }, [
     getLocalXY,
     onBeginClipControlEdit,
@@ -1420,8 +1417,38 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     setSelectedAutomationPoint,
   ])
 
+  // A press on a control is a click until it travels the drag threshold. Released
+  // short of that, the tool gets it exactly as a press on the clip's body.
+  const pressClipControl = (hit, pos, downEvent) => {
+    const stop = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      window.removeEventListener('blur', stop)
+      clipControlCancelRef.current = null
+      isDraggingRef.current = false
+    }
+    const onMove = (event) => {
+      if (Math.abs(event.clientX - downEvent.clientX) < DRAG_THRESHOLD
+          && Math.abs(event.clientY - downEvent.clientY) < DRAG_THRESHOLD) return
+      stop()
+      beginClipControlDrag(hit, downEvent, event)
+    }
+    const onUp = (event) => {
+      stop()
+      onFocusTrack?.(hit.clip.trackId)
+      toolRef.current?.onMouseDown(pos.localX, pos.localY, downEvent)
+      toolRef.current?.onMouseUp(pos.localX, pos.localY, event)
+      redrawOverlay()
+    }
+    isDraggingRef.current = true
+    clipControlCancelRef.current = stop
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    window.addEventListener('blur', stop)
+  }
+
   clipControlHandlersRef.current.hitTest = hitTestClipControl
-  clipControlHandlersRef.current.beginDrag = beginClipControlDrag
+  clipControlHandlersRef.current.press = pressClipControl
 
   // ── Canvas content height tracks the number of tracks ──────────────────────
 

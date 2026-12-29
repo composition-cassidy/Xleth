@@ -28,7 +28,7 @@ import {
 } from '../automationLaneGeometry.js'
 
 const MIN_DURATION_TICKS = 120  // 1/32 note
-const DRAG_THRESHOLD = 3  // px before drag starts
+export const DRAG_THRESHOLD = 3  // px before drag starts
 
 // Resolves a ghost-preview fill/stroke pair from a region's label color once
 // (at mousedown, or once per selected item into the drag snapshot) instead of

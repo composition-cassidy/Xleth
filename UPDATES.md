@@ -72,6 +72,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **A click on a fade handle or the volume pill is just a click.** It selects the clip and
+  moves the playhead like a click on the clip, with no edit and no undo entry. Drag to
+  change the value, double-click to reset it.
 - **Fade handles and the volume pill no longer steal trims and moves.** A fade is now
   grabbed only on the little wedge you see (the pill only on the pill), so the rest of
   a clip's edge trims or stretches and the rest of its body moves.
