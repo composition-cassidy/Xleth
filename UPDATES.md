@@ -34,6 +34,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **Clips are dragged for real.** Moving, duplicating, trimming or stretching a clip shows the clip
+  itself, with its waveform, title and crossfades, instead of a dashed box. Clips the drop would
+  remove are dimmed and clips it would cut are already cut, so releasing changes nothing on
+  screen. Esc cancels a drag.
 - **Clip snapping pulls instead of forcing the grid.** Moving, duplicating, trimming, stretching
   and splitting clips, clicking a clip and seeking on the ruler now catch what is within 8 pixels:
   a grid line, another clip's edge or the playhead, with a line showing what caught. Out of reach

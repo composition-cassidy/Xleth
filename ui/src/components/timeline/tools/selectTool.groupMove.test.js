@@ -174,6 +174,7 @@ describe('selectTool group move — the preview IS the commit', () => {
     const rects = []
     tool.drawOverlay(makeCtx(rects), 800, 400, { scrollOffset: 0, pixelsPerBeat: PPB })
     expect(rects).toEqual([]) // preview drew nothing
+    expect(tool.livePreview()).toBeNull()
 
     tool.onMouseUp(xOfBeat(0.7), rowY(1), mods())
     expect(onMoveClips).not.toHaveBeenCalled()
@@ -193,13 +194,14 @@ describe('selectTool group move — the preview IS the commit', () => {
 
     const rects = []
     tool.drawOverlay(makeCtx(rects), 800, 400, { scrollOffset: 0, pixelsPerBeat: PPB })
-    expect(rects).toHaveLength(2) // one ghost per item
+    expect(rects).toHaveLength(1) // the block's ghost; the clip is painted for real
+    expect(tool.livePreview().clips.map((c) => [c.id, c.positionTicks])).toEqual([[1, 480]])
 
     tool.onMouseUp(xOfBeat(0.7), rowY(0), mods())
     expect(onMoveClips.mock.calls[0][0]).toEqual([{ clipId: 1, trackId: 10, positionTicks: 480 }])
     expect(onMovePatternBlocks.mock.calls[0][0]).toEqual([{ blockId: 100, trackId: 12, positionTicks: 480 }])
-    // The ghosts sat exactly where the commit put the items.
-    expect(rects.map((r) => Math.round(r.x))).toEqual([xOfBeat(0.5), xOfBeat(0.5)])
+    // The ghost sat exactly where the commit put the block.
+    expect(rects.map((r) => Math.round(r.x))).toEqual([xOfBeat(0.5)])
   })
 
   it('moves a clip between Clip rows, carrying the whole group down one track', () => {

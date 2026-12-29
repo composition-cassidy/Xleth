@@ -7,6 +7,7 @@
  *
  *   clipCrossfades     where the crossfades are, for drawing
  *   planClipOverlap    what a placed clip does to the clips already there
+ *   carvedPieces       what a plan leaves of a clip, for drawing
  *   applyClipCarves    the engine calls that carry a plan out
  *   clipEdgeRange      how far a trim or stretch may drag an edge
  *
@@ -129,6 +130,9 @@ export function planClipOverlap({ existingClips = [], placements = [], movingCli
     const merged = mergeSpans(spans.map((p) => [p.s, p.e]))
     const touched = (clipsByTrack.get(trackId) ?? [])
       .filter((c) => merged.some(([s, e]) => startOf(c) < e && endOf(c) > s))
+      // Ties below go to the first: a drag's preview and its commit pass the
+      // same clips in different orders.
+      .sort((a, b) => startOf(a) - startOf(b) || endOf(a) - endOf(b))
 
     let pieces = []
     for (const clip of touched) {
@@ -167,6 +171,29 @@ export function planClipOverlap({ existingClips = [], placements = [], movingCli
     }
   }
   return { removeIds, carves }
+}
+
+/**
+ * The clips a carve leaves behind, as applyClipCarves makes them: the outer ends
+ * are trims, which keep a fade's percentage, and a hole is made by splitting,
+ * which keeps its length on the piece that carries it (engine: model/ClipSplit.h).
+ */
+export function carvedPieces(clip, keep) {
+  const cut = (c, s, e) => {
+    const right = { ...c, ...resolveRightTrim(c, e - startOf(c)) }
+    return { ...right, ...resolveLeftTrim(right, s) }
+  }
+  const last = keep.length - 1
+  const whole = cut(clip, keep[0][0], keep[last][1])
+  if (last === 0) return [whole]
+  return keep.map(([s, e], i) => {
+    const fade = (percent) => Math.min(100, (percent ?? 0) * whole.durationTicks / (e - s))
+    return {
+      ...cut(whole, s, e),
+      fadeInPercent: i === 0 ? fade(whole.fadeInPercent) : 0,
+      fadeOutPercent: i === last ? fade(whole.fadeOutPercent) : 0,
+    }
+  })
 }
 
 /**

@@ -162,3 +162,97 @@ describe('createSelectTool — which end of the source a trim takes from', () =>
     expect(onResizeClipLeft.mock.calls[0]).toEqual(['c1', beatsToTicks(1), beatsToTicks(3), 0])
   })
 })
+
+describe('createSelectTool — the live clip is what the release commits', () => {
+  const shape = (c) => [c.positionTicks, c.durationTicks, c.regionOffsetTicks, c.stretchRatio]
+  const noEdits = (deps) => {
+    for (const [name, fn] of Object.entries(deps)) {
+      if (/^on[A-Z]/.test(name)) expect(fn, name).not.toHaveBeenCalled()
+    }
+  }
+  // Drags to toX and returns the clip as shown, before and after the release.
+  function drag(deps, fromX, toX, over) {
+    const tool = createSelectTool(deps)
+    tool.onMouseDown(fromX, 0, mods(over))
+    for (let i = 1; i <= 10; i++) {
+      tool.onMouseMove(fromX + (toX - fromX) * i / 10, 0, mods(over))
+      tool.livePreview()
+    }
+    noEdits(deps)
+    const [shown] = tool.livePreview().clips
+    tool.onMouseUp(toX, 0, mods(over))
+    expect(tool.livePreview().clips).toEqual([shown])
+    return shown
+  }
+
+  const variants = {
+    forward: {},
+    reversed: { reversed: true },
+    stretched: { stretchRatio: 2 },
+    'reversed and stretched': { reversed: true, stretchRatio: 2 },
+  }
+  it.each(Object.entries(variants))('%s: trim, stretch and move', (_name, over) => {
+    const clip = makeClip({ positionTicks: beatsToTicks(2), regionOffsetTicks: beatsToTicks(1), stretchRatio: 1, ...over })
+    const L = 2 * PPB, R = 6 * PPB
+    const run = (...args) => { const made = makeDeps({ clip }); return [drag(made.deps, ...args), made.deps] }
+
+    let [shown, deps] = run(R - 2, R - 61)
+    let [, dur, off = clip.regionOffsetTicks] = deps.onResizeClip.mock.calls[0]
+    expect(shape(shown)).toEqual([clip.positionTicks, dur, off, clip.stretchRatio])
+
+    ;[shown, deps] = run(L, L + 47)
+    expect(shape(shown)).toEqual([...deps.onResizeClipLeft.mock.calls[0].slice(1), clip.stretchRatio])
+
+    ;[shown, deps] = run(R - 2, R + 53, { shiftKey: true })
+    let ratio
+    ;[, dur, ratio] = deps.onStretchClip.mock.calls[0]
+    expect(shape(shown)).toEqual([clip.positionTicks, dur, clip.regionOffsetTicks, ratio])
+    expect(ratio).toBeCloseTo(clip.stretchRatio * dur / clip.durationTicks)
+
+    let pos
+    ;[shown, deps] = run(L, L + 31, { shiftKey: true })
+    ;[, pos, dur, ratio] = deps.onStretchClipLeft.mock.calls[0]
+    expect(shape(shown)).toEqual([pos, dur, clip.regionOffsetTicks, ratio])
+
+    ;[shown, deps] = run(4 * PPB, 4 * PPB + 73)
+    const [[move]] = deps.onMoveClips.mock.calls[0]
+    expect(shape(shown)).toEqual([move.positionTicks, clip.durationTicks, clip.regionOffsetTicks, clip.stretchRatio])
+  })
+
+  it('Esc mid-drag restores the clip, and the release commits nothing', () => {
+    for (const [from, over] of [[80, {}], [158, {}], [0, {}], [158, { shiftKey: true }], [80, { shiftKey: true }]]) {
+      const { deps } = makeDeps()
+      const tool = createSelectTool(deps)
+      tool.onMouseDown(from, 0, mods(over))
+      expect(tool.cancelDrag()).toBe(false)              // not a drag yet
+      tool.onMouseMove(from + 60, 0, mods(over))
+      expect(tool.livePreview()).not.toBeNull()
+      expect(tool.cancelDrag()).toBe(true)
+      expect(tool.livePreview()).toBeNull()
+      tool.onMouseMove(from + 70, 0, mods(over))
+      tool.onMouseUp(from + 70, 0, mods(over))
+      noEdits(deps)
+      expect(tool.livePreview()).toBeNull()
+    }
+  })
+
+  it('holds the drop until the edit settles and is drawn, whether it worked or not', async () => {
+    for (const finish of ['resolve', 'reject']) {
+      const { deps, onResizeClip } = makeDeps()
+      let settle, draw
+      onResizeClip.mockReturnValue(new Promise((resolve, reject) => { settle = { resolve, reject }[finish] }))
+      deps.whenRendered = (fn) => { draw = fn }
+      const tool = createSelectTool(deps)
+      tool.onMouseDown(158, 0, mods())
+      tool.onMouseMove(80, 0, mods())
+      tool.onMouseUp(80, 0, mods())
+      expect(tool.livePreview().clips[0].durationTicks).toBe(beatsToTicks(2))
+      settle()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(tool.livePreview()).not.toBeNull()
+      draw()
+      expect(tool.livePreview()).toBeNull()
+    }
+  })
+})

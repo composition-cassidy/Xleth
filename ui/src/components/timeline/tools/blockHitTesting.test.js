@@ -169,17 +169,16 @@ describe('select tool', () => {
     expect(deps.setSelectedBlockIds).toHaveBeenLastCalledWith(new Set(['p']))
   })
 
-  it('previews a drag in the colour the clip is painted in', () => {
-    const c = clip('c', 0, 2)
-    const deps = makeDeps({ clips: [c] })
+  it('previews a block drag in the colour the block is painted in', () => {
+    const deps = makeDeps({ blocks: [block('b', 0, 2)] })
     const tool = createSelectTool(deps)
-    tool.onMouseDown(PPB, rowY(0), mods())
-    tool.onMouseMove(PPB + 2 * PPB, rowY(0), mods())
+    tool.onMouseDown(PPB, rowY(1), mods())
+    tool.onMouseMove(PPB + 2 * PPB, rowY(1), mods())
     const { ctx, rects } = makeCtx()
     tool.drawOverlay(ctx, 800, 200, { scrollOffset: 0, pixelsPerBeat: PPB })
     expect(rects).toHaveLength(1)
-    expect(rects[0].fillStyle).toBe('rgba(51,102,153,0.3)') // track t1's #336699
-    tool.onMouseUp(PPB + 2 * PPB, rowY(0), mods())
+    expect(rects[0].fillStyle).toBe('rgba(153,102,51,0.3)') // track t2's #996633
+    tool.onMouseUp(PPB + 2 * PPB, rowY(1), mods())
   })
 })
 
@@ -319,7 +318,7 @@ describe('select tool: crossfading clips', () => {
     expect(trim.onResizeClip).toHaveBeenCalledWith('a', beatsToTicks(6) - 60)
     const stretch = makeDeps({ clips: butted, selected: ['a'] })
     drag(stretch, 4 * PPB - 2, 12 * PPB, { shiftKey: true })
-    expect(stretch.onStretchClip).toHaveBeenCalledWith('a', beatsToTicks(6) - 60)
+    expect(stretch.onStretchClip).toHaveBeenCalledWith('a', beatsToTicks(6) - 60, (beatsToTicks(6) - 60) / beatsToTicks(4))
 
     const trimLeft = makeDeps({ clips: butted, selected: ['b'] })
     trimLeft.clipsRef.current[1].regionOffsetTicks = beatsToTicks(8)
@@ -327,7 +326,7 @@ describe('select tool: crossfading clips', () => {
     expect(trimLeft.onResizeClipLeft.mock.calls[0][1]).toBe(60)
     const stretchLeft = makeDeps({ clips: butted, selected: ['b'] })
     drag(stretchLeft, 4 * PPB + 2, 0, { shiftKey: true })
-    expect(stretchLeft.onStretchClipLeft).toHaveBeenCalledWith('b', 60, beatsToTicks(6) - 60)
+    expect(stretchLeft.onStretchClipLeft).toHaveBeenCalledWith('b', 60, beatsToTicks(6) - 60, (beatsToTicks(6) - 60) / beatsToTicks(2))
   })
 })
 

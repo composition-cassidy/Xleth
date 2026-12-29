@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  CLIP_EDGE_KEEP_TICKS, applyClipCarves, clipCrossfades, clipEdgeRange, planClipOverlap,
+  CLIP_EDGE_KEEP_TICKS, applyClipCarves, carvedPieces, clipCrossfades, clipEdgeRange, planClipOverlap,
 } from './clipOverlap.js'
 
 const clip = (id, start, end, trackId = 1) => ({
@@ -71,6 +71,24 @@ describe('planClipOverlap', () => {
   it("ignores where the gesture's own clips were", () => {
     const [a, b, c] = [clip(1, 0, 960), clip(2, 960, 1920), clip(3, 1920, 2880)]
     expect(plan([a, b, c], [clip(2, 940, 1900), clip(3, 1900, 2860)], [2, 3])).toEqual(UNCHANGED)
+  })
+})
+
+describe('carvedPieces', () => {
+  it('a trim keeps the fade percentages, and reads on from where it was cut', () => {
+    const c = { ...clip(1, 0, 1000), regionOffsetTicks: 50, fadeInPercent: 20, fadeOutPercent: 10 }
+    expect(carvedPieces(c, [[300, 800]])).toEqual([{
+      ...c, positionTicks: 300, durationTicks: 500, regionOffsetTicks: 350,
+    }])
+  })
+
+  it('a hole leaves two pieces, each with its own end of the source and its own fade', () => {
+    const c = { ...clip(1, 0, 4000), regionOffsetTicks: 0, fadeInPercent: 10, fadeOutPercent: 20 }
+    const shape = (p) => [p.positionTicks, p.durationTicks, p.regionOffsetTicks, p.fadeInPercent, p.fadeOutPercent]
+    expect(carvedPieces(c, [[0, 1000], [2000, 4000]]).map(shape))
+      .toEqual([[0, 1000, 0, 40, 0], [2000, 2000, 2000, 0, 40]])
+    expect(carvedPieces({ ...c, reversed: true }, [[0, 1000], [2000, 4000]]).map((p) => p.regionOffsetTicks))
+      .toEqual([3000, 0])
   })
 })
 

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, useImperativeHandle, forwardRef, useCallback, useMemo } from 'react'
-import { drawGrid, drawClips, drawHoldZones, drawDropPreview, drawPatternBlocks, drawAutomationClips, drawWorldSpinners, drawGhostClips, drawSnapLine, resolveTimelinePalette } from './timelineDrawing.js'
+import { useEffect, useLayoutEffect, useRef, useState, useImperativeHandle, forwardRef, useCallback, useMemo } from 'react'
+import { drawGrid, drawClips, drawHoldZones, drawDropPreview, drawPatternBlocks, drawAutomationClips, drawWorldSpinners, drawGhostClips, drawLiveClips, drawSnapLine, resolveTimelinePalette } from './timelineDrawing.js'
 import { buildResolvedTrackColorMap } from './trackColorResolver.js'
 import useWorldProcessingStore from '../../stores/worldProcessingStore.js'
 import useGhostClipStore from '../../stores/ghostClipStore.js'
@@ -25,6 +25,7 @@ import { createSplitTool } from './tools/splitTool.js'
 import { createDeleteTool } from './tools/deleteTool.js'
 import { didMiddleMousePanStart } from './middleMousePan.js'
 import { createCoalescedRedraw } from './coalescedRedraw.js'
+import { sameContent } from './liveDrag.js'
 import './clipControls.css'
 import {
   CLIP_CONTROL_DEFAULTS,
@@ -201,6 +202,11 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
   // picked up on the next move instead of reading a stale rect all the way
   // to mouseup.
   const gestureRectRef = useRef(null)
+  // The clip drag on screen, or the drop still waiting for its edit to arrive
+  // (liveDrag.js). null = the content layer paints every clip.
+  const liveRef = useRef(null)
+  // { fn } to run once the clip list as it stands has been rendered.
+  const [afterRender, setAfterRender] = useState(null)
   // Mirror of isDraggingRef into React state — drives FX badge layer hide
   // during drag/resize without touching the canvas hot path.
   const [isDraggingState, setIsDraggingState] = useState(false)
@@ -323,6 +329,50 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     if (dt > 16) console.warn(`[Timeline] WARNING grid redraw took ${dt.toFixed(1)}ms (reason: ${reason})`)
   }
 
+  // The viewport, and what the clips are painted with, for one layer's frame.
+  function clipView(ctx) {
+    const palette = resolveTimelinePalette()
+    // Both of these are pure functions of (tracks, palette), and both used to
+    // be rebuilt on every animated frame. resolveTimelinePalette() is memoised
+    // per theme now, so its identity is a valid cache key: re-derive only when
+    // the track array or the theme actually changed.
+    const { mutedTrackIds, trackColorById } = derivedTrackState(tracksRef.current, palette)
+    return {
+      ctx, w: sizeRef.current.w, h: sizeRef.current.h,
+      scrollOffset: scrollOffsetRef.current,
+      ppb: pixelsPerBeatRef.current,
+      trackIdToIndex: trackIdToIndexRef.current,
+      trackLayout: trackLayoutRef.current,
+      palette,
+      displaySettings: timelineDisplaySettingsRef.current,
+      trackColorById,
+      mutedTrackIds,
+    }
+  }
+
+  function clipData(clips, selectedClipIds) {
+    return {
+      clips, selectedClipIds,
+      regions: regionsRef.current,
+      bpm: bpmRef?.current,
+      waveformCache: waveformCacheRef?.current,
+      hiResCache: hiResCacheRef?.current,
+      activeClipControl: clipControlDraftRef.current,
+      hoveredClipControl: hoveredClipControlRef.current,
+      clipControlSpec: clipControlSpecRef.current,
+    }
+  }
+
+  // Hold Last Frame zones: how far past each clip's end a held frame stays on
+  // screen. Drawn only by the Video tab's mirror until Phase 3; the
+  // arrangement is the one timeline now. Returns at once when no track holds.
+  function paintHoldZones(view, clips) {
+    drawHoldZones(
+      view.ctx, view.w, view.h, view.scrollOffset, view.ppb,
+      clips, view.trackIdToIndex, tracksRef.current, view.palette, view.trackLayout
+    )
+  }
+
   function redrawContent() {
     coalescedRef.current.content.settle()
     const { w, h } = sizeRef.current
@@ -332,44 +382,14 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     const t0 = import.meta.env.DEV ? performance.now() : 0
     const dpr = window.devicePixelRatio || 1
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    const tidx = trackIdToIndexRef.current
-    const palette = resolveTimelinePalette()
-    // Both of these are pure functions of (tracks, palette), and both used to
-    // be rebuilt on every animated frame. resolveTimelinePalette() is memoised
-    // per theme now, so its identity is a valid cache key: re-derive only when
-    // the track array or the theme actually changed.
-    const { mutedTrackIds, trackColorById } = derivedTrackState(tracksRef.current, palette)
     // One description of the viewport for every block painter this frame.
-    const view = {
-      ctx, w, h,
-      scrollOffset: scrollOffsetRef.current,
-      ppb: pixelsPerBeatRef.current,
-      trackIdToIndex: tidx,
-      trackLayout: trackLayoutRef.current,
-      palette,
-      displaySettings: timelineDisplaySettingsRef.current,
-      trackColorById,
-      mutedTrackIds,
-    }
-    drawClips(view, {
-      clips: clipsRef.current,
-      regions: regionsRef.current,
-      selectedClipIds: selectedRef.current,
-      bpm: bpmRef?.current,
-      waveformCache: waveformCacheRef?.current,
-      hiResCache: hiResCacheRef?.current,
-      activeClipControl: clipControlDraftRef.current,
-      hoveredClipControl: hoveredClipControlRef.current,
-      clipControlSpec: clipControlSpecRef.current,
-    })
-    // Hold Last Frame zones: how far past each clip's end a held frame stays on
-    // screen. Drawn only by the Video tab's mirror until Phase 3; the
-    // arrangement is the one timeline now. Returns at once when no track holds.
-    drawHoldZones(
-      ctx, w, h,
-      scrollOffsetRef.current, pixelsPerBeatRef.current,
-      clipsRef.current, tidx, tracksRef.current, palette, trackLayoutRef.current
-    )
+    const view = clipView(ctx)
+    const { palette, trackIdToIndex: tidx } = view
+    const live = liveRef.current
+    drawClips(view, clipData(
+      live ? live.base.filter((c) => !live.hiddenIds.has(c.id)) : clipsRef.current, selectedRef.current))
+    // During a drag they follow the dragged clips, on the overlay.
+    if (!live) paintHoldZones(view, clipsRef.current)
     drawPatternBlocks(view, {
       blocks: patternBlocksRef.current,
       patterns: patternsRef.current,
@@ -400,9 +420,9 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
         drawGhostClips(ctx, ghostClipsRef.current, trackClips, tickToPixelFn, rowTop, palette)
       }
     }
-    // WORLD spinners live on the overlay layer (see redrawOverlay). They sit on
-    // clips, so when the content moves they have to move in the same frame.
-    if (worldProcessingClipsRef.current?.size) redrawOverlay()
+    // WORLD spinners and dragged clips live on the overlay layer (see
+    // redrawOverlay). When the content moves they have to move in the same frame.
+    if (live || worldProcessingClipsRef.current?.size) redrawOverlay()
     if (import.meta.env.DEV) {
       const stats = drawStatsRef.current
       stats.samples[stats.index] = performance.now() - t0
@@ -427,9 +447,21 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     if (w === 0 || h === 0) return
     const ctx = ovRef.current?.getContext('2d')
     if (!ctx) return
+    const live = toolRef.current?.livePreview?.() ?? null
+    const contentStale = !sameContent(liveRef.current, live)
+    liveRef.current = live
+    if (contentStale) {
+      redrawContent()
+      if (live) return    // it painted this layer as well
+    }
     const dpr = window.devicePixelRatio || 1
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, w, h)
+    if (live) {
+      const view = clipView(ctx)
+      drawLiveClips(view, clipData(live.clips, new Set([...selectedRef.current, ...live.selectedIds])), live.removed)
+      paintHoldZones(view, live.result)
+    }
     // Drop preview (legacy drag-drop from SampleSelectorTab)
     if (dropPreviewRef?.current) {
       drawDropPreview(ctx, w, h, scrollOffsetRef.current, pixelsPerBeatRef.current, dropPreviewRef.current)
@@ -448,7 +480,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     const wpc = worldProcessingClipsRef.current
     if (wpc?.size) {
       drawWorldSpinners(
-        ctx, clipsRef.current, trackIdToIndexRef.current, wpc,
+        ctx, live?.result ?? clipsRef.current, trackIdToIndexRef.current, wpc,
         scrollOffsetRef.current, pixelsPerBeatRef.current,
         spinAngleRef.current, resolveTimelinePalette().accent || '#5b8aff',
         trackLayoutRef.current, w,
@@ -529,6 +561,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
       setSelectedClipIds, setStickyNoteLength,
       redrawOverlay,
       redrawContent,
+      whenRendered: (fn) => setAfterRender({ fn }),
       containerRef,
       // Pattern-block state + callbacks
       patternBlocksRef, patternsRef, selectedBlockIdsRef,
@@ -563,6 +596,13 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     // Clear overlay when switching tools
     redrawOverlay()
   }, [activeTool])
+
+  // Layout, not passive: the held drop and the list that replaces it swap in one frame.
+  useLayoutEffect(() => {
+    if (!afterRender) return
+    afterRender.fn()
+    if (!isDraggingRef.current) setIsDraggingState(false)
+  }, [afterRender])
 
   // ── Sizing + initial draw ───────────────────────────────────────────────────
 
@@ -883,19 +923,27 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
       const p = getLocalXY(me)
       if (p) toolRef.current?.onMouseUp(p.localX, p.localY, me)
       isDraggingRef.current = false
-      setIsDraggingState(false)
       window.removeEventListener('mousemove', onWindowMove)
       window.removeEventListener('mouseup', onWindowUp)
       window.removeEventListener('keyup', onWindowKeyUp)
+      window.removeEventListener('keydown', onWindowKeyDown, true)
       // Redraw overlay after drag ends (cursor is CSS-owned via data-tool attribute)
       redrawOverlay()
+      // The FX badges come back with the clip list a held drop is waiting for.
+      if (!liveRef.current) setIsDraggingState(false)
     }
     const onWindowKeyUp = (ke) => {
       toolRef.current?.onKeyUp?.(ke)
     }
+    const onWindowKeyDown = (ke) => {
+      if (ke.key !== 'Escape' || !toolRef.current?.cancelDrag?.()) return
+      ke.preventDefault()
+      ke.stopPropagation()
+    }
     window.addEventListener('mousemove', onWindowMove)
     window.addEventListener('mouseup', onWindowUp)
     window.addEventListener('keyup', onWindowKeyUp)
+    window.addEventListener('keydown', onWindowKeyDown, true)
   }, [activeTool, buildPencilTemplateFromHitClip, getLocalXY, onMiddleMousePan, onSetPencilTemplate, onFocusTrack])
 
   const updateHoveredClipControl = useCallback((hit) => {

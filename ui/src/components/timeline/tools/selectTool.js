@@ -14,6 +14,7 @@ import { getRegionPlaybackDurationSec } from '../regionDuration.js'
 import { resolveLeftTrim, resolveRightTrim } from '../clipTrim.js'
 import { clipEdgeRange } from '../clipOverlap.js'
 import { isStrictlyInside, snapClipTick } from '../clipSnap.js'
+import { previewDrag } from '../liveDrag.js'
 import {
   AUTOMATION_MIN_DURATION_TICKS,
   automationClipBodyRect,
@@ -61,6 +62,8 @@ export function createSelectTool(deps) {
     snapGranularityRef,
     // () => the playhead's tick, or null while it is moving. Optional.
     snapPlayheadTick,
+    // Runs fn once every clip edit so far is in the list the canvas paints.
+    whenRendered = (fn) => fn(),
     // Pattern block deps
     patternBlocksRef, patternsRef, selectedBlockIdsRef,
     setSelectedBlockIds,
@@ -108,13 +111,8 @@ export function createSelectTool(deps) {
     }
   }
 
-  // Drag-preview colours for a clip / pattern block: the colour it is painted
-  // in (its track's), falling back to its region's label colour.
-  function clipGhostColors(clip) {
-    return ghostColors(
-      trackColorOf?.(clip.trackId) || labelHexColor(regionsRef.current?.[clip.regionId]?.label),
-    )
-  }
+  // Drag-preview colours for a pattern block: the colour it is painted in (its
+  // track's), falling back to its region's label colour.
   function blockGhostColors(block) {
     return ghostColors(
       trackColorOf?.(block.trackId) || labelHexColor(
@@ -161,7 +159,9 @@ export function createSelectTool(deps) {
   // The playhead as a snap target, fixed at mousedown so that starting playback
   // mid-drag cannot move the clip between the last frame and the release.
   let dragPlayheadTick = null
-  let dragClipOrigColors = null  // { fillColor, strokeColor } — resolved once at mousedown
+  // The last drop, kept on screen until its edit is in the clip list: the engine
+  // answers later, and a duplicate's copies do not exist before it does.
+  let heldPreview = null
   // Block drag state
   let dragBlock = null
   let dragBlockOrigTicks = 0
@@ -280,13 +280,13 @@ export function createSelectTool(deps) {
   // clamped here.
   function clipGroupItems() {
     if (dragSelectedClips.length > 0) {
-      return dragSelectedClips.map(({ clip, origTicks, origTrackIdx, colors }) => ({
-        kind: 'clip', clip, colors, origTicks, origTrackIndex: origTrackIdx, trackId: clip.trackId,
+      return dragSelectedClips.map(({ clip, origTicks, origTrackIdx }) => ({
+        kind: 'clip', clip, origTicks, origTrackIndex: origTrackIdx, trackId: clip.trackId,
       }))
     }
     if (dragKind === 'clip' && dragClip) {
       return [{
-        kind: 'clip', clip: dragClip, colors: dragClipOrigColors,
+        kind: 'clip', clip: dragClip,
         origTicks: dragClipOrigTicks, origTrackIndex: dragClipOrigTrackIdx, trackId: dragClip.trackId,
       }]
     }
@@ -459,6 +459,52 @@ export function createSelectTool(deps) {
     return withLine(resolveLeftTrim(dragClip, pointerTicks, limits))
   }
 
+  // The dragged clip as a trim or stretch leaves it. A stretch plays the same
+  // audio at another speed, inside the engine's limits (StretchClipCommand).
+  function edgeDragClip(trim) {
+    const { positionTicks, durationTicks, regionOffsetTicks = dragClipOrigOffset } = trim
+    const stretchRatio = lastModifiers.shift
+      ? Math.max(0.1, Math.min(20, dragClipOrigStretchRatio * durationTicks / dragClipOrigDuration))
+      : dragClip.stretchRatio
+    return { ...dragClip, positionTicks, durationTicks, regionOffsetTicks, stretchRatio }
+  }
+
+  // The clips as the drag stands (liveDrag.js), from the same resolvers the
+  // commit uses. null = nothing to show: no clip is dragged, or the drop would
+  // change nothing.
+  function livePreview() {
+    const clips = clipsRef.current
+    if (dragMode === 'move' || dragMode === 'duplicate') {
+      if (clipGroupItems().length === 0) return heldPreview
+      const { clip: placements, tickDelta, trackDelta } = resolveDragTranslation(lastModifiers)
+      if (placements.length === 0) return null
+      if (dragMode === 'move' && tickDelta === 0 && trackDelta === 0) return null
+      return previewDrag({
+        clips, gesture: dragMode,
+        placed: placements.map(({ clip, trackId, positionTicks }) => ({ ...clip, trackId, positionTicks })),
+      })
+    }
+    if ((dragMode === 'resize' || dragMode === 'resize-left') && dragClip) {
+      const trim = clipTrimFromPointer(lastModifiers, scrollOffsetRef.current, pixelsPerBeatRef.current)
+      return previewDrag({ clips, gesture: 'edge', placed: [edgeDragClip(trim)] })
+    }
+    return heldPreview
+  }
+
+  // Commits a clip drag: what it showed stays until the edit is drawn, or until
+  // the engine refused it and the clip list was read again.
+  function commitClips(what, edit) {
+    const preview = livePreview()
+    console.log(`[LiveDrag] ${what}: ${preview?.selectedIds.size ?? 0} clip(s), ${preview?.removed.length ?? 0} removed under them`)
+    heldPreview = preview
+    const release = () => whenRendered(() => {
+      if (heldPreview !== preview) return
+      heldPreview = null
+      redrawOverlay()
+    })
+    Promise.resolve(edit()).then(release, release)
+  }
+
   function paintSnapLine(ctx, w, h, { scrollOffset, pixelsPerBeat }, line) {
     drawSnapLine(ctx, w, h, scrollOffset, pixelsPerBeat, line, trackIdToIndexRef.current, trackLayoutRef?.current)
   }
@@ -620,6 +666,17 @@ export function createSelectTool(deps) {
   }
 
   return {
+    livePreview,
+
+    // Drops the gesture in progress; the mouseup that follows commits nothing.
+    // False when there is none.
+    cancelDrag() {
+      if (!dragMode || dragMode === 'pending') return false
+      console.log(`[LiveDrag] ${dragMode} cancelled`)
+      resetDragState({ cancelled: true })
+      return true
+    },
+
     onMouseDown(localX, localY, e) {
       if (e.button !== 0) return
       dragCancelled = false
@@ -736,7 +793,6 @@ export function createSelectTool(deps) {
                 clip: c,
                 origTicks: c.positionTicks,
                 origTrackIdx: tidx[c.trackId] ?? -1,
-                colors: clipGhostColors(c),
               }))
           } else {
             dragSelectedClips = []
@@ -764,7 +820,6 @@ export function createSelectTool(deps) {
         dragClipOrigDuration = hitClip.durationTicks
         dragClipOrigOffset = hitClip.regionOffsetTicks ?? 0
         dragClipOrigStretchRatio = hitClip.stretchRatio ?? 1.0
-        dragClipOrigColors = clipGhostColors(hitClip)
         dragClipRegionSourceTicks = computeRegionDurTicks(hitClip)
         // Capture multi-selection if this clip is already selected
         if (selectedRef.current.has(hitClip.id) && selectedRef.current.size > 1) {
@@ -775,7 +830,6 @@ export function createSelectTool(deps) {
               clip: c,
               origTicks: c.positionTicks,
               origTrackIdx: tidx[c.trackId] ?? -1,
-              colors: clipGhostColors(c),
             }))
         } else {
           dragSelectedClips = []
@@ -1095,7 +1149,7 @@ export function createSelectTool(deps) {
           logCatch('Duplicate', snapLine)
           // Clear first: each handler then selects the copies of its own kind.
           if (clipPlacements.length + blockPlacements.length + automationPlacements.length > 0) select()
-          if (clipPlacements.length > 0) onDuplicateClips?.(clipPlacements)
+          if (clipPlacements.length > 0) commitClips('Duplicate', () => onDuplicateClips?.(clipPlacements))
           if (blockPlacements.length > 0) onDuplicatePatternBlocks?.(blockPlacements)
           if (automationPlacements.length > 0) onDuplicateAutomationClips?.(automationPlacements)
           if (clipPlacements.length + blockPlacements.length + automationPlacements.length > 0) {
@@ -1124,7 +1178,7 @@ export function createSelectTool(deps) {
         if (clipMoves.length > 0) {
           // Merely moving a clip publishes its length as the global draw length.
           if (dragClip) setStickyNoteLength(dragClip.durationTicks)
-          onMoveClips?.(clipMoves)
+          commitClips('Move', () => onMoveClips?.(clipMoves))
           console.log(`[SelectTool] Moved ${clipMoves.length} clip(s)`)
         }
 
@@ -1224,11 +1278,8 @@ export function createSelectTool(deps) {
         if (trim.durationTicks !== dragClipOrigDuration) {
           // Only a reversed clip's right-edge trim moves its source window; a
           // forward clip keeps the two-argument call it always made.
-          if (trim.regionOffsetTicks !== dragClipOrigOffset) {
-            onResizeClip(dragClip.id, trim.durationTicks, trim.regionOffsetTicks)
-          } else {
-            onResizeClip(dragClip.id, trim.durationTicks)
-          }
+          const offset = trim.regionOffsetTicks !== dragClipOrigOffset ? [trim.regionOffsetTicks] : []
+          commitClips('Trim', () => onResizeClip(dragClip.id, trim.durationTicks, ...offset))
           setStickyNoteLength(trim.durationTicks)
         }
       }
@@ -1237,29 +1288,32 @@ export function createSelectTool(deps) {
         const trim = clipTrimFromPointer(modifiers, scrollOffsetRef.current, pixelsPerBeatRef.current)
         logCatch('Trim', trim.snapLine)
         if (trim.positionTicks !== dragClip.positionTicks) {
-          onResizeClipLeft(dragClip.id, trim.positionTicks, trim.durationTicks, trim.regionOffsetTicks)
+          commitClips('Trim', () =>
+            onResizeClipLeft(dragClip.id, trim.positionTicks, trim.durationTicks, trim.regionOffsetTicks))
           setStickyNoteLength(trim.durationTicks)
         }
       }
 
       // ── Clip stretch commit (Shift+drag mouseup only) ──────────────────────
       if (dragMode === 'resize' && dragClip && modifiers.shift) {
-        const { durationTicks: newDurationTicks, snapLine } =
-          clipTrimFromPointer(modifiers, scrollOffsetRef.current, pixelsPerBeatRef.current)
-        logCatch('Stretch', snapLine)
+        const trim = clipTrimFromPointer(modifiers, scrollOffsetRef.current, pixelsPerBeatRef.current)
+        const { durationTicks: newDurationTicks } = trim
+        logCatch('Stretch', trim.snapLine)
         if (newDurationTicks !== dragClipOrigDuration) {
-          onStretchClip?.(dragClip.id, newDurationTicks)
+          commitClips('Stretch', () =>
+            onStretchClip?.(dragClip.id, newDurationTicks, edgeDragClip(trim).stretchRatio))
           setStickyNoteLength(newDurationTicks)
           console.log(`[SelectTool] Stretched clip ${dragClip.id} to ${newDurationTicks}t`)
         }
       }
 
       if (dragMode === 'resize-left' && dragClip && modifiers.shift) {
-        const { positionTicks: newPositionTicks, durationTicks: newDurationTicks, snapLine } =
-          clipTrimFromPointer(modifiers, scrollOffsetRef.current, pixelsPerBeatRef.current)
-        logCatch('Stretch', snapLine)
+        const trim = clipTrimFromPointer(modifiers, scrollOffsetRef.current, pixelsPerBeatRef.current)
+        const { positionTicks: newPositionTicks, durationTicks: newDurationTicks } = trim
+        logCatch('Stretch', trim.snapLine)
         if (newPositionTicks !== dragClip.positionTicks) {
-          onStretchClipLeft?.(dragClip.id, newPositionTicks, newDurationTicks)
+          commitClips('Stretch', () =>
+            onStretchClipLeft?.(dragClip.id, newPositionTicks, newDurationTicks, edgeDragClip(trim).stretchRatio))
           setStickyNoteLength(newDurationTicks)
           console.log(`[SelectTool] Stretch-left clip ${dragClip.id}: pos=${newPositionTicks}t, dur=${newDurationTicks}t`)
         }
@@ -1461,23 +1515,15 @@ export function createSelectTool(deps) {
         ctx.restore()
       }
 
-      // ── Group drag preview (clips + pattern blocks) ──────────────────
+      // ── Group drag preview (pattern blocks) ──────────────────────────
       // ONE resolve for the whole gesture, drawing the exact list mouseup will
       // commit. Block color follows the block's pattern's region (sample-
-      // agnostic tracks); clip color follows the clip's own region.
+      // agnostic tracks). Dragged clips are painted for real, under this
+      // (livePreview).
       if ((dragMode === 'move' || dragMode === 'duplicate')
           && (dragClip || dragBlock || dragSelectedClips.length > 0 || dragSelectedBlocks.length > 0)) {
-        const { clip: clipPlacements, block: blockPlacements, snapLine } = resolveDragTranslation(lastModifiers)
+        const { block: blockPlacements, snapLine } = resolveDragTranslation(lastModifiers)
         ctx.setLineDash([3, 3])
-        for (const { clip, positionTicks, trackIndex, colors } of clipPlacements) {
-          drawMovePreview(ctx, w, h, scrollOffset, ppb, {
-            beat: positionTicks / PPQ,
-            trackIndex,
-            durationBeats: clip.durationTicks / PPQ,
-            fillColor: colors.fillColor,
-            strokeColor: colors.strokeColor,
-          }, trackLayoutRef?.current)
-        }
         for (const { block, positionTicks, trackIndex, colors } of blockPlacements) {
           drawMovePreview(ctx, w, h, scrollOffset, ppb, {
             beat: positionTicks / PPQ,
@@ -1528,62 +1574,19 @@ export function createSelectTool(deps) {
         ctx.setLineDash([])
       }
 
-      if (dragMode === 'resize' && dragClip) {
-        const clipStartBeat = dragClip.positionTicks / PPQ
-        const trackIdx = trackIdToIndexRef.current[dragClip.trackId] ?? 0
-        // The preview is exactly what the commit will apply.
+      if ((dragMode === 'resize' || dragMode === 'resize-left') && dragClip) {
         const trim = clipTrimFromPointer(lastModifiers, scrollOffset, ppb)
-        const newDurationBeats = ticksToBeats(trim.durationTicks)
-        ctx.setLineDash([3, 3])
-        drawMovePreview(ctx, w, h, scrollOffset, ppb, {
-          beat: clipStartBeat,
-          trackIndex: trackIdx,
-          durationBeats: newDurationBeats,
-          fillColor: dragClipOrigColors.fillColor,
-          strokeColor: dragClipOrigColors.strokeColor,
-        }, trackLayoutRef?.current)
-        ctx.setLineDash([])
         if (lastModifiers.shift) {
-          const ratio = (newDurationBeats * PPQ / dragClipOrigDuration) * dragClipOrigStretchRatio
-          const ratioText = ratio.toFixed(2) + '×'
-          const edgePx = beatToPixel(clipStartBeat + newDurationBeats, scrollOffset, ppb)
+          const right = dragMode === 'resize'
+          const edgeTicks = trim.positionTicks + (right ? trim.durationTicks : 0)
+          const trackIdx = trackIdToIndexRef.current[dragClip.trackId] ?? 0
           ctx.save()
           ctx.font = uiCanvasFont('11px')
           ctx.fillStyle = resolveTimelinePalette().fgInverse
-          ctx.textAlign = 'right'
-          ctx.fillText(ratioText, edgePx - 4, topOf(trackIdx) + TRACK_HEIGHT * 0.5 - 2)
-          ctx.restore()
-        }
-        paintSnapLine(ctx, w, h, viewState, trim.snapLine)
-      }
-
-      if (dragMode === 'resize-left' && dragClip) {
-        const clipEndBeat = (dragClip.positionTicks + dragClip.durationTicks) / PPQ
-        const trackIdx = trackIdToIndexRef.current[dragClip.trackId] ?? 0
-        // The same resolver the commit uses, so the preview edge and the applied
-        // edge agree on stretched and reversed clips alike.
-        const trim = clipTrimFromPointer(lastModifiers, scrollOffset, ppb)
-        const newStartBeat = ticksToBeats(trim.positionTicks)
-        const newDurationBeats = clipEndBeat - newStartBeat
-        ctx.setLineDash([3, 3])
-        drawMovePreview(ctx, w, h, scrollOffset, ppb, {
-          beat: newStartBeat,
-          trackIndex: trackIdx,
-          durationBeats: newDurationBeats,
-          fillColor: dragClipOrigColors.fillColor,
-          strokeColor: dragClipOrigColors.strokeColor,
-        }, trackLayoutRef?.current)
-        ctx.setLineDash([])
-        if (lastModifiers.shift) {
-          const newDurTicks = newDurationBeats * PPQ
-          const ratio = (newDurTicks / dragClipOrigDuration) * dragClipOrigStretchRatio
-          const ratioText = ratio.toFixed(2) + '×'
-          const edgePx = beatToPixel(newStartBeat, scrollOffset, ppb)
-          ctx.save()
-          ctx.font = uiCanvasFont('11px')
-          ctx.fillStyle = resolveTimelinePalette().fgInverse
-          ctx.textAlign = 'left'
-          ctx.fillText(ratioText, edgePx + 4, topOf(trackIdx) + TRACK_HEIGHT * 0.5 - 2)
+          ctx.textAlign = right ? 'right' : 'left'
+          ctx.fillText(edgeDragClip(trim).stretchRatio.toFixed(2) + '×',
+            beatToPixel(ticksToBeats(edgeTicks), scrollOffset, ppb) + (right ? -4 : 4),
+            topOf(trackIdx) + TRACK_HEIGHT * 0.5 - 2)
           ctx.restore()
         }
         paintSnapLine(ctx, w, h, viewState, trim.snapLine)
@@ -1592,6 +1595,7 @@ export function createSelectTool(deps) {
 
     cleanup() {
       dragCancelled = false
+      heldPreview = null
       dragMode = null
       dragKind = null
       pendingHit = null

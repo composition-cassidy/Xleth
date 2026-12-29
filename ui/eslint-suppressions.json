@@ -76,7 +76,7 @@
   },
   "src/components/timeline/tools/selectTool.js": {
     "no-restricted-syntax": {
-      "count": 28
+      "count": 22
     }
   },
   "src/stores/loopRegionStore.js": {

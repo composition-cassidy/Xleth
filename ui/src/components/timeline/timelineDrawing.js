@@ -1059,7 +1059,7 @@ export function drawClipFadeOverlay(
   ctx.rect(x, y, clipW, clipH)
   ctx.clip()
   ctx.fillStyle = overlayColor
-  ctx.globalAlpha = spec.fade.overlayAlpha
+  ctx.globalAlpha *= spec.fade.overlayAlpha   // a clip about to be removed is painted dimmed
 
   if (fadeInPercent > 0) {
     const fadeInPx = clipW * fadeInPercent / 100
@@ -1758,6 +1758,28 @@ function paintClipCrossfades(frame, pass, clips) {
  */
 export function drawClips(view, data) {
   view.ctx.clearRect(0, 0, view.w, view.h)
+  paintClips(view, data)
+}
+
+// How much of a clip that a drop would remove still shows during the drag.
+const REMOVED_CLIP_ALPHA = 0.4
+
+/**
+ * Paint a live drag's clips on the overlay (liveDrag.js), the ones the drop
+ * would remove dimmed on top. Does not clear.
+ *
+ * @param {Array} removed
+ */
+export function drawLiveClips(view, data, removed) {
+  paintClips(view, data)
+  if (removed.length === 0) return
+  view.ctx.save()
+  view.ctx.globalAlpha = REMOVED_CLIP_ALPHA
+  paintClips(view, { ...data, clips: removed, selectedClipIds: null })
+  view.ctx.restore()
+}
+
+function paintClips(view, data) {
   const clips = data?.clips
   if (!clips || clips.length === 0) return
 

@@ -2696,21 +2696,33 @@ export default function TimelineView({
     })
   }, [fetchClips, addClipsAndSplice, runSerializedEdit])
 
+  // One trim or stretch of one clip. `shown` is what the drag previewed: it goes
+  // on screen before the engine is asked, and a call that fails resyncs.
+  const editClipEdge = useCallback(async (clipId, shown, call) => {
+    const next = clipsRef.current.map((c) => (c.id === clipId ? { ...c, ...shown } : c))
+    clipsRef.current = next
+    setClips(next)
+    try {
+      const updated = await call(window.xleth?.timeline)
+      if (updated) applyClipDelta({ updated: [updated] })
+      else await fetchClips()
+    } catch (err) {
+      console.error(`[SelectTool] Trimming or stretching clip ${clipId} failed:`, err)
+      await fetchClips()
+    }
+  }, [fetchClips, applyClipDelta])
+
   // newRegionOffset is only passed for a reversed clip, whose right edge sits
   // on the START of its source window (timeline/clipTrim.js).
   const handleResizeClip = useCallback(async (clipId, newDurationTicks, newRegionOffset) => {
     console.log(`[SelectTool] Resizing clip ${clipId}: dur=${newDurationTicks}t`
       + (newRegionOffset != null ? `, offset=${newRegionOffset}t` : ''))
-    try {
-      const updated = newRegionOffset != null
-        ? await window.xleth?.timeline?.resizeClip(clipId, newDurationTicks, newRegionOffset)
-        : await window.xleth?.timeline?.resizeClip(clipId, newDurationTicks)
-      applyClipDelta({ updated: updated ? [updated] : [] })
-    } catch (err) {
-      console.error(`[SelectTool] resizeClip(${clipId}) failed:`, err)
-      await fetchClips()
-    }
-  }, [fetchClips, applyClipDelta])
+    await editClipEdge(clipId,
+      { durationTicks: newDurationTicks, ...(newRegionOffset != null && { regionOffsetTicks: newRegionOffset }) },
+      (tl) => (newRegionOffset != null
+        ? tl?.resizeClip(clipId, newDurationTicks, newRegionOffset)
+        : tl?.resizeClip(clipId, newDurationTicks)))
+  }, [editClipEdge])
 
   const handleSplitClip = useCallback(async (clipId, leftDuration) => {
     const clip = clipsRef.current.find((c) => c.id === clipId)
@@ -3392,36 +3404,22 @@ export default function TimelineView({
 
   const handleResizeClipLeft = useCallback(async (clipId, newPositionTicks, newDurationTicks, newRegionOffset) => {
     console.log(`[SelectTool] Left-resize clip ${clipId}: pos=${newPositionTicks}t, dur=${newDurationTicks}t, offset=${newRegionOffset}t`)
-    try {
-      const updated = await window.xleth?.timeline?.resizeClipLeft(clipId, newPositionTicks, newDurationTicks, newRegionOffset)
-      applyClipDelta({ updated: updated ? [updated] : [] })
-    } catch (err) {
-      console.error(`[SelectTool] resizeClipLeft(${clipId}) failed:`, err)
-      await fetchClips()
-    }
-  }, [fetchClips, applyClipDelta])
+    await editClipEdge(clipId,
+      { positionTicks: newPositionTicks, durationTicks: newDurationTicks, regionOffsetTicks: newRegionOffset },
+      (tl) => tl?.resizeClipLeft(clipId, newPositionTicks, newDurationTicks, newRegionOffset))
+  }, [editClipEdge])
 
-  const handleStretchClip = useCallback(async (clipId, newDurationTicks) => {
+  const handleStretchClip = useCallback(async (clipId, newDurationTicks, stretchRatio) => {
     console.log(`[SelectTool] Stretching clip ${clipId}: dur=${newDurationTicks}t`)
-    try {
-      const updated = await window.xleth?.timeline?.stretchClip(clipId, newDurationTicks)
-      applyClipDelta({ updated: updated ? [updated] : [] })
-    } catch (err) {
-      console.error(`[SelectTool] stretchClip(${clipId}) failed:`, err)
-      await fetchClips()
-    }
-  }, [fetchClips, applyClipDelta])
+    await editClipEdge(clipId, { durationTicks: newDurationTicks, stretchRatio },
+      (tl) => tl?.stretchClip(clipId, newDurationTicks))
+  }, [editClipEdge])
 
-  const handleStretchClipLeft = useCallback(async (clipId, newPositionTicks, newDurationTicks) => {
+  const handleStretchClipLeft = useCallback(async (clipId, newPositionTicks, newDurationTicks, stretchRatio) => {
     console.log(`[SelectTool] Left-stretch clip ${clipId}: pos=${newPositionTicks}t, dur=${newDurationTicks}t`)
-    try {
-      const updated = await window.xleth?.timeline?.stretchClipLeft(clipId, newPositionTicks, newDurationTicks)
-      applyClipDelta({ updated: updated ? [updated] : [] })
-    } catch (err) {
-      console.error(`[SelectTool] stretchClipLeft(${clipId}) failed:`, err)
-      await fetchClips()
-    }
-  }, [fetchClips, applyClipDelta])
+    await editClipEdge(clipId, { positionTicks: newPositionTicks, durationTicks: newDurationTicks, stretchRatio },
+      (tl) => tl?.stretchClipLeft(clipId, newPositionTicks, newDurationTicks))
+  }, [editClipEdge])
 
   // ── Drag-over (preview while dragging sample onto timeline) ────────────────
 
