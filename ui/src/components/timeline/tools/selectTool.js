@@ -411,15 +411,17 @@ export function createSelectTool(deps) {
     })
   }
 
-  // Compute the max duration the clip can have given its region + current offset.
-  function computeRegionDurTicks(clip) {
+  // How much source audio the clip's offset counts into: the region's length, less
+  // the syllable's start on a syllable clip (MixEngine::buildClipCacheKey).
+  function computeSourceTicks(clip) {
     const region = regionsRef.current?.[clip.regionId]
     const bpm = bpmRef?.current
     if (!region || !bpm) return Number.MAX_SAFE_INTEGER
     // Swap-aware: extends past video range when swapped audio is longer.
     const durSec = getRegionPlaybackDurationSec(region)
     if (durSec <= 0) return Number.MAX_SAFE_INTEGER
-    return Math.round(durSec * (bpm / 60) * PPQ)
+    const syllableSec = region.syllables?.[clip.syllableIndex]?.startTime ?? 0
+    return Math.round(durSec * (bpm / 60) * PPQ) - beatsToTicks(syllableSec * (bpm / 60))
   }
 
   // The trim (or, with Shift, the stretch) the pointer is currently asking for
@@ -476,10 +478,7 @@ export function createSelectTool(deps) {
   // A slip drags the contents under the clips; no grid catches it.
   function slipOffset(clip) {
     const delta = beatsToTicks((dragCurrentX - dragOriginX) / pixelsPerBeatRef.current)
-    // A syllable clip's offset counts from where its syllable starts.
-    const syllableSec = regionsRef.current?.[clip.regionId]?.syllables?.[clip.syllableIndex]?.startTime ?? 0
-    const regionSourceTicks = computeRegionDurTicks(clip) - beatsToTicks(syllableSec * ((bpmRef?.current ?? 0) / 60))
-    return resolveSlip(clip, delta, { regionSourceTicks }).regionOffsetTicks
+    return resolveSlip(clip, delta, { regionSourceTicks: computeSourceTicks(clip) }).regionOffsetTicks
   }
   const slipClips = () => (dragSelectedClips.length > 0 ? dragSelectedClips.map((s) => s.clip) : [dragClip])
 
@@ -855,7 +854,7 @@ export function createSelectTool(deps) {
         dragClipOrigDuration = hitClip.durationTicks
         dragClipOrigOffset = hitClip.regionOffsetTicks ?? 0
         dragClipOrigStretchRatio = hitClip.stretchRatio ?? 1.0
-        dragClipRegionSourceTicks = computeRegionDurTicks(hitClip)
+        dragClipRegionSourceTicks = computeSourceTicks(hitClip)
         // Capture multi-selection if this clip is already selected
         if (selectedRef.current.has(hitClip.id) && selectedRef.current.size > 1) {
           const tidx = trackIdToIndexRef.current

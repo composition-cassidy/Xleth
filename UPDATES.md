@@ -89,6 +89,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   warning offers Reset. Saving keeps the plugin's last good settings instead of dropping them.
 - **Splitting a looping pattern block keeps both halves looping.** The right half lost its loop
   and went silent past the end of the pattern.
+- **Syllable clips stop at the end of their audio when you drag an edge out.** A clip cut
+  from a syllable could be dragged past the end into silence, by as long as the syllable
+  starts into its region.
 - **Moved projects find their extra sampler layers and swapped videos.** Opening a project
   from another folder or PC relinked its main media, but not the audio of added sample slots
   or a sample's replacement video, so those kept pointing at the old place.

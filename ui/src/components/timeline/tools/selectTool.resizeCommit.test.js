@@ -164,6 +164,35 @@ describe('createSelectTool — which end of the source a trim takes from', () =>
   })
 })
 
+// A syllable clip reads from its syllable's start, so less audio is left to
+// reveal: 3 s (5760 ticks at 120 bpm) of the 10 s region, not all of it.
+describe('createSelectTool — a syllable clip trimmed outward', () => {
+  function drag(over, fromX, toX) {
+    const made = makeDeps({ clip: makeClip({ syllableIndex: 1, ...over }) })
+    made.deps.regionsRef.current = {
+      r1: { startTime: 0, endTime: 10, syllables: [{ startTime: 0 }, { startTime: 7 }] },
+    }
+    const tool = createSelectTool(made.deps)
+    tool.onMouseDown(fromX, 0, mods())
+    tool.onMouseMove(toX, 0, mods())
+    tool.onMouseUp(toX, 0, mods())
+    return made
+  }
+
+  it.each([
+    ['forward', {}, beatsToTicks(6)],
+    ['stretched', { stretchRatio: 2 }, beatsToTicks(12)],
+  ])('%s, right edge: stops at the end of the audio', (_name, over, duration) => {
+    const { onResizeClip } = drag(over, 158, 20 * PPB)
+    expect(onResizeClip.mock.calls).toEqual([['c1', duration]])
+  })
+
+  it('reversed, left edge: stops at the end of the audio', () => {
+    const { onResizeClipLeft } = drag({ reversed: true, positionTicks: beatsToTicks(8) }, 8 * PPB, 0)
+    expect(onResizeClipLeft.mock.calls).toEqual([['c1', beatsToTicks(6), beatsToTicks(6), 0]])
+  })
+})
+
 describe('createSelectTool — the live clip is what the release commits', () => {
   const shape = (c) => [c.positionTicks, c.durationTicks, c.regionOffsetTicks, c.stretchRatio]
   const noEdits = (deps) => {

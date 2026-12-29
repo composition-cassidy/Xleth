@@ -68,7 +68,7 @@ function headroom(c, regionSourceTicks) {
  * @param {object} clip  { positionTicks, durationTicks, regionOffsetTicks, stretchRatio, reversed }
  * @param {number} requestedDurationTicks
  * @param {object} [limits]
- * @param {number} [limits.regionSourceTicks]  length of the region's audio in source ticks
+ * @param {number} [limits.regionSourceTicks]  source ticks the window may reach into
  * @param {number} [limits.minDurationTicks]
  * @returns {{ durationTicks: number, regionOffsetTicks: number }}
  */
