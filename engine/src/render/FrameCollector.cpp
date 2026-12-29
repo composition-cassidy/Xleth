@@ -134,7 +134,8 @@ bool isVideoModulationCompatible(const VideoEvent& event) noexcept
                event.modulation);
 }
 
-float videoEventFadeGain(const VideoEvent& event, double beatPos) noexcept
+float videoEventFadeGain(const VideoEvent& event, double beatPos,
+                         float fadeInPercent, float fadeOutPercent) noexcept
 {
     if (!(event.durationBeats > 0.0) || !std::isfinite(event.durationBeats))
         return 1.0f;
@@ -142,7 +143,7 @@ float videoEventFadeGain(const VideoEvent& event, double beatPos) noexcept
         (beatPos - event.startBeat) / event.durationBeats);
     return evaluateClipFadeGain(
         progress,
-        event.fadeInPercent, event.fadeOutPercent,
+        fadeInPercent, fadeOutPercent,
         event.fadeInX1, event.fadeInY1, event.fadeInX2, event.fadeInY2,
         event.fadeOutX1, event.fadeOutY1, event.fadeOutX2, event.fadeOutY2);
 }
@@ -415,6 +416,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
     // One scan of the event list for every placement below (see
     // activeByTrack_ in FrameCollector.h).
     resolveActiveEvents(events, beatPos);
+    dissolves_.clear();
 
     // Motion view (docs/XLETH_MOTION_VIEW_DESIGN.md 3.4): the request's masks
     // at the frame tick and its Parent chain.
@@ -450,7 +452,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                             float layerOpacity, int zOrder,
                             CellLayerKind kind,
                             bool continuing = false,
-                            const TrailEval* trail = nullptr) -> bool
+                            const TrailEval* trail = nullptr,
+                            CrossfadeSide side = CrossfadeSide::None) -> bool
     {
         // continuing: `ev` has ENDED and this is Hold Last Frame's "Keep
         // playing" fill — the same event evaluated on past its end, so the
@@ -460,6 +463,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
             if (kRenderLog && !trail) clampLoggedTracks_.erase(trackId);
             return false;
         }
+        const bool outgoing = side == CrossfadeSide::Outgoing;
         const double evBeat    = trail ? trail->beat      : beatPos;
         const double lensTick  = trail ? trail->lensTick  : frameTick;
         const double trackTick = trail ? trail->trackTick : frameTick;
@@ -521,12 +525,12 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                     // Edge-triggered: log once when the note enters the held
                     // state, not every frame of its sustain (a normal
                     // authoring state, not an error).
-                    if (kRenderLog && !trail && clampLoggedTracks_.insert(trackId).second) {
+                    if (kRenderLog && !trail && !outgoing && clampLoggedTracks_.insert(trackId).second) {
                         std::fprintf(stderr, "[FrameCollector] Track %d: frame clamped to last frame %lld "
                                      "(source time %.3fs >= trim end %.3fs)\n",
                                      trackId, (long long)srcFrame, sourceTime, ev->sourceEndTime);
                     }
-                } else if (kRenderLog && !trail) {
+                } else if (kRenderLog && !trail && !outgoing) {
                     clampLoggedTracks_.erase(trackId);
                 }
             }
@@ -699,8 +703,13 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         // Color Grade: Source -> Clip (or Region) -> Layer, resolved from the
         // published snapshot. Shared pointers out, no bake and no model read.
         resolveGrades(req, ev->sourceId, ev->clipId, ev->regionId, trackId);
+        // An automatic crossfade replaces the user's (shorter) fade on its side.
+        const float userFadeIn  = side == CrossfadeSide::Incoming && ev->crossfade.autoInTicks() > 0
+                                ? 0.0f : ev->fadeInPercent;
+        const float userFadeOut = outgoing && ev->crossfade.autoOutTicks() > 0
+                                ? 0.0f : ev->fadeOutPercent;
         const float fadeGain = continuing ? 1.0f
-                             : videoEventFadeGain(*ev, evBeat)
+                             : videoEventFadeGain(*ev, evBeat, userFadeIn, userFadeOut)
                                * trackNoteFadeGain(*ev, trk, evBeat, bpm);
         req.opacity          = std::clamp(layerOpacity * ev->opacity * fadeGain, 0.0f, 1.0f);
         // Flip v2: VideoFlipApplier already resolved stateIndex/orientation per
@@ -741,9 +750,19 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                     const uint64_t ringKey =
                           (static_cast<uint64_t>(static_cast<uint32_t>(trackId)) << 32)
                         |  static_cast<uint64_t>(static_cast<uint8_t>(kind));
-                    if (!trail)
+                    //
+                    // During a crossfade the cell has two requests but one echo
+                    // history and one shadow. The outgoing half, drawn first and
+                    // solid to the end for an opaque clip, carries both: two
+                    // would feed the ring twice and darken the shadow.
+                    if (!trail && side != CrossfadeSide::Incoming)
                         req.echo = resolveEchoSettings(req.visualChain, echoResolver_,
                                                        trackId, sampleRate, fps, ringKey);
+                    if (side == CrossfadeSide::Incoming)
+                        req.visualChain.erase(
+                            std::remove_if(req.visualChain.begin(), req.visualChain.end(),
+                                [](const VisualEffect& e) { return e.type == VisualEffect::Type::DropShadow; }),
+                            req.visualChain.end());
                 }
                 // Note trigger detection: fire onNoteStart when globalNoteIndex
                 // changes. Bounce is computed here for every layer but ignored
@@ -754,7 +773,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
                 // this is the right place to hook the NextNormalNote slide
                 // visual return trigger — it covers both realtime preview and
                 // offline render via the shared FrameCollector path.
-                if (animationMgr_ && !trail) {
+                if (animationMgr_ && !trail && !outgoing) {
                     const CellAnimation* anim = animationMgr_->getAnimation(trackId);
                     if (!anim || ev->globalNoteIndex != anim->activeNoteId) {
                         animationMgr_->onSlideReturnTrigger(trackId);
@@ -796,7 +815,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
             }
         }
 
-        req.trackId          = trackId;
+        req.trackId          = outgoing ? -2 - ev->clipId : trackId;
         req.layerKind        = kind;
         req.zOrder           = zOrder;
 
@@ -871,7 +890,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         // Only FullscreenInFront is transient. A track placed in several layers
         // writes the same values once per layer — they all show the same event —
         // so the shared per-track entry stays consistent.
-        if (!continuing && !trail && kind == CellLayerKind::FullscreenBehind) {
+        if (!continuing && !trail && !outgoing && kind == CellLayerKind::FullscreenBehind) {
             auto& s = holdByTrack_[trackId];
             s.lastFrame            = req.sourceFrameIndex;
             s.lastPath             = req.sourcePath;
@@ -1111,6 +1130,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
             }
             if (!ev) continue;
 
+            // shortcut: a Trail keeps the hard cut between crossfading clips;
+            // dissolve it here if a Trail over a crossfade ever looks wrong.
             const std::size_t before = requests.size();
             buildRequest(ev, sourceTrackId, layerOpacity, zOrder, kind, continuing, &at);
             if (requests.size() == before) continue;              // culled / unresolvable
@@ -1170,6 +1191,39 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         }
     };
 
+    // The live picture of one placement: its active event, or both clips of an
+    // automatic crossfade (outgoing below incoming). False = a gap.
+    auto buildLive = [&](int trackId, float layerOpacity, int zOrder, CellLayerKind kind) -> bool
+    {
+        const VideoEvent* ev = activeEventFor(timeline, trackId);
+        const auto outIt = ev ? outgoingByTrack_.find(trackId) : outgoingByTrack_.end();
+        // No outgoing clip, or its partner has no picture: one plain request.
+        if (outIt == outgoingByTrack_.end() || outIt->second == ev || ev->crossfade.inTicks <= 0)
+            return buildRequest(ev, trackId, layerOpacity, zOrder, kind);
+
+        // Incoming first: it triggers the track's note-start animation, which
+        // both halves then share. Swapped into draw order below.
+        const size_t first = requests.size();
+        const bool drawn = buildRequest(ev, trackId, layerOpacity, zOrder, kind,
+                                        false, nullptr, CrossfadeSide::Incoming);
+        const size_t middle = requests.size();
+        const bool outgoingDrawn = buildRequest(outIt->second, trackId, layerOpacity, zOrder, kind,
+                                                false, nullptr, CrossfadeSide::Outgoing);
+        const bool hasIncoming = middle > first;
+        const bool hasOutgoing = requests.size() > middle;
+        if (hasIncoming && hasOutgoing) std::swap(requests[first], requests[middle]);
+
+        const float t = static_cast<float>(std::clamp(
+            (frameTick - videoEventStartTick(*ev)) / static_cast<double>(ev->crossfade.inTicks), 0.0, 1.0));
+        Dissolve d;
+        if (hasOutgoing) d.outgoing = first;
+        if (hasIncoming) d.incoming = hasOutgoing ? middle : first;
+        d.inWeight  = ev->crossfade.userFadeIn             ? 1.0f : t;
+        d.outWeight = outIt->second->crossfade.userFadeOut ? 1.0f : 1.0f - t;
+        dissolves_.push_back(d);
+        return drawn || outgoingDrawn;
+    };
+
     // GC the hold-state map: keep entries only for tracks still placed as a
     // BehindGrid layer. Bounds the map size to the live layout
     // rather than every track ever assigned.
@@ -1212,9 +1266,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
 
         emitTrails(fl.trackId, fl.opacity, fl.zOrder,
                    CellLayerKind::FullscreenBehind);
-        const VideoEvent* ev = activeEventFor(timeline, fl.trackId);
-        if (buildRequest(ev, fl.trackId, fl.opacity, fl.zOrder,
-                         CellLayerKind::FullscreenBehind)) {
+        if (buildLive(fl.trackId, fl.opacity, fl.zOrder,
+                      CellLayerKind::FullscreenBehind)) {
             // Active layer — hold-through-gap state already recorded inside
             // buildRequest (it runs regardless of the opacity cull, so a
             // frame invisible only because of a fade still updates the hold).
@@ -1234,9 +1287,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
 
         emitTrails(fl.trackId, fl.opacity, fl.zOrder,
                    CellLayerKind::FullscreenInFront);
-        const VideoEvent* ev = activeEventFor(timeline, fl.trackId);
-        if (!buildRequest(ev, fl.trackId, fl.opacity, fl.zOrder,
-                          CellLayerKind::FullscreenInFront)) {
+        if (!buildLive(fl.trackId, fl.opacity, fl.zOrder,
+                       CellLayerKind::FullscreenInFront)) {
             ++gapsSkipped;
         }
         stampBox(fl, firstReq);
@@ -1249,8 +1301,27 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         bool anyRoamOpacity = false;
         for (const CellFrameRequest& r : requests)
             if (r.roam.opacity != 1.0f) { anyRoamOpacity = true; break; }
-        if (anyRoamOpacity) {
+        if (anyRoamOpacity)
             for (CellFrameRequest& r : requests) r.opacity *= std::clamp(r.roam.opacity, 0.0f, 1.0f);
+
+        // Automatic crossfades, now that every opacity is final. The incoming
+        // clip covers `in` of the outgoing one below it, so the outgoing
+        // opacity is divided by what shows through: the pair then weighs
+        // exactly (1-t) and t and the background never leaks in.
+        for (const Dissolve& d : dissolves_) {
+            float in = 0.0f;
+            if (d.incoming != kNoRequest) {
+                in = d.inWeight * requests[d.incoming].opacity;
+                requests[d.incoming].opacity = in;
+            }
+            if (d.outgoing != kNoRequest) {
+                float& out = requests[d.outgoing].opacity;
+                const float through = 1.0f - in;
+                out = through > 0.0f ? std::min(1.0f, d.outWeight * out / through) : 0.0f;
+            }
+        }
+
+        if (anyRoamOpacity || !dissolves_.empty()) {
             requests.erase(std::remove_if(requests.begin(), requests.end(),
                                [](const CellFrameRequest& r) { return r.opacity <= kOpacityCullEpsilon; }),
                            requests.end());
@@ -1463,6 +1534,7 @@ void FrameCollector::resolveActiveEvents(const std::vector<VideoEvent>& events,
                                          double beatPos)
 {
     activeByTrack_.clear();
+    outgoingByTrack_.clear();
     // Order-sensitive fingerprint of the event timing, so gapFor's lazily
     // built index can tell when the event list changed. A few integer ops per
     // event riding the scan that already happens.
@@ -1479,6 +1551,10 @@ void FrameCollector::resolveActiveEvents(const std::vector<VideoEvent>& events,
         if (ev.trackId < 0) continue;
         auto [it, inserted] = activeByTrack_.try_emplace(ev.trackId, &ev);
         if (!inserted && activeEventBeats(ev, *it->second)) it->second = &ev;
+        if (ev.crossfade.outTicks > 0
+            && beatPos * 960.0 >= videoEventStartTick(ev) + videoEventLengthTicks(ev)
+                                      - static_cast<double>(ev.crossfade.outTicks))
+            outgoingByTrack_[ev.trackId] = &ev;
     }
     eventsFingerprint_ = fp;
 }

@@ -2,6 +2,7 @@
 
 #include "Transport.h"
 #include "FrameCache.h"
+#include "model/ClipCrossfade.h"
 #include "model/TimelineTypes.h"
 
 #include <functional>
@@ -120,6 +121,10 @@ struct VideoEvent {
     // clone's Lens is Linked, the clone itself when it is Own. Kept last for
     // the positional-initializer reason above.
     int lensTrackId = -1;
+
+    // Automatic crossfade with an overlapping clip (Clip-track events only).
+    // Kept last, same reason. FrameCollector turns it into a dissolve.
+    xleth::ClipCrossfade crossfade;
 };
 
 // An event's start and clamped length in ticks: the exact span when the

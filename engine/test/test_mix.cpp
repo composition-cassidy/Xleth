@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
+#include <cstring>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -2995,6 +2996,196 @@ static void testRealtimeDiagnosticsAndResonanceSuppressorSafety()
     tempDir.deleteRecursively();
 }
 
+// ─── Test: automatic crossfade between overlapping clips ─────────────────────
+// Everything is measured against renders made in the same run, so no number
+// here depends on the machine's maths library or instruction set.
+
+struct CrossfadeClip { int64_t start, length; bool audible; float fadeInPct = 0.0f, fadeOutPct = 0.0f; };
+
+static juce::AudioBuffer<float> renderCrossfadeClips(const std::vector<CrossfadeClip>& specs,
+                                                     const juce::File& tone, const juce::File& silence,
+                                                     bool modulated)
+{
+    const double bpm = 120.0, sampleRate = 48000.0;   // 960 ticks = 24000 samples
+    Timeline timeline(bpm, sampleRate);
+    TrackInfo track; track.name = "T";
+    const int trackId = timeline.addTrack(track);
+    SampleRegion toneRegion;    toneRegion.name = "Tone";       toneRegion.label = SampleLabel::Custom;
+    SampleRegion silentRegion;  silentRegion.name = "Silence";  silentRegion.label = SampleLabel::Custom;
+    const int toneId = timeline.addRegion(toneRegion);
+    const int silentId = timeline.addRegion(silentRegion);
+    for (const CrossfadeClip& s : specs)
+    {
+        Clip c; c.trackId = trackId; c.regionId = s.audible ? toneId : silentId;
+        c.position = TickTime{ s.start }; c.duration = TickTime{ s.length };
+        c.fadeInPercent = s.fadeInPct; c.fadeOutPercent = s.fadeOutPct;
+        c.modulation.enabled = modulated;             // depth 0: the modulated
+        c.modulation.vibrato.enabled = modulated;     // reader, sounding the same
+        c.modulation.vibrato.depthCents = 0.0f;
+        timeline.addClip(c);
+    }
+
+    SampleBank bank;
+    auto enginePtr = std::make_unique<MixEngine>();   // too big for this suite's stack
+    MixEngine& engine = *enginePtr;
+    engine.setTimeline(&timeline);
+    engine.setSampleBank(&bank);
+    engine.mapRegionToSample(toneId, bank.loadSample(tone, sampleRate));
+    engine.mapRegionToSample(silentId, bank.loadSample(silence, sampleRate));
+    engine.prepare(sampleRate, 512);
+    engine.setNonRealtime(true);
+    Transport transport;
+    transport.setSampleRate(sampleRate);
+    transport.setBPM(bpm);
+    auto out = offlineRender(engine, transport, 96000, 512);
+    CHECK(engine.verifyTimelineSnapshot().empty(), "snapshot matches the timeline after a render");
+    return out;
+}
+
+static bool bitIdentical(const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
+{
+    for (int ch = 0; ch < a.getNumChannels(); ++ch)
+        if (std::memcmp(a.getReadPointer(ch), b.getReadPointer(ch),
+                        sizeof(float) * static_cast<size_t>(a.getNumSamples())) != 0)
+            return false;
+    return true;
+}
+
+static float maxDifferenceFromSum(const juce::AudioBuffer<float>& mix,
+                                  const std::vector<juce::AudioBuffer<float>>& parts)
+{
+    float worst = 0.0f;
+    for (int i = 0; i < mix.getNumSamples(); ++i)
+    {
+        float sum = 0.0f;
+        for (const auto& p : parts) sum += p.getSample(0, i);
+        worst = std::max(worst, std::abs(mix.getSample(0, i) - sum));
+    }
+    return worst;
+}
+
+static void testClipCrossfadeRule()
+{
+    std::cout << "[crossfade] which overlaps crossfade\n";
+    const auto rule = [](const std::vector<CrossfadeClip>& specs) {
+        std::vector<Clip> clips(specs.size());
+        std::vector<const Clip*> ptrs;
+        for (size_t i = 0; i < specs.size(); ++i)
+        {
+            clips[i].id = static_cast<int>(i); clips[i].trackId = 1;
+            clips[i].position = TickTime{ specs[i].start }; clips[i].duration = TickTime{ specs[i].length };
+            clips[i].fadeInPercent = specs[i].fadeInPct; clips[i].fadeOutPercent = specs[i].fadeOutPct;
+            ptrs.push_back(&clips[i]);
+        }
+        return xleth::computeClipCrossfades(ptrs);
+    };
+    const auto none = [](const std::vector<xleth::ClipCrossfade>& xs) {
+        return std::all_of(xs.begin(), xs.end(), [](const xleth::ClipCrossfade& x) { return x == xleth::ClipCrossfade{}; });
+    };
+
+    auto x = rule({ { 960, 960, true }, { 0, 1200, true } });   // input order does not matter
+    CHECK(x[1].outTicks == 240 && x[0].inTicks == 240 && x[1].inTicks == 0 && x[0].outTicks == 0,
+          "a partial overlap crossfades over its length");
+    x = rule({ { 0, 1000, true }, { 900, 1000, true }, { 1800, 1000, true } });
+    CHECK(x[1].inTicks == 100 && x[1].outTicks == 100, "a clip crossfades on both sides");
+    CHECK(none(rule({ { 0, 960, true }, { 960, 960, true } })), "butted clips do not");
+    CHECK(none(rule({ { 0, 960, true }, { 0, 1200, true } })), "clips sharing a start do not");
+    CHECK(none(rule({ { 0, 1920, true }, { 960, 960, true } })), "clips sharing an end do not");
+    CHECK(none(rule({ { 0, 1920, true }, { 480, 480, true } })), "a clip inside another does not");
+    CHECK(none(rule({ { 0, 1000, true }, { 400, 1000, true }, { 800, 1000, true } })), "a pile of three does not");
+
+    x = rule({ { 0, 1000, true, 0.0f, 50.0f }, { 800, 1000, true, 10.0f, 0.0f } });
+    CHECK(x[0].userFadeOut && x[0].autoOutTicks() == 0, "a longer user fade wins on its side");
+    CHECK(!x[1].userFadeIn && x[1].autoInTicks() == 200, "a shorter user fade gives way");
+}
+
+static void testClipCrossfadeAudio()
+{
+    auto tempDir = makeTempTestDir("xleth_test_crossfade");
+    const auto writeConstant = [&](const char* name, float value) {
+        juce::AudioBuffer<float> buf(1, 96000);
+        juce::FloatVectorOperations::fill(buf.getWritePointer(0), value, 96000);
+        juce::File file = tempDir.getChildFile(name);
+        auto stream = std::unique_ptr<juce::FileOutputStream>(file.createOutputStream());
+        juce::WavAudioFormat fmt;
+        std::unique_ptr<juce::AudioFormatWriter> writer(fmt.createWriterFor(stream.get(), 48000.0, 1, 16, {}, 0));
+        stream.release();
+        writer->writeFromAudioSampleBuffer(buf, 0, 96000);
+        return file;
+    };
+    const juce::File tone = writeConstant("tone.wav", 0.5f);
+    const juce::File silence = writeConstant("silence.wav", 0.0f);
+    const auto wave = generateWav(tempDir, "wave", 48000.0, 96000, 220.0f, 0.4f);
+
+    for (bool modulated : { false, true })
+    {
+        std::cout << "[crossfade] audio, " << (modulated ? "modulated reader" : "plain loop") << "\n";
+        const auto render = [&](const std::vector<CrossfadeClip>& specs) {
+            return renderCrossfadeClips(specs, tone, silence, modulated);
+        };
+
+        // Overlap = ticks 960..1920 = samples 24000..48000. Silencing one clip
+        // of the pair leaves the other's gain curve.
+        const auto outSide = render({ { 0, 1920, true },  { 960, 1920, false } });
+        const auto inSide  = render({ { 0, 1920, false }, { 960, 1920, true } });
+        const double level = outSide.getSample(0, 12000);
+        CHECK(level > 0.1, "steady clip is audible");
+        double worstPower = 0.0;
+        for (int i = 24000; i < 48000; ++i)
+        {
+            const double o = outSide.getSample(0, i) / level, in = inSide.getSample(0, i) / level;
+            worstPower = std::max(worstPower, std::abs(o * o + in * in - 1.0));
+        }
+        CHECK(worstPower < 0.001, "in^2 + out^2 = 1 across the overlap");
+        CHECK_NEAR(outSide.getSample(0, 24000) / level, 1.0, 1e-4, "outgoing starts at full level");
+        CHECK_NEAR(inSide.getSample(0, 24000) / level, 0.0, 1e-4, "incoming starts silent");
+        CHECK_NEAR(outSide.getSample(0, 36000) / level, std::sqrt(0.5), 1e-3, "halfway is equal power");
+        CHECK(outSide.getMagnitude(0, 48000, 48000) == 0.0f, "no declick tail after the crossfade");
+        CHECK_NEAR(inSide.getSample(0, 60000) / level, 1.0, 1e-4, "incoming is at full level afterwards");
+
+        // A user fade longer than the overlap plays exactly as it does alone.
+        const auto longFade = render({ { 0, 1920, true, 0.0f, 80.0f }, { 960, 1920, false } });
+        CHECK(bitIdentical(longFade, render({ { 0, 1920, true, 0.0f, 80.0f } })),
+              "a longer user fade is untouched by the overlap");
+        // A shorter one is replaced, and comes back when the clips are apart.
+        CHECK(bitIdentical(render({ { 0, 1920, true, 0.0f, 10.0f }, { 960, 1920, false } }), outSide),
+              "a shorter user fade gives way to the crossfade");
+
+        const auto renderWave = [&](const std::vector<CrossfadeClip>& specs) {
+            return renderCrossfadeClips(specs, wave, silence, modulated);
+        };
+        const CrossfadeClip a{ 0, 960, true, 10.0f, 20.0f }, b{ 1440, 960, true, 5.0f, 0.0f };
+        const auto apart = renderWave({ a, b });
+        CHECK(maxDifferenceFromSum(apart, { renderWave({ a }), renderWave({ b }) }) == 0.0f,
+              "clips that do not overlap render bit-identically to each clip alone");
+        const CrossfadeClip butted{ 960, 960, true };
+        CHECK(maxDifferenceFromSum(renderWave({ a, butted }), { renderWave({ a }), renderWave({ butted }) }) < 1e-6f,
+              "butted clips keep their declick and tail");
+        const CrossfadeClip outer{ 0, 2880, true }, inner{ 960, 960, true };
+        CHECK(maxDifferenceFromSum(renderWave({ outer, inner }), { renderWave({ outer }), renderWave({ inner }) }) < 1e-6f,
+              "a nested overlap still sums at full level");
+    }
+
+    // The one-clip republish path must recompute the crossfade a fade edit moved.
+    {
+        Timeline timeline(120.0, 48000.0);
+        const int trackId = timeline.addTrack(TrackInfo{});
+        const int regionId = timeline.addRegion(SampleRegion{});
+        Clip a; a.trackId = trackId; a.regionId = regionId; a.position = TickTime{ 0 };   a.duration = TickTime{ 1000 };
+        Clip b = a; b.position = TickTime{ 800 };
+        const int aId = timeline.addClip(a);
+        timeline.addClip(b);
+        auto enginePtr = std::make_unique<MixEngine>();   // too big for this suite's stack
+    MixEngine& engine = *enginePtr;
+        engine.setTimeline(&timeline);
+        engine.refreshTimelineSnapshot();
+        timeline.getClipMutable(aId)->fadeOutPercent = 60.0f;
+        engine.refreshTimelineSnapshotForClip(aId);
+        CHECK(engine.verifyTimelineSnapshot().empty(), "a fade edit republishes the crossfade");
+    }
+    tempDir.deleteRecursively();
+}
+
 int main()
 {
     // Initialize JUCE message manager (needed for audio format manager)
@@ -3012,6 +3203,8 @@ int main()
     testPatternStopDoesNotLeakPlaybackSamplers();
     testClipAndPatternNoteStartOnSameSample();
     testClipAndPatternNoteStayTogether();
+    testClipCrossfadeRule();
+    testClipCrossfadeAudio();
     measureProcessedClipOnsets();
     testSettleSlotBakesMatchesRebuiltSamplers();
     testSettleVoiceAnalysesWaitsForEngine();

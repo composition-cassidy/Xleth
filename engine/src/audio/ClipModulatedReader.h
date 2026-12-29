@@ -8,6 +8,7 @@
 
 #include "audio/ClipFade.h"
 #include "audio/ClipRenderCache.h"
+#include "model/ClipCrossfade.h"
 #include "model/TimelineTypes.h"
 
 namespace xleth::audio {
@@ -92,6 +93,10 @@ public:
         const ClipFadeLUT* fadeInLUT;        // nullable iff fadeInSamples == 0
         const ClipFadeLUT* fadeOutLUT;       // nullable iff fadeOutSamples == 0
         int       clipBoundaryFadeN;         // boundary crossfade width (0 = disabled)
+        // Automatic crossfade with an overlapping clip (0 = none). Replaces the
+        // user fade, declick and tail on its side.
+        int64_t   crossfadeInSamples;
+        int64_t   crossfadeOutSamples;
 
         float     velocity;
         const ClipModulation* modulation;    // not null

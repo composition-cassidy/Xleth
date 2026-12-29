@@ -85,7 +85,7 @@ void ClipModulatedReader::renderBlock(const BlockParams& p,
 
     const int64_t clipLen = p.clipEndSample - p.clipStartSample;
     // Same boundary crossfade as the plain clip loop in MixEngine.
-    const int64_t tailN   = p.fadeOutSamples == 0 ? p.clipBoundaryFadeN : 0;
+    const int64_t tailN   = (p.fadeOutSamples == 0 && p.crossfadeOutSamples == 0) ? p.clipBoundaryFadeN : 0;
     const double  invSampleRate = (p.sampleRate > 0.0) ? 1.0 / p.sampleRate : 0.0;
     const double  beatsPerSecond = p.bpm / 60.0;
     const double  clipDurationSeconds = static_cast<double>(clipLen) * invSampleRate;
@@ -170,7 +170,13 @@ void ClipModulatedReader::renderBlock(const BlockParams& p,
         // ── Velocity × per-side fade gain ─────────────────────────────────────
         float gain = p.velocity;
 
-        if (p.fadeInSamples > 0 && posInClip < p.fadeInSamples && p.fadeInLUT != nullptr)
+        if (p.crossfadeInSamples > 0)
+        {
+            if (posInClip < p.crossfadeInSamples)
+                gain *= xleth::crossfadeInGain(static_cast<double>(posInClip)
+                                             / static_cast<double>(p.crossfadeInSamples));
+        }
+        else if (p.fadeInSamples > 0 && posInClip < p.fadeInSamples && p.fadeInLUT != nullptr)
         {
             const float t = static_cast<float>(posInClip) / static_cast<float>(p.fadeInSamples);
             gain *= p.fadeInLUT->sample(t);
@@ -180,7 +186,14 @@ void ClipModulatedReader::renderBlock(const BlockParams& p,
             gain *= xleth::dsp::DeclickEnvelope::fadeIn(static_cast<int>(posInClip), p.clipBoundaryFadeN);
         }
 
-        if (p.fadeOutSamples > 0 && fromEnd < p.fadeOutSamples && p.fadeOutLUT != nullptr)
+        if (p.crossfadeOutSamples > 0)
+        {
+            const int64_t intoFade = posInClip - (clipLen - p.crossfadeOutSamples);
+            if (intoFade > 0)
+                gain *= xleth::crossfadeOutGain(static_cast<double>(intoFade)
+                                              / static_cast<double>(p.crossfadeOutSamples));
+        }
+        else if (p.fadeOutSamples > 0 && fromEnd < p.fadeOutSamples && p.fadeOutLUT != nullptr)
         {
             const float t = static_cast<float>(fromEnd) / static_cast<float>(p.fadeOutSamples);
             gain *= p.fadeOutLUT->sample(t);

@@ -103,7 +103,8 @@ struct CellFrameRequest {
     // VideoFlipApplier wrote during the build pass.
     int         stateIndex       = 0;   // resolved state machine index (analytics; not on GPU)
     int         orientation      = 0;   // Orientation enum as int — drives the shader UV transform
-    int         trackId          = -1;  // originating track
+    int         trackId          = -1;  // originating track (the outgoing half of an automatic
+                                        // crossfade has a private id: see CrossfadeSide)
     CellLayerKind layerKind      = CellLayerKind::FullscreenBehind;
     int         zOrder           = 0;   // from FullscreenLayer
 
@@ -376,8 +377,9 @@ public:
 private:
 
     // Fills activeByTrack_ with every track's active event at beatPos (the
-    // first event wins an exact tie). Muting is applied at lookup
-    // (activeEventFor).
+    // first event wins an exact tie), and outgoingByTrack_ with the earlier
+    // clip of every automatic crossfade beatPos is inside. Muting is applied
+    // at lookup (activeEventFor).
     void resolveActiveEvents(const std::vector<VideoEvent>& events, double beatPos);
     const VideoEvent* activeEventFor(const Timeline& timeline, int trackId) const;
 
@@ -478,6 +480,29 @@ private:
     // event visits per frame — each one touching a sizeable struct — for a
     // handful of hits. Cleared, not deallocated, per call.
     std::unordered_map<int, const VideoEvent*> activeByTrack_;
+    // The clip fading out under activeByTrack_'s, while two clips of a track
+    // crossfade. At most one per track (ClipCrossfade.h). Cleared per call.
+    std::unordered_map<int, const VideoEvent*> outgoingByTrack_;
+
+    // Which half of an automatic crossfade a request is. The outgoing half
+    // shares its track with the incoming clip, which is the one the track is
+    // "on" from here: note-start animation and hold-last-frame belong to the
+    // incoming half alone. The outgoing half carries a private negative
+    // trackId (from its clip id), so per-track state kept downstream (the
+    // preview's hold while a frame decodes) never mixes the two pictures.
+    enum class CrossfadeSide { None, Outgoing, Incoming };
+
+    // One crossfading placement of this frame: its two requests (kNoRequest =
+    // culled) and how much each side's automatic fade lets through (1 where
+    // the user's own fade plays instead). Applied once both opacities are final.
+    static constexpr size_t kNoRequest = static_cast<size_t>(-1);
+    struct Dissolve {
+        size_t outgoing = kNoRequest;
+        size_t incoming = kNoRequest;
+        float  outWeight = 1.0f;
+        float  inWeight  = 1.0f;
+    };
+    std::vector<Dissolve> dissolves_;
 
     // Per-track gap index for gapFor(), built lazily the first time a track
     // with Smart hold / Keep playing hits a gap, and thrown away whenever the

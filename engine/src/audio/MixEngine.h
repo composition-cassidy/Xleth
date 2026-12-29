@@ -6,6 +6,7 @@
 
 #include "model/TimelineTypes.h"
 #include "model/Timeline.h"
+#include "model/ClipCrossfade.h"
 #include "model/EnvelopeParameterModulation.h"
 #include "model/LfoParameterModulation.h"
 #include "audio/AutomationPlan.h"
@@ -1318,6 +1319,7 @@ private:
         std::vector<int> clipTrackIds;
         std::vector<std::shared_ptr<const std::vector<Clip>>> clipTracks;
         std::vector<const Clip*> clips;       // every clip, by (position, id)
+        std::vector<xleth::ClipCrossfade> crossfades;   // one per entry of `clips`
         // Not read by the audio thread: what refreshAutomationPlan() builds
         // from, on the envelope applier thread too, so it never reads timeline_.
         std::shared_ptr<const xleth::automation::AutomationModel> automation;   // never null
@@ -2012,10 +2014,14 @@ private:
     struct ActiveClip
     {
         const Clip*     clip;
+        int             clipIndex;               // into rtTimeline_->clips
         int             sampleBankId;
         int64_t         clipStartSample;
         int64_t         clipEndSample;
         int64_t         regionOffsetSamples;
+        // Automatic crossfade with an overlapping neighbour (0 = none on that side).
+        int64_t         crossfadeInSamples;
+        int64_t         crossfadeOutSamples;
     };
     std::vector<ActiveClip> activeClips_;
 

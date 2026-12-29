@@ -23,6 +23,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Added
 
+- **Overlapping clips crossfade.** Where the end of one clip runs into the start of the
+  next on a Clip track, the sound fades at equal power and the picture dissolves, in
+  preview and export alike. A longer fade of your own still wins on its side. It
+  comes from the clip positions only: nothing is saved, and your fades are untouched.
 - **Exports can use NVIDIA's hardware encoder (NVENC).** The bundled FFmpeg was
   built without it, so H.264 always went through Windows' own encoder, H.265
   could fail and AV1 could not be exported at all. Needs an NVIDIA card and a

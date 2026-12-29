@@ -5,6 +5,8 @@
 #include "render/FrameCollector.h"
 #include "render/FrameCache.h"
 #include "render/RenderClock.h"
+#include "render/AnimationManager.h"
+#include "render/VideoEventBuilder.h"
 #include "render/VideoFlipApplier.h"
 #include "model/Timeline.h"
 #include "SyncManager.h"
@@ -1944,6 +1946,136 @@ int main()
             rCell->sourcePath.c_str());
 
         std::fprintf(stderr, "[TEST:FrameCollector] Test 9: PASSED\n");
+    }
+
+    // ── Test 10: automatic crossfade between overlapping clips ───────────────
+    {
+        std::fprintf(stderr, "\n[TEST:FrameCollector] --- Test 10: clip crossfade dissolve ---\n");
+        const AVRational fps = {30, 1};
+        const auto closeTo = [](float a, float b) { return std::abs(a - b) < 1.0e-3f; };
+
+        // 120 BPM: a beat is 15 frames. A plays beats 0..3 and B beats 1..4, so
+        // frames 15..45 dissolve and frame 30 is t = 0.5.
+        struct Rig {
+            Timeline timeline{120.0, 48000.0};
+            int trackId = -1, aId = -1, bId = -1;
+            std::vector<VideoEvent> events;
+            void rebuild() { events = xleth::videoevents::build(timeline, 120.0, 48000.0).events; }
+        };
+        const auto makeRig = [&](Rig& rig, FullscreenLayerPlacement placement, float layerOpacity) {
+            SourceMedia src;
+            src.filePath = "xfade.mp4"; src.hasVideo = true; src.fps = 30.0;
+            src.duration = 60.0; src.totalFrames = 1800; src.width = 1920; src.height = 1080;
+            SampleRegion region;
+            region.sourceId = rig.timeline.addSource(src);
+            region.endTime = 60.0; region.endFrame = 1799;
+            const int regionId = rig.timeline.addRegion(region);
+            TrackInfo track;
+            track.videoHoldLastFrame = true;
+            VisualEffect shadow; shadow.type = VisualEffect::Type::DropShadow;
+            track.visualEffectChain.push_back(shadow);
+            rig.trackId = rig.timeline.addTrack(track);
+            Clip clip; clip.trackId = rig.trackId; clip.regionId = regionId;
+            clip.position = TickTime{0};   clip.duration = TickTime{2880};
+            rig.aId = rig.timeline.addClip(clip);
+            clip.position = TickTime{960};
+            rig.bId = rig.timeline.addClip(clip);
+            GridLayout layout;
+            layout.fullscreenLayers.push_back({rig.trackId, placement, layerOpacity});
+            rig.timeline.setGridLayout(layout);
+            rig.rebuild();
+        };
+        const auto hasShadow = [](const CellFrameRequest& r) {
+            return std::any_of(r.visualChain.begin(), r.visualChain.end(),
+                [](const VisualEffect& e) { return e.type == VisualEffect::Type::DropShadow; });
+        };
+
+        for (auto placement : {FullscreenLayerPlacement::BehindGrid, FullscreenLayerPlacement::InFrontOfGrid}) {
+            Rig rig;
+            makeRig(rig, placement, 1.0f);
+            FrameCollector collector;
+            AnimationManager animations;
+            collector.setAnimationManager(&animations);
+
+            auto before = collector.collectRequests(10, rig.timeline, 48000, fps, rig.events);
+            requireFadeTest(before.size() == 1 && closeTo(before[0].opacity, 1.0f), "one request before the overlap");
+
+            // Outgoing (source frame 30) below incoming (source frame 15).
+            auto mid = collector.collectRequests(30, rig.timeline, 48000, fps, rig.events);
+            requireFadeTest(mid.size() == 2, "two requests during the overlap");
+            requireFadeTest(mid[0].sourceFrameIndex == 30 && mid[1].sourceFrameIndex == 15, "outgoing first, incoming second");
+            requireFadeTest(mid[0].zOrder == mid[1].zOrder, "both share the placement's zOrder");
+            requireFadeTest(closeTo(mid[0].opacity, 1.0f) && closeTo(mid[1].opacity, 0.5f), "opaque clips: 1.0 / 0.5 halfway");
+            requireFadeTest(mid[0].trackId != mid[1].trackId && mid[1].trackId == rig.trackId,
+                            "the track's own id stays with the incoming clip");
+            requireFadeTest(hasShadow(mid[0]) && !hasShadow(mid[1]), "one drop shadow, not two");
+            const CellAnimation* anim = animations.getAnimation(rig.trackId);
+            requireFadeTest(anim != nullptr && anim->activeNoteId == rig.events[1].globalNoteIndex,
+                            "only the incoming clip triggers the track's animation");
+
+            auto after = collector.collectRequests(50, rig.timeline, 48000, fps, rig.events);
+            requireFadeTest(after.size() == 1 && closeTo(after[0].opacity, 1.0f)
+                            && after[0].sourceFrameIndex == 35, "only the incoming clip after the overlap");
+        }
+
+        // Exact dissolve for see-through clips, whichever opacity makes them so.
+        {
+            Rig rig;
+            makeRig(rig, FullscreenLayerPlacement::BehindGrid, 0.5f);
+            FrameCollector collector;
+            auto mid = collector.collectRequests(30, rig.timeline, 48000, fps, rig.events);
+            requireFadeTest(mid.size() == 2 && closeTo(mid[0].opacity, 1.0f / 3.0f) && closeTo(mid[1].opacity, 0.25f),
+                            "half-transparent clips: 0.333 / 0.25 halfway");
+        }
+        {
+            Rig rig;
+            makeRig(rig, FullscreenLayerPlacement::BehindGrid, 1.0f);
+            rig.timeline.getTrackMutable(rig.trackId)->roam.base.opacity = 0.5f;
+            FrameCollector collector;
+            collector.setLensRoamSnapshot(buildLensRoamSnapshot(rig.timeline));
+            auto mid = collector.collectRequests(30, rig.timeline, 48000, fps, rig.events);
+            requireFadeTest(mid.size() == 2 && closeTo(mid[0].opacity, 1.0f / 3.0f) && closeTo(mid[1].opacity, 0.25f),
+                            "Track Motion opacity counts before the dissolve");
+        }
+
+        // Only the overlap was watched: the hold after B must still be B, and
+        // the crossfade must not have counted as a fade-out.
+        {
+            Rig rig;
+            makeRig(rig, FullscreenLayerPlacement::BehindGrid, 1.0f);
+            FrameCollector collector;
+            collector.collectRequests(40, rig.timeline, 48000, fps, rig.events);
+            auto held = collector.collectRequests(70, rig.timeline, 48000, fps, rig.events);
+            requireFadeTest(held.size() == 1 && held[0].trackId == rig.trackId
+                            && held[0].sourceFrameIndex == 25, "hold keeps the incoming clip's frame");
+        }
+
+        // A user fade longer than the overlap wins on its side; a shorter one gives way.
+        {
+            Rig rig;
+            makeRig(rig, FullscreenLayerPlacement::BehindGrid, 1.0f);
+            rig.timeline.getClipMutable(rig.aId)->fadeOutPercent = 10.0f;
+            rig.timeline.getClipMutable(rig.bId)->fadeInPercent  = 100.0f;   // over frames 15..60
+            rig.rebuild();
+            FrameCollector collector;
+            auto mid = collector.collectRequests(30, rig.timeline, 48000, fps, rig.events);
+            const float in = 1.0f / 3.0f;                                     // 15 of B's 45 frames
+            requireFadeTest(mid.size() == 2 && closeTo(mid[1].opacity, in), "the longer user fade-in plays");
+            requireFadeTest(closeTo(mid[0].opacity, 0.5f / (1.0f - in)), "the other side still crossfades");
+        }
+
+        // Nested clips keep the hard cut.
+        {
+            Rig rig;
+            makeRig(rig, FullscreenLayerPlacement::BehindGrid, 1.0f);
+            rig.timeline.getClipMutable(rig.bId)->duration = TickTime{960};
+            rig.rebuild();
+            FrameCollector collector;
+            auto mid = collector.collectRequests(20, rig.timeline, 48000, fps, rig.events);
+            requireFadeTest(mid.size() == 1 && closeTo(mid[0].opacity, 1.0f) && mid[0].sourceFrameIndex == 5,
+                            "a clip inside another hard-cuts as before");
+        }
+        std::fprintf(stderr, "[TEST:FrameCollector] Test 10: PASSED\n");
     }
 
     std::fprintf(stderr, "\n[TEST:FrameCollector] ALL TESTS PASSED\n");

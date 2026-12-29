@@ -1905,6 +1905,7 @@ std::shared_ptr<MixEngine::TimelineSnapshot> MixEngine::buildTimelineSnapshot() 
         snap->clipTracks.push_back(std::move(part));
     }
     std::sort(snap->clips.begin(), snap->clips.end(), clipStartsBefore);
+    snap->crossfades = xleth::computeClipCrossfades(snap->clips);
 
     auto blocks = std::make_shared<std::vector<PatternBlock>>();
     blocks->reserve(tl.getPatternBlockMap().size());
@@ -1974,6 +1975,8 @@ void MixEngine::refreshTimelineSnapshotForClip(int clipId)
     for (const Clip*& c : snap->clips)                 // same order, new addresses
         if (c >= oldBase && c < oldEnd) c = copy->data() + (c - oldBase);
     snap->clipTracks[part] = std::move(copy);
+    // Same placements, but a changed user fade can take a side over or give it back.
+    snap->crossfades = xleth::computeClipCrossfades(snap->clips);
     snap->serial = ++timelineSnapshotSerial_;
     timelineSnapshot_.publish(std::move(snap));
 }
@@ -2035,6 +2038,8 @@ std::string MixEngine::verifyTimelineSnapshot() const
 
     std::string d = firstDifference("track", *published->tracks, *live->tracks, audioTrackFields);
     if (d.empty()) d = firstDifference("clip", published->clips, live->clips, audioClipFields);
+    if (d.empty() && published->crossfades != live->crossfades)
+        d = "clip crossfades differ";
     if (d.empty()) d = firstDifference("block", *published->blocks, *live->blocks,
                                        [](const PatternBlock& b) { return nlohmann::json(b); });
     if (d.empty()) d = firstDifference("pattern", *published->patterns, *live->patterns,
@@ -6277,8 +6282,9 @@ void MixEngine::findActiveClips(int64_t bufferStart, int64_t bufferEnd,
     // and still qualifies. Identical per-clip logic (and order of checks) to
     // the original exhaustive scan — the only thing that changed is how many
     // clips this runs over per block.
-    const auto tryActivate = [&](const Clip* clip)
+    const auto tryActivate = [&](int clipIndex)
     {
+        const Clip* clip = clips[static_cast<size_t>(clipIndex)];
         const int64_t clipStart = clip->position.toSamples(bpm, sampleRate);
         const int64_t clipEnd   = (clip->position + clip->duration).toSamples(bpm, sampleRate);
 
@@ -6308,14 +6314,24 @@ void MixEngine::findActiveClips(int64_t bufferStart, int64_t bufferEnd,
         if (clip->regionOffset.ticks > 0)
             regionOffset += clip->regionOffset.toSamples(bpm, sampleRate);
 
-        activeClips_.push_back({clip, it->second, clipStart, clipEnd, regionOffset});
+        const xleth::ClipCrossfade& xf = rtTimeline_->crossfades[static_cast<size_t>(clipIndex)];
+        // Both clips of a pair convert the same two ticks, so their ramps
+        // cover the same samples.
+        const int64_t crossfadeIn = xf.autoInTicks() > 0
+            ? TickTime{ clip->position.ticks + xf.autoInTicks() }.toSamples(bpm, sampleRate) - clipStart : 0;
+        const int64_t crossfadeOut = xf.autoOutTicks() > 0
+            ? clipEnd - TickTime{ clip->position.ticks + clip->duration.ticks - xf.autoOutTicks() }
+                            .toSamples(bpm, sampleRate) : 0;
+
+        activeClips_.push_back({clip, clipIndex, it->second, clipStart, clipEnd, regionOffset,
+                                crossfadeIn, crossfadeOut});
     };
 
     if (isSeek)
     {
         activeClips_.clear();
-        for (const Clip* clip : clips)
-            tryActivate(clip);
+        for (int i = 0; i < static_cast<int>(clips.size()); ++i)
+            tryActivate(i);
 
         // Position the cursor just past every clip whose start sample is
         // already < bufferEnd, so the next (sequential) call resumes here
@@ -6336,16 +6352,14 @@ void MixEngine::findActiveClips(int64_t bufferStart, int64_t bufferEnd,
         prevActiveClipsScratch_.swap(activeClips_);
         activeClips_.clear();
         for (const auto& ac : prevActiveClipsScratch_)
-            tryActivate(ac.clip);
+            tryActivate(ac.clipIndex);
 
         // Advance the cursor, activating clips newly entering the window.
         while (clipScanCursor_ < static_cast<int>(clips.size()))
         {
-            const Clip* clip = clips[clipScanCursor_];
-            if (clip->position.toSamples(bpm, sampleRate) >= bufferEnd)
+            if (clips[clipScanCursor_]->position.toSamples(bpm, sampleRate) >= bufferEnd)
                 break;
-            ++clipScanCursor_;
-            tryActivate(clip);
+            tryActivate(clipScanCursor_++);
         }
     }
 
@@ -7337,8 +7351,12 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         float fadeOutPercent = ac.clip->fadeOutPercent;
         normalizeClipFadePercents(fadeInPercent, fadeOutPercent);
 
-        const int64_t fadeInSamples = clipFadePercentToSamples(clipLen, fadeInPercent);
-        const int64_t fadeOutSamples = clipFadePercentToSamples(clipLen, fadeOutPercent);
+        // An automatic crossfade owns its whole side: no user fade (it is the
+        // shorter one, or the crossfade would not be automatic), declick or tail.
+        const int64_t fadeInSamples = ac.crossfadeInSamples > 0
+            ? 0 : clipFadePercentToSamples(clipLen, fadeInPercent);
+        const int64_t fadeOutSamples = ac.crossfadeOutSamples > 0
+            ? 0 : clipFadePercentToSamples(clipLen, fadeOutPercent);
 
         ClipFadeLUT fadeInLUT, fadeOutLUT;
         if (fadeInSamples > 0)
@@ -7406,6 +7424,8 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             p.fadeInLUT           = (fadeInSamples > 0)  ? &fadeInLUT  : nullptr;
             p.fadeOutLUT          = (fadeOutSamples > 0) ? &fadeOutLUT : nullptr;
             p.clipBoundaryFadeN   = clipFadeN;
+            p.crossfadeInSamples  = ac.crossfadeInSamples;
+            p.crossfadeOutSamples = ac.crossfadeOutSamples;
             p.velocity            = ac.clip->velocity;
             p.modulation          = &ac.clip->modulation;
 
@@ -7418,7 +7438,7 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         // the clip fades in over clipFadeN from its start, and its audio carries on
         // for clipFadeN past its end while it fades out. Fading out inside the clip
         // instead would leave a notch at every cut, which is a click of its own.
-        const int64_t tailN = fadeOutSamples == 0 ? clipFadeN : 0;
+        const int64_t tailN = (fadeOutSamples == 0 && ac.crossfadeOutSamples == 0) ? clipFadeN : 0;
 
         // For each sample in this buffer, calculate what to read from the source
         for (int s = 0; s < numSamples; ++s)
@@ -7437,7 +7457,13 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             float gain = ac.clip->velocity;
 
             // IN side
-            if (fadeInSamples > 0 && posInClip < fadeInSamples)
+            if (ac.crossfadeInSamples > 0)
+            {
+                if (posInClip < ac.crossfadeInSamples)
+                    gain *= xleth::crossfadeInGain(static_cast<double>(posInClip)
+                                                 / static_cast<double>(ac.crossfadeInSamples));
+            }
+            else if (fadeInSamples > 0 && posInClip < fadeInSamples)
             {
                 const float t = static_cast<float>(posInClip) / static_cast<float>(fadeInSamples);
                 gain *= fadeInLUT.sample(t);
@@ -7448,7 +7474,14 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
             }
 
             // OUT side
-            if (fadeOutSamples > 0 && fromEnd < fadeOutSamples)
+            if (ac.crossfadeOutSamples > 0)
+            {
+                const int64_t intoFade = posInClip - (clipLen - ac.crossfadeOutSamples);
+                if (intoFade > 0)
+                    gain *= xleth::crossfadeOutGain(static_cast<double>(intoFade)
+                                                  / static_cast<double>(ac.crossfadeOutSamples));
+            }
+            else if (fadeOutSamples > 0 && fromEnd < fadeOutSamples)
             {
                 const float t = static_cast<float>(fromEnd) / static_cast<float>(fadeOutSamples);
                 gain *= fadeOutLUT.sample(t);

@@ -77,11 +77,16 @@ void buildClipEvents(const Timeline& timeline, double bpm, double sampleRate,
             return a->id < b->id;
         });
 
+    // Over every clip, audio-only ones included, so the picture crossfades
+    // exactly where the sound does.
+    const auto crossfades = computeClipCrossfades(clips);
+
     int counter     = 0;
     int lastTrackId = -1;
     bool haveTrack  = false;
 
-    for (const Clip* clip : clips) {
+    for (std::size_t clipIndex = 0; clipIndex < clips.size(); ++clipIndex) {
+        const Clip* clip = clips[clipIndex];
         const TrackInfo* track = timeline.getTrack(clip->trackId);
         if (!track) { ++out.stats.clipsSkipped; continue; }
 
@@ -147,6 +152,8 @@ void buildClipEvents(const Timeline& timeline, double bpm, double sampleRate,
         ev.fadeInX2  = clip->fadeInX2;   ev.fadeInY2  = clip->fadeInY2;
         ev.fadeOutX1 = clip->fadeOutX1;  ev.fadeOutY1 = clip->fadeOutY1;
         ev.fadeOutX2 = clip->fadeOutX2;  ev.fadeOutY2 = clip->fadeOutY2;
+
+        ev.crossfade = crossfades[clipIndex];
 
         const int emissionOrder = counter++;
         ev.globalNoteIndex       = emissionOrder;
