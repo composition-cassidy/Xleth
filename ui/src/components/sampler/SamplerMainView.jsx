@@ -154,7 +154,7 @@ function Process({ settings, onToggle }) {
 // ── The view ──────────────────────────────────────────────────────────────────
 export default function SamplerMainView({
   regionId, slots, slotIndex, settings, numSamples, sampleRate, sampleName, source,
-  sourceDuration, slotBusy, prepBusy, prepBypassed, autoBusy, autoResult, playPosition,
+  sourceDuration, slotBusy, prepBusy, prepBypassed, autoBusy, autoResult, playheadRef,
   snapZero, onSnapZero, waveView, onWaveViewChange, sampleDragRange, bpm, actions,
 }) {
   const slot = slots[slotIndex] || {}
@@ -288,7 +288,7 @@ export default function SamplerMainView({
               responsive
               snapZero={snapZero}
               onViewChange={onWaveViewChange}
-              playPosition={playPosition}
+              playheadRef={playheadRef}
               colorVar={slotColorVarName(slotIndex)}
               bpm={bpm}
             />

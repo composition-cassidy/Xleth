@@ -94,6 +94,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   starts into its region.
 - **Clips still drag after Ctrl+A or a box selection.** Page text could get highlighted, and the
   next drag picked up the text instead of the clips. Text outside text fields is no longer selectable.
+- **The Sampler playhead moves smoothly while you play.** Every step of the line redrew the
+  whole waveform and Sampler, and fast key presses kept restarting it, so it froze and jumped.
+  Now only the line is redrawn.
 - **Moved projects find their extra sampler layers and swapped videos.** Opening a project
   from another folder or PC relinked its main media, but not the audio of added sample slots
   or a sample's replacement video, so those kept pointing at the old place.

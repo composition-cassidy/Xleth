@@ -372,11 +372,53 @@ export default function SamplerPanelContent({ regionId, onClose }) {
     return () => { cancelled = true; timelineEvents.removeEventListener('timeline-bpm-changed', onBpm) }
   }, [])
 
+  // ── Playhead poll ─────────────────────────────────────────────────────────
+  // The engine publishes each slot's read head once per audio block; this polls
+  // it for the SELECTED slot and hands it straight to the waveform's playhead
+  // canvas (playheadRef: its draw function while it is mounted). Never through
+  // React state: a tick must not render the panel or redraw the waveform.
+  //
+  // Started by a held note, but it keeps going after the last key is released
+  // until the engine itself reports -1: a note does not stop at note-off, it
+  // runs its amp release (and, with exit-on-release, a whole loop pass plus the
+  // tail), and cutting the playhead at keyup would hide exactly the part of the
+  // sample a loop edit is about.
+  const playheadRef = useRef(null)
+  const playPollBusyRef = useRef(false)
+  const stopPlayPollRef = useRef(null)
+
   useEffect(() => {
     if (regionId == null) return
     // code -> the note that key STARTED, so a release still stops the right
     // note if the octave was shifted while it was held down.
     const held = new Map()
+    let pollTimer = null
+    let presses = 0
+    const stopPoll = () => {
+      clearInterval(pollTimer)
+      pollTimer = null
+      playheadRef.current?.(null)
+    }
+    const poll = async () => {
+      if (playPollBusyRef.current) return
+      playPollBusyRef.current = true
+      const timer = pollTimer
+      const pressesAtRequest = presses
+      let p = null
+      let failed = false
+      try {
+        const res = await window.xleth?.timeline?.getSamplerPlayPositions?.(regionId)
+        p = res?.positions?.[selectedSlotRef.current]
+      } catch { failed = true }
+      playPollBusyRef.current = false
+      if (timer !== pollTimer) return // stopped while the reply was in flight
+      const sounding = typeof p === 'number' && p >= 0
+      // Nothing sounding and no key down: stop until the next note. A key tapped
+      // since the request went out is not in this reply, so ask again.
+      if (failed || (!sounding && held.size === 0 && presses === pressesAtRequest)) stopPoll()
+      else playheadRef.current?.(sounding ? p : null)
+    }
+    stopPlayPollRef.current = stopPoll
     const isTyping = () => {
       const el = document.activeElement
       if (!el) return false
@@ -391,6 +433,10 @@ export default function SamplerPanelContent({ regionId, onClose }) {
       if (note == null) return
       held.set(e.code, note)
       setHeldCount(held.size)
+      presses += 1
+      // ~30Hz. Finer than this is wasted: the value only changes once per audio
+      // block, and each poll is a full IPC round trip.
+      if (pollTimer === null && playheadRef.current) pollTimer = setInterval(poll, 33)
       e.preventDefault()
       window.xleth?.timeline?.previewNote?.(regionId, note, velocityRef.current, auditionSecRef.current)
     }
@@ -417,57 +463,15 @@ export default function SamplerPanelContent({ regionId, onClose }) {
       window.removeEventListener('keydown', onDown)
       window.removeEventListener('keyup', onUp)
       window.removeEventListener('blur', onBlur)
+      stopPoll()
       for (const note of held.values()) {
         window.xleth?.timeline?.previewNoteOff?.(regionId, note)
       }
     }
   }, [regionId])
 
-  // ── Playhead poll ─────────────────────────────────────────────────────────
-  // The engine publishes each slot's read head once per audio block; this polls
-  // it for the SELECTED slot while there is any reason to.
-  //
-  // Armed by a held note, but it keeps going after the last key is released
-  // until the engine itself reports -1: a note does not stop at note-off, it
-  // runs its amp release (and, with exit-on-release, a whole loop pass plus the
-  // tail), and cutting the playhead at keyup would hide exactly the part of the
-  // sample a loop edit is about.
-  const [playPosition, setPlayPosition] = useState(null)
-  const playTailRef = useRef(false)
-
-  useEffect(() => {
-    if (regionId == null) return undefined
-    if (heldCount === 0 && !playTailRef.current) {
-      setPlayPosition(null)
-      return undefined
-    }
-    let cancelled = false
-    // ~30Hz. Finer than this is wasted: the value only changes once per audio
-    // block, and each poll is a full IPC round trip.
-    const timer = setInterval(async () => {
-      if (cancelled) return
-      try {
-        const res = await window.xleth?.timeline?.getSamplerPlayPositions?.(regionId)
-        if (cancelled) return
-        const positions = Array.isArray(res?.positions) ? res.positions : []
-        const p = positions[selectedSlotRef.current]
-        const sounding = typeof p === 'number' && p >= 0
-        playTailRef.current = sounding
-        setPlayPosition(sounding ? p : null)
-        // Nothing sounding and no key down — stop until the next note.
-        if (!sounding && heldCount === 0) {
-          cancelled = true
-          clearInterval(timer)
-        }
-      } catch {
-        cancelled = true
-        clearInterval(timer)
-        playTailRef.current = false
-        setPlayPosition(null)
-      }
-    }, 33)
-    return () => { cancelled = true; clearInterval(timer) }
-  }, [regionId, heldCount])
+  // Another slot or view: the line belongs to what was on screen.
+  useEffect(() => () => stopPlayPollRef.current?.(), [selectedSlot, tab])
 
   const commit = useCallback(async (partial) => {
     if (regionId == null) return
@@ -1043,7 +1047,7 @@ export default function SamplerPanelContent({ regionId, onClose }) {
               prepBypassed={prepBypassed}
               autoBusy={autoBusy}
               autoResult={autoResult}
-              playPosition={playPosition}
+              playheadRef={playheadRef}
               snapZero={snapZero}
               onSnapZero={setSnapZero}
               waveView={waveView}

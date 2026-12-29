@@ -84,13 +84,16 @@ export default function SamplerWaveform({
   responsive = false,
   snapZero = true,
   onViewChange,
-  playPosition = null,
+  // Set to this waveform's playhead draw function, (sample | null) => void, while mounted.
+  playheadRef,
   // The slot's identity colour, as a CSS custom property NAME (resolved at draw time).
   colorVar = '--ui-value',
   // Project tempo, for a tempo-synced amp envelope.
   bpm = 140,
 }) {
   const canvasRef = useRef(null)
+  const playheadCanvasRef = useRef(null)
+  const playPositionRef = useRef(null)
   const [responsiveWidth, setResponsiveWidth] = useState(0)
   const [responsiveHeight, setResponsiveHeight] = useState(0)
   const [peaks, setPeaks] = useState(null)
@@ -661,22 +664,6 @@ export default function SamplerWaveform({
       }
     }
 
-    // ── Playhead ─────────────────────────────────────────────────────────────
-    // Only drawn when the engine actually reports a sounding voice for this
-    // slot. Nothing is interpolated or simulated here: a playhead that guessed
-    // would drift against the audio and be worse than none at all.
-    if (playPosition != null && playPosition >= 0 && numSamples > 0) {
-      const px = sampleToX(playPosition)
-      if (px >= -1 && px <= width + 1) {
-        ctx.strokeStyle = ink
-        ctx.lineWidth = 1
-        ctx.beginPath()
-        ctx.moveTo(Math.round(px) + 0.5, 0)
-        ctx.lineTo(Math.round(px) + 0.5, waveH)
-        ctx.stroke()
-      }
-    }
-
     // ── Handle readout ───────────────────────────────────────────────────────
     // The hovered or dragged handle's value (time and samples) and the span it
     // bounds, beside it: at the top for trim, at the bottom for the loop.
@@ -733,8 +720,44 @@ export default function SamplerWaveform({
       smpStart, smpLength, declickMs, smpDrag,
       fadeInMs, fadeOutMs, effRate,
       crossfadeSamples, sampleToX, viewStart, viewLen,
-      playPosition, colorVar, loopMode, ampShape, seam, hover,
+      colorVar, loopMode, ampShape, seam, hover,
       numSamples, themeEpoch])
+
+  // ── Playhead ───────────────────────────────────────────────────────────────
+  // On its own canvas over the waveform, so a tick costs one line and no render.
+  // Only drawn when the engine actually reports a sounding voice for this
+  // slot. Nothing is interpolated or simulated here: a playhead that guessed
+  // would drift against the audio and be worse than none at all.
+  const hasPeaks = !!peaks
+  useEffect(() => {
+    const c = playheadCanvasRef.current
+    if (!c) return undefined
+    const dpr = window.devicePixelRatio || 1
+    c.width  = width * dpr
+    c.height = height * dpr
+    c.style.width = `${width}px`
+    c.style.height = `${height}px`
+    const ctx = c.getContext('2d')
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.strokeStyle = tokenValue('--ui-ink')
+    ctx.lineWidth = 1
+
+    const drawPlayhead = (position) => {
+      playPositionRef.current = position
+      ctx.clearRect(0, 0, width, height)
+      if (position == null || position < 0 || numSamples <= 0 || !hasPeaks) return
+      const px = sampleToX(position)
+      if (px < -1 || px > width + 1) return
+      ctx.beginPath()
+      ctx.moveTo(Math.round(px) + 0.5, OVERVIEW_H + RULER_H)
+      ctx.lineTo(Math.round(px) + 0.5, OVERVIEW_H + RULER_H + waveH)
+      ctx.stroke()
+    }
+    drawPlayhead(playPositionRef.current)
+    if (!playheadRef) return undefined
+    playheadRef.current = drawPlayhead
+    return () => { playheadRef.current = null }
+  }, [playheadRef, width, height, waveH, sampleToX, numSamples, hasPeaks, themeEpoch])
 
   // ── Shared helpers ──────────────────────────────────────────────────────────
   const getLocalX = useCallback((e) => {
@@ -976,6 +999,7 @@ export default function SamplerWaveform({
   useEffect(() => { onViewChange?.({ start: viewStart, len: viewLen, api }) }, [api, onViewChange, viewStart, viewLen])
 
   return (
+    <>
     <canvas
       ref={canvasRef}
       style={{ cursor, display: 'block' }}
@@ -995,5 +1019,7 @@ export default function SamplerWaveform({
         hintMods: 'Wheel: zoom · Shift+wheel: scroll · Drag: pan · Double-click: fit · Handles: Shift fine, Alt no snap, Ctrl+click reset',
       })}
     />
+    <canvas ref={playheadCanvasRef} aria-hidden="true" style={{ display: 'block', pointerEvents: 'none' }} />
+    </>
   )
 }
