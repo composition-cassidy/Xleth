@@ -203,6 +203,20 @@ describe('click, S, drag', () => {
     expect(beatsToTicks(lastSeek())).toBeCloseTo(110, 0)
   })
 
+  it('a ruler seek catches the focused track\'s clip edges, and rounds to the grid elsewhere', async () => {
+    await mount([clip(1, 1000, 3840)])
+    const ruler = container.querySelector('.timeline-ruler-container')
+    const seek = (tick) => run(() => {
+      fire(ruler, 'mousedown', xOf(tick))
+      fire(window, 'mouseup', xOf(tick))
+    })
+    await click(5760)                     // focuses the track
+    await seek(1060)
+    expect(beatsToTicks(lastSeek())).toBe(1000)
+    await seek(5700)
+    expect(beatsToTicks(lastSeek())).toBe(5760)
+  })
+
   it('does not seek while playing', async () => {
     await mount(TWO)
     await setPlaying(true)

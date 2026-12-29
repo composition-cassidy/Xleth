@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useImperativeHandle, forwardRef, useCallback, useMemo } from 'react'
-import { drawGrid, drawClips, drawHoldZones, drawDropPreview, drawPatternBlocks, drawAutomationClips, drawWorldSpinners, drawGhostClips, resolveTimelinePalette } from './timelineDrawing.js'
+import { drawGrid, drawClips, drawHoldZones, drawDropPreview, drawPatternBlocks, drawAutomationClips, drawWorldSpinners, drawGhostClips, drawSnapLine, resolveTimelinePalette } from './timelineDrawing.js'
 import { buildResolvedTrackColorMap } from './trackColorResolver.js'
 import useWorldProcessingStore from '../../stores/worldProcessingStore.js'
 import useGhostClipStore from '../../stores/ghostClipStore.js'
@@ -8,7 +8,7 @@ import useNoteHoverStore from '../../stores/useNoteHoverStore.js'
 import { drawReelLanes, hitTestReel, reelHoverHint, publishReelHover } from './reelLaneDrawing.js'
 import { requestHintRefresh } from '../../ui-kit/hint'
 import { subscribeReelStills } from './reelStills.js'
-import { TRACK_HEIGHT, beatToPixel, beatToPlayheadPixel, tickToPixel } from '../../constants/timeline.js'
+import { TRACK_HEIGHT, beatToPixel, beatToPlayheadPixel, beatsToTicks, tickToPixel } from '../../constants/timeline.js'
 import { clipHasFxIntent } from './clipGeometry.js'
 import {
   TITLE_TEXT_PAD_X,
@@ -52,7 +52,7 @@ const DRAW_STATS_SIZE = 120
 const TimelineCanvas = forwardRef(function TimelineCanvas(
   {
     trackCount, pixelsPerBeatRef, scrollOffsetRef, playheadBeatRef, onWheel,
-    clips, regions, tracks, selectedClipIds, dropPreviewRef, waveformCacheRef, hiResCacheRef, bpmRef,
+    clips, regions, tracks, selectedClipIds, dropPreviewRef, seekSnapLineRef, waveformCacheRef, hiResCacheRef, bpmRef,
     patternBlocks, patterns, selectedBlockIds, setSelectedBlockIds,
     currentPatternIdByTrack,
     onCreatePatternBlock, onMovePatternBlocks, onDuplicatePatternBlocks, onResizePatternBlock, onResizePatternBlockLeft, onDeletePatternBlock, onSplitPatternBlock,
@@ -434,6 +434,9 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     if (dropPreviewRef?.current) {
       drawDropPreview(ctx, w, h, scrollOffsetRef.current, pixelsPerBeatRef.current, dropPreviewRef.current)
     }
+    // What a ruler seek caught
+    drawSnapLine(ctx, w, h, scrollOffsetRef.current, pixelsPerBeatRef.current, seekSnapLineRef?.current,
+      trackIdToIndexRef.current, trackLayoutRef.current)
     // Tool overlay
     toolRef.current?.drawOverlay(ctx, w, h, {
       scrollOffset: scrollOffsetRef.current,
@@ -517,6 +520,8 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
       ),
       activeSampleIdRef, stickyNoteLengthRef, pencilTemplateRef,
       snapGranularityRef, trackLayoutRef,
+      // A moving playhead is no snap target: it would leave the preview behind.
+      snapPlayheadTick: () => (playheadClock.isPlaying ? null : beatsToTicks(playheadBeatRef.current)),
       onCreateClip, onDeleteClip, onDeleteSweep, onMoveClips, onDuplicateClips, onResizeClip, onResizeClipLeft,
       onStretchClip, onStretchClipLeft,
       onSplitClip, onClickSeek,

@@ -236,19 +236,34 @@ describe('split tool', () => {
   })
 
   it('never cuts the neighbour of the clip that was clicked', () => {
-    // Bar snap: a click at beat 3.4 inside `a` [3, 3.5) snaps to beat 4, which
-    // lies inside `b` [3.5, 8). The cut used to land on `b`.
+    // Bar snap: beat 4, the nearest line to a click at beat 3.4 inside `a` [3, 3.5),
+    // lies inside `b` [3.5, 8). The cut used to land on `b`. It is `a` that is cut,
+    // where it was clicked: its own end, 4px away, does not pull.
     const deps = makeDeps({ clips: [clip('a', 3, 0.5), clip('b', 3.5, 4.5)], snap: 'Bar' })
     const tool = createSplitTool(deps)
     tool.onMouseDown(3.4 * PPB, rowY(0), mods())
-    expect(deps.onSplitClip).not.toHaveBeenCalled()
+    expect(deps.onSplitClip.mock.calls).toEqual([['a', beatsToTicks(0.4), beatsToTicks(0.1)]])
+  })
+
+  it('previews the cut where the click makes it, on a playhead inside the clip', () => {
+    const deps = makeDeps({ clips: [clip('a', 0, 8)], snap: 'Bar' })
+    deps.snapPlayheadTick = () => beatsToTicks(2.3)
+    const tool = createSplitTool(deps)
+    tool.onMouseMove(2.4 * PPB, rowY(0), mods())
+    const { ctx, rects } = makeCtx()
+    ctx.moveTo = vi.fn()
+    tool.drawOverlay(ctx, 800, 200, { scrollOffset: 0, pixelsPerBeat: PPB })
+    expect(ctx.moveTo.mock.calls[0][0]).toBe(2.3 * PPB + 0.5)
+    expect(rects.at(-1)).toMatchObject({ x: 2.3 * PPB, y: 0, w: 1, h: 200 })   // the playhead: full height
+    tool.onMouseDown(2.4 * PPB, rowY(0), mods())
+    expect(deps.onSplitClip).toHaveBeenCalledWith('a', beatsToTicks(2.3), beatsToTicks(5.7))
   })
 
   it('from empty lane, cuts the clip the snapped position falls in', () => {
-    const deps = makeDeps({ clips: [clip('b', 3.5, 4.5)], snap: 'Bar' })
+    const deps = makeDeps({ clips: [clip('b', 3.47, 4.53)], snap: '1/8' })
     const tool = createSplitTool(deps)
-    tool.onMouseDown(3.4 * PPB, rowY(0), mods()) // empty: b starts at 3.5
-    expect(deps.onSplitClip).toHaveBeenCalledWith('b', beatsToTicks(0.5), beatsToTicks(4))
+    tool.onMouseDown(3.26 * PPB, rowY(0), mods()) // empty, and out of reach of b's start
+    expect(deps.onSplitClip).toHaveBeenCalledWith('b', beatsToTicks(3.5) - beatsToTicks(3.47), beatsToTicks(4.5))
   })
 
   it('splits pattern blocks the same way', () => {

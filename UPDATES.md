@@ -34,6 +34,12 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **Clip snapping pulls instead of forcing the grid.** Moving, duplicating, trimming, stretching
+  and splitting clips, clicking a clip and seeking on the ruler now catch what is within 8 pixels:
+  a grid line, another clip's edge or the playhead, with a line showing what caught. Out of reach
+  the clip stays where the mouse is. Zoomed out (grid lines under 32 pixels apart) it still rounds
+  to the grid. Clips trim down to 1/64 without Alt. Pattern blocks, automation, the Piano Roll and
+  the Pencil snap as before.
 - **Cutting a clip is click, S, drag.** A click on a clip moves the playhead there while stopped
   (snapped like the ruler, Alt for free). S cuts the selected clips under the playhead, or the
   focused track's clip when none are, and leaves the right half selected. Clip edges trim and

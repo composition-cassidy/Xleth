@@ -231,3 +231,89 @@ describe('selectTool group move — the preview IS the commit', () => {
     expect(Number.isInteger(byId[1])).toBe(true)
   })
 })
+
+describe('selectTool — magnetic snap', () => {
+  // Bar snap at 40px a beat is 160px: magnetic. One pixel is 24 ticks.
+  const drag = (deps, from, to, row = 0, toRow = row, over) => {
+    const tool = createSelectTool(deps)
+    tool.onMouseDown(from, rowY(row), mods(over))
+    tool.onMouseMove(to, rowY(toRow), mods(over))
+    const rects = []
+    tool.drawOverlay(makeCtx(rects), 4000, 200, { scrollOffset: 0, pixelsPerBeat: PPB })
+    tool.onMouseUp(to, rowY(toRow), mods(over))
+    return rects
+  }
+
+  it('leaves a clip where the mouse is, and pulls it to an edge on the destination track', () => {
+    const clips = [clipAt(1, 1, 0, 1), clipAt(2, 6.3, 1, 1)]
+    const free = makeDeps({ clips, snap: 'Bar' })
+    drag(free.deps, 60, 60 + 25)
+    expect(free.onMoveClips).toHaveBeenCalledWith([{ clipId: 1, trackId: 10, positionTicks: 960 + 25 * 24 }])
+
+    // Its end lands 5px short of clip 2's start on row 1; on row 0 nothing is there.
+    const dx = (6.3 - 2) * PPB - 5
+    const caught = makeDeps({ clips, snap: 'Bar' })
+    const rects = drag(caught.deps, 60, 60 + dx, 0, 1)
+    expect(caught.onMoveClips).toHaveBeenCalledWith([{ clipId: 1, trackId: 11, positionTicks: beatsToTicks(5.3) }])
+    expect(rects.at(-1)).toMatchObject({ x: 6.3 * PPB, y: TRACK_HEIGHT, w: 1, h: TRACK_HEIGHT })
+    const sameRow = makeDeps({ clips, snap: 'Bar' })
+    drag(sameRow.deps, 60, 60 + dx)
+    expect(sameRow.onMoveClips.mock.calls[0][0][0].positionTicks).toBe(Math.round(960 + dx * 24))
+  })
+
+  it('a group keeps its spacing when one member is caught', () => {
+    const clips = [clipAt(1, 1, 0, 1), clipAt(2, 2.37, 0, 1), clipAt(3, 10.1, 0, 1)]
+    const { deps, onMoveClips } = makeDeps({ clips, snap: 'Bar', selectedClipIds: new Set([1, 2]) })
+    // Grab clip 2: its end is dragged to 4px before clip 3.
+    drag(deps, 2.6 * PPB, 2.6 * PPB + (10.1 - 3.37) * PPB - 4)
+    const [a, b] = onMoveClips.mock.calls[0][0]
+    expect(b.positionTicks).toBe(beatsToTicks(9.1))
+    expect(b.positionTicks - a.positionTicks).toBe(beatsToTicks(2.37) - beatsToTicks(1))
+  })
+
+  it('a grabbed pattern block still rounds to the grid', () => {
+    const { deps, onMovePatternBlocks } = makeDeps({ blocks: [blockAt(1, 4, 2, 1)], snap: 'Bar' })
+    drag(deps, 4.5 * PPB, 4.5 * PPB + 100, 2)
+    expect(onMovePatternBlocks.mock.calls[0][0][0].positionTicks).toBe(beatsToTicks(8))
+  })
+
+  it('the playhead catches as it stood at mousedown', () => {
+    const { deps, onMoveClips } = makeDeps({ clips: [clipAt(1, 1, 0, 1)], snap: 'Bar' })
+    let playhead = beatsToTicks(2.6)
+    deps.snapPlayheadTick = () => playhead
+    const tool = createSelectTool(deps)
+    tool.onMouseDown(60, rowY(0), mods())
+    playhead = null                                   // playback starts mid-drag
+    tool.onMouseMove(60 + 1.5 * PPB, rowY(0), mods())
+    tool.onMouseUp(60 + 1.5 * PPB, rowY(0), mods())
+    expect(onMoveClips.mock.calls[0][0][0].positionTicks).toBe(beatsToTicks(2.6))
+  })
+
+  it('trims to MIN_DURATION_TICKS_FREE without Alt', () => {
+    const { deps } = makeDeps({ clips: [clipAt(1, 1, 0, 2)], snap: 'Bar' })
+    drag(deps, 3 * PPB - 2, 1 * PPB + 2)
+    expect(deps.onResizeClip).toHaveBeenCalledWith(1, 60)
+  })
+
+  it('a click never lands where S has nothing to cut', () => {
+    const c = clipAt(1, 1, 0, 2)
+    const click = (x, over = {}) => {
+      const { deps } = makeDeps({ clips: [c, ...(over.others ?? [])], snap: over.snap ?? 'Bar' })
+      deps.onClickSeek = vi.fn()
+      const tool = createSelectTool(deps)
+      tool.onMouseDown(x, rowY(0), mods())
+      tool.onMouseUp(x, rowY(0), mods())
+      return Math.round(deps.onClickSeek.mock.calls[0][0] * 960)
+    }
+    // 4px in from its start and end: neither edge pulls.
+    expect(click(44)).toBe(960 + 4 * 24)
+    expect(click(116)).toBe(2880 - 4 * 24)
+    // On the start itself: one tick inside.
+    expect(click(40)).toBe(961)
+    // Rounded to the grid the playhead would sit on the start: the exact spot instead.
+    expect(click(43, { snap: '1/16' })).toBe(960 + 3 * 24)
+    // Another clip's edge inside it still catches; one on its own start does not.
+    expect(click(64, { others: [clipAt(2, 0, 0, 1.5)] })).toBe(1440)
+    expect(click(44, { others: [clipAt(2, 0, 0, 1)] })).toBe(960 + 4 * 24)
+  })
+})

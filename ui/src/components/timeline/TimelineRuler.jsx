@@ -1,6 +1,6 @@
 import { useEffect, useRef, useImperativeHandle, forwardRef } from 'react'
 import { drawRuler, resolveTimelinePalette } from './timelineDrawing.js'
-import { RULER_HEIGHT, pixelToBeat, snapBeatToGrid, beatToPlayheadPixel, beatToPixel } from '../../constants/timeline.js'
+import { RULER_HEIGHT, pixelToBeat, beatToPlayheadPixel, beatToPixel } from '../../constants/timeline.js'
 import { playheadClock } from '../../services/PlayheadClock.js'
 
 import { subscribeDpr } from '../../ui-kit/dpr'
@@ -10,12 +10,12 @@ const PLAYHEAD_LINE_WIDTH = 1
  * Canvas-based ruler showing bar/beat numbers. Click to seek.
  *
  * Props: pixelsPerBeatRef, scrollOffsetRef, playheadBeatRef, onSeek(beat),
- * snapGranularity, onWheel(e)
+ * snapSeek(beat, modifiers, phase) => beat, onWheel(e)
  *
  * Imperative: redraw()
  */
 const TimelineRuler = forwardRef(function TimelineRuler(
-  { pixelsPerBeatRef, scrollOffsetRef, playheadBeatRef, onSeek, snapGranularity = '1/16', onWheel },
+  { pixelsPerBeatRef, scrollOffsetRef, playheadBeatRef, onSeek, snapSeek, onWheel },
   ref
 ) {
   const containerRef = useRef(null)
@@ -97,9 +97,9 @@ const TimelineRuler = forwardRef(function TimelineRuler(
     const x = e.clientX - rect.left
     const beat = pixelToBeat(x, scrollOffsetRef.current, pixelsPerBeatRef.current)
     const modifiers = { alt: e.altKey, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey }
-    const snapped = snapBeatToGrid(Math.max(0, beat), modifiers, snapGranularity)
+    const snapped = snapSeek(Math.max(0, beat), modifiers, phase)
     if (phase === 'commit') {
-      console.log(`[Timeline] Seek to beat ${snapped.toFixed(2)} via ruler (snap=${snapGranularity})`)
+      console.log(`[Timeline] Seek to beat ${snapped.toFixed(2)} via ruler`)
     }
     if (onSeek) onSeek(snapped, { phase })
   }

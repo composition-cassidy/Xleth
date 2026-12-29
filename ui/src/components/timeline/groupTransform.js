@@ -10,8 +10,9 @@
  * The law, in the order it is applied:
  *
  *   1. A gesture has an ANCHOR — the item grabbed at mousedown.
- *   2. Snap resolves exactly ONE value: the anchor's destination. Never per
- *      item. (Snapping each item independently collapses the group — three
+ *   2. Snap resolves exactly ONE value: the anchor's destination (on the grid,
+ *      or wherever the caller's `snapAnchor` puts it). Never per item.
+ *      (Snapping each item independently collapses the group — three
  *      clips at 0.0/0.5/1.0 beats nudged +0.1 with snap=Bar all land on beat 0,
  *      stacked, which double-triggers the sampler.)
  *   3. The result is an integer (tickDelta, trackDelta) pair.
@@ -30,7 +31,7 @@
  * pointer arrives as arguments.
  */
 
-import { beatsToTicks, snapBeatToGrid, ticksToBeats } from '../../constants/timeline.js'
+import { beatsToTicks, beatsToTicksExact, snapBeatToGrid, ticksToBeats } from '../../constants/timeline.js'
 
 /**
  * One item of a gesture. Anything beyond these fields (the clip/block object,
@@ -86,6 +87,9 @@ function destinationAccepts(kind, track) {
  * @param {Array}       args.tracks             Tracks in display order.
  * @param {object}      args.modifiers          { alt, ctrl, shift } — alt frees the snap.
  * @param {string}      args.snapGranularity    Snap key ('1/16', 'Bar', …).
+ * @param {function}    [args.snapAnchor]       (exactTicks, trackIndex) => whole ticks. Replaces the
+ *                                              grid snap: a grabbed clip snaps magnetically
+ *                                              (clipSnap.js), which needs its destination row.
  * @returns {{tickDelta: number, trackDelta: number, placements: Array, refused: boolean}}
  *          `placements` carries each input item plus { positionTicks, trackIndex,
  *          trackId }; it is `[]` exactly when `refused` is true.
@@ -98,6 +102,7 @@ export function resolveGroupTranslation({
   tracks = [],
   modifiers = {},
   snapGranularity = '1/16',
+  snapAnchor = null,
 } = {}) {
   if (!Array.isArray(items) || items.length === 0) return REFUSED
   if (!Number.isFinite(pointerBeatDelta) || !Number.isFinite(pointerTrackDelta)) return REFUSED
@@ -106,21 +111,8 @@ export function resolveGroupTranslation({
   const anchorItem = anchor ?? items.reduce((lo, it) => (it.origTicks < lo.origTicks ? it : lo), items[0])
   const anchorTicks = Math.round(anchorItem.origTicks)
 
-  // ── 2/3. Snap resolves ONE destination — the anchor's — as integer ticks ──
-  const anchorDestTicks = beatsToTicks(
-    snapBeatToGrid(ticksToBeats(anchorTicks) + pointerBeatDelta, modifiers, snapGranularity),
-  )
-  let tickDelta = anchorDestTicks - anchorTicks
-
-  // ── 4a. One horizontal clamp, against the group's leftmost item ──────────
-  let minOrigTicks = Infinity
-  for (const it of items) {
-    const t = Math.round(it.origTicks)
-    if (t < minOrigTicks) minOrigTicks = t
-  }
-  if (tickDelta < -minOrigTicks) tickDelta = zero(-minOrigTicks)
-
   // ── 4b. One vertical clamp, against the group's topmost/bottommost rows ──
+  // Independent of the horizontal half, and first because the snap may need the row.
   const trackItems = items.filter(isTrackAddressed)
   let trackDelta = 0
   if (trackItems.length > 0) {
@@ -137,6 +129,22 @@ export function resolveGroupTranslation({
     if (hi < lo) return REFUSED
     trackDelta = zero(Math.min(Math.max(Math.trunc(pointerTrackDelta), lo), hi))
   }
+
+  // ── 2/3. Snap resolves ONE destination — the anchor's — as integer ticks ──
+  const anchorDestTicks = snapAnchor
+    ? snapAnchor(anchorTicks + beatsToTicksExact(pointerBeatDelta), anchorItem.origTrackIndex + trackDelta)
+    : beatsToTicks(
+      snapBeatToGrid(ticksToBeats(anchorTicks) + pointerBeatDelta, modifiers, snapGranularity),
+    )
+  let tickDelta = anchorDestTicks - anchorTicks
+
+  // ── 4a. One horizontal clamp, against the group's leftmost item ──────────
+  let minOrigTicks = Infinity
+  for (const it of items) {
+    const t = Math.round(it.origTicks)
+    if (t < minOrigTicks) minOrigTicks = t
+  }
+  if (tickDelta < -minOrigTicks) tickDelta = zero(-minOrigTicks)
 
   // ── 5. All-or-nothing type check ─────────────────────────────────────────
   for (const it of trackItems) {

@@ -53,7 +53,7 @@ import { installNoteLensDevHook } from '../lensRoam/noteLensOverride.js'
 import {
   BEATS_PER_BAR, DEFAULT_TRACK_HEIGHT, PPQ, RULER_HEIGHT, ADD_TRACK_ROW_HEIGHT,
   setTimelineTrackHeight, zoomTrackHeight,
-  pixelToBeat, snapBeatToGrid, snapTickToGrid, beatsToTicks, ticksToBeats, regionDurationToTicks,
+  pixelToBeat, snapBeatToGrid, snapTickToGrid, beatsToTicks, beatsToTicksExact, ticksToBeats, regionDurationToTicks,
   GRANULARITY_BEATS, MAX_PPB, ZOOM_FACTOR,
 } from '../constants/timeline.js'
 import { reconcileById } from './timeline/listReconcile.js'
@@ -62,6 +62,7 @@ import { contentEndBeats, fitBeatsFor, minPpbFor, maxScrollFor, wheelZoomSteps }
 import { clipHasProcessing, createWaveformStore } from './timeline/waveformStore.js'
 import { createHiResRedrawScheduler } from './timeline/hiResRedrawScheduler.js'
 import { getRegionPlaybackDurationSec } from './timeline/regionDuration.js'
+import { snapClipTick } from './timeline/clipSnap.js'
 import { mergeClipModulationPatch } from './timeline/clipModulationPatch.js'
 import { useClipVideoFxDefaultsStore } from '../stores/clipVideoFxDefaultsStore.js'
 import { seedVideoFxDefaults } from './timeline/clipVideoFxApply.js'
@@ -490,6 +491,7 @@ export default function TimelineView({
   const pencilTemplateRef = useRef(null) // middle-click template for pencil tool
   const [pencilTemplate, setPencilTemplate] = useState(null)
   const dropPreviewRef = useRef(null)
+  const seekSnapLineRef = useRef(null)  // what a ruler seek caught, drawn on the canvas overlay
   const loadedRegionAudioRef = useRef(new Set()) // track which regions have audio loaded
   const [sources, setSources] = useState({})     // { [id]: source }
   // ── Pattern state ──────────────────────────────────────────────────────────
@@ -2562,6 +2564,21 @@ export default function TimelineView({
       window.xleth?.transport?.seek(clampedBeat)  // final real transport/edit position
     }
   }, [])
+
+  // Where a ruler seek lands: magnetic, on the grid and on the clip edges of the
+  // focused track, the one S cuts when nothing is selected.
+  const snapSeek = useCallback((beat, modifiers, phase) => {
+    const trackId = focusedTrackIdRef.current
+    const trackShown = !isMotionView && visibleTracks.some((t) => t.id === trackId)
+    const { tick, line } = snapClipTick({
+      tick: beatsToTicksExact(beat), modifiers, granularity: snapGranularity, ppb: pixelsPerBeatRef.current,
+      clips: trackShown ? clipsRef.current : null, trackId,
+    })
+    seekSnapLineRef.current = phase === 'commit' ? null : line
+    canvasRef.current?.redrawOverlay()
+    if (phase === 'commit' && line) console.log(`[Magnet] Seek caught ${line.kind} at ${tick}t`)
+    return ticksToBeats(tick)
+  }, [isMotionView, snapGranularity, visibleTracks])
 
   // A plain click on a clip also moves the playhead there, unless it is playing.
   const handleClickSeek = useCallback((beat) => {
@@ -4652,7 +4669,7 @@ export default function TimelineView({
                 scrollOffsetRef={scrollOffsetRef}
                 playheadBeatRef={playheadBeatRef}
                 onSeek={handleSeek}
-                snapGranularity={snapGranularity}
+                snapSeek={snapSeek}
                 onWheel={handleWheel}
               />
               {/* Vegas-style loop/render region overlay — sits over the ruler.
@@ -4701,6 +4718,7 @@ export default function TimelineView({
                   tracks={visibleTracks}
                   selectedClipIds={selectedClipIds}
                   dropPreviewRef={dropPreviewRef}
+                  seekSnapLineRef={seekSnapLineRef}
                   waveformCacheRef={waveformCacheRef}
                   hiResCacheRef={hiResCacheRef}
                   bpmRef={bpmRef}

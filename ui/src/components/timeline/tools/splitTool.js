@@ -1,5 +1,6 @@
-import { pixelToBeat, snapBeatToGrid, beatsToTicks } from '../../../constants/timeline.js'
-import { drawSplitLine } from '../timelineDrawing.js'
+import { pixelToBeat, pixelToTickExact, snapBeatToGrid, beatsToTicks, ticksToBeats } from '../../../constants/timeline.js'
+import { drawSnapLine, drawSplitLine } from '../timelineDrawing.js'
+import { snapClipTick } from '../clipSnap.js'
 import {
   buildTrackIdToIndex, findBlockAtTick, hitTestBlockAt, trackIndexAtY,
 } from '../blockGeometry.js'
@@ -18,6 +19,8 @@ export function createSplitTool(deps) {
     snapGranularityRef,
     onSplitClip,
     redrawOverlay,
+    // () => the playhead's tick, or null while it is moving. Optional.
+    snapPlayheadTick,
     // Pattern block deps
     patternBlocksRef, onSplitPatternBlock,
     // FXG.4-h-r1: row layout so lane bands resolve to their parent track.
@@ -29,6 +32,32 @@ export function createSplitTool(deps) {
   }
 
   let splitBeat = null
+  let snapLine = null
+
+  // Where a click at the pointer cuts, and what caught it. Pattern blocks cut on
+  // the grid. A clip is caught by targets strictly inside it, so its own edges,
+  // where there is nothing to cut, never pull.
+  function splitAt(localX, trackIndex, modifiers) {
+    const scrollOffset = scrollOffsetRef.current
+    const ppb = pixelsPerBeatRef.current
+    const track = tracksRef.current?.[trackIndex]
+    if (track?.type === 'Pattern') {
+      const beat = Math.max(0, pixelToBeat(localX, scrollOffset, ppb))
+      return { ticks: beatsToTicks(snapBeatToGrid(beat, modifiers, snapGranularityRef?.current)), line: null }
+    }
+    const clips = clipsRef.current
+    const { tick, line } = snapClipTick({
+      tick: Math.max(0, pixelToTickExact(localX, scrollOffset, ppb)),
+      modifiers, granularity: snapGranularityRef?.current, ppb,
+      clips, trackId: track?.id, playheadTick: snapPlayheadTick?.() ?? null,
+      inside: track ? hitTestBlockAt(clips, localX, trackIndex, { scrollOffset, ppb, trackIdToIndex: trackIndexMap() }) : null,
+    })
+    return { ticks: tick, line }
+  }
+
+  function trackIndexMap() {
+    return trackIdToIndexRef?.current ?? buildTrackIdToIndex(tracksRef.current)
+  }
 
   // The block to cut: the one under the pointer. The cut itself lands on the
   // snapped grid position, which near a block's edge can fall just outside the
@@ -37,7 +66,7 @@ export function createSplitTool(deps) {
   // is over empty lane does the snapped position choose the block.
   function blockToSplit(items, localX, splitTicks, trackIndex) {
     if (!tracksRef.current) return null
-    const trackIdToIndex = trackIdToIndexRef?.current ?? buildTrackIdToIndex(tracksRef.current)
+    const trackIdToIndex = trackIndexMap()
     return hitTestBlockAt(items, localX, trackIndex, {
       scrollOffset: scrollOffsetRef.current,
       ppb: pixelsPerBeatRef.current,
@@ -49,13 +78,13 @@ export function createSplitTool(deps) {
     onMouseDown(localX, localY, e) {
       if (e.button !== 0) return
 
-      const beat = pixelToBeat(localX, scrollOffsetRef.current, pixelsPerBeatRef.current)
       const trackIndex = idxAtY(localY)
       const tracks = tracksRef.current
       const track = tracks?.[trackIndex]
       const modifiers = { alt: e.altKey, shift: e.shiftKey, ctrl: e.ctrlKey }
-      const snappedBeat = snapBeatToGrid(Math.max(0, beat), modifiers, snapGranularityRef?.current)
-      const splitTicks = beatsToTicks(snappedBeat)
+      const { ticks: splitTicks, line } = splitAt(localX, trackIndex, modifiers)
+      const snappedBeat = ticksToBeats(splitTicks)
+      if (line) console.log(`[Magnet] Split caught ${line.kind} at ${line.tick}t`)
 
       // Pattern-track branch: split pattern block
       if (track?.type === 'Pattern') {
@@ -89,9 +118,10 @@ export function createSplitTool(deps) {
     },
 
     onMouseMove(localX, localY, e) {
-      const beat = pixelToBeat(localX, scrollOffsetRef.current, pixelsPerBeatRef.current)
       const modifiers = { alt: e.altKey, shift: e.shiftKey, ctrl: e.ctrlKey }
-      splitBeat = snapBeatToGrid(Math.max(0, beat), modifiers, snapGranularityRef?.current)
+      const { ticks, line } = splitAt(localX, idxAtY(localY), modifiers)
+      splitBeat = ticksToBeats(ticks)
+      snapLine = line
       redrawOverlay()
     },
 
@@ -99,10 +129,13 @@ export function createSplitTool(deps) {
 
     drawOverlay(ctx, w, h, viewState) {
       drawSplitLine(ctx, w, h, viewState.scrollOffset, viewState.pixelsPerBeat, splitBeat)
+      drawSnapLine(ctx, w, h, viewState.scrollOffset, viewState.pixelsPerBeat, snapLine,
+        trackIndexMap(), trackLayoutRef?.current)
     },
 
     cleanup() {
       splitBeat = null
+      snapLine = null
     },
   }
 }

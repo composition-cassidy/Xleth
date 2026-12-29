@@ -87,7 +87,7 @@ export function pixelToBeat(px, scrollOffset, ppb) {
 
 export const PPQ = 960
 export const CLIP_MIN_WIDTH_PX = 4
-export const MIN_DURATION_TICKS_FREE = 60  // ~1/64 note, minimum when alt (free mode) is held
+export const MIN_DURATION_TICKS_FREE = 60  // 1/64 note: the shortest a clip can be trimmed, and a pattern block with Alt
 
 // Beat fraction per granularity key (e.g. '1/16' → 1/4 beat = 240 ticks at PPQ 960)
 export const GRANULARITY_BEATS = {

@@ -7,7 +7,7 @@ import {
   TRACK_HEIGHT, BEATS_PER_BAR, SUB_GRID_THRESHOLD,
   CLIP_MIN_WIDTH_PX,
   GRANULARITY_BEATS,
-  beatToPixel, ticksToBeats, pixelToTickExact, beatsToTicksExact,
+  beatToPixel, tickToPixel, ticksToBeats, pixelToTickExact, beatsToTicksExact,
 } from '../../constants/timeline.js'
 import { labelHexColor, pickLabelHexColor, resolveLabelHexColors } from '../../constants/labels.js'
 import {
@@ -2326,6 +2326,28 @@ export function drawSplitLine(ctx, w, h, scrollOffset, ppb, beat, palette = null
   ctx.lineTo(x, h)
   ctx.stroke()
   ctx.setLineDash([])
+}
+
+// What a magnetic snap caught (clipSnap.js): a clip edge is marked in its own
+// row, the grid and the playhead over the full height. The dark edge keeps the
+// line readable on a pale clip.
+export function drawSnapLine(ctx, w, h, scrollOffset, ppb, line, trackIdToIndex, trackLayout = null, palette = null) {
+  if (!line) return
+  const x = Math.round(tickToPixel(line.tick, scrollOffset, ppb))
+  if (x < 0 || x > w) return
+  let y = 0
+  let height = h
+  if (line.kind === 'clip') {
+    const row = trackIdToIndex?.[line.trackId]
+    if (row == null) return
+    y = _trackTop(row, trackLayout)
+    height = TRACK_HEIGHT
+  }
+  const p = palette ?? resolveTimelinePalette()
+  ctx.fillStyle = p.inkDark
+  ctx.fillRect(x - 1, y, 3, height)
+  ctx.fillStyle = p.ink
+  ctx.fillRect(x, y, 1, height)
 }
 
 // `fillColor`/`strokeColor` are pre-resolved rgba() strings (see selectTool's
