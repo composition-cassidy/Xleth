@@ -38,7 +38,8 @@ const MODES = [
 ]
 // Index = engine clip_method choice. Only ever append (saved projects store the index).
 const CLIP_METHODS = ['PSOLA', 'Rubber', 'WSOLA', 'PhaseVocoder', 'WORLD',
-  'XLETH Mono', 'XLETH Speech', 'XLETH Mono+', 'XLETH Speech+']
+  'XLETH Mono', 'XLETH Speech', 'XLETH Mono+', 'XLETH Speech+',
+  'XLETH Hybrid', 'XLETH Spectral', 'XLETH Hybrid+', 'XLETH Spectral+']
 const CLIP_METHOD_OPTIONS = CLIP_METHODS.map((label, value) => ({ value, label }))
 
 const ST = suffixFormat('st', 1, true)
@@ -124,7 +125,7 @@ export default function PitchShifterDevice({ target, registerApplied }) {
                 value={choiceIndex(params.clip_method, CLIP_METHODS.length)}
                 options={CLIP_METHOD_OPTIONS}
                 onChange={(v) => commit('clip_method', Number(v))}
-                hint="Clip stretch method. PSOLA and WORLD resynthesize, so a middle Mix can comb. Rubber, WSOLA and PhaseVocoder blend cleanly. Of the XLETH voice engines only Speech+ uses Formant."
+                hint="Clip stretch method. PSOLA and WORLD resynthesize, so a middle Mix can comb. Rubber, WSOLA and PhaseVocoder blend cleanly. Of the XLETH engines, Speech+, Hybrid, Hybrid+ and Spectral+ use Formant."
               />
               <Toggle
                 size="sm"

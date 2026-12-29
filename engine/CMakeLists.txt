@@ -367,7 +367,7 @@ add_library(XlethEngineCore STATIC
     src/dsp/WSOLA.cpp
     src/dsp/PhaseVocoder.cpp
     src/dsp/WORLD.cpp
-    # XLETH Mono / Speech (+) voice engines, StretchMethod 6..9. Plain C++ core.
+    # XLETH Mono / Speech / Hybrid / Spectral (+) engines, StretchMethod 6..13. Plain C++ core.
     src/dsp/VoiceShift.cpp
     # Pitch Shifter Clip mode: dry/wet lag measurement for the shifted render.
     src/dsp/DryWetAlign.cpp
@@ -1515,7 +1515,7 @@ xleth_juce_test(test_tdpsola)
 target_compile_definitions(test_tdpsola PRIVATE _CRT_SECURE_NO_WARNINGS=1)
 
 # ── test_voice_shift ─────────────────────────────────────────────────────────
-# XLETH Mono / Speech / Mono+ / Speech+ (StretchMethod 6..9): DSP pitch and length,
+# XLETH Mono / Speech / Hybrid / Spectral (+) (StretchMethod 6..13): DSP pitch and length, live notes,
 # sampler bake, project setting range, Pitch Shifter choice mapping, and a real
 # timeline clip rendered through MixEngine.
 add_executable(test_voice_shift

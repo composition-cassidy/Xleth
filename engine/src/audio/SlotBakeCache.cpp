@@ -391,7 +391,11 @@ SlotBakeCache::runAlgorithm(const BakeKey& key, const juce::AudioBuffer<float>& 
         case StretchMethod::XlethMono:
         case StretchMethod::XlethSpeech:
         case StretchMethod::XlethMonoPlus:
-        case StretchMethod::XlethSpeechPlus: {
+        case StretchMethod::XlethSpeechPlus:
+        case StretchMethod::XlethHybrid:
+        case StretchMethod::XlethSpectral:
+        case StretchMethod::XlethHybridPlus:
+        case StretchMethod::XlethSpectralPlus: {
             dsp::VoiceShiftParams p;
             p.sampleRate          = sr;
             p.pitchShiftSemitones = semis;

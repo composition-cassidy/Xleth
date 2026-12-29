@@ -129,7 +129,7 @@ public:
 
     // ── XLETH voice engines (pitch) ──────────────────────────────────────────
     // method: 0 = resample (classic: pitch and speed move together), or a
-    // StretchMethod XlethMono..XlethSpeechPlus. With an engine the read head
+    // StretchMethod XlethMono..XlethSpectralPlus. With an engine the read head
     // moves at the sample's own speed and the engine makes the pitch, so
     // portamento, slides and pitch modulation glide without speeding the sample
     // up (Mono / Mono+ also keep its formants). The slot's buffer is analysed on
@@ -659,6 +659,13 @@ private:
     // MAX_VOICES caps simultaneous NOTES; MAX_STREAMS caps simultaneous layers
     // across all of them. With one slot the two are equivalent (the historical
     // 32-voice behaviour); with 8 slots the stream budget binds first.
+    // Block buffers for the Hybrid / Spectral engines, made on the main thread the first time a slot asks for one.
+    // Declared before voices_, which hand theirs back when destroyed; a pool is only ever added to, never freed early.
+    // shortcut: 24 sounding notes x layers, the rest play as XLETH Speech; raise it if big chords need more
+    static constexpr int SPECTRAL_NOTES = 24;
+    std::vector<std::unique_ptr<xleth::dsp::SpectralPool>> spectralPools_;   // main thread
+    std::atomic<xleth::dsp::SpectralPool*>                 spectralPool_ { nullptr };
+
     static constexpr int MAX_VOICES  = 32;
     static constexpr int MAX_STREAMS = 32;
     std::array<Voice, MAX_VOICES> voices_{};

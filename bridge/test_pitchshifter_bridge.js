@@ -98,7 +98,7 @@ function latencySamples(trackId, nodeId) {
 
 // ── Parameter surface ───────────────────────────────────────────────────────
 // [id, min, max, default]. mode is the 4 modes (0..3, default 0 = Granular).
-// clip_method offers the real StretchMethod engines 1..9 as indices 0..8 (the
+// clip_method offers the real StretchMethod engines 1..13 as indices 0..12 (the
 // Global sentinel is deliberately not exposed), default index 1 = Rubber.
 const SPEC_PARAMS = [
   ['mode',            0,    3,    0],
@@ -109,7 +109,7 @@ const SPEC_PARAMS = [
   ['formant',         0.5,  2,    1],
   ['clip_semitones', -24,   24,   0],
   ['clip_cents',     -100,  100,  0],
-  ['clip_method',     0,    8,    1],
+  ['clip_method',     0,    12,   1],
   ['clip_formant',    0,    1,    0],
 ];
 
@@ -123,7 +123,7 @@ const PROBE_VALUES = [
   ['formant',         1.4],
   ['clip_semitones',  5],
   ['clip_cents',     -60],
-  ['clip_method',     8],      // XLETH Speech+ (last choice; WORLD is 4)
+  ['clip_method',     12],     // XLETH Spectral+ (last choice; WORLD is 4)
   ['clip_formant',    1],
 ];
 

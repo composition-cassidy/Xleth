@@ -22,6 +22,10 @@ int sanitizeProjectGlobalStretchMethod(int method) {
         case StretchMethod::XlethSpeech:
         case StretchMethod::XlethMonoPlus:
         case StretchMethod::XlethSpeechPlus:
+        case StretchMethod::XlethHybrid:
+        case StretchMethod::XlethSpectral:
+        case StretchMethod::XlethHybridPlus:
+        case StretchMethod::XlethSpectralPlus:
             return method;
         case StretchMethod::Global:
         default:

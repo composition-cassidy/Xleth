@@ -243,7 +243,8 @@ describe('Sample view wiring (one commit per gesture, same payload as before)', 
       return off
     }
     expect(await stretchDisabled()).toBe(true)
-    expect(await h.options('pitchEngine')).toEqual(['Resample', 'XLETH Mono', 'XLETH Speech', 'XLETH Mono+', 'XLETH Speech+'])
+    expect(await h.options('pitchEngine')).toEqual(['Resample', 'XLETH Mono', 'XLETH Speech', 'XLETH Mono+', 'XLETH Speech+',
+      'XLETH Hybrid', 'XLETH Spectral', 'XLETH Hybrid+', 'XLETH Spectral+'])
     await h.choose('pitchEngine', 8)
     expect(h.lastCommit('pitchEngine').payload).toMatchObject({ pitchEngine: 8, slotIndex: 0 })
     expect(await stretchDisabled()).toBe(false)

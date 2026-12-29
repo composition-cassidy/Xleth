@@ -17,6 +17,10 @@ describe('globalStretchMethods', () => {
       { value: 7, label: 'XLETH Speech' },
       { value: 8, label: 'XLETH Mono+' },
       { value: 9, label: 'XLETH Speech+' },
+      { value: 10, label: 'XLETH Hybrid' },
+      { value: 11, label: 'XLETH Spectral' },
+      { value: 12, label: 'XLETH Hybrid+' },
+      { value: 13, label: 'XLETH Spectral+' },
     ])
   })
 
@@ -30,12 +34,16 @@ describe('globalStretchMethods', () => {
     expect(getGlobalStretchMethodLabel(7)).toBe('XLETH Speech')
     expect(getGlobalStretchMethodLabel(8)).toBe('XLETH Mono+')
     expect(getGlobalStretchMethodLabel(9)).toBe('XLETH Speech+')
+    expect(getGlobalStretchMethodLabel(10)).toBe('XLETH Hybrid')
+    expect(getGlobalStretchMethodLabel(11)).toBe('XLETH Spectral')
+    expect(getGlobalStretchMethodLabel(12)).toBe('XLETH Hybrid+')
+    expect(getGlobalStretchMethodLabel(13)).toBe('XLETH Spectral+')
   })
 
   it('sanitizes invalid values back to TD-PSOLA', () => {
     expect(sanitizeGlobalStretchMethod(0)).toBe(1)
-    expect(sanitizeGlobalStretchMethod(9)).toBe(9)
-    expect(sanitizeGlobalStretchMethod(10)).toBe(1)
+    expect(sanitizeGlobalStretchMethod(13)).toBe(13)
+    expect(sanitizeGlobalStretchMethod(14)).toBe(1)
     expect(sanitizeGlobalStretchMethod('bad')).toBe(1)
     expect(sanitizeGlobalStretchMethod(null)).toBe(1)
     expect(sanitizeGlobalStretchMethod(undefined)).toBe(1)

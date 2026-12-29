@@ -46,7 +46,7 @@ inline constexpr int kPhaseVocoderMinInputSamples = 1024;
  *
  * stretchMethod uses the StretchMethod enum's wire values, already resolved
  * (i.e. Global has been replaced by the project's real method):
- *   1 = PSOLA, 2 = RubberBand, 3 = WSOLA, 4 = PhaseVocoder, 5 = WORLD, 6..9 = XLETH voice engines
+ *   1 = PSOLA, 2 = RubberBand, 3 = WSOLA, 4 = PhaseVocoder, 5 = WORLD, 6..13 = XLETH engines
  * RubberBand, WORLD and the XLETH voice engines have no such fallback and return 0
  * (the voice engines zero-pad internally, so any length works).
  *
@@ -67,7 +67,7 @@ inline int minStretchInputSamples(int    stretchMethod,
         }
         case 4: // PhaseVocoder
             return kPhaseVocoderMinInputSamples;
-        default: // 2 = RubberBand, 5 = WORLD, 6..9 = XLETH voice, unknown → no varispeed fallback
+        default: // 2 = RubberBand, 5 = WORLD, 6..13 = XLETH, unknown → no varispeed fallback
             return 0;
     }
 }

@@ -8,6 +8,10 @@ const GLOBAL_STRETCH_METHOD_LABELS = {
   7: 'XLETH Speech',
   8: 'XLETH Mono+',
   9: 'XLETH Speech+',
+  10: 'XLETH Hybrid',
+  11: 'XLETH Spectral',
+  12: 'XLETH Hybrid+',
+  13: 'XLETH Spectral+',
 }
 
 export const GLOBAL_STRETCH_METHOD_OPTIONS = [
@@ -20,6 +24,10 @@ export const GLOBAL_STRETCH_METHOD_OPTIONS = [
   7,
   8,
   9,
+  10,
+  11,
+  12,
+  13,
 ].map(value => ({
   value,
   label: GLOBAL_STRETCH_METHOD_LABELS[value],

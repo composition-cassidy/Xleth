@@ -555,7 +555,8 @@ void pumpSlotBakes()
 // ── Global clip-processing defaults bridge functions ─────────────────────────
 
 // engine_setGlobalStretchMethod(method: number) — 1=PSOLA, 2=Rubber, 3=WSOLA, 4=PhaseVocoder, 5=WORLD,
-//   6=XLETH Mono, 7=XLETH Speech, 8=XLETH Mono+, 9=XLETH Speech+
+//   6=XLETH Mono, 7=XLETH Speech, 8=XLETH Mono+, 9=XLETH Speech+,
+//   10=XLETH Hybrid, 11=XLETH Spectral, 12=XLETH Hybrid+, 13=XLETH Spectral+
 void Engine_SetGlobalStretchMethod(const JsonApi::CallbackInfo& info)
 {
     if (!audioEngine) return;

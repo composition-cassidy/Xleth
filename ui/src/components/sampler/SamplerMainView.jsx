@@ -26,7 +26,7 @@ export { PITCH_ENGINES, noteBehaviour, noteBehaviourPatch }
 // above every view. The amp envelope (Env 1) is drawn on the waveform and edited
 // in the Modulation view.
 
-// PREP algorithms. Values are engine StretchMethod ids, the same five the
+// PREP algorithms. Values are engine StretchMethod ids, the same ones the
 // timeline's clip stretch uses, ordered by how often they are the right answer.
 export const PREP_ALGOS = [
   { value: 2, label: 'Rubber Band' },
@@ -38,6 +38,10 @@ export const PREP_ALGOS = [
   { value: 7, label: 'XLETH Speech' },
   { value: 8, label: 'XLETH Mono+' },
   { value: 9, label: 'XLETH Speech+' },
+  { value: 10, label: 'XLETH Hybrid' },
+  { value: 11, label: 'XLETH Spectral' },
+  { value: 12, label: 'XLETH Hybrid+' },
+  { value: 13, label: 'XLETH Spectral+' },
 ]
 
 const RELEASE_OPTIONS = [

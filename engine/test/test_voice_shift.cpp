@@ -1,4 +1,4 @@
-// test_voice_shift.cpp — XLETH Mono / Speech / Mono+ / Speech+ (StretchMethod 6..9).
+// test_voice_shift.cpp — XLETH Mono / Speech / Hybrid / Spectral and their + versions (StretchMethod 6..13).
 // Build: engine/CMakeLists.txt target "test_voice_shift"
 // Pass:  prints "ALL TESTS PASSED" and exits 0
 //
@@ -23,9 +23,12 @@
 #include <juce_events/juce_events.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
+#include <new>
 #include <vector>
 
 static int g_passed = 0;
@@ -43,7 +46,8 @@ using xleth::dsp::processVoiceShift;
 using xleth::audio::BakeKey;
 using xleth::audio::SlotBakeCache;
 
-static const char* kNames[] = { "XLETH Mono", "XLETH Speech", "XLETH Mono+", "XLETH Speech+" };
+static const char* kNames[] = { "XLETH Mono", "XLETH Speech", "XLETH Mono+", "XLETH Speech+",
+                                "XLETH Hybrid", "XLETH Spectral", "XLETH Hybrid+", "XLETH Spectral+" };
 static constexpr double kSR = 48000.0;
 static constexpr double kF0 = 147.0;
 
@@ -127,7 +131,7 @@ static void testDsp()
     const int n = mono.getNumSamples(), mid = n / 4, win = n / 2;
     const double srcRms = rms(mono, mid, win);
 
-    for (int e = 0; e < 4; ++e) {
+    for (int e = 0; e < 8; ++e) {
         double worst = 0;
         for (double st : { -12.0, -7.0, 7.0, 12.0 }) {
             const auto y = run(mono, e, st);
@@ -181,7 +185,7 @@ static void testDsp()
                 }
     }
 
-    // Speech+ formant hold: brightness should stay nearer the source than plain Speech+.
+    // Formant hold: brightness should stay nearer the source than without it.
     auto centroid = [](const juce::AudioBuffer<float>& b) {
         juce::dsp::FFT fft(15); std::vector<float> d(1 << 16, 0.0f);
         for (int i = 0; i < (1 << 15) && i < b.getNumSamples(); ++i)
@@ -192,10 +196,10 @@ static void testDsp()
         return num / den;
     };
     const double c0 = centroid(mono);
-    for (double sh : { -7.0, 7.0 }) {
-        const double plain = std::abs(centroid(run(mono, 3, sh)) / c0 - 1), held = std::abs(centroid(run(mono, 3, sh, 1.0, true)) / c0 - 1);
-        std::printf("    Speech+ %+.0f st brightness shift: %.0f %% without formant hold, %.0f %% with\n", sh, 100 * plain, 100 * held);
-        CHECK(held < plain * 0.6, "Speech+ " << sh << " st: formant hold did not hold formants (" << held << " vs " << plain << ")");
+    for (int e : { 3, 4, 6, 7 }) for (double sh : { -7.0, 7.0 }) {
+        const double plain = std::abs(centroid(run(mono, e, sh)) / c0 - 1), held = std::abs(centroid(run(mono, e, sh, 1.0, true)) / c0 - 1);
+        std::printf("    %s %+.0f st brightness shift: %.0f %% without formant hold, %.0f %% with\n", kNames[e], sh, 100 * plain, 100 * held);
+        CHECK(held < plain * 0.6, kNames[e] << " " << sh << " st: formant hold did not hold formants (" << held << " vs " << plain << ")");
     }
 }
 
@@ -205,7 +209,7 @@ static void testSamplerBake()
     std::cout << "\n[2] Sampler bake (SlotBakeCache)\n";
     SlotBakeCache cache;
     const auto src = makeVoice(1, kSR, 1.0, kF0);
-    for (int m = 6; m <= 9; ++m) {
+    for (int m = 6; m <= 13; ++m) {
         BakeKey k;
         k.sourceHash = SlotBakeCache::hashPCM(src); k.algorithm = m; k.stretchMilli = 1000;
         k.shiftCents = 700; k.sampleRateHz = static_cast<int32_t>(kSR); k.numChannels = 1;
@@ -221,12 +225,12 @@ static void testProjectSetting()
 {
     std::cout << "\n[3] Project global stretch method\n";
     Timeline t(120.0, kSR);
-    for (int m = 1; m <= 9; ++m) { t.setGlobalStretchMethod(m); CHECK(t.getGlobalStretchMethod() == m, "global method " << m << " not kept"); }
-    t.setGlobalStretchMethod(10);
-    CHECK(t.getGlobalStretchMethod() == static_cast<int>(StretchMethod::PSOLA), "global method 10 not rejected");
+    for (int m = 1; m <= 13; ++m) { t.setGlobalStretchMethod(m); CHECK(t.getGlobalStretchMethod() == m, "global method " << m << " not kept"); }
+    t.setGlobalStretchMethod(14);
+    CHECK(t.getGlobalStretchMethod() == static_cast<int>(StretchMethod::PSOLA), "global method 14 not rejected");
     MixEngine mix;
-    for (int m = 6; m <= 9; ++m) { mix.setGlobalStretchMethod(m); CHECK(mix.getGlobalStretchMethod() == m, "MixEngine global " << m << " not kept"); }
-    std::printf("    1..9 kept, 10 falls back to PSOLA\n");
+    for (int m = 6; m <= 13; ++m) { mix.setGlobalStretchMethod(m); CHECK(mix.getGlobalStretchMethod() == m, "MixEngine global " << m << " not kept"); }
+    std::printf("    1..13 kept, 14 falls back to PSOLA\n");
 }
 
 // ─── [4] Pitch Shifter device ───────────────────────────────────────────────
@@ -237,13 +241,13 @@ static void testPitchShifterMapping()
     fx.prepareToPlay(kSR, 512);
     fx.setParameterValue("mode", 3.0f);
     fx.setParameterValue("clip_semitones", 7.0f);
-    for (int idx = 0; idx <= 8; ++idx) {
+    for (int idx = 0; idx <= 12; ++idx) {
         fx.setParameterValue("clip_method", static_cast<float>(idx));
         xleth::SourceTransform t;
         const bool on = fx.provideSourceTransform(t);
         CHECK(on && t.method == idx + 1, "clip_method " << idx << " gave method " << t.method);
     }
-    std::printf("    choice 0..4 -> 1..5 (unchanged), 5..8 -> XLETH 6..9\n");
+    std::printf("    choice 0..4 -> 1..5 (unchanged), 5..12 -> XLETH 6..13\n");
 }
 
 // ─── [5] Timeline clip through MixEngine ────────────────────────────────────
@@ -252,7 +256,7 @@ static void testTimelineClip()
     std::cout << "\n[5] Timeline clip render (MixEngine, same path as playback and export)\n";
     using namespace clipfx_test;
     const ReadyFn ready = [](MixEngine& e, int id) { return e.isClipCacheReady(id); };
-    for (int m = 6; m <= 9; ++m) {
+    for (int m = 6; m <= 13; ++m) {
         Scenario s;
         s.srcChannels = 2; s.srcSeconds = 1.5; s.srcFreq = 220.0f; s.srcAm = false;
         s.clipBeats = 2.0; s.pitchSemis = 7; s.method = static_cast<StretchMethod>(m); s.warm = true;
@@ -315,7 +319,7 @@ static void testSamplerEngine()
     Sampler classic; prepSampler(classic, src, 0);
     const auto cl = playNote(classic, 67, 1.0);
     const double cClassic = centroid(cl, seg);
-    for (int m = 6; m <= 9; ++m) {
+    for (int m = 6; m <= 13; ++m) {
         const char* name = kNames[m - 6];
         Sampler s; prepSampler(s, src, m);
         const auto up = playNote(s, 67, 1.0);   // +7 st
@@ -367,6 +371,91 @@ static void testSamplerEngine()
     }
 }
 
+// ─── [8] Live Hybrid / Spectral family ───────────────────────────────────────
+static std::atomic<bool> gCountAllocs { false };
+static std::atomic<int>  gAllocs { 0 };
+void* operator new(std::size_t n) { if (gCountAllocs) ++gAllocs; if (void* p = std::malloc(n ? n : 1)) return p; throw std::bad_alloc(); }
+void  operator delete(void* p) noexcept { std::free(p); }
+void  operator delete(void* p, std::size_t) noexcept { std::free(p); }
+
+static float maxStep(const juce::AudioBuffer<float>& y, int a, int b);
+static void testLiveSpectral()
+{
+    std::cout << "\n[8] Live Hybrid / Spectral family\n";
+    // A voice with two hits in it. Hits are 2 ms bursts, 0.25 and 0.6 s in.
+    auto src = makeVoice(2, kSR, 1.0, kF0);
+    src.applyGain(0.4f);
+    for (double at : { 0.25, 0.6 }) for (int i = 0; i < 480; ++i) for (int c = 0; c < 2; ++c)
+        src.addSample(c, static_cast<int>(at * kSR) + i, 0.8f * std::exp(-i / 96.0f) * std::sin(0.55f * i) * (c ? -0.5f : 1.0f));
+    auto hitAt = [](const juce::AudioBuffer<float>& y, double about) {   // sharpest rise of the top band within 40 ms, in seconds
+        const int a = static_cast<int>((about - 0.04) * kSR), n = static_cast<int>(0.08 * kSR); double best = -1, was = 0; int at = a;
+        for (int i = a; i < a + n; i += 24) { double e = 0; for (int j = i; j < i + 48; ++j) { const double d = y.getSample(0, j + 1) - 2 * y.getSample(0, j) + y.getSample(0, j - 1); e += d * d; } if (e - was > best) { best = e - was; at = i; } was = e; }
+        return at / kSR;
+    };
+    gAllocs = 0; gCountAllocs = true; { std::vector<int> probe(100); } gCountAllocs = false;
+    CHECK(gAllocs > 0, "the allocation counter does not count");
+    for (int m = 10; m <= 13; ++m) {
+        const char* name = kNames[m - 6]; const bool plus = m >= 12;
+        for (int st : { -12, -5, 0, 7, 12 }) {
+            Sampler s; prepSampler(s, src, m);
+            gAllocs = 0; gCountAllocs = true; const auto y = playNote(s, 60 + st, 1.0); gCountAllocs = false;
+            const int allocs = gAllocs;
+            const double level = 20 * std::log10(rms(y, 14400, 9600) / rms(src, 14400, 9600)), c = centsOff(fundamental(y, 14400, 9600, kSR), kF0 * std::pow(2.0, st / 12.0));
+            const double e1 = 1000 * (hitAt(y, 0.25) - 0.25), e2 = 1000 * (hitAt(y, 0.6) - 0.6);
+            std::printf("    %-16s %+3d st: %5.1f cents, level %+.1f dB, hits land %+.1f / %+.1f ms off, %d allocations\n", name, st, c, level, e1, e2, allocs);
+            CHECK(allFinite(y) && std::abs(c) < 25 && std::abs(level) < 4, name << " " << st << " st: pitch or level wrong");
+            CHECK(!plus || (std::abs(e1) < 3 && std::abs(e2) < 3), name << " " << st << " st: hits off by " << e1 << " / " << e2 << " ms");
+            CHECK(allocs <= 0, name << " " << st << " st: " << allocs << " allocations while playing");
+            double drift = 0; for (int i = 0; i < y.getNumSamples(); ++i) drift = std::max(drift, (double) std::abs(y.getSample(1, i) + 0.5f * y.getSample(0, i)));
+            CHECK(drift < 1e-4, name << " " << st << " st: stereo channels drifted apart by " << drift);
+        }
+        // More notes than block buffers, twice over: all sound, and buffers come back.
+        Sampler s; prepSampler(s, src, m);
+        for (int round = 0; round < 2; ++round) {
+            for (int k = 0; k < 32; ++k) s.noteOn(48 + k, 0.1f);
+            juce::AudioBuffer<float> y(2, 4096); y.clear(); s.processBlock(y, 4096, kSR);
+            CHECK(allFinite(y) && rms(y, 1024, 3072) > 1e-3, name << ": 32 notes at once, round " << round);
+            for (int k = 0; k < 32; ++k) s.noteOff(48 + k);
+            for (int b = 0; b < 8; ++b) { y.clear(); s.processBlock(y, 4096, kSR); }
+        }
+        // Samples at other rates than the project's.
+        for (double sr : { 22050.0, 44100.0, 96000.0, 192000.0 }) {
+            const auto x = makeVoice(1, sr, 1.0, kF0);
+            Sampler r; r.loadSample(x, sr, 60); r.setADSR(0, 0, 1.0f, 5); r.setCrossfadeMode(true); r.setSlotVoiceEngine(0, m, 0);
+            CHECK(r.debugWaitVoiceAnalysis(0, 20000), name << " at " << sr << " Hz: analysis never landed");
+            const auto y = playNote(r, 67, 1.0);
+            const double c = centsOff(fundamental(y, 14400, 9600, kSR), kF0 * std::pow(2.0, 7.0 / 12)), db = 20 * std::log10(rms(y, 14400, 9600) / rms(x, static_cast<int>(0.3 * sr), static_cast<int>(0.2 * sr)));
+            CHECK(allFinite(y) && std::abs(c) < 25 && std::abs(db) < 4, name << " with a " << sr << " Hz sample: " << c << " cents, " << db << " dB");
+        }
+        // The slot's sample is swapped for a higher-rate one under held notes, then removed: no crash, new notes sound.
+        {
+            Sampler w; prepSampler(w, src, m);
+            juce::AudioBuffer<float> y(2, 4096); auto block = [&] { y.clear(); w.processBlock(y, 4096, kSR); return allFinite(y); };
+            for (int k = 0; k < 8; ++k) w.noteOn(55 + k, 0.2f);
+            bool ok = block();
+            w.loadSample(makeVoice(1, 96000.0, 1.0, kF0), 96000.0, 60); w.debugWaitVoiceAnalysis(0, 20000);
+            ok = ok && block() && block();
+            w.noteOn(60, 0.5f); ok = ok && block() && rms(y, 2048, 2048) > 1e-3;
+            CHECK(ok, name << ": sample swapped under held notes");
+        }
+        // What a chord costs the block it starts in (printed, not checked: it depends on the machine).
+        {
+            Sampler h; prepSampler(h, src, m);
+            for (int k = 0; k < 8; ++k) h.noteOn(56 + 2 * k, 0.1f);
+            double worst = 0; juce::AudioBuffer<float> y(2, 128);
+            for (int b = 0; b < 200; ++b) { y.clear(); const auto t0 = juce::Time::getHighResolutionTicks(); h.processBlock(y, 128, kSR); worst = std::max(worst, 1000 * juce::Time::highResolutionTicksToSeconds(juce::Time::getHighResolutionTicks() - t0)); }
+            std::printf("    %-16s 8 notes at once: worst 128-sample block %.2f ms (%.2f ms long)\n", name, worst, 128000.0 / kSR);
+        }
+        // Loops that turn round and jump.
+        for (int mode : { 0, 1, 2 }) {
+            Sampler l; prepSampler(l, src, m); l.setSlotLoop(0, true, 9000, 20000, 0, mode, false);
+            const auto y = playNote(l, 65, 1.5);
+            CHECK(allFinite(y) && rms(y, 48000, 19200) > 0.02, name << " loop mode " << mode << ": went quiet");
+            CHECK(maxStep(y, 24000, 72000) < 1.6f * maxStep(src, 0, 48000), name << " loop mode " << mode << ": click of " << maxStep(y, 24000, 72000));
+        }
+    }
+}
+
 // ─── [7] Clicks ─────────────────────────────────────────────────────────────
 // Largest sample-to-sample jump of channel 0 over [a, b).
 static float maxStep(const juce::AudioBuffer<float>& y, int a, int b)
@@ -384,14 +473,14 @@ static void testNoClicks()
     // Engines: input cut mid-note used to leave holes of silence near the end.
     const auto voice = makeVoice(1, kSR, 0.3, kF0);
     const float natural = maxStep(voice, 0, voice.getNumSamples());
-    for (int e = 0; e < 4; ++e)
+    for (int e = 0; e < 8; ++e)
         for (double sx : { 0.6, 0.8, 1.333, 1.5, 2.667, 4.0 }) {
             const auto y = run(voice, e, 0.0, sx);
             const int n = y.getNumSamples();
             int silent = 0, worst = 0;
             for (int i = n - n / 3; i < n; ++i) { silent = y.getSample(0, i) == 0.0f ? silent + 1 : 0; worst = std::max(worst, silent); }
             CHECK(worst < 24, kNames[e] << " stretch " << sx << ": " << worst << " silent samples in the last third");
-            if (e & 1) CHECK(maxStep(y, n - n / 3, n) < 1.5f * natural, kNames[e] << " stretch " << sx << ": step " << maxStep(y, n - n / 3, n) << " vs " << natural);
+            if (e == 1 || e == 3) CHECK(maxStep(y, n - n / 3, n) < 1.5f * natural, kNames[e] << " stretch " << sx << ": step " << maxStep(y, n - n / 3, n) << " vs " << natural);
         }
 
     // Timeline cuts, at the crossfade the app uses.
@@ -461,6 +550,7 @@ int main()
     testTimelineClip();
     testSamplerEngine();
     testNoClicks();
+    testLiveSpectral();
     std::cout << "\n" << g_passed << " passed, " << g_failed << " failed\n";
     if (g_failed == 0) std::cout << "ALL TESTS PASSED\n";
     return g_failed == 0 ? 0 : 1;

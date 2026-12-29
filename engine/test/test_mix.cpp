@@ -1919,9 +1919,10 @@ static void measureProcessedClipOnsets()
     // The full table is slow (voice engines); print it only on request.
     if (std::getenv("XLETH_MEASURE_ONSETS") == nullptr) { tempDir.deleteRecursively(); return; }
     const char* names[] = { "", "PSOLA", "Rubber", "WSOLA", "PhaseVoc", "WORLD",
-                            "XlethMono", "XlethSpeech", "XlethMono+", "XlethSpeech+" };
+                            "XlethMono", "XlethSpeech", "XlethMono+", "XlethSpeech+",
+                            "XlethHybrid", "XlethSpectral", "XlethHybrid+", "XlethSpectral+" };
     struct P { int pitch; double stretch; };
-    for (int m : { 1, 2, 3, 4, 5, 6, 7, 8, 9 })
+    for (int m : { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 })
     {
         std::ostringstream line;
         line << "    ONSET " << names[m] << ":";

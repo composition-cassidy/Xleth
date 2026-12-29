@@ -128,14 +128,16 @@ XlethPitchShifterEffect::createLayout()
 
         // The real StretchMethod engines, in StretchMethod order minus the
         // Global sentinel: PSOLA=1, Rubber=2, WSOLA=3, PhaseVocoder=4, WORLD=5,
-        // XLETH Mono=6, Speech=7, Mono+=8, Speech+=9 (model/TimelineTypes.h).
+        // XLETH Mono=6, Speech=7, Mono+=8, Speech+=9,
+        // Hybrid=10, Spectral=11, Hybrid+=12, Spectral+=13 (model/TimelineTypes.h).
         // New engines are only ever appended, so saved choice indices keep meaning. Global (0) stays reserved as the internal
         // "no transform" value and is deliberately not offered here, so choice
         // index i maps to StretchMethod(i + 1).
         std::make_unique<Apc>(
             Pid{"clip_method", 1}, "Clip Method",
             juce::StringArray{"PSOLA", "Rubber", "WSOLA", "PhaseVocoder", "WORLD",
-                              "XLETH Mono", "XLETH Speech", "XLETH Mono+", "XLETH Speech+"},
+                              "XLETH Mono", "XLETH Speech", "XLETH Mono+", "XLETH Speech+",
+                              "XLETH Hybrid", "XLETH Spectral", "XLETH Hybrid+", "XLETH Spectral+"},
             1,  // Rubber — the polyphonic-safe default
             AcA{}.withAutomatable(false)),
 

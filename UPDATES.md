@@ -23,6 +23,12 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Added
 
+- **Four more XLETH pitch and stretch engines, for any sound.** XLETH Hybrid keeps lows smooth
+  and highs crisp by treating them separately; XLETH Spectral is the smoothest on chords and
+  pads, and softens attacks. Both keep their own character on purpose. XLETH Hybrid+ and
+  XLETH Spectral+ are the clean versions: attacks stay sharp and on time, and voices do not
+  sound phasey. Pick them wherever the other XLETH engines are, including the sampler's Engine
+  menu, where they run live per note. All but Spectral can hold formants on clips.
 - **Overlapping clips crossfade.** Where the end of one clip runs into the start of the
   next on a Clip track, the sound fades at equal power and the picture dissolves, in
   preview and export alike. A longer fade of your own still wins on its side. It

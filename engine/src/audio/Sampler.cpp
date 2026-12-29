@@ -118,6 +118,13 @@ void Sampler::refreshVoiceTicket(int slotIndex)
     auto& s = slots_[static_cast<size_t>(slotIndex)];
     auto buf = s.data.load(std::memory_order_acquire);
     if (s.voiceMethod == 0 || !buf || buf->getNumSamples() <= 0) { s.publishTicket(nullptr); return; }
+    if (xleth::dsp::isSpectralEngine(static_cast<xleth::dsp::VoiceShiftEngine>(s.voiceMethod - static_cast<int>(StretchMethod::XlethMono)))) {
+        const int scale = xleth::dsp::SpectralPool::scaleFor(s.sourceSampleRate);
+        if (spectralPools_.empty() || spectralPools_.back()->scale() < scale) {
+            spectralPools_.push_back(std::make_unique<xleth::dsp::SpectralPool>(SPECTRAL_NOTES, scale));
+            spectralPool_.store(spectralPools_.back().get(), std::memory_order_release);
+        }
+    }
     auto t = std::make_shared<SamplerVoiceTicket>();
     t->forBuffer = buf.get();
     voiceAnalysisService().request(t, std::move(buf), s.sourceSampleRate,
@@ -1790,6 +1797,7 @@ void Sampler::processVoice(Voice& v,
         return ((c3 * f + c2) * f + c1) * f + c0;
     };
 
+    auto* const spectralPool = spectralPool_.load(std::memory_order_acquire);
     for (int s = v.onsetSample; s < numSamples; ++s)
     {
         // Deferred release: transition to Release at the scheduled sub-buffer sample.
@@ -2180,12 +2188,12 @@ void Sampler::processVoice(Voice& v,
             {
                 const double vel = headStride * static_cast<double>(st.dir);
                 st.engine.render(*g.data, *g.va, st.playPosition, vel, pitchRatio,
-                                 g.srRatio, g.readLo, g.readHi, eng);
+                                 g.srRatio, g.readLo, g.readHi, eng, spectralPool);
                 if (inXfade)
                 {
                     float engX[2];
                     st.engineX.render(*g.data, *g.va, loopSrcPos, vel, pitchRatio,
-                                      g.srRatio, g.readLo, g.readHi, engX);
+                                      g.srRatio, g.readLo, g.readHi, engX, spectralPool);
                     for (int c = 0; c < 2; ++c) eng[c] = eng[c] * fadeOutX + engX[c] * fadeInX;
                 }
             }
@@ -2368,6 +2376,7 @@ void Sampler::processBlock(juce::AudioBuffer<float>& outputBuffer,
     {
         if (!v.active) continue;
         processVoice(v, outputBuffer, numSamples, engineSampleRate);
+        if (!v.active) for (auto& st : v.streams) { st.engine.reset(); st.engineX.reset(); }   // hands spectral buffers back for the next note
     }
 
     // ── Publish the playhead ─────────────────────────────────────────────────

@@ -278,7 +278,7 @@ struct SampleSlot {
 
     // ── Pitch engine (live, per note) ────────────────────────────────────────
     // 0 = resample (pitch and speed move together, the classic sampler), or a
-    // StretchMethod XlethMono..XlethSpeechPlus (6..9): the sample keeps its own
+    // StretchMethod XlethMono..XlethSpectralPlus (6..13): the sample keeps its own
     // speed and the engine makes the pitch, so glides keep the formants
     // (Mono / Mono+). See Sampler::setSlotVoiceEngine.
     // longNoteMode, engine only: a pattern note longer than the trimmed sample
@@ -507,16 +507,20 @@ enum class StretchMethod : int {
     WSOLA        = 3,   // WSOLA (stub — W1)
     PhaseVocoder = 4,   // Phase Vocoder (stub — W2)
     WORLD        = 5,   // WORLD vocoder (Harvest+CheapTrick+D4C+Synthesis)
-    // XLETH voice engines (dsp/VoiceShift.h). Time-domain, offline.
+    // XLETH voice engines (dsp/VoiceShift.h), in VoiceShiftEngine order.
     XlethMono        = 6,   // XLETH Mono: pitch-synchronous grains, formants stay put
     XlethSpeech      = 7,   // XLETH Speech: period splicing + resample, formants follow pitch
     XlethMonoPlus    = 8,   // XLETH Mono+: Mono with its artefacts fixed
-    XlethSpeechPlus  = 9    // XLETH Speech+: Speech with its artefacts fixed, optional formant hold
+    XlethSpeechPlus  = 9,   // XLETH Speech+: Speech with its artefacts fixed, optional formant hold
+    XlethHybrid      = 10,  // XLETH Hybrid: vocoder lows, spliced highs, optional formant hold
+    XlethSpectral    = 11,  // XLETH Spectral: one long-block phase vocoder
+    XlethHybridPlus  = 12,  // XLETH Hybrid+: three block sizes, attacks kept, no phasiness
+    XlethSpectralPlus = 13  // XLETH Spectral+: the same with one long block
 };
 
 // Highest StretchMethod value. Every "is this a real renderer" range check uses
 // this, so adding an engine means extending the enum and this one line.
-inline constexpr int kLastStretchMethod = static_cast<int>(StretchMethod::XlethSpeechPlus);
+inline constexpr int kLastStretchMethod = static_cast<int>(StretchMethod::XlethSpectralPlus);
 inline constexpr bool isRendererStretchMethod(int m) noexcept { return m >= 1 && m <= kLastStretchMethod; }
 inline constexpr bool isVoiceShiftStretchMethod(int m) noexcept {
     return m >= static_cast<int>(StretchMethod::XlethMono) && m <= kLastStretchMethod;

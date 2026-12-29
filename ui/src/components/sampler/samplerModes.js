@@ -4,13 +4,17 @@
 // the tests pin it against the engine's rules.
 
 // Live pitch engine per slot (engine Sampler::setSlotVoiceEngine). 0 is the
-// classic resampler; 6..9 are the XLETH voice engines, played per note.
+// classic resampler; 6..13 are the XLETH engines, played per note.
 export const PITCH_ENGINES = [
   { value: 0, label: 'Resample', hint: 'Classic: higher notes play faster and shorter, formants move' },
   { value: 6, label: 'XLETH Mono', hint: 'Keeps speed and formants. For one voice at a time' },
   { value: 7, label: 'XLETH Speech', hint: 'Keeps speed; formants move with pitch. Copes with chords and noise' },
   { value: 8, label: 'XLETH Mono+', hint: 'Mono, cleaner: grains morph cycle to cycle, breaths pass through' },
   { value: 9, label: 'XLETH Speech+', hint: 'Speech, cleaner: smooth blends, attacks kept' },
+  { value: 10, label: 'XLETH Hybrid', hint: 'Keeps speed; formants move with pitch. Smooth lows, crisp highs. Any sample' },
+  { value: 11, label: 'XLETH Spectral', hint: 'Keeps speed; formants move with pitch. Smooth on chords and pads, softens attacks' },
+  { value: 12, label: 'XLETH Hybrid+', hint: 'Hybrid, cleaner: sharp attacks on time, no phasiness. Uses the most CPU' },
+  { value: 13, label: 'XLETH Spectral+', hint: 'Spectral, cleaner: sharp attacks on time, no phasiness' },
 ]
 
 // SampleLoopMode: 0 = Forward, 1 = Ping-pong, 2 = Reverse.
