@@ -15,6 +15,11 @@ import { PPQ } from '../constants/timeline.js'
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const canvas = vi.hoisted(() => ({ props: null }))
+const transport = vi.hoisted(() => ({ listeners: new Set() }))
+vi.mock('../transportStore.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  subscribe: (fn) => { transport.listeners.add(fn); return () => transport.listeners.delete(fn) },
+}))
 vi.mock('./timeline/TimelineCanvas.jsx', async (importOriginal) => {
   const { default: Real } = await importOriginal()
   return { default: forwardRef((props, ref) => { canvas.props = props; return <Real {...props} ref={ref} /> }) }
@@ -39,6 +44,7 @@ function fakeEngine(initial) {
       getTracks: async () => [TRACK],
       getClips: async () => clips,
       removeClipsBatch: vi.fn(async (ids) => { clips = clips.filter((c) => !ids.includes(c.id)); return ids }),
+      resizeClip: vi.fn(async (id, durationTicks) => patch(id, { durationTicks })),
       moveClipsBatch: vi.fn(async (moves) =>
         moves.map((m) => patch(m.clipId, { trackId: m.trackId, positionTicks: m.positionTicks }))),
       spliceClipsAtPlayhead: vi.fn(async (entries) => {
@@ -58,6 +64,7 @@ function fakeEngine(initial) {
         return { pairs, clips: made, removedIds }
       }),
     },
+    transport: { seek: vi.fn(async () => true) },
     automation: { removeClip: vi.fn(async () => true), removePoint: vi.fn(async () => true) },
   }
 }
@@ -80,7 +87,7 @@ let container, root, engine
 
 async function mount(clips) {
   engine = fakeEngine(clips)
-  window.xleth = api({ timeline: engine.timeline, automation: engine.automation })
+  window.xleth = api({ timeline: engine.timeline, automation: engine.automation, transport: engine.transport })
   await act(async () => { root.render(<ToastProvider><TimelineView activeSampleId={null} /></ToastProvider>) })
 }
 const run = (fn) => act(async () => { await fn() })
@@ -168,5 +175,68 @@ describe('a plain click replaces the whole selection', () => {
     expect(selected()).toEqual([1, 2])
     // No automation clip or pattern block exists here: all of that kind is none.
     expect(canvas.props.selectedAutomationClipIds.size).toBe(0)
+  })
+})
+
+const lastSeek = () => engine.transport.seek.mock.calls.at(-1)?.[0]
+const setPlaying = (isPlaying) => run(() => {
+  for (const fn of transport.listeners) fn({ isPlaying, bpm: 140, positionMs: 0, rawPositionBeats: 0 })
+})
+
+describe('click, S, drag', () => {
+  it('a plain click moves the playhead there, snapped; Alt is free; Ctrl+click does not', async () => {
+    await mount(TWO)
+    await click(PPQ * 1.1)
+    expect(lastSeek()).toBeCloseTo(1, 5)
+    await click(PPQ * 1.1, { altKey: true })
+    expect(lastSeek()).toBeCloseTo(1.1, 2)
+    engine.transport.seek.mockClear()
+    await click(8640, { ctrlKey: true })
+    await click(8640, { shiftKey: true })
+    expect(engine.transport.seek).not.toHaveBeenCalled()
+  })
+
+  it('a click whose grid line is outside the clip keeps the exact spot', async () => {
+    await mount([clip(1, 100, 900)])
+    // 1/16 is 240 ticks: tick 130 would snap to 240 (inside), tick 110 to 0 (outside).
+    await click(110)
+    expect(lastSeek() * PPQ).toBeCloseTo(110, 0)
+  })
+
+  it('does not seek while playing', async () => {
+    await mount(TWO)
+    await setPlaying(true)
+    engine.transport.seek.mockClear()
+    await click(960)
+    expect(selected()).toEqual([1])
+    expect(engine.transport.seek).not.toHaveBeenCalled()
+  })
+
+  it('after S only the right half is selected, and dragging it moves only that half', async () => {
+    await mount(TWO)
+    await click(1920)
+    await key('s')
+    const [right] = selected()
+    expect(selected()).toHaveLength(1)
+    expect(engine.clip(right)).toMatchObject({ positionTicks: 1920, durationTicks: 1920 })
+    const left = engine.ids().find((id) => id !== right && id !== 2)
+    await drag(2880, 3840)
+    expect(engine.clip(right).positionTicks).toBe(2880)
+    expect(engine.clip(left).positionTicks).toBe(0)
+    expect(engine.clip(2).positionTicks).toBe(7680)
+  })
+
+  it('S with nothing selected cuts the clip under the playhead on the focused track', async () => {
+    await mount(TWO)
+    await click(1920)
+    await run(() => canvas.props.setSelectedClipIds(new Set()))
+    await key('s')
+    expect(engine.ids()).toHaveLength(3)
+  })
+
+  it('the edge of an unselected clip trims it', async () => {
+    await mount(TWO)
+    await drag(11520 - 40, 9600)
+    expect(engine.timeline.resizeClip).toHaveBeenCalledWith(2, 1920)
   })
 })

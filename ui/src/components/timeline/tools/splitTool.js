@@ -78,7 +78,8 @@ export function createSplitTool(deps) {
       const leftDuration = splitTicks - hitClip.positionTicks
       const rightDuration = hitClip.durationTicks - leftDuration
 
-      if (leftDuration < MIN_DURATION_TICKS || rightDuration < MIN_DURATION_TICKS) {
+      // Any length goes, as with S: only a cut on an edge leaves nothing.
+      if (leftDuration <= 0 || rightDuration <= 0) {
         console.warn(`[SplitTool] Split rejected: halves too small (left=${leftDuration}t, right=${rightDuration}t)`)
         return
       }

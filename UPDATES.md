@@ -34,6 +34,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **Cutting a clip is click, S, drag.** A click on a clip moves the playhead there while stopped
+  (snapped like the ruler, Alt for free). S cuts the selected clips under the playhead, or the
+  focused track's clip when none are, and leaves the right half selected. Clip edges trim and
+  stretch without selecting first, and the Split tool cuts as close to an edge as S does.
 - **Moving a clip no longer deletes the neighbour it only partly covers.** Both stay
   and crossfade, shown as two crossing curves. A clip dropped inside a longer one
   cuts it, one that is covered completely is replaced, and three never overlap.

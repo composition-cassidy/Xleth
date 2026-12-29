@@ -2563,6 +2563,13 @@ export default function TimelineView({
     }
   }, [])
 
+  // A plain click on a clip also moves the playhead there, unless it is playing.
+  const handleClickSeek = useCallback((beat) => {
+    if (isPlayingRef.current) return
+    console.log(`[CutFlow] Click → playhead at beat ${beat.toFixed(3)}`)
+    handleSeek(beat)
+  }, [handleSeek])
+
   // ── Mutation callbacks (passed to tools via canvas) ────────────────────────
 
   const handleCreateClip = useCallback(async (trackId, regionId, positionTicks, durationTicks, opts = {}) => {
@@ -2703,14 +2710,21 @@ export default function TimelineView({
     }
   }, [fetchClips, splitClipsAt])
 
-  // Splits every selected clip that the transport playhead currently intersects.
-  // Returns true if at least one clip was split (used to decide S key fallback).
+  // Splits every selected clip under the playhead; with none, the clip under it
+  // on the focused track (the one painted on top where two crossfade).
+  // Returns false when there was nothing to split (the S key then picks Select).
   const handleSpliceSelectedClips = useCallback(async (splitTick) => {
-    const qualifying = clipsRef.current.filter(
-      (c) => selectedClipIds.has(c.id) &&
-             splitTick > c.positionTicks &&
-             splitTick < c.positionTicks + c.durationTicks
+    const under = clipsRef.current.filter(
+      (c) => splitTick > c.positionTicks && splitTick < c.positionTicks + c.durationTicks
     )
+    let qualifying = under.filter((c) => selectedClipIds.has(c.id))
+    if (qualifying.length === 0) {
+      const trackId = focusedTrackIdRef.current
+      // A track folded away is not one to cut on unseen.
+      if (visibleTracks.some((t) => t.id === trackId)) {
+        qualifying = under.filter((c) => c.trackId === trackId).slice(-1)
+      }
+    }
     if (qualifying.length === 0) return false
     const entries = qualifying.map((c) => ({ clipId: c.id, splitTick }))
     try {
@@ -2722,7 +2736,7 @@ export default function TimelineView({
       console.error('[Splice] spliceClipsAtPlayhead failed:', err)
     }
     return true
-  }, [selectedClipIds, splitClipsAt])
+  }, [selectedClipIds, splitClipsAt, visibleTracks, select])
 
   // ── Pattern Block mutations (used by tools) ────────────────────────────────
 
@@ -4030,8 +4044,8 @@ export default function TimelineView({
       }
 
       // ── Tools ─────────────────────────────────────────────────────────
-      // S splits the selection at the playhead when there is one to split,
-      // and is the Select tool otherwise.
+      // S splits at the playhead when there is a clip to split
+      // (handleSpliceSelectedClips), and is the Select tool otherwise.
       if (command.id === 'splitOrSelect') {
         const splitTick = beatsToTicks(playheadBeatRef.current)
         if (await handleSpliceSelectedClips(splitTick)) return
@@ -4705,6 +4719,7 @@ export default function TimelineView({
                   onStretchClip={handleStretchClip}
                   onStretchClipLeft={handleStretchClipLeft}
                   onSplitClip={handleSplitClip}
+                  onClickSeek={handleClickSeek}
                   onSetClipVelocity={handleSetClipVelocity}
                   onSetClipFade={handleSetClipFade}
                   onBeginClipControlEdit={handleBeginClipControlEdit}

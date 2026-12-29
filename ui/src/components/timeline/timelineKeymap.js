@@ -69,8 +69,8 @@ export function isBackquoteKey(event) {
  *   Ctrl+X / C / V / D     cut / copy / paste / duplicate
  *   L                      toggleLoop (selected pattern blocks)
  *   + / -                  pitch ±1 semitone; Shift = ±1 octave; Ctrl = ±1 cent
- *   S                      splitOrSelect (split the selection at the playhead,
- *                          else the Select tool)
+ *   S                      splitOrSelect (split the selected clips at the playhead,
+ *                          else the focused track's clip, else the Select tool)
  *   P / C / D              Pencil / Split / Delete tool
  *   1-9                    syllable pick (Pencil on a Quote sample)
  *   `  (physical key)      toggleView: Edit <-> Motion view (R20)

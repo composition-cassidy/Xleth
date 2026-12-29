@@ -52,6 +52,8 @@ export function createSelectTool(deps) {
     onMoveClips, onDuplicateClips, onResizeClip, onResizeClipLeft,
     onStretchClip, onStretchClipLeft,
     setSelectedClipIds, setStickyNoteLength,
+    // (beat) => a plain click on a clip asks for the playhead there. Optional.
+    onClickSeek,
     onRequestClipContextMenu,
     redrawOverlay,
     containerRef,
@@ -469,22 +471,21 @@ export function createSelectTool(deps) {
   // The clip and resize edge under the pointer: { clip, edge }. Where two clips
   // crossfade the later one is painted over the earlier one's right edge, so
   // that edge is looked for underneath; in a narrow overlap each inner edge
-  // gets the half nearest to it.
+  // gets the half nearest to it. A clip edge needs no selection first.
   function hitTestClipEdge(localX, trackIndex) {
-    const canResize = (clip) => allowUnselectedEdgeResize || selectedRef.current.has(clip.id)
     const top = hitTestClip(localX, trackIndex)
     if (!top) return { clip: null, edge: null }
     const rectOf = (clip) => blockRect(clip, trackIndex, scrollOffsetRef.current, pixelsPerBeatRef.current)
     const topRect = rectOf(top)
     for (const clip of clipsRef.current) {
-      if (clip.trackId !== top.trackId || clip.positionTicks >= top.positionTicks || !canResize(clip)) continue
+      if (clip.trackId !== top.trackId || clip.positionTicks >= top.positionTicks) continue
       const rect = rectOf(clip)
       const right = rect.x + rect.w
       if (localX >= right || right > topRect.x + topRect.w) continue
       const zone = Math.min(blockEdgeHitWidth(rect.w), Math.floor((right - topRect.x) / 2))
       if (localX >= right - zone) return { clip, edge: 'right' }
     }
-    return { clip: top, edge: canResize(top) ? blockEdgeAt(topRect, localX) : null }
+    return { clip: top, edge: blockEdgeAt(topRect, localX) }
   }
 
   // Which resize edge of a hit block the pointer is on: 'left', 'right' or
@@ -506,6 +507,15 @@ export function createSelectTool(deps) {
       return
     }
     setHoverEdge(hitTestClipEdge(localX, trackIndex).edge)
+  }
+
+  // The clicked beat, snapped like the ruler (Alt = free). Where snapping would
+  // leave the clip, the exact spot, so the playhead stays inside what S cuts.
+  function clickBeat(clip, alt) {
+    const exact = Math.max(0, pixelToBeat(dragOriginX, scrollOffsetRef.current, pixelsPerBeatRef.current))
+    const snapped = snapBeatToGrid(exact, { alt }, snapGranularityRef?.current)
+    const tick = beatsToTicks(snapped)
+    return tick >= clip.positionTicks && tick < clip.positionTicks + clip.durationTicks ? snapped : exact
   }
 
   // Track+time extent of a clicked clip/block, or of a bare click point when
@@ -980,6 +990,7 @@ export function createSelectTool(deps) {
           } else {
             select({ clips: [hitClip.id] })
             selectionAnchor = clipExtent(hitClip)
+            if (!origE.shiftKey) onClickSeek?.(clickBeat(hitClip, origE.altKey))
           }
           // Selecting a clip publishes its length as the global draw length.
           setStickyNoteLength(hitClip.durationTicks)

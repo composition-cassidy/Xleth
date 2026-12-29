@@ -290,11 +290,11 @@ describe('select tool: crossfading clips', () => {
     expect(left.onResizeClipLeft.mock.calls[0][0]).toBe('b')
   })
 
-  it('leaves the covered edge alone when its clip is not selected', () => {
+  it('trims the covered edge without selecting its clip first', () => {
     const deps = makeDeps({ clips: [a, b], selected: ['b'] })
-    drag(deps, 4 * PPB - 2, 5 * PPB)
-    expect(deps.onMoveClips).toHaveBeenCalledTimes(1)
-    expect(deps.onResizeClip).not.toHaveBeenCalled()
+    drag(deps, 4 * PPB - 2, 3 * PPB)
+    expect(deps.onResizeClip).toHaveBeenCalledWith('a', beatsToTicks(3))
+    expect(deps.onMoveClips).not.toHaveBeenCalled()
   })
 
   it('stops a trim and a stretch 60 ticks before swallowing the neighbour', () => {
