@@ -72,6 +72,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **Trim pictures come back after reopening a project.** The pictures beside a trimmed
+  edge could stay blank until the app was restarted.
 - **A click on a fade handle or the volume pill is just a click.** It selects the clip and
   moves the playhead like a click on the clip, with no edit and no undo entry. Drag to
   change the value, double-click to reset it.

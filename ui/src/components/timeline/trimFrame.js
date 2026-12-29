@@ -27,8 +27,10 @@ export function trimFrameNumber({ clip, edge, region, fps, bpm }) {
   return Math.floor(clamped * fps + 1e-6)
 }
 
-// Sources already asked to open. Once per session, whatever the answer was.
+// Sources already asked to open. Once per loaded project, whatever the answer
+// was: the engine closes its sources when another project is loaded.
 const opened = new Set()
+globalThis.window?.xleth?.onProjectLoaded?.(() => opened.clear())
 
 async function fetchImage({ source, frame }) {
   const video = window.xleth?.video

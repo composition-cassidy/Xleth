@@ -3,6 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { drawTrimFrame } from './timelineDrawing.js'
 import { createTrimFrames, trimFrameNumber } from './trimFrame.js'
 
+// The module subscribes on import, so the preload stub has to exist before it.
+const projectLoaded = vi.hoisted(() => {
+  const listeners = []
+  window.xleth = { onProjectLoaded: (cb) => listeners.push(cb) }
+  return () => listeners.forEach((cb) => cb())
+})
+
 // 120 BPM: 1920 ticks is one second. The sample is seconds 2 to 6 of a 30 fps file.
 const region = { startTime: 2, endTime: 6, syllables: [{ startTime: 1 }] }
 const frames = (clip) => ['left', 'right'].map((edge) => trimFrameNumber({
@@ -76,6 +83,15 @@ describe('createTrimFrames', () => {
       for (const f of [1, 2, 3]) { want(wish(f)); await settle() }
     }
     expect(video.openSource).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks a reopened project for its sources again', async () => {
+    video.getFrameAtTime.mockResolvedValue(null)
+    const want = createTrimFrames(() => {})
+    want(wish(1)); await settle()
+    projectLoaded()
+    want(wish(2)); await settle()
+    expect(video.openSource).toHaveBeenCalledTimes(2)
   })
 })
 
