@@ -100,6 +100,31 @@ describe('clipControlSpec fade dragging and geometry', () => {
     expect(hitTestClipControl({ localX: 20, localY: 40, clip, rect: { ...rect, w: 41 } })).toBeNull()
   })
 
+  it('gives the volume pill only to clips 120px and wider; the line and fades stay', () => {
+    const at = (w) => {
+      const narrow = { ...rect, w }
+      const plain = { ...clip, fadeInPercent: 0, fadeOutPercent: 0 }
+      const { gain } = computeClipControlGeometry({ clip: plain, rect: narrow })
+      return {
+        visible: gain.pillVisible,
+        hit: hitTestClipControl({ localX: gain.anchor.x, localY: gain.anchor.y, clip: plain, rect: narrow })?.kind,
+      }
+    }
+    expect(at(119)).toEqual({ visible: false, hit: undefined })
+    expect(at(120)).toEqual({ visible: true, hit: 'volume' })
+  })
+
+  it('caps a fade handle grab at a quarter of the clip', () => {
+    const plain = { ...clip, fadeInPercent: 0, fadeOutPercent: 0 }
+    const narrow = { ...rect, w: 48 }
+    const at = (dx) => hitTestClipControl({
+      localX: narrow.x + dx, localY: narrow.y + narrow.h - 4, clip: plain, rect: narrow,
+    })?.kind
+    expect(at(12)).toBe('fadeIn')
+    expect(at(13)).toBeUndefined()
+    expect(at(36)).toBe('fadeOut')
+  })
+
   it('keeps tunable gain travel inside the clip at extreme inset values', () => {
     let extreme = setPathValue(CLIP_CONTROL_DEFAULTS, 'gain.topInset', 60)
     extreme = setPathValue(extreme, 'gain.bottomInset', 60)

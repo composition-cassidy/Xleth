@@ -10,7 +10,7 @@ import TimelineView from './TimelineView.jsx'
 import { ToastProvider } from './Toast.jsx'
 import { handleKeyEvent } from '../windowing/managers/KeyboardManager'
 import { createInitialPanelStates, usePanelRegistry } from '../windowing/registry/PanelRegistry'
-import { PPQ } from '../constants/timeline.js'
+import { beatsToTicks, ticksToBeats } from '../constants/timeline.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -97,7 +97,7 @@ const key = (k, mods = {}) => run(() => {
 const selected = () => [...canvas.props.selectedClipIds]
 
 const ROW_Y = 8
-const xOf = (tick) => (tick / PPQ) * canvas.props.pixelsPerBeat
+const xOf = (tick) => ticksToBeats(tick) * canvas.props.pixelsPerBeat
 const fire = (target, type, x, mods) => target.dispatchEvent(
   new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: ROW_Y, ...mods }))
 const canvasEl = () => container.querySelector('.timeline-canvas-container')
@@ -186,9 +186,9 @@ const setPlaying = (isPlaying) => run(() => {
 describe('click, S, drag', () => {
   it('a plain click moves the playhead there, snapped; Alt is free; Ctrl+click does not', async () => {
     await mount(TWO)
-    await click(PPQ * 1.1)
+    await click(beatsToTicks(1.1))
     expect(lastSeek()).toBeCloseTo(1, 5)
-    await click(PPQ * 1.1, { altKey: true })
+    await click(beatsToTicks(1.1), { altKey: true })
     expect(lastSeek()).toBeCloseTo(1.1, 2)
     engine.transport.seek.mockClear()
     await click(8640, { ctrlKey: true })
@@ -200,7 +200,7 @@ describe('click, S, drag', () => {
     await mount([clip(1, 100, 900)])
     // 1/16 is 240 ticks: tick 130 would snap to 240 (inside), tick 110 to 0 (outside).
     await click(110)
-    expect(lastSeek() * PPQ).toBeCloseTo(110, 0)
+    expect(beatsToTicks(lastSeek())).toBeCloseTo(110, 0)
   })
 
   it('does not seek while playing', async () => {

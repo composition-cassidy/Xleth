@@ -60,6 +60,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **Short clips can be dragged again.** The volume pill, which took the mouse before a move did,
+  now shows only on clips 120px and wider (the gain line stays), and a fade handle grabs at most
+  a quarter of the clip to each side.
 - **A plain click replaces the whole arrangement selection.** An automation clip or envelope
   point selected earlier no longer gets cut or deleted along with the clip you just clicked.
   Ctrl/Shift-click, the rubber band and Ctrl+A still mix kinds.

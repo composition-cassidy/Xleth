@@ -32,7 +32,7 @@ import {
   CLIP_CONTROL_DEFAULTS,
   CLIP_GAIN_MAX_VELOCITY,
   computeClipControlGeometry,
-  getClipControlVisibility,
+  fadeGrabHalfWidth, getClipControlVisibility,
   normalizeClipControlSpec,
   normalizeClipFades,
 } from './clipControlSpec.js'
@@ -1243,7 +1243,7 @@ export function drawClipInlineControls(
     ctx.shadowBlur = 0
   }
 
-  if (visibility.handles) {
+  if (visibility.handles && geometry.gain.pillVisible) {
     ctx.globalAlpha = 1
     const pillMix = isActiveVolume
       ? spec.appearance.pillActiveMixToWhite
@@ -1288,15 +1288,17 @@ export function drawClipInlineControls(
     ctx.globalAlpha = 0.28
     ctx.fillStyle = '#FFD84F'
     const pill = geometry.gain.pill
-    ctx.fillRect(
-      pill.x - spec.interaction.gainHitSlopX,
-      pill.y - spec.interaction.gainHitSlopY,
-      pill.w + spec.interaction.gainHitSlopX * 2,
-      pill.h + spec.interaction.gainHitSlopY * 2,
-    )
+    if (geometry.gain.pillVisible) {
+      ctx.fillRect(
+        pill.x - spec.interaction.gainHitSlopX,
+        pill.y - spec.interaction.gainHitSlopY,
+        pill.w + spec.interaction.gainHitSlopX * 2,
+        pill.h + spec.interaction.gainHitSlopY * 2,
+      )
+    }
     ctx.fillStyle = '#4FFFE1'
     const hitY = y + clipH - spec.interaction.fadeHitHeight
-    const hitW = (spec.interaction.fadeHandleHalfWidth + spec.interaction.fadeExtraSlop) * 2
+    const hitW = fadeGrabHalfWidth(clipW, spec) * 2
     ctx.fillRect(geometry.fadeIn.anchor.x - hitW / 2, hitY, hitW, spec.interaction.fadeHitHeight)
     ctx.fillRect(geometry.fadeOut.anchor.x - hitW / 2, hitY, hitW, spec.interaction.fadeHitHeight)
   }

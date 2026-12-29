@@ -1,7 +1,9 @@
 export const CLIP_CONTROL_SPEC_VERSION = 1
 // 2026-11-07.1: handle glow off (all *ShadowBlur 0); selection is a 1px
 // --ui-select outline drawn by drawClipInlineControls (UI rebuild Phase 3).
-export const CLIP_CONTROL_DEFAULTS_REVISION = '2026-11-07.1'
+// 2026-12-29.1: gain.pillMinClipWidth (short clips keep the line, lose the pill);
+// a fade handle grabs at most a quarter of the clip's width to each side.
+export const CLIP_CONTROL_DEFAULTS_REVISION = '2026-12-29.1'
 export const CLIP_GAIN_MAX_VELOCITY = 2
 export const CLIP_GAIN_MAX_DB = 20 * Math.log10(CLIP_GAIN_MAX_VELOCITY)
 
@@ -21,6 +23,8 @@ const defaults = {
     minTravel: 8,
     unityPosition: 0.5,
     lineWidth: 2,
+    // The pill takes the mouse before a move does, so it needs room around it.
+    pillMinClipWidth: 120,
     pillWidth: 34,
     pillHeight: 16,
     pillRadius: 7,
@@ -134,6 +138,7 @@ export const CLIP_CONTROL_TUNABLE_FIELDS = deepFreeze([
   { group: 'Gain geometry', path: 'gain.minTravel', label: 'Minimum travel', min: 1, max: 40, step: 1 },
   { group: 'Gain geometry', path: 'gain.unityPosition', label: 'Unity position', min: 0.05, max: 0.95, step: 0.01 },
   { group: 'Gain geometry', path: 'gain.lineWidth', label: 'Line width', min: 0.5, max: 6, step: 0.25 },
+  { group: 'Gain geometry', path: 'gain.pillMinClipWidth', label: 'Pill minimum clip width', min: 42, max: 240, step: 1 },
   { group: 'Gain geometry', path: 'gain.pillWidth', label: 'Pill width', min: 12, max: 80, step: 1 },
   { group: 'Gain geometry', path: 'gain.pillHeight', label: 'Pill height', min: 8, max: 40, step: 1 },
   { group: 'Gain geometry', path: 'gain.pillRadius', label: 'Pill radius', min: 0, max: 20, step: 0.5 },
@@ -532,6 +537,7 @@ export function computeClipControlGeometry({ clip, rect, values = null, spec = C
       bottom,
       lineY,
       pill,
+      pillVisible: w >= normalized.gain.pillMinClipWidth,
       anchor: { x: x + w / 2, y: lineY },
     },
     fadeIn: {
@@ -548,6 +554,13 @@ export function computeClipControlGeometry({ clip, rect, values = null, spec = C
 // Below this many pixels of remaining travel a fade handle is treated as stuck.
 const FADE_FROZEN_TRAVEL_PX = 2
 
+// How far to each side of its anchor a fade handle can be grabbed. Capped at a
+// quarter of the clip so a short clip keeps a middle to drag it by.
+export function fadeGrabHalfWidth(clipWidth, spec = CLIP_CONTROL_DEFAULTS) {
+  const { interaction } = normalizeClipControlSpec(spec)
+  return Math.min(interaction.fadeHandleHalfWidth + interaction.fadeExtraSlop, clipWidth / 4)
+}
+
 // True when the OPPOSITE fade leaves this fade less than FADE_FROZEN_TRAVEL_PX of
 // room to grow, i.e. dragging it could not change anything.
 export function isFadeHandleFrozen(oppositePercent, clipWidth) {
@@ -563,7 +576,7 @@ export function hitTestClipControl({ localX, localY, clip, rect, spec = CLIP_CON
   if (localX < x - normalized.interaction.outerSlop || localX > x + w + normalized.interaction.outerSlop) return null
   if (localY < y || localY > y + h) return null
 
-  if (allowGain) {
+  if (allowGain && geometry.gain.pillVisible) {
     const pill = geometry.gain.pill
     if (localX >= pill.x - normalized.interaction.gainHitSlopX &&
         localX <= pill.x + pill.w + normalized.interaction.gainHitSlopX &&
@@ -574,7 +587,7 @@ export function hitTestClipControl({ localX, localY, clip, rect, spec = CLIP_CON
   }
 
   if (!allowFade || localY < y + h - normalized.interaction.fadeHitHeight) return null
-  const radius = normalized.interaction.fadeHandleHalfWidth + normalized.interaction.fadeExtraSlop
+  const radius = fadeGrabHalfWidth(w, normalized)
   const inDistance = Math.abs(localX - geometry.fadeIn.anchor.x)
   const outDistance = Math.abs(localX - geometry.fadeOut.anchor.x)
   // A fade whose opposite already covers (nearly) the whole clip has no travel
