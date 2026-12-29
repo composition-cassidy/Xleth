@@ -72,6 +72,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **Fade handles and the volume pill no longer steal trims and moves.** A fade is now
+  grabbed only on the little wedge you see (the pill only on the pill), so the rest of
+  a clip's edge trims or stretches and the rest of its body moves.
 - **Short clips can be dragged again.** The volume pill, which took the mouse before a move did,
   now shows only on clips 120px and wider (the gain line stays), and a fade handle grabs at most
   a quarter of the clip to each side.

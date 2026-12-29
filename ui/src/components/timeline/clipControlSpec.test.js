@@ -77,18 +77,17 @@ describe('clipControlSpec fade dragging and geometry', () => {
 
   it('chooses the closest fade handle when hit regions overlap and uses pointer side for ties', () => {
     const overlapping = { ...clip, fadeInPercent: 49, fadeOutPercent: 49 }
-    expect(hitTestClipControl({ localX: 107, localY: 64, clip: overlapping, rect })?.kind).toBe('fadeIn')
-    expect(hitTestClipControl({ localX: 113, localY: 64, clip: overlapping, rect })?.kind).toBe('fadeOut')
-    expect(hitTestClipControl({ localX: 110, localY: 64, clip: overlapping, rect })?.kind).toBe('fadeIn')
+    expect(hitTestClipControl({ localX: 107, localY: 66, clip: overlapping, rect })?.kind).toBe('fadeIn')
+    expect(hitTestClipControl({ localX: 113, localY: 66, clip: overlapping, rect })?.kind).toBe('fadeOut')
   })
 
   it('leaves a fade handle ungrabbable once the opposite fade covers the whole clip', () => {
     const fullOut = { ...clip, fadeInPercent: 0, fadeOutPercent: 100 }
     const fullIn = { ...clip, fadeInPercent: 100, fadeOutPercent: 0 }
     // Both anchors coincide on the left edge; the movable fade-out must win.
-    expect(hitTestClipControl({ localX: rect.x, localY: 64, clip: fullOut, rect })?.kind).toBe('fadeOut')
+    expect(hitTestClipControl({ localX: rect.x, localY: 65, clip: fullOut, rect })?.kind).toBe('fadeOut')
     expect(hitTestClipControl({ localX: rect.x + 3, localY: 64, clip: fullOut, rect })?.kind).toBe('fadeOut')
-    expect(hitTestClipControl({ localX: rect.x + rect.w, localY: 64, clip: fullIn, rect })?.kind).toBe('fadeIn')
+    expect(hitTestClipControl({ localX: rect.x + rect.w - 1, localY: 65, clip: fullIn, rect })?.kind).toBe('fadeIn')
     expect(isFadeHandleFrozen(100, 200)).toBe(true)
     expect(isFadeHandleFrozen(99.5, 200)).toBe(true)
     expect(isFadeHandleFrozen(90, 200)).toBe(false)
@@ -114,15 +113,28 @@ describe('clipControlSpec fade dragging and geometry', () => {
     expect(at(120)).toEqual({ visible: true, hit: 'volume' })
   })
 
-  it('caps a fade handle grab at a quarter of the clip', () => {
+  // Clip heights inside 36px and 72px rows.
+  it.each([
+    [32, 60], [32, 300], [68, 60], [68, 300],
+  ])('grabs only the drawn wedge: clip %ipx high, %ipx wide', (h, w) => {
+    const box = { x: 100, y: 0, w, h }
     const plain = { ...clip, fadeInPercent: 0, fadeOutPercent: 0 }
-    const narrow = { ...rect, w: 48 }
-    const at = (dx) => hitTestClipControl({
-      localX: narrow.x + dx, localY: narrow.y + narrow.h - 4, clip: plain, rect: narrow,
-    })?.kind
-    expect(at(12)).toBe('fadeIn')
-    expect(at(13)).toBeUndefined()
-    expect(at(36)).toBe('fadeOut')
+    const { fadeIn } = computeClipControlGeometry({ clip: plain, rect: box })
+    const { wedge } = fadeIn
+    const slop = CLIP_CONTROL_DEFAULTS.interaction.fadeGrabSlop
+    const at = (localX, localY) => hitTestClipControl({ localX, localY, clip: plain, rect: box })?.kind
+    for (const [x, kind] of [[box.x, 'fadeIn'], [box.x + w - 1, 'fadeOut']]) {
+      for (let y = 0; y < wedge.top - slop; y++) expect(at(x, y), `x ${x} y ${y}`).toBeUndefined()
+      for (let y = Math.ceil(wedge.top) + 1; y <= h; y++) expect(at(x, y), `x ${x} y ${y}`).toBe(kind)
+      // At least the top 60% of the edge is the trim's.
+      expect(at(x, h * 0.6)).toBeUndefined()
+    }
+    // Above the wedge's slope is the clip body, not the fade.
+    expect(at(wedge.right - 4, wedge.top + 2)).toBeUndefined()
+    expect(at(wedge.right - 4, h - 1)).toBe('fadeIn')
+    // The middle of the clip and the neighbour's first pixel are free.
+    expect([undefined, 'volume']).toContain(at(box.x + w / 2, h - 1))
+    expect(at(box.x + w, h - 1)).toBeUndefined()
   })
 
   it('keeps tunable gain travel inside the clip at extreme inset values', () => {

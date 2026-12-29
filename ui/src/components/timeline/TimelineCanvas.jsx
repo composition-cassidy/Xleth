@@ -1148,8 +1148,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
         allowFade: Boolean(onSetClipFade || onBeginClipControlEdit),
       })
       // A handle that another clip is painted over cannot be the one meant.
-      if (result && localX >= rect.x && localX < rect.x + rect.w
-          && hitTestBlockAt(clipList, localX, trackIdx, { scrollOffset: so, ppb, trackIdToIndex }) !== clip) continue
+      if (result && hitTestBlockAt(clipList, localX, trackIdx, { scrollOffset: so, ppb, trackIdToIndex }) !== clip) continue
       if (result) return { ...result, clip, rect, fades: normalizeClipFades(clip) }
     }
     return null

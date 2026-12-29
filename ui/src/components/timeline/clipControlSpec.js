@@ -3,7 +3,9 @@ export const CLIP_CONTROL_SPEC_VERSION = 1
 // --ui-select outline drawn by drawClipInlineControls (UI rebuild Phase 3).
 // 2026-12-29.1: gain.pillMinClipWidth (short clips keep the line, lose the pill);
 // a fade handle grabs at most a quarter of the clip's width to each side.
-export const CLIP_CONTROL_DEFAULTS_REVISION = '2026-12-29.1'
+// 2026-12-29.2: grab what you see. A fade is grabbed on its drawn wedge
+// (interaction.fadeGrabSlop) and the pill slop is 2px, so edges and body stay free.
+export const CLIP_CONTROL_DEFAULTS_REVISION = '2026-12-29.2'
 export const CLIP_GAIN_MAX_VELOCITY = 2
 export const CLIP_GAIN_MAX_DB = 20 * Math.log10(CLIP_GAIN_MAX_VELOCITY)
 
@@ -92,12 +94,11 @@ const defaults = {
     glyphAlpha: 0.82,
   },
   interaction: {
-    outerSlop: 6,
-    gainHitSlopX: 6,
-    gainHitSlopY: 7,
-    fadeHitHeight: 24,
-    fadeHandleHalfWidth: 24,
-    fadeExtraSlop: 6,
+    gainHitSlopX: 2,
+    gainHitSlopY: 2,
+    // How far past the drawn wedge a fade still grabs. 1, not 2: at the default
+    // 36px row that leaves the top 60% of each edge to the trim.
+    fadeGrabSlop: 1,
     gainDbPerPixel: 0.25,
     fineMultiplier: 0.1,
     unitySnapDb: 0.35,
@@ -203,12 +204,9 @@ export const CLIP_CONTROL_TUNABLE_FIELDS = deepFreeze([
   { group: 'Colour and depth', path: 'appearance.unityShadowAlpha', label: 'Unity glow opacity', min: 0, max: 1, step: 0.01 },
   { group: 'Colour and depth', path: 'appearance.glyphAlpha', label: 'Glyph opacity', min: 0, max: 1, step: 0.01 },
 
-  { group: 'Interaction', path: 'interaction.outerSlop', label: 'Outer hit slop', min: 0, max: 24, step: 1 },
   { group: 'Interaction', path: 'interaction.gainHitSlopX', label: 'Gain horizontal hit slop', min: 0, max: 30, step: 1 },
   { group: 'Interaction', path: 'interaction.gainHitSlopY', label: 'Gain vertical hit slop', min: 0, max: 30, step: 1 },
-  { group: 'Interaction', path: 'interaction.fadeHitHeight', label: 'Fade hit height', min: 4, max: 80, step: 1 },
-  { group: 'Interaction', path: 'interaction.fadeHandleHalfWidth', label: 'Fade half hit width', min: 2, max: 60, step: 1 },
-  { group: 'Interaction', path: 'interaction.fadeExtraSlop', label: 'Fade extra slop', min: 0, max: 30, step: 1 },
+  { group: 'Interaction', path: 'interaction.fadeGrabSlop', label: 'Fade grab slop', min: 0, max: 2, step: 0.5 },
   { group: 'Interaction', path: 'interaction.gainDbPerPixel', label: 'Gain dB/pixel', min: 0.01, max: 2, step: 0.01 },
   { group: 'Interaction', path: 'interaction.fineMultiplier', label: 'Shift fine multiplier', min: 0.01, max: 1, step: 0.01 },
   { group: 'Interaction', path: 'interaction.unitySnapDb', label: 'Unity snap width', min: 0, max: 3, step: 0.05 },
@@ -554,11 +552,15 @@ export function computeClipControlGeometry({ clip, rect, values = null, spec = C
 // Below this many pixels of remaining travel a fade handle is treated as stuck.
 const FADE_FROZEN_TRAVEL_PX = 2
 
-// How far to each side of its anchor a fade handle can be grabbed. Capped at a
-// quarter of the clip so a short clip keeps a middle to drag it by.
-export function fadeGrabHalfWidth(clipWidth, spec = CLIP_CONTROL_DEFAULTS) {
-  const { interaction } = normalizeClipControlSpec(spec)
-  return Math.min(interaction.fadeHandleHalfWidth + interaction.fadeExtraSlop, clipWidth / 4)
+// The drawn wedge (a right triangle, upright on its left for the fade in and on
+// its right for the fade out) and nothing further than `slop` from it.
+function isOnWedge(localX, localY, wedge, uprightLeft, slop) {
+  const width = wedge.right - wedge.left
+  const height = wedge.bottom - wedge.top
+  const u = uprightLeft ? localX - wedge.left : wedge.right - localX
+  const v = wedge.bottom - localY
+  if (u < -slop || v < -slop || u > width + slop || v > height + slop) return false
+  return u * height + v * width - width * height <= slop * Math.hypot(width, height)
 }
 
 // True when the OPPOSITE fade leaves this fade less than FADE_FROZEN_TRAVEL_PX of
@@ -573,8 +575,8 @@ export function hitTestClipControl({ localX, localY, clip, rect, spec = CLIP_CON
   const geometry = computeClipControlGeometry({ clip, rect, spec: normalized })
   if (!geometry.eligible) return null
   const { x, y, w, h } = geometry.rect
-  if (localX < x - normalized.interaction.outerSlop || localX > x + w + normalized.interaction.outerSlop) return null
-  if (localY < y || localY > y + h) return null
+  // The clip's own pixels only: x + w is already the neighbour's.
+  if (localX < x || localX >= x + w || localY < y || localY > y + h) return null
 
   if (allowGain && geometry.gain.pillVisible) {
     const pill = geometry.gain.pill
@@ -586,15 +588,17 @@ export function hitTestClipControl({ localX, localY, clip, rect, spec = CLIP_CON
     }
   }
 
-  if (!allowFade || localY < y + h - normalized.interaction.fadeHitHeight) return null
-  const radius = fadeGrabHalfWidth(w, normalized)
+  if (!allowFade) return null
+  const { fadeGrabSlop } = normalized.interaction
   const inDistance = Math.abs(localX - geometry.fadeIn.anchor.x)
   const outDistance = Math.abs(localX - geometry.fadeOut.anchor.x)
   // A fade whose opposite already covers (nearly) the whole clip has no travel
   // left, and its handle sits on top of the opposite one. Leave it ungrabbable so
   // the handle that CAN move wins the overlap instead of losing it to a tie-break.
-  const inHit = inDistance <= radius && !isFadeHandleFrozen(geometry.fades.fadeOutPercent, w)
-  const outHit = outDistance <= radius && !isFadeHandleFrozen(geometry.fades.fadeInPercent, w)
+  const inHit = isOnWedge(localX, localY, geometry.fadeIn.wedge, true, fadeGrabSlop)
+    && !isFadeHandleFrozen(geometry.fades.fadeOutPercent, w)
+  const outHit = isOnWedge(localX, localY, geometry.fadeOut.wedge, false, fadeGrabSlop)
+    && !isFadeHandleFrozen(geometry.fades.fadeInPercent, w)
   if (!inHit && !outHit) return null
   if (inHit && outHit) {
     if (Math.abs(inDistance - outDistance) < 1e-6) {

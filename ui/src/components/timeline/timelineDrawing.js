@@ -32,7 +32,7 @@ import {
   CLIP_CONTROL_DEFAULTS,
   CLIP_GAIN_MAX_VELOCITY,
   computeClipControlGeometry,
-  fadeGrabHalfWidth, getClipControlVisibility,
+  getClipControlVisibility,
   normalizeClipControlSpec,
   normalizeClipFades,
 } from './clipControlSpec.js'
@@ -1296,11 +1296,19 @@ export function drawClipInlineControls(
         pill.h + spec.interaction.gainHitSlopY * 2,
       )
     }
-    ctx.fillStyle = '#4FFFE1'
-    const hitY = y + clipH - spec.interaction.fadeHitHeight
-    const hitW = fadeGrabHalfWidth(clipW, spec) * 2
-    ctx.fillRect(geometry.fadeIn.anchor.x - hitW / 2, hitY, hitW, spec.interaction.fadeHitHeight)
-    ctx.fillRect(geometry.fadeOut.anchor.x - hitW / 2, hitY, hitW, spec.interaction.fadeHitHeight)
+    ctx.fillStyle = ctx.strokeStyle = '#4FFFE1'
+    ctx.lineWidth = spec.interaction.fadeGrabSlop * 2
+    const fadeInHit = geometry.fadeIn.wedge
+    const fadeOutHit = geometry.fadeOut.wedge
+    for (const [wedge, upright] of [[fadeInHit, fadeInHit.left], [fadeOutHit, fadeOutHit.right]]) {
+      ctx.beginPath()
+      ctx.moveTo(wedge.left, wedge.bottom)
+      ctx.lineTo(wedge.right, wedge.bottom)
+      ctx.lineTo(upright, wedge.top)
+      ctx.closePath()
+      ctx.fill()
+      if (ctx.lineWidth > 0) ctx.stroke()
+    }
   }
   if (spec.debug.showAnchors) {
     ctx.globalAlpha = 1
