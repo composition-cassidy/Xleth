@@ -125,6 +125,50 @@ try {
         'a paste onto empty space overwrites nothing');
   addon.undo_undo();
 
+  // ── transposeSemis: in through every door, out through every read ─────────
+  const semis = (id) => blockById(id).transposeSemis;
+  const loud = addon.timeline_addPatternBlocksBatch([
+    mk(trackB, 40 * PPQ, { transposeSemis: 5 }), mk(trackB, 44 * PPQ), mk(trackB, 48 * PPQ, { transposeSemis: 99 }),
+  ]);
+  const [t1, t2, t3] = loud.map((b) => b.id);
+  check(loud[0].transposeSemis === 5 && semis(t1) === 5, 'transposeSemis arrives with a batch add and is stored');
+  check(semis(t2) === 0, 'a block without it is at 0');
+  check(semis(t3) === 48, 'and it is clamped to 48');
+  const single = addon.timeline_addPatternBlock(mk(trackB, 52 * PPQ, { transposeSemis: -3 }));
+  check(semis(single) === -3, 'the single add keeps it too (split and Make Unique use it)');
+
+  const undoBefore = addon.undo_getUndoDescription();
+  const moved = addon.timeline_transposePatternBlocksBatch([t1, t2, 999999], -12);
+  check(moved.length === 2 && moved[0].transposeSemis === -7 && moved[1].transposeSemis === -12,
+        'transposePatternBlocksBatch answers with the new values, unknown ids skipped');
+  check(semis(t1) === -7 && semis(t2) === -12, 'and the timeline stores them');
+  check(addon.timeline_getPattern(patId).notes.length === 0, 'the pattern itself is untouched');
+  addon.undo_undo();
+  check(semis(t1) === 5 && semis(t2) === 0, 'ONE undo restores every block');
+  check(addon.undo_getUndoDescription() === undoBefore, 'it was one undo entry');
+  addon.undo_redo();
+  check(semis(t1) === -7 && semis(t2) === -12, 'redo');
+
+  // A mixed + press: the clip command and the block batch in one group.
+  const clipTrack = addon.timeline_addTrack({ name: 'C', volume: 1, order: 2 });
+  const clipId = addon.timeline_addClip({ trackId: clipTrack, regionId, positionTicks: 0, durationTicks: PPQ });
+  const token = addon.undo_beginGroup('Pitch shift');
+  addon.timeline_pitchShiftClip(clipId, 1, 0);
+  addon.timeline_transposePatternBlocksBatch([t1, t2], 1);
+  addon.undo_endGroup(token);
+  check(semis(t1) === -6, 'the group applied');
+  addon.undo_undo();
+  check(semis(t1) === -7 && addon.timeline_getClips().find((c) => c.id === clipId).pitchOffset === 0,
+        'ONE undo reverses the clip and the blocks');
+
+  addon.project_save();
+  const saved = JSON.parse(fs.readFileSync(path.join(projectDir, 'project.json'), 'utf8')).patternBlocks;
+  check(saved.find((b) => b.id === t1).transposeSemis === -7, 'saved to the project file');
+  check(!('transposeSemis' in saved.find((b) => b.id === added[2].id)), 'and not written for a block at 0');
+  addon.project_load(projectDir);
+  check(semis(t1) === -7 && semis(added[2].id) === 0, 'the value survives save and load');
+  check(blocks().length === 7, 'every block came back');
+
   // ── Malformed and empty input ─────────────────────────────────────────────
   check(addon.timeline_addPatternBlocksBatch([]).length === 0,
         'empty addPatternBlocksBatch is a no-op');
@@ -138,7 +182,8 @@ try {
   ]);
   check(partial.length === 1, 'a malformed placement is skipped, not fatal');
   addon.undo_undo();
-  check(blocks().length === 3, 'no-op and partial batches left the timeline as it was');
+  check(addon.timeline_transposePatternBlocksBatch([], 1).length === 0, 'empty transpose is a no-op');
+  check(blocks().length === 7, 'no-op and partial batches left the timeline as it was');
 } catch (err) {
   failed++;
   console.error('  FAIL  unexpected exception:', err && err.stack ? err.stack : err);

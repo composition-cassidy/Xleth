@@ -129,6 +129,7 @@ export function buildTimelineClipboard({ clips = [], patternBlocks = [], automat
       durationTicks: block.durationTicks,
       offsetTicks: block.offsetTicks ?? 0,
       loopEnabled: block.loopEnabled ?? false,
+      transposeSemis: block.transposeSemis ?? 0,
     }))
 
   // No trackOffset: an automation clip stays on its exact source lane on

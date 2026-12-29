@@ -23,6 +23,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Added
 
+- **Transpose for pattern blocks.** Place one pattern several times at different pitches:
+  select blocks and press + / - (Shift for an octave), or right-click > Transpose. The notes
+  in the piano roll never change, it adds to the Pitch Shifter, and the block shows its
+  value ("+1", "-2"). Selected clips move along in the same undo step.
 - **Four more XLETH pitch and stretch engines, for any sound.** XLETH Hybrid keeps lows smooth
   and highs crisp by treating them separately; XLETH Spectral is the smoothest on chords and
   pads, and softens attacks. Both keep their own character on purpose. XLETH Hybrid+ and

@@ -1,5 +1,6 @@
 #include "commands/PatternBlockBatchCommands.h"
 #include "model/Timeline.h"
+#include <algorithm>
 #include <iostream>
 
 // ─── AddPatternBlocksBatchCommand ─────────────────────────────────────────────
@@ -104,4 +105,37 @@ void ReplacePatternBlocksBatchCommand::undo(Timeline& timeline) {
 
 std::string ReplacePatternBlocksBatchCommand::describe() const {
     return "Paste " + std::to_string(added_.size()) + " pattern block(s)";
+}
+
+// ─── TransposePatternBlocksBatchCommand ───────────────────────────────────────
+
+TransposePatternBlocksBatchCommand::TransposePatternBlocksBatchCommand(
+        const std::vector<int>& blockIds, int deltaSemis, const Timeline& timeline)
+{
+    const int delta = std::clamp(deltaSemis, -96, 96);   // the whole range, so the sum cannot overflow
+    entries_.reserve(blockIds.size());
+    for (int id : blockIds) {
+        const PatternBlock* b = timeline.getPatternBlock(id);
+        if (!b) continue;
+        const int next = clampBlockTranspose(b->transposeSemis + delta);
+        if (next != b->transposeSemis) entries_.push_back({ id, b->transposeSemis, next });
+    }
+}
+
+void TransposePatternBlocksBatchCommand::execute(Timeline& timeline) {
+    for (const auto& e : entries_)
+        if (PatternBlock* b = timeline.getPatternBlockMutable(e.blockId)) b->transposeSemis = e.newSemis;
+    setApplied(!entries_.empty());
+    std::cout << "[Timeline] Transposed " << entries_.size() << " pattern block(s) (batch)\n";
+}
+
+void TransposePatternBlocksBatchCommand::undo(Timeline& timeline) {
+    for (const auto& e : entries_)
+        if (PatternBlock* b = timeline.getPatternBlockMutable(e.blockId)) b->transposeSemis = e.oldSemis;
+    std::cout << "[Timeline] Restored the transpose of " << entries_.size()
+              << " pattern block(s) (batch undo)\n";
+}
+
+std::string TransposePatternBlocksBatchCommand::describe() const {
+    return "Transpose " + std::to_string(entries_.size()) + " pattern block(s)";
 }

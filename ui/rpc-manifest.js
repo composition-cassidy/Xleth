@@ -1731,6 +1731,14 @@ const METHODS = [
     binary: null,
   },
   {
+    method: 'timeline_transposePatternBlocksBatch',
+    channels: ['xleth:timeline:transposePatternBlocksBatch'],
+    api: { 'timeline.transposePatternBlocksBatch': 'xleth:timeline:transposePatternBlocksBatch' },
+    handler: 'Timeline_TransposePatternBlocksBatch',
+    returns: 'value',
+    binary: null,
+  },
+  {
     method: 'timeline_addNote',
     channels: ['xleth:timeline:addNote'],
     api: { 'timeline.addNote': 'xleth:timeline:addNote' },

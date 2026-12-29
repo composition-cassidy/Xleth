@@ -367,6 +367,54 @@ describe('drawPatternBlocks', () => {
     expect(iconCalls.filter((c) => c.name === 'repeat' || c.name === 'arrow-line-right')).toEqual([])
   })
 
+  describe('transpose in the title strip', () => {
+    const texts = (over, { selected = false, muted = false, names } = {}) => {
+      const b = blk(over)
+      const { ctx, of } = recordingCtx()
+      iconCalls.length = 0
+      clearCanvasTextFitCache()
+      drawPatternBlocks(makeView(ctx, {
+        mutedTrackIds: new Set(muted ? ['b'] : []),
+        displaySettings: names ? { timelineShowClipNames: names } : null,
+      }), blockData([b], { selectedBlockIds: new Set(selected ? [b.id] : []) }))
+      const spans = of('fillText').map((c) => ({ text: c.args[0], x0: c.args[1], x1: c.args[1] + c.args[0].length * 6 }))
+      return { spans, r: blockRect(b, 1, 0, 40), glyph: iconCalls.find((c) => c.name === 'repeat') }
+    }
+
+    it('shows a signed number, and nothing at 0', () => {
+      expect(texts({ transposeSemis: 1 }).spans.map((s) => s.text)).toEqual(['+1', 'Melody'])
+      expect(texts({ transposeSemis: -2 }).spans.map((s) => s.text)).toEqual(['-2', 'Melody'])
+      expect(texts({ transposeSemis: 0 }).spans.map((s) => s.text)).toEqual(['Melody'])
+    })
+
+    it('drops the name before the number on a narrow block', () => {
+      expect(texts({ transposeSemis: 12, durationTicks: beatsToTicks(1.5) }).spans.map((s) => s.text)).toEqual(['+12'])
+    })
+
+    it('still shows with clip names turned off', () => {
+      expect(texts({ transposeSemis: 3 }, { names: 'never' }).spans.map((s) => s.text)).toEqual(['+3'])
+    })
+
+    it('never touches the name, the loop icon or the handles, at any width', () => {
+      let shown = 0
+      for (let beats = 0.5; beats < 12; beats += 0.05) {
+        for (const selected of [false, true]) for (const muted of [false, true]) {
+          const { spans, r, glyph } = texts({ transposeSemis: -48, durationTicks: beatsToTicks(beats) }, { selected, muted })
+          const num = spans.find((s) => s.text === '-48')
+          const name = spans.find((s) => s !== num)
+          if (name) expect(num).toBeTruthy()
+          if (!num) continue
+          shown++
+          const handle = selected ? 4 : 0
+          expect(num.x0).toBeGreaterThanOrEqual(r.x + handle + (muted ? 11 : 0))
+          expect(num.x1).toBeLessThanOrEqual(glyph ? glyph.x : r.x + r.w - handle)
+          if (name) expect(name.x1).toBeLessThanOrEqual(num.x0)
+        }
+      }
+      expect(shown).toBeGreaterThan(500)
+    })
+  })
+
   it('dims the notes of a block on a muted track', () => {
     const noteAlpha = (muted) => {
       const rec = recordingCtx()

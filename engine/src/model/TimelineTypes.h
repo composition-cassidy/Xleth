@@ -1511,7 +1511,10 @@ struct PatternBlock {
     TickTime duration;           // > pattern.length → loops (if loopEnabled) ; < pattern.length → trimmed right
     TickTime offset;             // trimmed left edge within the pattern
     bool     loopEnabled = false; // true: notes loop past pattern.length; false: empty space past pattern.length
+    int      transposeSemis = 0;  // sounding pitch only: the pattern's notes and the video never see it
 };
+
+inline int clampBlockTranspose(int semis) { return semis < -48 ? -48 : (semis > 48 ? 48 : semis); }
 
 // ─── Automation clips (Phase A) ───────────────────────────────────────────────
 //

@@ -10,6 +10,8 @@ void to_json(nlohmann::json& j, const PatternBlock& b) {
         {"offsetTicks",   b.offset.ticks},
         {"loopEnabled",   b.loopEnabled}
     };
+    // Written only when set, so a project that never uses it saves as it always did.
+    if (b.transposeSemis != 0) j["transposeSemis"] = b.transposeSemis;
 }
 
 void from_json(const nlohmann::json& j, PatternBlock& b) {
@@ -21,4 +23,5 @@ void from_json(const nlohmann::json& j, PatternBlock& b) {
     b.offset.ticks   = j.at("offsetTicks").get<int64_t>();
     // Default to false: matches FL Studio convention (new blocks don't loop)
     b.loopEnabled = j.value("loopEnabled", false);
+    b.transposeSemis = clampBlockTranspose(j.value("transposeSemis", 0));
 }

@@ -7651,13 +7651,16 @@ void MixEngine::processBlock(juce::AudioBuffer<float>& outputBuffer,
         // there is no stretch engine to choose). The transpose applies fully.
         // Event pitches and Pattern.notes are never modified, and the video
         // event builder never sees the table.
+        //
+        // The block's own transpose rides along and adds to it.
         {
+            const int blockSemis = apb.block->transposeSemis;
             const xleth::TrackSourceTransformEntry* patFx =
                 anyFxTransform ? fxTable->findEntry(apb.block->trackId) : nullptr;
             if (patFx != nullptr)
-                apb.sampler->setTransposeOffset(patFx->transform.semis, patFx->transform.cents);
+                apb.sampler->setTransposeOffset(patFx->transform.semis, patFx->transform.cents, blockSemis);
             else
-                apb.sampler->setTransposeOffset(0, 0);
+                apb.sampler->setTransposeOffset(0, 0, blockSemis);
         }
 
         // Sample-accurate (block-granular) note triggering.

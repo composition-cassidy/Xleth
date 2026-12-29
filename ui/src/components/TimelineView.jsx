@@ -2857,6 +2857,7 @@ export default function TimelineView({
             durationTicks: block.durationTicks,
             offsetTicks: block.offsetTicks ?? 0,
             loopEnabled: block.loopEnabled ?? false,
+            transposeSemis: block.transposeSemis ?? 0,
           })),
         })
         const newIds = (res?.blocks ?? []).map(b => b.id)
@@ -2892,6 +2893,17 @@ export default function TimelineView({
       console.error('[SelectTool] resizePatternBlockLeft failed:', err)
     }
   }, [])
+
+  // Moves the blocks' pitch, never the pattern's notes. One call, one undo entry;
+  // the engine clamps and answers with the new values.
+  const transposePatternBlocks = useCallback(async (blockIds, semis) => {
+    try {
+      const updated = await window.xleth?.timeline?.transposePatternBlocksBatch(blockIds, semis)
+      applyPatternBlockDelta({ updated: updated ?? [] })
+    } catch (err) {
+      console.error('[Timeline] transposePatternBlocksBatch failed:', err)
+    }
+  }, [applyPatternBlockDelta])
 
   const handleDeletePatternBlock = useCallback(async (blockId) => {
     console.log(`[DeleteTool] Deleting pattern block ${blockId}`)
@@ -3008,6 +3020,7 @@ export default function TimelineView({
           positionTicks: block.positionTicks,
           durationTicks: block.durationTicks,
           offsetTicks: block.offsetTicks ?? 0,
+          transposeSemis: block.transposeSemis ?? 0,
         })
         if (block.loopEnabled && id != null && id >= 0) {
           await window.xleth?.timeline?.setPatternBlockLoop(id, true)
@@ -3385,6 +3398,7 @@ export default function TimelineView({
           positionTicks: splitPositionTicks,
           durationTicks: rightDur,
           offsetTicks: splitOffsetInPattern,
+          transposeSemis: block.transposeSemis ?? 0,
         })
         // -1 = the engine refused the second half (a block for this pattern
         // already starts at the split point). Put the first half back, or the
@@ -3711,7 +3725,8 @@ export default function TimelineView({
           || selectedAutomationClipIds.size > 0 || Boolean(selectedAutomationPoint)
           || selectedTrackIds.size > 0
       case 'toggleLoop': return selectedBlockIds.size > 0
-      case 'pitch': return selectedClipIds.size > 0
+      // Pattern blocks move by whole semitones only: Ctrl+plus/minus is not theirs.
+      case 'pitch': return selectedClipIds.size > 0 || (command.semitones !== 0 && selectedBlockIds.size > 0)
       case 'syllable': return pencilQuoteSyllables().length > 0
       default: return true
     }
@@ -3875,6 +3890,7 @@ export default function TimelineView({
                   durationTicks: p.item.durationTicks,
                   offsetTicks: p.item.offsetTicks ?? 0,
                   loopEnabled: p.item.loopEnabled ?? false,
+                  transposeSemis: p.item.transposeSemis ?? 0,
                 })),
               })
               applyPatternBlockDelta({ updated: res?.blocks ?? [], removed: res?.removedIds ?? [] })
@@ -3977,6 +3993,7 @@ export default function TimelineView({
                   durationTicks: b.durationTicks,
                   offsetTicks: b.offsetTicks ?? 0,
                   loopEnabled: b.loopEnabled ?? false,
+                  transposeSemis: b.transposeSemis ?? 0,
                 })),
               })
               applyPatternBlockDelta({ updated: res?.blocks ?? [], removed: res?.removedIds ?? [] })
@@ -4038,23 +4055,30 @@ export default function TimelineView({
         return
       }
 
-      // ── Pitch shift selected clips (+/- keys) ────────────────────────
+      // ── Pitch shift selected clips and pattern blocks (+/- keys) ─────
       if (command.id === 'pitch') {
         const { direction, semitones: semis, cents, unit } = command
         const ids = [...selectedClipIds]
+        const blockIds = semis !== 0 ? [...selectedBlockIds] : []
         // Shift +/- = ±12 semitones (one octave); Ctrl +/- = ±1 cent; bare = ±1 semitone.
         // pitchShiftClip answers with the clip's post-state, so the whole
         // selection reconciles from the replies — no getClips over the project.
-        // One call per clip, one undo entry for the selection.
-        const shifted = await withUndoGroup('Pitch shift', () => Promise.all(ids.map(id =>
-          window.xleth?.timeline?.pitchShiftClip(id, semis, cents)
-            .catch(err => {
-              console.error(`[Keyboard] pitchShiftClip(${id}) failed:`, err)
-              return null
-            })
-        )))
-        applyClipDelta({ updated: shifted.filter(Boolean) })
-        console.log(`[Keyboard] Pitch ${direction > 0 ? '+' : '-'}${unit} on ${ids.length} clip(s)`)
+        // One call per clip and one for all blocks, one undo entry for the selection.
+        // Serialized, so a held key does not fold several presses into one entry.
+        await runSerializedEdit(async () => {
+          const [shifted] = await Promise.all([
+            Promise.all(ids.map(id =>
+              window.xleth?.timeline?.pitchShiftClip(id, semis, cents)
+                .catch(err => {
+                  console.error(`[Keyboard] pitchShiftClip(${id}) failed:`, err)
+                  return null
+                })
+            )),
+            blockIds.length > 0 ? transposePatternBlocks(blockIds, semis) : null,
+          ])
+          applyClipDelta({ updated: shifted.filter(Boolean) })
+        }, 'Pitch shift')
+        console.log(`[Keyboard] Pitch ${direction > 0 ? '+' : '-'}${unit} on ${ids.length} clip(s), ${blockIds.length} block(s)`)
         return
       }
 
@@ -4467,10 +4491,26 @@ export default function TimelineView({
     revealInspector()
   }, [])
 
+  const blockTranspose = patternBlocks.find(b => b.id === contextMenu?.blockId)?.transposeSemis ?? 0
+  const transposeItem = (label, semis) => ({
+    label,
+    onClick: () => { transposePatternBlocks([contextMenu.blockId], semis); closeClipContextMenu() },
+  })
+
   const contextMenuItems = contextMenu
     ? (contextMenu.type === 'patternBlock'
         ? [
             { label: 'Make Unique Copy', onClick: () => { handleMakeUniquePatternBlock(contextMenu.blockId); closeClipContextMenu() } },
+            {
+              label: 'Transpose',
+              items: [
+                transposeItem('Up 1', 1),
+                transposeItem('Down 1', -1),
+                transposeItem('Up 12', 12),
+                transposeItem('Down 12', -12),
+                ...(blockTranspose !== 0 ? [transposeItem('Reset', -blockTranspose)] : []),
+              ],
+            },
             { type: 'separator' },
             { label: 'Delete', danger: true, onClick: () => { handleDeletePatternBlock(contextMenu.blockId); closeClipContextMenu() } },
           ]

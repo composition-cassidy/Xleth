@@ -25,10 +25,15 @@
 //       path (differential: same chain active vs inactive).
 //   [6] Deactivate mid-phrase: the ringing voice keeps the transposed pitch,
 //       the next voice sounds dry (asserted on the audio AND on voice state).
+//   [7] The pattern BLOCK's own transpose: per block, back to back, on top of
+//       the shifter, across a mono legato / portamento boundary and a live
+//       change, with notes and video untouched, in realtime and export mode.
+//   [8] Its batch command (one undo, clamped, no-op not recorded) and its JSON.
 
 #include "audio/MixEngine.h"
 #include "audio/ClipRenderCache.h"
 #include "audio/Sampler.h"
+#include "commands/PatternBlockBatchCommands.h"
 #include "commands/TimelineCommands.h"
 #include "commands/UndoManager.h"
 #include "model/Timeline.h"
@@ -623,6 +628,147 @@ static void testDeactivateMidPhrase()
     r->renderTo(beatSample(4.5));
 }
 
+// ─── [7] Pattern block transpose ───────────────────────────────────────────
+
+// Block A (the rig's own) at aSemis, then the same pattern again at bSemis,
+// starting exactly where A ends.
+static int placeSecondBlock(Rig& r, int aSemis, int bSemis)
+{
+    const PatternBlock* a = r.timeline->getPatternBlocksOnTrack(r.trackId).front();
+    r.timeline->getPatternBlockMutable(a->id)->transposeSemis = aSemis;
+    PatternBlock b = *a;
+    b.position = a->position + a->duration;
+    b.transposeSemis = bSemis;
+    const int id = r.timeline->addPatternBlock(b);
+    r.engine->refreshTimelineSnapshot();
+    return id;
+}
+
+static void checkPitch(const juce::AudioBuffer<float>& out, double from, double to, double semis, const std::string& what)
+{
+    const double hz = measureNote(out, from, to);
+    std::cout << "    " << what << ": " << hz << " Hz (expect " << noteHz(semis) << ")\n";
+    CHECK(std::abs(hz - noteHz(semis)) < 1.0, what << ": " << hz << " Hz, expected " << noteHz(semis));
+}
+
+static void testBlockTranspose()
+{
+    std::cout << "\n[7] pattern block transpose\n";
+
+    // The note fills its block, so A sounds right up to the sample B starts on.
+    const std::vector<NoteSpec> full = { { 0.0, 1.3, 57 } };
+    const double len = 1.3;                       // boundary lands mid-buffer
+    const int total = static_cast<int>(beatSample(3.0));
+    auto render = [&](Rig& r) {
+        juce::AudioBuffer<float> out(2, total);
+        out.clear();
+        r.renderTo(total, &out);
+        CHECK(r.sampler()->activeVoiceCount() == 0, "no voice left hanging");
+        return out;
+    };
+
+    {
+        auto r = buildRig(full, len, false, 0, 0);
+        const std::uint64_t notes = hashNotes(*r->timeline->getPattern(r->patternId));
+        placeSecondBlock(*r, 0, 0);
+        const std::uint64_t video = hashVideoEvents(*r->timeline);
+        r = buildRig(full, len, false, 0, 0);
+        placeSecondBlock(*r, 0, 12);
+        const auto live = render(*r);
+        checkPitch(live, 0.0, len, 57, "poly, block at 0");
+        checkPitch(live, len, 2 * len, 69, "poly, same pattern at +12");
+        CHECK(hashNotes(*r->timeline->getPattern(r->patternId)) == notes, "pattern notes untouched");
+        CHECK(hashVideoEvents(*r->timeline) == video, "video events untouched");
+
+        r = buildRig(full, len, false, 0, 0);
+        placeSecondBlock(*r, 0, 12);
+        r->engine->setNonRealtime(true);
+        const auto exported = render(*r);
+        CHECK(std::memcmp(live.getReadPointer(0), exported.getReadPointer(0), sizeof(float) * static_cast<size_t>(total)) == 0,
+              "export mode renders the same samples as live playback");
+    }
+    {
+        auto r = buildRig(full, len, true, 3, 0);
+        placeSecondBlock(*r, 2, -4);
+        const auto out = render(*r);
+        checkPitch(out, 0.0, len, 57 + 5, "shifter +3, block +2");
+        checkPitch(out, len, 2 * len, 57 - 1, "shifter +3, block -4");
+    }
+
+    // Mono: B's first note must be at B's pitch although A's note ran into it.
+    struct Mode { const char* name; bool legato, porta; };
+    for (const Mode& m : { Mode{ "mono", false, false }, Mode{ "mono legato", true, false },
+                           Mode{ "mono portamento", false, true }, Mode{ "mono legato+portamento", true, true } })
+    {
+        auto r = buildRig(full, len, false, 0, 0, /*mono=*/true);
+        r->sampler()->setLegato(m.legato);
+        r->sampler()->setPortamento(m.porta, 20.0f);
+        placeSecondBlock(*r, 0, 2);
+        const auto out = render(*r);
+        checkPitch(out, 0.0, len, 57, std::string(m.name) + ", A at 0");
+        checkPitch(out, len, 2 * len, 59, std::string(m.name) + ", B at +2");
+    }
+
+    // A true legato retune (the first note is still down) after a live change of
+    // both transposes: the note takes the block's new value, the voice keeps the
+    // Pitch Shifter offset it spawned with.
+    for (bool porta : { false, true })
+    {
+        auto r = buildRig({ { 0.0, 1.5, 57 }, { 1.0, 1.5, 60 } }, 2.5, true, 3, 0, /*mono=*/true);
+        r->sampler()->setLegato(true);
+        r->sampler()->setPortamento(porta, 20.0f);
+        juce::AudioBuffer<float> out(2, total);
+        out.clear();
+        r->renderTo(beatSample(0.5), &out);
+        const int id = r->timeline->getPatternBlocksOnTrack(r->trackId).front()->id;
+        r->timeline->getPatternBlockMutable(id)->transposeSemis = 2;
+        r->engine->refreshTimelineSnapshot();
+        r->setFx("clip_semitones", 7.0f); r->poll();
+        r->renderTo(total, &out);
+        checkPitch(out, 0.5, 1.0, 57 + 3, "legato, sounding note keeps its pitch");
+        checkPitch(out, 1.1, 2.4, 60 + 3 + 2, "legato, next note takes the block's +2");
+        CHECK(r->sampler()->activeVoiceCount() == 0, "note-offs still match");
+    }
+}
+
+// ─── [8] Command and JSON ──────────────────────────────────────────────────
+
+static void testBlockTransposeModel()
+{
+    std::cout << "\n[8] block transpose: batch command and JSON\n";
+    auto r = buildRig({ { 0.0, 1.0, 60 } }, 1.0, false, 0, 0);
+    Timeline& tl = *r->timeline;
+    const int b = placeSecondBlock(*r, 0, 40);
+    const int a = tl.getPatternBlocksOnTrack(r->trackId).front()->id;
+    auto value = [&](int id) { return tl.getPatternBlock(id)->transposeSemis; };
+
+    UndoManager undo(100);
+    auto shift = [&](int d) { undo.execute(std::make_unique<TransposePatternBlocksBatchCommand>(std::vector<int>{ a, b, 9999 }, d, tl), tl); };
+    shift(12);
+    CHECK(value(a) == 12 && value(b) == 48, "moves together, each clamped to 48");
+    CHECK(undo.getUndoCount() == 1, "one undo entry for the batch");
+    undo.undo(tl);
+    CHECK(value(a) == 0 && value(b) == 40, "undo restores the exact values, clamped one included");
+    undo.redo(tl);
+    CHECK(value(a) == 12 && value(b) == 48, "redo");
+    shift(-2147483647);
+    CHECK(value(a) == -48 && value(b) == -48, "clamped to -48, no overflow");
+    shift(-1);
+    CHECK(undo.getUndoCount() == 2, "a press that changes nothing is not an undo entry");
+
+    PatternBlock block = *tl.getPatternBlock(a);
+    block.transposeSemis = 0;
+    const nlohmann::json old = block;
+    CHECK(!old.contains("transposeSemis"), "not written at 0");
+    CHECK(old.get<PatternBlock>().transposeSemis == 0, "a project without the field loads as 0");
+    CHECK(nlohmann::json(old.get<PatternBlock>()).dump() == old.dump(), "and saves as it was");
+    block.transposeSemis = -7;
+    CHECK(nlohmann::json(block).get<PatternBlock>().transposeSemis == -7, "round trip");
+    nlohmann::json wild = old;
+    wild["transposeSemis"] = 500;
+    CHECK(wild.get<PatternBlock>().transposeSemis == 48, "clamped on load");
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -635,6 +781,8 @@ int main()
     testModelUntouched();
     testAllocations();
     testDeactivateMidPhrase();
+    testBlockTranspose();
+    testBlockTransposeModel();
 
     std::cout << "\n" << g_passed << " passed, " << g_failed << " failed\n";
     if (g_failed == 0)

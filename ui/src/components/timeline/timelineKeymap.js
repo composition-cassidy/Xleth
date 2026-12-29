@@ -68,7 +68,7 @@ export function isBackquoteKey(event) {
  *   Ctrl+A                 selectAll       Delete                  delete
  *   Ctrl+X / C / V / D     cut / copy / paste / duplicate
  *   L                      toggleLoop (selected pattern blocks)
- *   + / -                  pitch ±1 semitone; Shift = ±1 octave; Ctrl = ±1 cent
+ *   + / -                  pitch ±1 semitone; Shift = ±1 octave; Ctrl = ±1 cent (clips only)
  *   S                      splitOrSelect (split the selected clips at the playhead,
  *                          else the focused track's clip, else the Select tool)
  *   P / C / D              Pencil / Split / Delete tool

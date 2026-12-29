@@ -1062,6 +1062,13 @@ void Sampler::noteOn(int midiNote, float velocity, int sampleOffset,
             // aims at the END of this note.
             active->noteLenSamples = (spawnNoteLen_ >= 0.0)
                                    ? active->ageSamples + spawnNoteLen_ : -1.0;
+            // The voice keeps the Pitch Shifter offset it spawned with, but this
+            // note's block may be transposed differently. The step comes back out
+            // of currentPitchF so a glide starts from the pitch now sounding.
+            const double blockStep = blockTransposeSemis_ - active->blockTransposeSemis;
+            active->transposeSemis     += blockStep;
+            active->blockTransposeSemis = blockTransposeSemis_;
+            active->currentPitchF      -= blockStep;
             // No-op glide when portamento is off, which lands the pitch
             // immediately — exactly what a non-gliding legato retune is.
             beginPortamento(*active, midiNote);
@@ -1131,7 +1138,8 @@ void Sampler::noteOn(int midiNote, float velocity, int sampleOffset,
             // A hard retrigger is a respawn, so it takes the CURRENT Clip-mode
             // transpose. The legato/portamento retune above is not, and keeps
             // the offset the voice spawned with.
-            active->transposeSemis = transposeSemis_;
+            active->transposeSemis      = transposeSemis_ + blockTransposeSemis_;
+            active->blockTransposeSemis = blockTransposeSemis_;
         } else {
             // No active voice: start fresh
             fireNoteOn(midiNote, vel, sampleOffset);
@@ -1258,7 +1266,8 @@ void Sampler::fireNoteOn(int midiNote, float velocity, int sampleOffset)
                         : -1;
     // Clip-mode transpose is latched per voice at spawn: a later table change
     // retunes only the voices spawned after it.
-    v->transposeSemis = transposeSemis_;
+    v->transposeSemis      = transposeSemis_ + blockTransposeSemis_;
+    v->blockTransposeSemis = blockTransposeSemis_;
 
     // ── Modulation: arm this voice's half of the system ──────────────────────
     // Every per-voice source restarts here. modCountdown = 0 forces the first

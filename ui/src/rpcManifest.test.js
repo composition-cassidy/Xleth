@@ -120,6 +120,7 @@ describe('rpc-manifest invariants', () => {
       timeline_resizePatternBlock: 'void',
       timeline_resizePatternBlockLeft: 'void',
       timeline_setPatternBlockLoop: 'void',
+      timeline_transposePatternBlocksBatch: 'value',
       timeline_addNote: 'value',
       timeline_removeNote: 'void',
       timeline_moveNote: 'void',

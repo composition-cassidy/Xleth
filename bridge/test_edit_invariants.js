@@ -189,6 +189,7 @@ try {
     resizePatternBlock: () => x.timeline_resizePatternBlock(F.b1, 2 * PPQ),
     resizePatternBlockLeft: () => x.timeline_resizePatternBlockLeft(F.b1, PPQ, 3 * PPQ, PPQ),
     setPatternBlockLoop: () => x.timeline_setPatternBlockLoop(F.b1, true),
+    transposePatternBlocksBatch: () => x.timeline_transposePatternBlocksBatch([F.b1], 7),
     'automation addLane': () => x.automation_addLane({ ownerTrackId: -1 }),
     'automation removeLane': () => x.automation_removeLane(F.lane),
     'automation addClip': () => x.automation_addClip({ laneId: F.lane2, envelopeId: F.env, positionTicks: 0, durationTicks: PPQ }),

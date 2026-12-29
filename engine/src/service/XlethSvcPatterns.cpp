@@ -514,7 +514,7 @@ JsonApi::Value Timeline_AutoLoopForSelection(const JsonApi::CallbackInfo& info)
     return emit(res, durSec);
 }
 
-// timeline_addPatternBlock({ trackId, patternId, positionTicks, durationTicks, offsetTicks? })
+// timeline_addPatternBlock({ trackId, patternId, positionTicks, durationTicks, offsetTicks?, transposeSemis? })
 //   → blockId, or -1 when the add was REFUSED and nothing was added: an unknown
 //   track or pattern, or an exact {trackId, patternId, positionTicks} duplicate
 //   of a block already on the timeline. Callers must check for -1 before using
@@ -527,7 +527,7 @@ JsonApi::Value Timeline_AddPatternBlock(const JsonApi::CallbackInfo& info)
         return env.Undefined();
     }
     if (info.Length() < 1 || !info[0].IsObject()) {
-        JsonApi::TypeError::New(env, "timeline_addPatternBlock({ trackId, patternId, positionTicks, durationTicks, offsetTicks? })")
+        JsonApi::TypeError::New(env, "timeline_addPatternBlock({ trackId, patternId, positionTicks, durationTicks, offsetTicks?, transposeSemis? })")
             .ThrowAsJavaScriptException();
         return env.Undefined();
     }
@@ -541,6 +541,8 @@ JsonApi::Value Timeline_AddPatternBlock(const JsonApi::CallbackInfo& info)
     b.duration.ticks = static_cast<int64_t>(o.Get("durationTicks").As<JsonApi::Number>().DoubleValue());
     if (o.Has("offsetTicks") && o.Get("offsetTicks").IsNumber())
         b.offset.ticks = static_cast<int64_t>(o.Get("offsetTicks").As<JsonApi::Number>().DoubleValue());
+    if (o.Has("transposeSemis") && o.Get("transposeSemis").IsNumber())
+        b.transposeSemis = clampBlockTranspose(o.Get("transposeSemis").As<JsonApi::Number>().Int32Value());
     if (const TrackInfo* t = g_timeline->getTrack(b.trackId); t && t->isClone()) {
         JsonApi::Error::New(env, "timeline.addPatternBlock: track " + std::to_string(b.trackId)
                                  + " is a Clone (it plays its source's blocks)")
@@ -571,7 +573,7 @@ JsonApi::Value Timeline_AddPatternBlock(const JsonApi::CallbackInfo& info)
 }
 
 // timeline_addPatternBlocksBatch([{ trackId, patternId, positionTicks, durationTicks,
-//                                  offsetTicks?, loopEnabled? }, ...]) → PatternBlock[]
+//                                  offsetTicks?, loopEnabled?, transposeSemis? }, ...]) → PatternBlock[]
 // Inserts N pattern blocks in ONE undoable command and ONE round trip, and
 // hands back their post-state so the caller need not refetch.
 //
@@ -790,6 +792,36 @@ void Timeline_SetPatternBlockLoop(const JsonApi::CallbackInfo& info)
     g_undoManager->execute(std::make_unique<SetPatternBlockLoopCommand>(id, enabled, *g_timeline),
                            *g_timeline);
     log.done();
+}
+
+// timeline_transposePatternBlocksBatch(blockIds: number[], deltaSemis) → PatternBlock[]
+// Moves every listed block by deltaSemis (clamped per block) in ONE undo entry and
+// returns their post-state. Unknown ids are skipped: the renderer's list can be stale.
+JsonApi::Value Timeline_TransposePatternBlocksBatch(const JsonApi::CallbackInfo& info)
+{
+    JsonApi::Env env = info.Env();
+    if (!isInitialised() || !g_timeline || !g_undoManager) {
+        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    if (info.Length() < 2 || !info[0].IsArray() || !info[1].IsNumber()) {
+        JsonApi::TypeError::New(env, "timeline_transposePatternBlocksBatch(blockIds: number[], deltaSemis: number)")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    BridgeCallLog log("timeline.transposePatternBlocksBatch");
+
+    JsonApi::Array arr = info[0].As<JsonApi::Array>();
+    std::vector<int> ids;
+    ids.reserve(arr.Length());
+    for (uint32_t i = 0; i < arr.Length(); i++)
+        if (arr.Get(i).IsNumber()) ids.push_back(arr.Get(i).As<JsonApi::Number>().Int32Value());
+
+    g_undoManager->execute(std::make_unique<TransposePatternBlocksBatchCommand>(
+                               ids, info[1].As<JsonApi::Number>().Int32Value(), *g_timeline),
+                           *g_timeline);
+    log.done(std::to_string(ids.size()));
+    return patternBlocksByIdToJs(env, ids);
 }
 
 // timeline_addNote(patternId, { positionTicks, durationTicks, pitch, velocity? }) → noteId

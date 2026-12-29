@@ -63,3 +63,20 @@ private:
     std::vector<int>          assignedIds_;
     bool                      firstExecute_ = true;
 };
+
+// ─── TransposePatternBlocksBatchCommand ───────────────────────────────────────
+// Moves N blocks up or down by deltaSemis as ONE undoable operation. Each block is
+// clamped on its own; undo puts back the exact values, clamped or not.
+
+class TransposePatternBlocksBatchCommand : public Command {
+public:
+    TransposePatternBlocksBatchCommand(const std::vector<int>& blockIds, int deltaSemis,
+                                       const Timeline& timeline);
+    void execute(Timeline& timeline) override;
+    void undo(Timeline& timeline) override;
+    std::string describe() const override;
+
+private:
+    struct Entry { int blockId; int oldSemis; int newSemis; };
+    std::vector<Entry> entries_;   // only the blocks whose value changes
+};

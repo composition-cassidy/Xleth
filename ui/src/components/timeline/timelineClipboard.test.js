@@ -43,6 +43,13 @@ describe('normalizeTimelineClipboardPayloads', () => {
 })
 
 describe('buildTimelineClipboard', () => {
+  it('carries a pattern block transpose, and 0 for a block without one', () => {
+    const cb = buildTimelineClipboard({
+      clips: [], patternBlocks: [block({ transposeSemis: -5 }), block({ id: 101, positionTicks: 960 })], tracks: TRACKS,
+    })
+    expect(cb.patternBlocks.map((b) => b.transposeSemis)).toEqual([-5, 0])
+  })
+
   it('anchors clips and pattern blocks to ONE shared origin', () => {
     // The block starts 4 beats after the clip. Anchoring each kind separately
     // would zero both relativePositions and lose that gap.

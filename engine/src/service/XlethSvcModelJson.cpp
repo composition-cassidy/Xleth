@@ -696,6 +696,7 @@ JsonApi::Object patternBlockToJs(JsonApi::Env env, const PatternBlock& b) {
     o.Set("durationTicks", JsonApi::Number::New(env, static_cast<double>(b.duration.ticks)));
     o.Set("offsetTicks",   JsonApi::Number::New(env, static_cast<double>(b.offset.ticks)));
     o.Set("loopEnabled",   JsonApi::Boolean::New(env, b.loopEnabled));
+    o.Set("transposeSemis", JsonApi::Number::New(env, b.transposeSemis));
     return o;
 }
 
@@ -734,6 +735,8 @@ std::vector<PatternBlock> jsToPatternBlocks(const JsonApi::Array& arr)
             b.offset.ticks = static_cast<int64_t>(o.Get("offsetTicks").As<JsonApi::Number>().DoubleValue());
         if (o.Has("loopEnabled") && o.Get("loopEnabled").IsBoolean())
             b.loopEnabled = o.Get("loopEnabled").As<JsonApi::Boolean>().Value();
+        if (o.Has("transposeSemis") && o.Get("transposeSemis").IsNumber())
+            b.transposeSemis = clampBlockTranspose(o.Get("transposeSemis").As<JsonApi::Number>().Int32Value());
         blocks.push_back(b);
     }
     return blocks;

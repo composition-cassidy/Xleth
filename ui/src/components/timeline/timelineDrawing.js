@@ -1931,8 +1931,10 @@ function paintPatternBlock(frame, pass, block, r) {
   // The ring sits on the inner half of the 2px stroke: colour, then highlight.
   if (selected) paintSelectionRing(ctx, r, p.selectionHighlight, 1)
 
+  // A transposed block shows its value on a title strip even with names turned off.
   const showName = ds.timelineShowClipNames
-  const layout = blockInnerLayout(r, blockWantsTitleStrip(r, showName))
+  const transpose = block.transposeSemis || 0
+  const layout = blockInnerLayout(r, blockWantsTitleStrip(r, transpose ? 'always' : showName))
 
   // Title strip: the shared one, in the track's colour, as on a clip. What sits on it (the
   // name, the loop glyph) takes the automatic label ink for that colour; with no strip the
@@ -1971,6 +1973,23 @@ function paintPatternBlock(frame, pass, block, r) {
     )
   }
 
+  // ── Transpose ("+2") ──────────────────────────────────────────────────
+  // Right of the name, left of the loop glyph. Its room comes off the name's, so
+  // a narrow block drops the name first.
+  let rightReserve = handleReserve + (hasLoopGlyph ? PATTERN_LOOP_GLYPH_RESERVE : 0)
+  if (transpose && layout.useStrip) {
+    const label = transpose > 0 ? `+${transpose}` : String(transpose)
+    ctx.font = frame.titleFont
+    const labelW = measureCanvasTextWidth(ctx, frame.titleFont, label)
+    const x = r.x + r.w - rightReserve - TITLE_TEXT_PAD_X - labelW
+    if (x >= r.x + handleReserve + (muted ? MUTE_GLYPH_W : 0) + TITLE_TEXT_PAD_X) {
+      ctx.fillStyle = stripInk
+      ctx.textBaseline = 'middle'
+      ctx.fillText(label, x, layout.titleY + layout.titleH / 2)
+    }
+    rightReserve += labelW + TITLE_TEXT_PAD_X
+  }
+
   // ── Pattern name ──────────────────────────────────────────────────────
   if (r.w > TINY_BLOCK_MAX_W && layout.useStrip && showName !== 'never') {
     // A pattern placed more than once says so ("Verse ×3"): editing it changes every
@@ -1982,7 +2001,7 @@ function paintPatternBlock(frame, pass, block, r) {
       stripInk,
       showName, muted,
       handleReserve,
-      handleReserve + (hasLoopGlyph ? PATTERN_LOOP_GLYPH_RESERVE : 0),
+      rightReserve,
     )
   }
 }

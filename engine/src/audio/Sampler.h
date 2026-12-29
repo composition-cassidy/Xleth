@@ -243,10 +243,14 @@ public:
     // keep the voice's copy too. Event pitches are never touched, so
     // noteOn/noteOff/slide pairing is exactly what it is without a transform.
     //
+    // `blockSemis` is the pattern block's own transpose and adds on top (each
+    // part is clamped to ±48 on its own). It belongs to the NOTE, not the voice:
+    // a legato/portamento retune takes the block's current value.
+    //
     // AUDIO THREAD. MixEngine writes it from the per-block transform table
     // (already published lock-free as one atomic shared_ptr) immediately
     // before triggering this sampler's pattern notes; every reader is on the
-    // same thread. Two scalar writes, no allocation, no lock.
+    // same thread. Scalar writes only, no allocation, no lock.
     //
     // Known limitation: only the pitch (semis+cents) crosses over from the
     // table. Mix, clip_method (the stretch engine choice), and clip_formant
@@ -254,8 +258,9 @@ public:
     // transpose, no blend, no engine choice, no formant option. Those three
     // params only mean anything on the ClipRenderCache fx lane (audio
     // clips); see the CacheKey fx-field comment in ClipRenderCache.h.
-    void setTransposeOffset(int semis, int cents) noexcept
+    void setTransposeOffset(int semis, int cents, int blockSemis = 0) noexcept
     {
+        blockTransposeSemis_ = std::clamp(static_cast<double>(blockSemis), -48.0, 48.0);
         transposeSemis_ = std::clamp(static_cast<double>(semis)
                                      + static_cast<double>(cents) / 100.0, -48.0, 48.0);
     }
@@ -588,6 +593,7 @@ private:
         // sounding pitch only; currentPitchF / targetPitch / slide pitches all
         // stay in the drawn-note domain. See Sampler::setTransposeOffset.
         double transposeSemis = 0.0;
+        double blockTransposeSemis = 0.0;  // the pattern block's share of transposeSemis
 
         // Portamento state. `source` and `total` are captured at glide start so
         // the CURVE can be applied as a shaped interpolation across the whole
@@ -673,6 +679,7 @@ private:
     uint64_t nextSpawnCounter_ = 1;   // 0 reserved as "never spawned" sentinel
     int64_t  currentAbsSample_ = 0;   // buffer-start absolute sample; 0 = preview/pre-transport
     double   transposeSemis_   = 0.0; // Clip-mode transpose for NEW voices (audio thread)
+    double   blockTransposeSemis_ = 0.0; // the triggering pattern block's transpose (audio thread)
     double   spawnNoteLen_     = -1.0; // length of the note noteOn is handling (audio thread)
 
     // ── Modulation: published graph + global (FREE / MONO) half ──────────────

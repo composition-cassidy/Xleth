@@ -26,6 +26,7 @@ void Timeline_MovePatternBlock(const JsonApi::CallbackInfo& info);
 void Timeline_ResizePatternBlock(const JsonApi::CallbackInfo& info);
 void Timeline_ResizePatternBlockLeft(const JsonApi::CallbackInfo& info);
 void Timeline_SetPatternBlockLoop(const JsonApi::CallbackInfo& info);
+JsonApi::Value Timeline_TransposePatternBlocksBatch(const JsonApi::CallbackInfo& info);
 JsonApi::Value Timeline_AddNote(const JsonApi::CallbackInfo& info);
 void Timeline_RemoveNote(const JsonApi::CallbackInfo& info);
 void Timeline_MoveNote(const JsonApi::CallbackInfo& info);
