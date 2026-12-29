@@ -314,6 +314,18 @@ describe('Roam inspector: keys', () => {
     expect(useRoamKeysStore.getState().selected).toBeNull()
   })
 
+  it('Elastic: Amplitude edits every selected Elastic key in ONE setTrackRoamKeys and leaves the rest', async () => {
+    const el = (pos, elastic) => ({ ...K('offsetX', pos, 1, 'Elastic'), elastic })
+    store.keys = [el(0, [2, 0.5]), el(960, [3, 0.2]), K('offsetX', BAR, 2)]
+    const refs = store.keys.map((k) => ({ trackId: 7, channel: 'offsetX', pos: k.pos }))
+    useRoamKeysStore.setState({ selected: refs[0], multi: refs })
+    await mountPanel()
+    await act(async () => { byLabel('Amplitude').dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true })) })
+    await flush()
+    expect(timeline.setTrackRoamKeys).toHaveBeenCalledTimes(1)
+    expect(timeline.setTrackRoamKeys).toHaveBeenCalledWith(7, [el(0, [2.5, 0.5]), el(960, [2.5, 0.2]), K('offsetX', BAR, 2)])
+  })
+
   it('Clear keys removes them all in one call and is disabled when there are none', async () => {
     await mountPanel()
     expect(button('Clear keys').disabled).toBe(true)

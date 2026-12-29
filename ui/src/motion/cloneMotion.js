@@ -4,14 +4,14 @@
 //
 // A Clone's settings arrive on getTracks / getLensRoam track entries and on a
 // setCloneSettings post-state as `clone: { cloneOf, kind, voice, lensMode,
-// delayTicks, tint, opacity, opacityKeys: [{ pos, value, interp, bez? }] }`.
+// delayTicks, tint, opacity, opacityKeys: [{ pos, value, interp, bez?, elastic? }] }`.
 // Motion view keeps the Trail's opacity keys in the SAME shape as every other
 // timeline key it edits (Origin keys of one channel, 'opacity'), so the key
 // gestures, the graph, copy / paste and the interp menu need no Trail-only path;
 // opacityKeysToWire turns them back into the engine's strict form (an unknown
 // field such as `channel` would be refused).
 
-import { DEFAULT_BEZ, makeKey, sanitizeBez, sortEventKeys, valueAtEvent } from '../lensRoam/lensKeyModel.js'
+import { INTERPS, curveFields, makeKey, sortEventKeys, valueAtEvent } from '../lensRoam/lensKeyModel.js'
 
 export const OPACITY_CHANNEL = 'opacity'
 /** The engine's delay range (timeline_setCloneSettings): 1 tick .. 64 bars. */
@@ -20,26 +20,23 @@ export const TRAIL_DELAY_MAX = 245760
 
 const fin = (v) => typeof v === 'number' && Number.isFinite(v)
 const clamp01 = (v) => Math.min(1, Math.max(0, v))
-const INTERPS = new Set(['Hold', 'Linear', 'EaseOut', 'Bezier'])
 
-/** Wire opacity keys -> Motion view keys ({ channel: 'opacity', anchor: 'Origin', pos, value, interp, bez? }), sorted. */
+/** Wire opacity keys -> Motion view keys ({ channel: 'opacity', anchor: 'Origin', pos, value, interp, bez?, elastic? }), sorted. */
 export function opacityKeysFromWire(keys) {
   const out = []
   for (const k of Array.isArray(keys) ? keys : []) {
     if (!k || !fin(k.pos) || !fin(k.value)) continue
-    const interp = INTERPS.has(k.interp) ? k.interp : 'Linear'
-    out.push(makeKey({ channel: OPACITY_CHANNEL, anchor: 'Origin', pos: Math.max(0, k.pos), value: clamp01(k.value), interp, bez: k.bez }))
+    const interp = INTERPS.includes(k.interp) ? k.interp : 'Linear'
+    out.push(makeKey({ channel: OPACITY_CHANNEL, anchor: 'Origin', pos: Math.max(0, k.pos), value: clamp01(k.value), interp, bez: k.bez, elastic: k.elastic }))
   }
   return sortEventKeys(out)
 }
 
-/** Motion view opacity keys -> the strict wire list [{ pos, value, interp, bez? }] (whole ticks, values in [0, 1]). */
+/** Motion view opacity keys -> the strict wire list [{ pos, value, interp, bez?, elastic? }] (whole ticks, values in [0, 1]). */
 export function opacityKeysToWire(keys) {
   return sortEventKeys([...(keys ?? [])]).map((k) => {
-    const interp = INTERPS.has(k.interp) ? k.interp : 'Linear'
-    const w = { pos: Math.max(0, Math.round(k.pos)), value: clamp01(fin(k.value) ? k.value : 1), interp }
-    if (interp === 'Bezier') w.bez = sanitizeBez(k.bez ?? DEFAULT_BEZ)
-    return w
+    const interp = INTERPS.includes(k.interp) ? k.interp : 'Linear'
+    return { pos: Math.max(0, Math.round(k.pos)), value: clamp01(fin(k.value) ? k.value : 1), ...curveFields({ ...k, interp }) }
   })
 }
 

@@ -11,6 +11,7 @@
 //   [8] zone sanitizing
 //   [9] the evaluators do not allocate
 //   [10] Bezier segments: handle conventions, overshoot, sanitizing
+//   [11] Elastic segments: check values, exact ends, sanitizing, note keys
 //
 // Output prefix: [KeyCurve].
 
@@ -21,6 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <new>
 #include <random>
 #include <vector>
@@ -527,6 +529,71 @@ static void test_bezier() {
     std::cout << "    checksum " << sink << "\n";
 }
 
+static void test_elastic() {
+    std::cout << "[11] Elastic segments (amplitude, period)\n";
+    // The same six values as ui/src/lensRoam/keyElastic.test.js, so
+    // the engine and the UI cannot drift apart.
+    struct { ElasticShape e; double u, want; } const table[] = {
+        { { 1.0, 0.3 }, 0.1, 1.249756 }, { { 1.0, 0.3 }, 0.25, 0.912014 }, { { 1.0, 0.3 }, 0.5, 1.015152 },
+        { { 2.0, 0.5 }, 0.1, 1.668477 }, { { 2.0, 0.5 }, 0.25, 1.175972 }, { { 2.0, 0.5 }, 0.5, 0.969697 },
+    };
+    for (const auto& c : table) CHECK(approx(elasticEase(c.e, c.u), c.want, 1e-6), "check value");
+
+    // Exact ends, and no jump on the way into them: the last step of a 10000
+    // step segment stays tiny even at the largest amplitude.
+    bool ends = true, noJump = true, startsAtZero = true;
+    for (double a : { 1.0, 2.0, 4.0 }) for (double p : { 0.1, 0.3, 1.0 }) {
+        const ElasticShape e{ a, p };
+        if (elasticEase(e, 0.0) != 0.0 || elasticEase(e, 1.0) != 1.0
+            || elasticEase(e, -1.0) != 0.0 || elasticEase(e, 2.0) != 1.0) ends = false;
+        if (std::fabs(elasticEase(e, 0.9999) - 1.0) > 1e-5) noJump = false;
+        if (std::fabs(elasticEase(e, 1e-9)) > 1e-6) startsAtZero = false;
+    }
+    CHECK(ends, "exactly 0 at u <= 0 and exactly 1 at u >= 1");
+    CHECK(noJump, "arrives at the target: no jump on the last frame, at any amplitude");
+    CHECK(startsAtZero, "leaves from 0 without a jump");
+
+    // On a curve: a + (b - a) * ease(u); the next key's value exactly at its time.
+    Key a = key(2.0, Interp::Elastic, Position::eventTicks(0));
+    a.elastic = { 2.0, 0.5 };
+    std::vector<Key> c = { a, key(10.0, Interp::Linear, Position::eventTicks(100)) };
+    compileTimeKeys(c);
+    CHECK(valueAt(c.data(), c.size(), 0.0, -1) == 2.0, "exact at its own key");
+    CHECK(approx(valueAt(c.data(), c.size(), 10.0, -1), 2.0 + 8.0 * 1.668477, 1e-5), "a + (b - a) * ease(u)");
+    CHECK(valueAt(c.data(), c.size(), 100.0, -1) == 10.0, "reaches the next key exactly");
+
+    // Clamping: out of range -> the limit, non-finite -> the default.
+    const ElasticShape hi = sanitizeElastic({ 9.0, 5.0 }), lo = sanitizeElastic({ 0.0, 0.0 });
+    CHECK(hi.amplitude == 4.0 && hi.period == 1.0 && lo.amplitude == 1.0 && lo.period == 0.1, "sanitize clamps");
+    const ElasticShape bad = sanitizeElastic({ std::nan(""), std::numeric_limits<double>::infinity() });
+    CHECK(bad == ElasticShape{} && bad.amplitude == 1.0 && bad.period == 0.3, "sanitize: non-finite -> 1, 0.3");
+    Key raw = key(0.0, Interp::Elastic, Position::timelineTicks(0));
+    raw.elastic = { 0.5, std::nan("") };
+    std::vector<Key> rk = { raw, key(1.0, Interp::Linear, Position::timelineTicks(10)) };
+    compileTimeKeys(rk);
+    CHECK((rk[0].elastic == ElasticShape{ 1.0, 0.3 }), "compileTimeKeys sanitizes");
+
+    // A note-anchored key: Head 0 -> Tail 0 spans the whole note, and the ring
+    // is a fraction of the segment, so it stretches with the note.
+    Key n = key(0.0, Interp::Elastic, Position::head(0));
+    n.elastic = { 7.0, 0.5 };   // compileNoteKeys clamps 7 to 4
+    std::vector<Key> nk = { n, key(1.0, Interp::Linear, Position::tail(0)) };
+    compileNoteKeys(nk, NoteZones{});
+    CHECK(nk[0].elastic.amplitude == 4.0, "compileNoteKeys sanitizes");
+    for (double len : { 480.0, 1920.0 }) {
+        const NoteSpan s = noteSpan(len, NoteZones{});
+        CHECK(approx(valueAtNote(nk.data(), nk.size(), s, len * 0.25, -1), elasticEase({ 4.0, 0.5 }, 0.25)),
+              "note key: the ring scales with the note length");
+        CHECK(valueAtNote(nk.data(), nk.size(), s, len, -1) == 1.0, "note key: lands on the note end");
+    }
+
+    double sink = 0.0;
+    const long long before = g_allocs.load();
+    for (int i = 0; i < 5000; ++i) sink += valueAt(c.data(), c.size(), i * 0.02, 0.0);
+    CHECK(g_allocs.load() == before, "Elastic evaluation does not allocate");
+    std::cout << "    checksum " << sink << "\n";
+}
+
 int main() {
     std::cout << "[KeyCurve] shared keyframe curve engine (model/KeyCurve.h)\n";
     test_empty_is_base();
@@ -539,6 +606,7 @@ int main() {
     test_zones();
     test_no_alloc();
     test_bezier();
+    test_elastic();
     std::cout << "[KeyCurve] " << g_pass << " passed, " << g_fail << " failed\n";
     return g_fail == 0 ? 0 : 1;
 }

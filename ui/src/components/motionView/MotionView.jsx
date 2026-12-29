@@ -7,7 +7,7 @@ import MotionKeyCanvas from './MotionKeyCanvas.jsx'
 import { VALUE_CELL_WIDTH } from './MotionValueCell.jsx'
 import { motionContextMenu, motionPointerDown, selectionMode } from './motionInteraction.js'
 import { runMotionKeyCommand } from './motionKeyCommands.js'
-import { installMotionEditing } from './motionGesture.js'
+import { installMotionEditing, selectedElastic, setSelectedElastic } from './motionGesture.js'
 import { hitTestGraph, GRAPH_EMPTY_TEXT } from './motionGraph.js'
 import { motionTickNow, startMotionTick } from './motionTick.js'
 import { useMotionViewStore, clampMotionTrackRowHeight } from '../../motion/motionViewStore.js'
@@ -19,6 +19,7 @@ import { adjacentTick, uniqueTicks } from '../../motion/providers/common.js'
 import { nextMaskId } from '../../motion/maskModel.js'
 import { formatValue } from '../../motion/schema.js'
 import { runMotionPlan } from '../../motion/motionPlan.js'
+import ElasticShapeBoxes from '../lensRoam/ElasticShapeBoxes.jsx'
 import { MASTER_TRACK_ID } from '../../masterFx/masterFxModel.js'
 import { useMasterFx } from '../../masterFx/masterFxStore.js'
 import { formatDelay, isClone, isTrailClone } from '../../clones/cloneModel.js'
@@ -175,6 +176,7 @@ const MotionView = forwardRef(function MotionView({
   const expanded = useMotionViewStore((s) => s.expanded)
   const trackRowHeight = useMotionViewStore((s) => s.motion.trackRowHeight)
   const selectedRows = useMotionViewStore((s) => s.selectedRows)
+  const keySel = useMotionViewStore((s) => s.keySel)
 
   // The master video channel rides along on the data every row reads.
   const masterFx = useMasterFx()
@@ -619,6 +621,12 @@ const MotionView = forwardRef(function MotionView({
     menu: () => menu,
   }), [zoomRowHeight, context, doReveal, api, menu])
 
+  // While Elastic keys are selected the column heading makes room for their settings.
+  const elastic = useMemo(
+    () => (keySel.size ? selectedElastic({ layout, data, store: useMotionViewStore }) : []),
+    [keySel, layout, data],
+  )
+
   const keyArea = keyHost ? createPortal(
     <MotionKeyCanvas
       ref={keyCanvasRef}
@@ -647,9 +655,18 @@ const MotionView = forwardRef(function MotionView({
         data-hint="Motion view: every track's PanCrop, Track Motion, Masks and Sweep. Twirl a row open to see its keys"
         data-hint-mods="`: back to the Edit view · G: graph editor"
       >
-        <span className={styles.spacerLabel}>Property</span>
-        <span className={styles.spacerValue} style={{ width: VALUE_CELL_WIDTH }}>At playhead</span>
-        <span className={styles.spacerNav} aria-hidden="true" />
+        {elastic.length > 0 ? (
+          <>
+            <span className={styles.spacerLabel}>{elastic.length > 1 ? `${elastic.length} keys` : 'Elastic'}</span>
+            <ElasticShapeBoxes elastic={elastic[0].elastic} onChange={(shape) => setSelectedElastic(context(), shape)} />
+          </>
+        ) : (
+          <>
+            <span className={styles.spacerLabel}>Property</span>
+            <span className={styles.spacerValue} style={{ width: VALUE_CELL_WIDTH }}>At playhead</span>
+            <span className={styles.spacerNav} aria-hidden="true" />
+          </>
+        )}
       </div>
       {pinnedHeader}
       <MotionTree

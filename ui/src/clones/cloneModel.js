@@ -16,6 +16,8 @@
 // Note shape (patterns): { id, positionTicks, durationTicks, pitch, isSlide,
 // voicePin? (absent / -1 = Auto, 0 = source, k = Voice clone k) }.
 
+import { valueAtEvent } from '../lensRoam/lensKeyModel.js'
+
 export const VOICE_PIN_AUTO = -1
 export const PPQ = 960
 
@@ -194,23 +196,10 @@ export function parseTint(hex) {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
 }
 
-/** A Trail's opacity at a timeline tick: its keys (absolute, linear/hold/ease) or its base. */
+/** A Trail's opacity at a timeline tick: its keys (absolute, every key curve) or its base. */
 export function trailOpacityAt(clone, tick) {
-  const base = Math.min(1, Math.max(0, Number(clone?.opacity ?? 1)))
   const keys = Array.isArray(clone?.opacityKeys) ? clone.opacityKeys : []
-  if (keys.length === 0) return base
-  if (!(tick >= keys[0].pos)) return keys[0].value
-  for (let i = 1; i < keys.length; i++) {
-    const a = keys[i - 1]
-    const b = keys[i]
-    if (tick < b.pos) {
-      const u = (tick - a.pos) / (b.pos - a.pos)
-      if (a.interp === 'Hold') return a.value
-      if (a.interp === 'EaseOut') return a.value + (b.value - a.value) * (1 - (1 - u) * (1 - u))
-      return a.value + (b.value - a.value) * u
-    }
-  }
-  return keys[keys.length - 1].value
+  return Math.min(1, Math.max(0, valueAtEvent(keys, tick, Number(clone?.opacity ?? 1))))
 }
 
 // ── Names ────────────────────────────────────────────────────────────────────

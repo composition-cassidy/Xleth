@@ -22,13 +22,15 @@ Interp interpFromName(const std::string& s) {
     if (s == "Hold")    return Interp::Hold;
     if (s == "EaseOut") return Interp::EaseOut;
     if (s == "Bezier")  return Interp::Bezier;
+    if (s == "Elastic") return Interp::Elastic;
     return Interp::Linear;
 }
 
 bool sameKey(const Key& a, const Key& b) {
     return a.value == b.value && a.interp == b.interp
         && a.position.base == b.position.base && a.position.v == b.position.v
-        && (a.interp != Interp::Bezier || a.bez == b.bez);
+        && (a.interp != Interp::Bezier || a.bez == b.bez)
+        && (a.interp != Interp::Elastic || a.elastic == b.elastic);
 }
 
 double clamp01(double v) { return std::clamp(v, 0.0, 1.0); }
@@ -96,6 +98,7 @@ nlohmann::json opacityKeysToJson(const std::vector<Key>& keys) {
             {"interp", lensroam::interpToString(k.interp)},
         };
         if (k.interp == Interp::Bezier) j["bez"] = lensroam::bezierToJson(k.bez);
+        if (k.interp == Interp::Elastic) j["elastic"] = lensroam::elasticToJson(k.elastic);
         arr.push_back(std::move(j));
     }
     return arr;
@@ -117,6 +120,8 @@ std::vector<Key> opacityKeysFromJson(const nlohmann::json& arr) {
             ? interpFromName(e.at("interp").get<std::string>()) : Interp::Linear;
         if (k.interp == Interp::Bezier && e.contains("bez"))
             lensroam::bezierFromJson(e.at("bez"), k.bez);
+        if (k.interp == Interp::Elastic && e.contains("elastic"))
+            lensroam::elasticFromJson(e.at("elastic"), k.elastic);
         out.push_back(k);
     }
     std::stable_sort(out.begin(), out.end(),

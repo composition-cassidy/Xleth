@@ -685,43 +685,14 @@ bool parseNoteRefs(const nlohmann::json& arr, std::vector<NoteLensRef>& out, std
     return true;
 }
 
-// A Lens / Roam / Sweep key's optional `interp` and, for a Bezier key, its
-// optional `bez` handles [x1, y1, x2, y2] (missing = the default ease-in-out).
-// Strict: an unknown interp, or a `bez` that is not four finite numbers, is an
-// error. `bez` on a non-Bezier key is accepted and ignored (a key switched to
-// Linear may still carry its old handles), so it never makes two keys differ.
-bool parseKeyInterp(const nlohmann::json& e, const std::string& at,
-                    xleth::keycurve::Interp& interp, xleth::keycurve::BezierHandles& bez,
-                    std::string& err) {
-    interp = xleth::keycurve::Interp::Linear;
-    bez    = xleth::keycurve::BezierHandles{};
-    if (e.contains("interp")) {
-        const std::string in = e["interp"].is_string() ? e["interp"].get<std::string>() : "";
-        if      (in == "Hold")    interp = xleth::keycurve::Interp::Hold;
-        else if (in == "Linear")  interp = xleth::keycurve::Interp::Linear;
-        else if (in == "EaseOut") interp = xleth::keycurve::Interp::EaseOut;
-        else if (in == "Bezier")  interp = xleth::keycurve::Interp::Bezier;
-        else { err = at + ": interp must be Hold | Linear | EaseOut | Bezier"; return false; }
-    }
-    if (e.contains("bez") && !e["bez"].is_null()) {
-        xleth::keycurve::BezierHandles b;
-        if (!lensroam::bezierFromJson(e["bez"], b)) {
-            err = at + ": bez must be [x1, y1, x2, y2], four finite numbers";
-            return false;
-        }
-        if (interp == xleth::keycurve::Interp::Bezier) bez = b;
-    }
-    return true;
-}
-
-// One note-anchored key {channel, anchor, pos, value, interp?, bez?}. Hit curves
+// One note-anchored key {channel, anchor, pos, value, interp?, bez?, elastic?}. Hit curves
 // and note overrides hold note anchors only (Head ticks | Body fraction | Tail ticks).
 bool parseNoteKey(const nlohmann::json& e, const std::string& at, LensKey& k, std::string& err) {
     if (!e.is_object()) { err = at + " must be an object"; return false; }
     for (auto it = e.begin(); it != e.end(); ++it) {
         const std::string& f = it.key();
-        if (f != "channel" && f != "anchor" && f != "pos" && f != "value" && f != "interp" && f != "bez") {
-            err = at + ": unknown field '" + f + "' (channel, anchor, pos, value, interp, bez)";
+        if (f != "channel" && f != "anchor" && f != "pos" && f != "value" && f != "interp" && f != "bez" && f != "elastic") {
+            err = at + ": unknown field '" + f + "' (channel, anchor, pos, value, interp, bez, elastic)";
             return false;
         }
     }
@@ -747,7 +718,7 @@ bool parseNoteKey(const nlohmann::json& e, const std::string& at, LensKey& k, st
     if (k.pos < 0.0) { err = at + ": pos must be >= 0"; return false; }
     if (k.anchor == KeyAnchor::Body && k.pos > 1.0) { err = at + ": a Body pos is a fraction 0..1"; return false; }
     if (k.channel == LensChannel::Zoom && !(k.value > 0.0)) { err = at + ": a zoom value must be > 0"; return false; }
-    return parseKeyInterp(e, at, k.interp, k.bez, err);
+    return lensroam::keyInterpFromJsonStrict(e, at, k.interp, k.bez, k.elastic, err);
 }
 
 bool parseNoteKeys(const nlohmann::json& arr, const char* what, std::vector<LensKey>& out,
@@ -893,7 +864,7 @@ JsonApi::Value Timeline_SetNoteLensMode(const JsonApi::CallbackInfo& info)
     return runNoteLensCommand(env, std::make_unique<SetNoteLensModeCommand>(refs, mode, *g_timeline), log);
 }
 
-// timeline_setNoteLensKeys(note: {patternId, noteId}, keys: [{channel, anchor, pos, value, interp?, bez?}])
+// timeline_setNoteLensKeys(note: {patternId, noteId}, keys: [{channel, anchor, pos, value, interp?, bez?, elastic?}])
 //   -> { changed, notes: [one] }
 // Replaces the note's keys (note anchors only). A Follow note becomes Nudge.
 JsonApi::Value Timeline_SetNoteLensKeys(const JsonApi::CallbackInfo& info)
@@ -1073,7 +1044,7 @@ JsonApi::Value Timeline_ApplyHitPreset(const JsonApi::CallbackInfo& info)
                               label, preset->name, log);
 }
 
-// timeline_setClipLensKeys(clipId, keys: [{channel, anchor: 'Origin', pos, value, interp?, bez?}])
+// timeline_setClipLensKeys(clipId, keys: [{channel, anchor: 'Origin', pos, value, interp?, bez?, elastic?}])
 //   -> { clipId, changed, lens, keys }
 // P9. Replaces a Clip Track event's Lens keys. A clip's keys are ABSOLUTE
 // (a keyed channel follows its keys, an unkeyed one holds the base) and sit on
@@ -1084,7 +1055,7 @@ JsonApi::Value Timeline_SetClipLensKeys(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
     if (!lensRoamReady(env)) return env.Undefined();
-    const char* sig = "timeline_setClipLensKeys(clipId: number, keys: {channel, anchor:'Origin', pos, value, interp?, bez?}[])";
+    const char* sig = "timeline_setClipLensKeys(clipId: number, keys: {channel, anchor:'Origin', pos, value, interp?, bez?, elastic?}[])";
     if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsArray()) { throwType(env, sig); return env.Undefined(); }
     BridgeCallLog log("timeline.setClipLensKeys");
     const int clipId = info[0].As<JsonApi::Number>().Int32Value();
@@ -1124,7 +1095,7 @@ JsonApi::Value Timeline_SetClipLensKeys(const JsonApi::CallbackInfo& info)
     return clipLensResult(env, clipId, changed);
 }
 
-// timeline_setTrackRoamKeys(trackId, keys: [{channel, anchor: 'Origin', pos, value, interp?, bez?}])
+// timeline_setTrackRoamKeys(trackId, keys: [{channel, anchor: 'Origin', pos, value, interp?, bez?, elastic?}])
 //   -> { trackId, changed, roam, keys }
 // P10. Replaces a track's Roam keys. Roam keys are ABSOLUTE (a keyed channel
 // follows its keys, an unkeyed one holds the base) and sit on TimelineTicks:
@@ -1136,7 +1107,7 @@ JsonApi::Value Timeline_SetTrackRoamKeys(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
     if (!lensRoamReady(env)) return env.Undefined();
-    const char* sig = "timeline_setTrackRoamKeys(trackId: number, keys: {channel, anchor:'Origin', pos, value, interp?, bez?}[])";
+    const char* sig = "timeline_setTrackRoamKeys(trackId: number, keys: {channel, anchor:'Origin', pos, value, interp?, bez?, elastic?}[])";
     if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsArray()) { throwType(env, sig); return env.Undefined(); }
     BridgeCallLog log("timeline.setTrackRoamKeys");
     const int trackId = info[0].As<JsonApi::Number>().Int32Value();
@@ -1153,8 +1124,8 @@ JsonApi::Value Timeline_SetTrackRoamKeys(const JsonApi::CallbackInfo& info)
         if (!e.is_object()) { throwType(env, std::string(sig) + ": " + at + " must be an object"); return env.Undefined(); }
         for (auto it = e.begin(); it != e.end(); ++it) {
             const std::string& f = it.key();
-            if (f != "channel" && f != "anchor" && f != "pos" && f != "value" && f != "interp" && f != "bez") {
-                throwType(env, std::string(sig) + ": " + at + ": unknown field '" + f + "' (channel, anchor, pos, value, interp, bez)");
+            if (f != "channel" && f != "anchor" && f != "pos" && f != "value" && f != "interp" && f != "bez" && f != "elastic") {
+                throwType(env, std::string(sig) + ": " + at + ": unknown field '" + f + "' (channel, anchor, pos, value, interp, bez, elastic)");
                 return env.Undefined();
             }
         }
@@ -1197,7 +1168,7 @@ JsonApi::Value Timeline_SetTrackRoamKeys(const JsonApi::CallbackInfo& info)
         }
         {
             std::string err;
-            if (!parseKeyInterp(e, at, k.interp, k.bez, err)) {
+            if (!lensroam::keyInterpFromJsonStrict(e, at, k.interp, k.bez, k.elastic, err)) {
                 throwType(env, std::string(sig) + ": " + err); return env.Undefined();
             }
         }
@@ -1214,7 +1185,7 @@ JsonApi::Value Timeline_SetTrackRoamKeys(const JsonApi::CallbackInfo& info)
     return trackRoamResult(env, trackId, changed);
 }
 
-// timeline_setTrackSweepKeys(trackId, keys: [{channel, anchor: 'Origin', pos, value, interp?, bez?}])
+// timeline_setTrackSweepKeys(trackId, keys: [{channel, anchor: 'Origin', pos, value, interp?, bez?, elastic?}])
 //   -> { trackId, changed, keys }
 // P11 (spec "Sweep lane"). Replaces a track's Sweep keys: a timeline-absolute
 // Lens OFFSET for moves that span several notes. Channels are the Lens ones
@@ -1230,7 +1201,7 @@ JsonApi::Value Timeline_SetTrackSweepKeys(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
     if (!lensRoamReady(env)) return env.Undefined();
-    const char* sig = "timeline_setTrackSweepKeys(trackId: number, keys: {channel, anchor:'Origin', pos, value, interp?, bez?}[])";
+    const char* sig = "timeline_setTrackSweepKeys(trackId: number, keys: {channel, anchor:'Origin', pos, value, interp?, bez?, elastic?}[])";
     if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsArray()) { throwType(env, sig); return env.Undefined(); }
     BridgeCallLog log("timeline.setTrackSweepKeys");
     const int trackId = info[0].As<JsonApi::Number>().Int32Value();
@@ -1275,7 +1246,7 @@ JsonApi::Value Timeline_SetTrackSweepKeys(const JsonApi::CallbackInfo& info)
     return trackSweepResult(env, trackId, changed);
 }
 
-// timeline_setTrackFxKeys(trackId, keys: [{uid, param, pos, value, interp?, bez?}])
+// timeline_setTrackFxKeys(trackId, keys: [{uid, param, pos, value, interp?, bez?, elastic?}])
 //   -> { trackId, changed, fxKeys }
 // Motion view: replaces a track's video effect param keys (the whole list). `uid` is
 // a chain effect's VisualEffect::uid (timeline_getTracks lists it on each chain
@@ -1288,7 +1259,7 @@ JsonApi::Value Timeline_SetTrackFxKeys(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
     if (!lensRoamReady(env)) return env.Undefined();
-    const char* sig = "timeline_setTrackFxKeys(trackId: number, keys: {uid, param, pos, value, interp?, bez?}[])";
+    const char* sig = "timeline_setTrackFxKeys(trackId: number, keys: {uid, param, pos, value, interp?, bez?, elastic?}[])";
     if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsArray()) { throwType(env, sig); return env.Undefined(); }
     BridgeCallLog log("timeline.setTrackFxKeys");
     const int trackId = info[0].As<JsonApi::Number>().Int32Value();
@@ -1306,8 +1277,8 @@ JsonApi::Value Timeline_SetTrackFxKeys(const JsonApi::CallbackInfo& info)
         if (!e.is_object()) { throwType(env, std::string(sig) + ": " + at + " must be an object"); return env.Undefined(); }
         for (auto it = e.begin(); it != e.end(); ++it) {
             const std::string& f = it.key();
-            if (f != "uid" && f != "param" && f != "pos" && f != "value" && f != "interp" && f != "bez") {
-                throwType(env, std::string(sig) + ": " + at + ": unknown field '" + f + "' (uid, param, pos, value, interp, bez)");
+            if (f != "uid" && f != "param" && f != "pos" && f != "value" && f != "interp" && f != "bez" && f != "elastic") {
+                throwType(env, std::string(sig) + ": " + at + ": unknown field '" + f + "' (uid, param, pos, value, interp, bez, elastic)");
                 return env.Undefined();
             }
         }
@@ -1339,7 +1310,7 @@ JsonApi::Value Timeline_SetTrackFxKeys(const JsonApi::CallbackInfo& info)
         k.pos   = e["pos"].get<double>();
         k.value = e["value"].get<double>();
         std::string err;
-        if (!parseKeyInterp(e, at, k.interp, k.bez, err)) { throwType(env, std::string(sig) + ": " + err); return env.Undefined(); }
+        if (!lensroam::keyInterpFromJsonStrict(e, at, k.interp, k.bez, k.elastic, err)) { throwType(env, std::string(sig) + ": " + err); return env.Undefined(); }
         keys.push_back(k);
     }
     auto cmd = std::make_unique<SetTrackFxKeysCommand>(trackId, std::move(keys), *g_timeline);
@@ -1572,7 +1543,7 @@ int nextCloneNumber(const TrackInfo& src, CloneKind kind) {
 
 constexpr uint32_t kTrailTints[] = { 0xF07A2Au, 0x9B7BF0u, 0x8FE8C4u, 0xE9B949u, 0x6F8FD0u };
 
-// Strict Trail opacity keys: [{pos >= 0, value in [0, 1], interp?, bez?}].
+// Strict Trail opacity keys: [{pos >= 0, value in [0, 1], interp?, bez?, elastic?}].
 bool parseOpacityKeysStrict(const nlohmann::json& arr, std::vector<xleth::keycurve::Key>& out,
                             std::string& err) {
     out.clear();
@@ -1581,8 +1552,8 @@ bool parseOpacityKeysStrict(const nlohmann::json& arr, std::vector<xleth::keycur
         if (!e.is_object()) { err = "an opacity key must be an object"; return false; }
         for (auto it = e.begin(); it != e.end(); ++it) {
             const std::string& k = it.key();
-            if (k != "pos" && k != "value" && k != "interp" && k != "bez") {
-                err = "unknown opacity key field '" + k + "' (pos, value, interp, bez)"; return false;
+            if (k != "pos" && k != "value" && k != "interp" && k != "bez" && k != "elastic") {
+                err = "unknown opacity key field '" + k + "' (pos, value, interp, bez, elastic)"; return false;
             }
         }
         if (!e.contains("pos") || !e["pos"].is_number() || !e.contains("value") || !e["value"].is_number()) {
@@ -1594,19 +1565,7 @@ bool parseOpacityKeysStrict(const nlohmann::json& arr, std::vector<xleth::keycur
         xleth::keycurve::Key key;
         key.position = xleth::keycurve::Position::timelineTicks(pos);
         key.value    = value;
-        key.interp   = xleth::keycurve::Interp::Linear;
-        if (e.contains("interp")) {
-            if (!e["interp"].is_string()) { err = "interp must be a string"; return false; }
-            const std::string s = e["interp"].get<std::string>();
-            if (s == "Hold") key.interp = xleth::keycurve::Interp::Hold;
-            else if (s == "Linear") key.interp = xleth::keycurve::Interp::Linear;
-            else if (s == "EaseOut") key.interp = xleth::keycurve::Interp::EaseOut;
-            else if (s == "Bezier") key.interp = xleth::keycurve::Interp::Bezier;
-            else { err = "unknown interp '" + s + "' (Hold, Linear, EaseOut, Bezier)"; return false; }
-        }
-        if (e.contains("bez") && !lensroam::bezierFromJson(e["bez"], key.bez)) {
-            err = "bez must be [x1, y1, x2, y2] (finite numbers)"; return false;
-        }
+        if (!lensroam::keyInterpFromJsonStrict(e, "an opacity key", key.interp, key.bez, key.elastic, err)) return false;
         out.push_back(key);
     }
     std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
@@ -1735,7 +1694,7 @@ JsonApi::Value Timeline_AddClone(const JsonApi::CallbackInfo& info)
 //   Voice patch (strict): { lensMode?: 'Linked'|'Own' }. Linked -> Own seeds the
 //     clone's Track Lens with a copy of the source's (every source entry).
 //   Trail patch (strict): { delayTicks?, tint?: '#RRGGBB', opacity?, opacityKeys? }
-//     opacityKeys = the WHOLE list: [{pos >= 0, value in [0, 1], interp?, bez?}].
+//     opacityKeys = the WHOLE list: [{pos >= 0, value in [0, 1], interp?, bez?, elastic?}].
 // A field that does not apply to the clone's kind throws. No-op = no undo entry.
 JsonApi::Value Timeline_SetCloneSettings(const JsonApi::CallbackInfo& info)
 {

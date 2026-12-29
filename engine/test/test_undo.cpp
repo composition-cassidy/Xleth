@@ -795,6 +795,9 @@ static void test18_splitKeepsWhatWasPlaying() {
     c.position = TickTime{1920}; c.duration = TickTime{3840}; c.regionOffset = TickTime{100};
     c.stretchRatio = 1.5; c.pitchOffset = 4; c.velocity = 0.6f;
     c.fadeInPercent = 10.0f; c.fadeOutPercent = 20.0f;
+    LensKey ek;
+    ek.interp = xleth::keycurve::Interp::Elastic; ek.elastic = { 2.5, 0.4 };
+    c.lens.keys = { ek };
 
     CHECK(!canSplitClipAt(c, 1920) && !canSplitClipAt(c, 1920 + 3840), "a cut on an edge is refused");
     CHECK(canSplitClipAt(c, 1921) && canSplitClipAt(c, 1920 + 3839),   "a cut strictly inside is allowed");
@@ -807,6 +810,8 @@ static void test18_splitKeepsWhatWasPlaying() {
     CHECK(fwd.right.regionOffset.ticks == 100 + 640, "forward: right starts 960 / 1.5 source ticks later");
     CHECK(fwd.left.pitchOffset == 4 && fwd.right.pitchOffset == 4 && fwd.right.stretchRatio == 1.5,
           "everything else is carried to both pieces");
+    CHECK(fwd.left.lens.keys == c.lens.keys && fwd.right.lens.keys == c.lens.keys,
+          "an Elastic key keeps its amplitude and period on both pieces");
 
     // Fades keep their LENGTH and stay at the end they belong to.
     const double inTicks  = 0.10 * 3840, outTicks = 0.20 * 3840;

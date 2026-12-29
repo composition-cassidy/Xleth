@@ -2,7 +2,7 @@
 // right-click on the key area (key rows or the graph) offers for the key selection.
 // Pure: builds plain items; MotionView renders them with the kit Menu.
 //
-//   Hold / Linear / Ease out, then the Bezier presets (the interp of the segment
+//   Hold / Linear / Ease out, then the Bezier presets and Elastic (the interp of the segment
 //   LEAVING each key; checked when every selected key has it), Copy, Paste, Delete,
 //   and "Nudge this note" on a hollow (hit-curve) key.
 
@@ -26,7 +26,7 @@ const sameBez = (a, b) => {
  * @param {object[]} o.instances  the selected key instances
  * @param {object|null} o.hitKey  the key under the pointer (null on empty space)
  * @param {boolean} o.canPaste    the clipboard holds keys
- * @param {{ interp(interp, bez?), copy(), paste(), remove(), nudgeNote(inst) }} o.on
+ * @param {{ interp(interp, shape?), copy(), paste(), remove(), nudgeNote(inst) }} o.on
  * @returns {Array<{ id, label, checked?, disabled?, danger?, onSelect } | { separator: true }>}
  */
 export function keyMenuItems({ instances = [], hitKey = null, canPaste = false, on }) {
@@ -50,6 +50,13 @@ export function keyMenuItems({ instances = [], hitKey = null, canPaste = false, 
       onSelect: () => on.interp('Bezier', p.bez),
     })
   }
+  items.push({
+    id: 'interp:Elastic',
+    label: 'Elastic',
+    checked: all((k) => k.interp === 'Elastic'),
+    disabled: n === 0,
+    onSelect: () => on.interp('Elastic'),
+  })
   items.push({ separator: true })
   items.push({ id: 'copy', label: n > 1 ? `Copy ${n} keys` : 'Copy key', disabled: n === 0, onSelect: () => on.copy() })
   items.push({ id: 'paste', label: 'Paste keys at the playhead', disabled: !canPaste, onSelect: () => on.paste() })

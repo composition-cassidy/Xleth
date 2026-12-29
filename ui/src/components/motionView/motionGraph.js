@@ -10,7 +10,7 @@
 // segment leaving it. A gesture's draft (moved ticks, values, handles) is read
 // through view.draft, so a drag repaints with no React render and no IPC.
 
-import { bezierHandlePoints, sanitizeBez, segmentEase } from '../../lensRoam/lensKeyModel.js'
+import { bezierHandlePoints, sanitizeBez, walkCurve } from '../../lensRoam/lensKeyModel.js'
 import {
   axisValues, buildGraphCurves, formatAsLayer, graphYToValue, noteRunOrder, noteSegmentReached, plotBand, runTimeline,
   valueToGraphY,
@@ -99,36 +99,21 @@ export function nextInRun(curve, k, draft = null) {
 
 function drawRunCurve(ctx, keys, run, view, toY, rd, w) {
   const { scrollOffset, ppb } = view
-  const n = keys.length
-  if (n === 0) return
+  if (keys.length === 0) return
   const xStart = Math.max(-1, Number.isFinite(run.start) ? tickToX(run.start, scrollOffset, ppb) : -1)
   const xEnd = Math.min(w + 1, Number.isFinite(run.end) ? tickToX(run.end, scrollOffset, ppb) : w + 1)
   if (xEnd <= xStart) return
   // Timeline / clip runs: time = tick. Note runs: canonical order on CURVE time.
   const { times, at } = runTimeline(run, keys, rd)
-  let i = 0
   let first = true
   ctx.beginPath()
-  for (let x = xStart; ; x += SAMPLE_PX) {
-    const xx = Math.min(x, xEnd)
-    const t = at(xToTick(xx, scrollOffset, ppb))
-    while (i < n && times[i] <= t) i++
-    let v
-    if (i === 0) v = rd.valueOf(keys[0])
-    else if (i >= n) v = rd.valueOf(keys[n - 1])
-    else {
-      const a = keys[i - 1]
-      const b = keys[i]
-      const ta = times[i - 1]
-      const tb = times[i]
-      const va = rd.valueOf(a)
-      const ea = rd.easeOf(a)
-      v = ea.interp === 'Hold' || !(tb > ta) ? va : va + (rd.valueOf(b) - va) * segmentEase(ea, (t - ta) / (tb - ta))
-    }
-    const y = toY(v)
-    if (first) { ctx.moveTo(xx, y); first = false } else ctx.lineTo(xx, y)
-    if (xx >= xEnd) break
-  }
+  walkCurve({
+    keys, times, x0: xStart, x1: xEnd, stepPx: SAMPLE_PX,
+    pxPerTick: tickToX(1, scrollOffset, ppb) - tickToX(0, scrollOffset, ppb),
+    timeAt: (x) => at(xToTick(x, scrollOffset, ppb)), valueAtKey: rd.valueOf, curveAtKey: rd.easeOf,
+  }, (x, v) => {
+    if (first) { ctx.moveTo(x, toY(v)); first = false } else ctx.lineTo(x, toY(v))
+  })
   ctx.stroke()
 }
 

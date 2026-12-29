@@ -11,18 +11,19 @@
 //
 // Key shape (the wire format of getLensRoam / setTrackRoamKeys):
 //   { channel: 'offsetX'|'offsetY'|'scale'|'rotationDeg', anchor: 'Origin',
-//     pos: timeline ticks (960 PPQ), value, interp: 'Hold'|'Linear'|'EaseOut'|'Bezier',
-//     bez?: [x1, y1, x2, y2] (Bezier only) }
+//     pos: timeline ticks (960 PPQ), value, interp: 'Hold'|'Linear'|'EaseOut'|'Bezier'|'Elastic',
+//     bez?: [x1, y1, x2, y2] (Bezier only), elastic?: [amplitude, period] (Elastic only) }
 // `interp` shapes the segment LEAVING a key (the last key's is never read).
 
 import {
-  BEZIER_PRESETS, DEFAULT_BEZ, applyKeyOp, bezierHandlePoints, dragBezierHandle, interpOp, keyEquals,
-  keysOfChannel, makeKey, sanitizeBez, segmentEase, sortEventKeys, valueAtEvent,
+  BEZIER_PRESETS, DEFAULT_BEZ, INTERPS, ZOOM_FLOOR, applyKeyOp, bezierHandlePoints, curveSamples, dragBezierHandle,
+  interpOp, keyEquals, keysOfChannel, makeKey, sanitizeBez, segmentEase, sortEventKeys, valueAtEvent,
 } from './lensKeyModel.js'
+import { clampValue } from '../motion/schema.js'
 import { SCALE_MAX, SCALE_MIN, roamQuad } from './lensRoamModel.js'
 
 export {
-  BEZIER_PRESETS, DEFAULT_BEZ, applyKeyOp, bezierHandlePoints, dragBezierHandle, interpOp, keyEquals,
+  BEZIER_PRESETS, DEFAULT_BEZ, INTERPS, applyKeyOp, bezierHandlePoints, dragBezierHandle, interpOp, keyEquals,
   keysOfChannel, makeKey, sanitizeBez, segmentEase,
 }
 
@@ -36,7 +37,6 @@ export const ROAM_CHANNEL_LABELS = {
   scaleY: 'Height', cropLeft: 'Crop left', cropRight: 'Crop right', cropTop: 'Crop top', cropBottom: 'Crop bottom', opacity: 'Opacity',
 }
 export const ROAM_CHANNEL_OPTIONS = ROAM_CHANNELS.map((c) => ({ value: c, label: ROAM_CHANNEL_LABELS[c] }))
-export const INTERPS = ['Hold', 'Linear', 'EaseOut', 'Bezier']
 
 // The Sweep lane (P11) is this same lane over the LENS channels: a track's
 // timeline-absolute Lens offset. A Sweep key is a LAYER on the framing, not an
@@ -100,7 +100,8 @@ export function resolveRoamAt(base, keys, tick, compiled = null) {
   const c = compiled ?? compileRoamKeys(keys)
   const out = { ...b }
   for (const ch of ROAM_CHANNELS) {
-    if (c[ch].length > 0) out[ch] = valueAtEvent(c[ch], tick, b[ch] ?? roamIdentityOf(ch))
+    // Clamped like the engine's roamAt: an overshoot never takes a size to 0 or opacity past 1.
+    if (c[ch].length > 0) out[ch] = clampValue(`roam.${ch}`, valueAtEvent(c[ch], tick, b[ch] ?? roamIdentityOf(ch)))
   }
   // A linked cell never reads Scale Y (nor its keys): its height IS its scale.
   if (out.scaleLinked !== false) out.scaleY = out.scale
@@ -138,7 +139,7 @@ export function applySweepLayer(lensValue, layer) {
   if (!layer) return lensValue
   return {
     ...lensValue,
-    zoom: lensValue.zoom * layer.zoom,
+    zoom: Math.max(ZOOM_FLOOR, lensValue.zoom * layer.zoom),
     centerX: lensValue.centerX + layer.centerX,
     centerY: lensValue.centerY + layer.centerY,
     rotationDeg: lensValue.rotationDeg + layer.rotationDeg,
@@ -216,13 +217,13 @@ export function keysForRefs(keys, refs, trackId) {
 }
 
 /**
- * Give every addressed key of one track the interp `interp` (and, for Bezier, a
- * preset's handles). Returns the new list, or `keys` itself when nothing changed.
+ * Give every addressed key of one track the interp `interp` (`shape`: a Bezier
+ * preset's handles or Elastic settings, see curvePatch). Returns the new list, or `keys` itself when nothing changed.
  */
-export function setInterpForRefs(keys, refs, trackId, interp, bez = null) {
+export function setInterpForRefs(keys, refs, trackId, interp, shape = null) {
   const hit = keysForRefs(keys, refs, trackId)
   if (hit.length === 0) return keys
-  return applyKeyOp(keys, interpOp(hit, interp, bez)) ?? keys
+  return applyKeyOp(keys, interpOp(hit, interp, shape)) ?? keys
 }
 
 // ── Auto-key and the edit router ─────────────────────────────────────────────
@@ -322,7 +323,7 @@ export function positionKeyTicks(keys) {
  * The path of the cell's centre, canvas-UV.
  *   dots  one per position-key tick: { tick, x, y }
  *   line  the centre sampled between the first and last dot (so Hold's step and
- *         EaseOut's curve show), `steps` samples per segment
+ *         EaseOut's curve show), `steps` samples per segment, more in an Elastic one
  * Empty when there are no position keys or the track has no cell.
  */
 export function roamMotionPath(base, keys, geo, steps = 24) {
@@ -331,13 +332,15 @@ export function roamMotionPath(base, keys, geo, steps = 24) {
   const ticks = positionKeyTicks(keys)
   if (ticks.length === 0) return out
   const compiled = compileRoamKeys(keys)
+  // The key whose segment of `ch` covers tick `t` decides how finely it is sampled.
+  const samplesAt = (ch, t) => curveSamples(compiled[ch].findLast((k) => k.pos <= t) ?? {}, Math.max(2, steps))
   const centreAt = (t) => roamQuad(resolveRoamAt(base, keys, t, compiled), geo).center
   for (const t of ticks) out.dots.push({ tick: t, ...centreAt(t) })
   if (ticks.length > 1) {
     for (let i = 0; i + 1 < ticks.length; i++) {
       const a = ticks[i]
       const b = ticks[i + 1]
-      const n = Math.max(2, steps)
+      const n = Math.max(samplesAt('offsetX', a), samplesAt('offsetY', a))
       for (let s = i === 0 ? 0 : 1; s <= n; s++) {
         const t = s === n ? b : a + ((b - a) * s) / n
         out.line.push(centreAt(t))

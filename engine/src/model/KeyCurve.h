@@ -23,6 +23,11 @@
 //              ParamTrack: x is the segment's time fraction, y its value
 //              fraction (a -> b). x1/x2 are clamped to [0, 1] so time stays
 //              monotone; y1/y2 are not, so a segment may overshoot.
+//     Elastic  overshoots the next key's value and rings into it: the key's own
+//              amplitude A (1..4) and period P (0.1..1, a fraction of the
+//              segment). See elasticEase. With A > 1 or a short P the curve
+//              also swings back past this key's value, so a caller whose
+//              parameter has limits must clamp what it reads.
 //   The last key's interp is never read.
 //
 // ── Position (time; ticks at 960 PPQ) ────────────────────────────────────────
@@ -102,6 +107,7 @@ enum class Interp : uint8_t {
     Linear  = 1,
     EaseOut = 2,
     Bezier  = 3,
+    Elastic = 4,
 };
 
 // A Bezier segment's two inner control points. Only read when the key's
@@ -125,6 +131,26 @@ inline BezierHandles sanitizeBezier(const BezierHandles& b) {
     o.y1 = fin(b.y1, d.y1);
     o.x2 = std::clamp(fin(b.x2, d.x2), 0.0, 1.0);
     o.y2 = fin(b.y2, d.y2);
+    return o;
+}
+
+// An Elastic segment's settings. Only read when the key's interp is Elastic.
+struct ElasticShape {
+    double amplitude = 1.0;   // [1, 4]: how far it overshoots
+    double period    = 0.3;   // [0.1, 1] of the segment: time between bounces
+
+    bool operator==(const ElasticShape& o) const {
+        return amplitude == o.amplitude && period == o.period;
+    }
+    bool operator!=(const ElasticShape& o) const { return !(*this == o); }
+};
+
+// Settings the evaluator can trust: in range, non-finite = the default.
+inline ElasticShape sanitizeElastic(const ElasticShape& e) {
+    const ElasticShape d;
+    ElasticShape o;
+    o.amplitude = std::isfinite(e.amplitude) ? std::clamp(e.amplitude, 1.0, 4.0) : d.amplitude;
+    o.period    = std::isfinite(e.period)    ? std::clamp(e.period, 0.1, 1.0)    : d.period;
     return o;
 }
 
@@ -156,6 +182,7 @@ struct Key {
     Interp        interp = Interp::Linear;
     Position      position;
     BezierHandles bez;          // read only when interp == Bezier
+    ElasticShape  elastic;      // read only when interp == Elastic
 };
 
 // ─── Interpolation ───────────────────────────────────────────────────────────
@@ -210,12 +237,28 @@ inline double bezierEase(const BezierHandles& b, double u) {
     return bezierCoord(b.y1, b.y2, s);
 }
 
+// The eased fraction of an Elastic segment at time fraction u. `e` must be
+// sanitized (asin needs amplitude >= 1). The decay `d` is rescaled to reach
+// exactly 0 at u = 1: the textbook 2^(-10u) stops at 2^-10, a visible jump on
+// the last frame at a high amplitude. The same formula as the UI's
+// lensKeyModel.elasticEase.
+inline double elasticEase(const ElasticShape& e, double u) {
+    if (!(u > 0.0)) return 0.0;
+    if (u >= 1.0)   return 1.0;
+    constexpr double kTwoPi = 6.283185307179586476925286766559;
+    constexpr double kEnd   = 1.0 / 1024.0;   // 2^-10
+    const double s = e.period / kTwoPi * std::asin(1.0 / e.amplitude);
+    const double d = (std::exp2(-10.0 * u) - kEnd) / (1.0 - kEnd);
+    return 1.0 + e.amplitude * d * std::sin((u - s) * kTwoPi / e.period);
+}
+
 // Value on the segment a -> b at u in [0, 1) (u = 0 is exactly a.value).
 inline double interpolate(const Key& a, const Key& b, double u) {
     switch (a.interp) {
         case Interp::Hold:    return a.value;
         case Interp::EaseOut: return a.value + (b.value - a.value) * easeOut(u);
         case Interp::Bezier:  return a.value + (b.value - a.value) * bezierEase(a.bez, u);
+        case Interp::Elastic: return a.value + (b.value - a.value) * elasticEase(a.elastic, u);
         case Interp::Linear:
         default:              return a.value + (b.value - a.value) * u;
     }
@@ -456,7 +499,8 @@ inline void compileNoteKeys(std::vector<Key>& keys, const NoteZones& zones) {
             || !std::isfinite(k.value) || !std::isfinite(k.position.v);
     }), keys.end());
     for (Key& k : keys) {
-        k.bez = sanitizeBezier(k.bez);
+        k.bez     = sanitizeBezier(k.bez);
+        k.elastic = sanitizeElastic(k.elastic);
         switch (k.position.base) {
             case TimeBase::NoteBody: k.position.v = std::clamp(k.position.v, 0.0, 1.0); break;
             case TimeBase::NoteTail: k.position.v = std::clamp(k.position.v, 0.0, T);   break;
@@ -473,7 +517,10 @@ inline void compileTimeKeys(std::vector<Key>& keys) {
         return isNoteAnchor(k.position.base)
             || !std::isfinite(k.value) || !std::isfinite(k.position.v);
     }), keys.end());
-    for (Key& k : keys) k.bez = sanitizeBezier(k.bez);
+    for (Key& k : keys) {
+        k.bez     = sanitizeBezier(k.bez);
+        k.elastic = sanitizeElastic(k.elastic);
+    }
     sortTimeKeys(keys);
 }
 

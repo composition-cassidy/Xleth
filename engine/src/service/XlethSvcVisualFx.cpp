@@ -42,7 +42,7 @@ JsonApi::Value Timeline_GetMotionBlur(const JsonApi::CallbackInfo& info)
 // The master video channel: effects over the whole picture, in draw order. Each
 // is { id, enabled, type, intensity, geomAngleDeg, zoomAmount, glitchIntensity,
 // blurRadiusPx, displacementAmount, displacementScale, pixelateMaxBlockPx,
-// glitchBlockPx, effectSeed, keys: [{ pos, value, interp, bez? }] }; `keys` are
+// glitchBlockPx, effectSeed, keys: [{ pos, value, interp, bez?, elastic? }] }; `keys` are
 // the Intensity keys (pos = timeline ticks, value 0..1).
 JsonApi::Value Timeline_GetMasterFx(const JsonApi::CallbackInfo& info)
 {

@@ -12,8 +12,9 @@
 // Key shape (the wire format of getLensRoam / getPattern / setNoteLensKeys):
 //   { channel: 'zoom'|'centerX'|'centerY'|'rotationDeg',
 //     anchor: 'Head'|'Body'|'Tail' (note keys) | 'Origin' (Clip Track event keys),
-//     pos, value, interp: 'Hold'|'Linear'|'EaseOut'|'Bezier',
-//     bez?: [x1, y1, x2, y2] (Bezier keys only: CSS cubic-bezier handles) }
+//     pos, value, interp: 'Hold'|'Linear'|'EaseOut'|'Bezier'|'Elastic',
+//     bez?: [x1, y1, x2, y2] (Bezier keys only: CSS cubic-bezier handles),
+//     elastic?: [amplitude, period] (Elastic keys only) }
 //   Head / Tail pos = ticks (960 PPQ); Body pos = a 0..1 fraction; Origin pos =
 //   ticks from the event start.
 //
@@ -27,7 +28,7 @@ export const TICKS_PER_BEAT = 960
 
 export const LENS_CHANNELS = ['zoom', 'centerX', 'centerY', 'rotationDeg']
 export const NOTE_ANCHORS = ['Head', 'Body', 'Tail']
-export const INTERPS = ['Hold', 'Linear', 'EaseOut', 'Bezier']
+export const INTERPS = ['Hold', 'Linear', 'EaseOut', 'Bezier', 'Elastic']
 
 // ── Bezier handles (KeyCurve.h BezierHandles) ────────────────────────────────
 // A Bezier key's segment is CSS cubic-bezier(x1, y1, x2, y2) from this key to the
@@ -102,6 +103,40 @@ const sameBez = (a, b) => {
   const y = sanitizeBez(b)
   return x[0] === y[0] && x[1] === y[1] && x[2] === y[2] && x[3] === y[3]
 }
+
+// ── Elastic settings (KeyCurve.h ElasticShape) ───────────────────────────────
+// An Elastic key's segment overshoots the next key's value and rings into it.
+// amplitude (how far it overshoots) and period (time between bounces, a fraction
+// of the segment).
+
+export const ELASTIC_AMPLITUDE = Object.freeze({ min: 1, max: 4, default: 1 })
+export const ELASTIC_PERIOD = Object.freeze({ min: 0.1, max: 1, default: 0.3 })
+
+/** Settings the evaluator can trust (KeyCurve.h sanitizeElastic). */
+export function sanitizeElastic(elastic) {
+  const fix = (v, r) => (Number.isFinite(v) ? clamp(v, r.min, r.max) : r.default)
+  return [fix(elastic?.[0], ELASTIC_AMPLITUDE), fix(elastic?.[1], ELASTIC_PERIOD)]
+}
+
+/** The eased fraction of an Elastic segment at time fraction u (KeyCurve.h elasticEase, literally). */
+export function elasticEase([amplitude, period], u) {
+  if (!(u > 0)) return 0
+  if (u >= 1) return 1
+  const end = 2 ** -10
+  const s = (period / (2 * Math.PI)) * Math.asin(1 / amplitude)
+  const d = (2 ** (-10 * u) - end) / (1 - end)
+  return 1 + amplitude * d * Math.sin(((u - s) * 2 * Math.PI) / period)
+}
+
+const sameElastic = (a, b) => {
+  const x = sanitizeElastic(a)
+  const y = sanitizeElastic(b)
+  return x[0] === y[0] && x[1] === y[1]
+}
+
+/** How many samples draw the segment leaving `a`: at least 12 per period of an Elastic one, else `base`. */
+export const curveSamples = (a, base = 16) => (
+  a.interp === 'Elastic' ? Math.max(base, Math.ceil(12 / sanitizeElastic(a.elastic)[1])) : base)
 
 export const DEFAULT_ZONES = Object.freeze({ headTicks: 120, tailTicks: 240, shortNote: 'Squash' })
 
@@ -268,12 +303,13 @@ export function sortEventKeys(keys) {
 
 const easeOut = (u) => 1 - (1 - u) * (1 - u)
 
-/** The eased fraction (0..1, or past it for an overshooting Bezier) of the segment leaving `a`. */
+/** The eased fraction (0..1, or past it for an overshooting Bezier or an Elastic) of the segment leaving `a`. */
 export function segmentEase(a, u) {
   switch (a.interp) {
     case 'Hold': return 0
     case 'EaseOut': return easeOut(u)
     case 'Bezier': return bezierEase(sanitizeBez(a.bez), u)
+    case 'Elastic': return elasticEase(sanitizeElastic(a.elastic), u)
     default: return u
   }
 }
@@ -314,9 +350,75 @@ export function valueAtEvent(keys, t, fallback) {
   return evaluateSorted(keys, t, fallback, (k) => k.pos)
 }
 
+/**
+ * The lowest and highest values the Elastic segments of a list reach (keys in time
+ * order), for fitting a lane or a graph: two values per Elastic segment. `min` holds
+ * them above a limit (a log lane cannot show a size that dips to 0).
+ */
+export function elasticReach(sorted, min = -Infinity) {
+  const out = []
+  for (let i = 0; i + 1 < sorted.length; i++) {
+    const a = sorted[i]
+    if (a.interp !== 'Elastic') continue
+    const n = curveSamples(a) * 2
+    let lo = 0
+    let hi = 1
+    for (let s = 1; s < n; s++) {
+      const e = segmentEase(a, s / n)
+      if (e < lo) lo = e
+      if (e > hi) hi = e
+    }
+    const dv = sorted[i + 1].value - a.value
+    out.push(Math.max(min, a.value + lo * dv), Math.max(min, a.value + hi * dv))
+  }
+  return out
+}
+
+/**
+ * Walk a curve from x0 to x1 for drawing: visit(x, value) every `stepPx`, and closer
+ * together inside an Elastic segment so every period gets at least 12 points.
+ *   keys / times  the keys in evaluation order and where each sits on the curve's time axis
+ *   timeAt(x)     the curve time drawn at x
+ *   pxPerTick     the drawing's scale
+ *   fallback      the value of a curve with no keys
+ *   valueAtKey / curveAtKey  read a key through a drag's draft (never named valueOf: every object has one)
+ */
+export function walkCurve({
+  keys, times, x0, x1, timeAt, pxPerTick, stepPx = 2, fallback = null,
+  valueAtKey = (k) => k.value, curveAtKey = (k) => k,
+}, visit) {
+  const n = keys.length
+  let i = 0
+  for (let x = x0; ;) {
+    const t = timeAt(x)
+    while (i < n && times[i] <= t) i++
+    let step = stepPx
+    let v
+    if (n === 0) v = fallback
+    else if (i === 0) v = valueAtKey(keys[0])
+    else if (i >= n) v = valueAtKey(keys[n - 1])
+    else {
+      const ea = curveAtKey(keys[i - 1])
+      const len = times[i] - times[i - 1]
+      const va = valueAtKey(keys[i - 1])
+      v = ea.interp === 'Hold' ? va : va + (valueAtKey(keys[i]) - va) * segmentEase(ea, (t - times[i - 1]) / len)
+      // A segment narrower than one step cannot show its ring at all.
+      if (ea.interp === 'Elastic' && len * pxPerTick > stepPx) step = Math.min(step, (len * pxPerTick) / curveSamples(ea))
+    }
+    visit(x, v)
+    if (x >= x1) return
+    // Land on the start of an Elastic segment: its first swing is the steepest.
+    if (i < n && curveAtKey(keys[i]).interp === 'Elastic') step = Math.min(step, (times[i] - t) * pxPerTick + 1e-3)
+    x = Math.min(x + step, x1)
+  }
+}
+
 export const keysOfChannel = (keys, channel) => (keys ?? []).filter((k) => k.channel === channel)
 
 // ── Blend and the layer stack ────────────────────────────────────────────────
+
+/** The engine's kMinMultiplier: an overshoot never takes a zoom to 0 or below. */
+export const ZOOM_FLOOR = 1e-3
 
 const blank = () => ({ zoom: 1, centerX: 0.5, centerY: 0.5, rotationDeg: 0 })
 
@@ -350,7 +452,7 @@ export function resolveNoteLens({ base, hitKeys = [], zones, mode = 'Follow', no
   const note = useNote ? layer(noteKeys) : null
   const b = { ...blank(), ...base }
   const resolved = {
-    zoom: b.zoom * (hit?.zoom ?? 1) * (note?.zoom ?? 1),
+    zoom: Math.max(ZOOM_FLOOR, b.zoom * (hit?.zoom ?? 1) * (note?.zoom ?? 1)),
     centerX: b.centerX + (hit?.centerX ?? 0) + (note?.centerX ?? 0),
     centerY: b.centerY + (hit?.centerY ?? 0) + (note?.centerY ?? 0),
     rotationDeg: b.rotationDeg + (hit?.rotationDeg ?? 0) + (note?.rotationDeg ?? 0),
@@ -366,6 +468,7 @@ export function resolveClipLens({ base, keys = [], t }) {
     const ck = sortEventKeys(keysOfChannel(keys, ch))
     out[ch] = valueAtEvent(ck, t, b[ch])
   }
+  out.zoom = Math.max(ZOOM_FLOOR, out.zoom)
   return { base: b, resolved: out }
 }
 
@@ -375,15 +478,24 @@ export const keyEquals = (a, b) => !!a && !!b
   && a.channel === b.channel && a.anchor === b.anchor && a.pos === b.pos
   && a.value === b.value && (a.interp ?? 'Linear') === (b.interp ?? 'Linear')
   && ((a.interp ?? 'Linear') !== 'Bezier' || sameBez(a.bez, b.bez))
+  && ((a.interp ?? 'Linear') !== 'Elastic' || sameElastic(a.elastic, b.elastic))
 
 /**
- * A key in wire form. A Bezier key always carries its handles (sanitized, the
- * default when none are given); any other key carries none, so switching a key
- * away from Bezier drops them and switching back starts from the default.
+ * The curve part of a key in wire form: its interp and the settings that interp reads
+ * (a Bezier's handles, an Elastic's amplitude and period; sanitized, the default when
+ * none are given). Any other key carries neither, so switching a key away from Bezier
+ * or Elastic drops them and switching back starts from the default.
  */
-export function makeKey({ channel, anchor, pos, value, interp = 'Linear', bez }) {
-  if (interp === 'Bezier') return { channel, anchor, pos, value, interp, bez: sanitizeBez(bez ?? DEFAULT_BEZ) }
-  return { channel, anchor, pos, value, interp }
+export function curveFields(k) {
+  const interp = k.interp ?? 'Linear'
+  if (interp === 'Bezier') return { interp, bez: sanitizeBez(k.bez) }
+  if (interp === 'Elastic') return { interp, elastic: sanitizeElastic(k.elastic) }
+  return { interp }
+}
+
+/** A key in wire form. */
+export function makeKey(k) {
+  return { channel: k.channel, anchor: k.anchor, pos: k.pos, value: k.value, ...curveFields(k) }
 }
 
 /**
@@ -457,20 +569,26 @@ export function poseKeysOp({ pose, without, span, t }) {
 }
 
 /**
- * The batch op that gives every key in `matches` the interp `interp`. For 'Bezier',
- * `bez` (a preset's handles) replaces each key's handles; without it a key that is
- * already Bezier keeps its own and any other key starts from the default.
+ * The curve fields `key` gets when it is given `interp`. For 'Bezier', `shape` (a
+ * preset's handles) replaces its handles; for 'Elastic', `shape` is [amplitude, period]
+ * and a null entry keeps the key's own (one number box changes one setting on several
+ * keys). Without a shape a key already on that curve keeps its settings and any other
+ * starts from the default.
  */
-export function interpOp(matches, interp, bez = null) {
+export function curvePatch(key, interp, shape = null) {
+  if (interp === 'Bezier') return curveFields({ interp, bez: shape ?? (key?.interp === 'Bezier' ? key.bez : null) })
+  if (interp === 'Elastic') {
+    const own = key?.interp === 'Elastic' ? key.elastic : null
+    return curveFields({ interp, elastic: [shape?.[0] ?? own?.[0], shape?.[1] ?? own?.[1]] })
+  }
+  return { interp }
+}
+
+/** The batch op that gives every key in `matches` the interp `interp` (see curvePatch). */
+export function interpOp(matches, interp, shape = null) {
   return {
     type: 'batch',
-    ops: (matches ?? []).map((match) => ({
-      type: 'update',
-      match,
-      patch: interp === 'Bezier'
-        ? { interp, bez: bez ?? (match.interp === 'Bezier' ? match.bez : DEFAULT_BEZ) }
-        : { interp },
-    })),
+    ops: (matches ?? []).map((match) => ({ type: 'update', match, patch: curvePatch(match, interp, shape) })),
   }
 }
 

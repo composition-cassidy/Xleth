@@ -15,7 +15,7 @@
 // track. A pasted key replaces a key at its place. When nothing applies the paste
 // writes nothing and says why.
 
-import { makeKey, sanitizeBez } from '../lensRoam/lensKeyModel.js'
+import { curveFields, makeKey } from '../lensRoam/lensKeyModel.js'
 import { isTrailClone } from '../clones/cloneModel.js'
 import { dedupeByTarget, isNoteRef, isTimelineRef, noteOf, planKeyEdits, propIdOf, deleteKeysPlan } from './motionGestureModel.js'
 
@@ -25,9 +25,7 @@ const copyVertices = (vs) => (vs ?? []).map((v) => [...v])
 
 function cloneKey(ref, key) {
   if (ref.kind === 'maskShape') {
-    const k = { pos: key.pos, interp: key.interp ?? 'Linear', vertices: copyVertices(key.vertices) }
-    if (k.interp === 'Bezier') k.bez = sanitizeBez(key.bez)
-    return k
+    return { pos: key.pos, ...curveFields(key), vertices: copyVertices(key.vertices) }
   }
   return makeKey({ ...key })
 }

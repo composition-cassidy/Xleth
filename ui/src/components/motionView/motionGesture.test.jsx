@@ -368,13 +368,33 @@ describe('the key menu', () => {
     expect(menu).toBeTruthy()
     const labels = [...menu.querySelectorAll('[role^="menuitem"]')].map((b) => b.textContent)
     expect(labels).toEqual(['Hold', 'Linear', 'Ease out', 'Bezier: Smooth', 'Bezier: Ease in', 'Bezier: Ease out', 'Bezier: Overshoot',
-      'Copy key', 'Paste keys at the playhead', 'Delete key'])
+      'Elastic', 'Copy key', 'Paste keys at the playhead', 'Delete key'])
     expect(labels).not.toContain('Nudge this note')
     const smooth = [...menu.querySelectorAll('[role^="menuitem"]')].find((b) => b.textContent === 'Bezier: Smooth')
     await act(async () => { smooth.click() })
     await flush()
     expect(tl.setTrackRoamKeys).toHaveBeenCalledWith(1, [{ ...K('offsetX', 0, 0, 'Bezier'), bez: [0.42, 0, 0.58, 1] }, K('offsetX', 3840, 1)])
     expect(document.querySelector('[data-xleth-menu]')).toBeNull()
+  })
+
+  it('Amplitude and Period show for selected Elastic keys and edit all of them, across tracks, in one undo step', async () => {
+    const lensRoam = fixtureLensRoam()
+    const [roam] = lensRoam.tracks
+    const el = (k, elastic) => Object.assign(k, { interp: 'Elastic', elastic })
+    el(roam.keys.find((k) => k.pos === 0), [2, 0.5])
+    el(roam.sweep.find((k) => k.pos === 960), [3, 0.2])
+    mount({ data: fixtureData({ lensRoam }) })
+    const box = (label) => [...document.querySelectorAll('[role="slider"]')].find((b) => b.getAttribute('aria-label') === label)
+    expect(box('Amplitude')).toBeUndefined()
+    act(() => { useMotionViewStore.getState().selectKeys([['r:1:offsetX:0', {}], ['r:1:offsetX:3840', {}], ['s:1:zoom:960', {}]]) })
+    expect(box('Amplitude').dataset.hint).toBe('How far it overshoots')
+    expect(box('Period').dataset.hint).toBe('Time between bounces')
+    await act(async () => { box('Period').dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true })) })
+    await flush()
+    expect(undo.beginGroup).toHaveBeenCalledTimes(1)
+    // Each key keeps its own amplitude; the selected Linear key stays Linear.
+    expect(tl.setTrackRoamKeys).toHaveBeenCalledWith(1, [{ ...K('offsetX', 0, 0, 'Elastic'), elastic: [2, 0.6] }, K('offsetX', 3840, 1)])
+    expect(tl.setTrackSweepKeys.mock.calls[0][1].find((k) => k.pos === 960).elastic).toEqual([3, 0.6])
   })
 
   it('a hollow key adds "Nudge this note"', () => {

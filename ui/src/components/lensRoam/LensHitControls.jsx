@@ -3,8 +3,8 @@ import { NumberBox, SegmentedControl, formatValue } from '../../ui-kit'
 import { tokenValue } from '../../theming/tokenValue.ts'
 import { useThemeEpoch } from '../../theming/useThemeEpoch.js'
 import {
-  STRENGTH_MAX, STRENGTH_MIN, keysOfChannel, laneRange, matchPreset, noteSpan, scalePresetKeys,
-  sortNoteKeys, valueAtNote, valueToUnit, zoneSpan,
+  STRENGTH_MAX, STRENGTH_MIN, VALUE_MIN, keysOfChannel, laneRange, matchPreset, noteCurveTime, noteSpan,
+  noteTimeToCurveTime, scalePresetKeys, sortNoteKeys, valueToUnit, walkCurve, zoneSpan,
 } from '../../lensRoam/lensKeyModel.js'
 import styles from '../inspector/Inspector.module.css'
 import lens from './lensRoam.module.css'
@@ -75,13 +75,18 @@ function HitCurveSparkline({ keys, zones }) {
     })
     const zoomKeys = sortNoteKeys(keysOfChannel(keys, 'zoom'), zones)
     const samples = []
-    for (let x = x0; x <= x0 + w; x += 2) samples.push(valueAtNote(zoomKeys, span, ((x - x0) / w) * REFERENCE_NOTE_TICKS, 1))
-    const range = laneRange('zoom', [...samples, ...zoomKeys.map((k) => k.value)])
+    walkCurve({
+      keys: zoomKeys, times: zoomKeys.map((k) => noteCurveTime(span, k.anchor, k.pos)), fallback: 1,
+      x0, x1: x0 + w, pxPerTick: w / REFERENCE_NOTE_TICKS,
+      timeAt: (x) => noteTimeToCurveTime(span, ((x - x0) / w) * REFERENCE_NOTE_TICKS),
+    }, (x, v) => samples.push([x, v]))
+    // The lane is logarithmic: an overshoot under 0 is shown at the bottom.
+    const range = laneRange('zoom', [...samples.map(([, v]) => Math.max(v, VALUE_MIN.zoom)), ...zoomKeys.map((k) => k.value)])
     const y = (v) => 4 + (1 - Math.min(Math.max(valueToUnit(range, v), 0), 1)) * (H - 8)
     ctx.fillStyle = g3
     ctx.fillRect(x0, Math.round(y(1)), w, 1)
     ctx.beginPath()
-    samples.forEach((v, i) => { const x = x0 + i * 2; if (i === 0) ctx.moveTo(x, y(v)); else ctx.lineTo(x, y(v)) })
+    samples.forEach(([x, v], i) => { if (i === 0) ctx.moveTo(x, y(v)); else ctx.lineTo(x, y(v)) })
     ctx.strokeStyle = zoomKeys.length ? inkC : ink3
     ctx.lineWidth = 1.5
     ctx.stroke()

@@ -2316,6 +2316,7 @@ inline void compileMasterFx(MasterFx& fx) {
         c.value  = std::clamp(k.value, 0.0, 1.0);
         c.interp = k.interp;
         if (k.interp == xleth::keycurve::Interp::Bezier) c.bez = k.bez;
+        if (k.interp == xleth::keycurve::Interp::Elastic) c.elastic = k.elastic;
         c.position = { xleth::keycurve::TimeBase::TimelineTicks, k.pos };
         fx.curve.push_back(c);
     }
@@ -2382,7 +2383,7 @@ inline std::vector<MasterFx> masterFxFromJson(const nlohmann::json& j) {
             if (e.contains(f.name) && e.at(f.name).is_number())
                 fx.params.*(f.field) = static_cast<int>(std::lround(e.at(f.name).get<double>()));
         if (e.contains("keys") && e.at("keys").is_array()) {
-            nlohmann::json keys = e.at("keys");   // callers send {pos, value, interp, bez} only
+            nlohmann::json keys = e.at("keys");   // callers send {pos, value, interp, bez, elastic} only
             for (auto& k : keys) if (k.is_object()) { k["uid"] = 1; k["param"] = 0; }
             fx.keys = lensroam::fxKeysFromJson(keys);
         }

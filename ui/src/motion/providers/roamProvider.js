@@ -115,6 +115,7 @@ export const roamProvider = {
         value: k.value,
         interp: k.interp ?? 'Linear',
         bez: k.bez,
+        elastic: k.elastic,
         hollow: false,
         ref: { kind: 'roam', trackId: row.trackId, channel: ch, pos: k.pos },
         key: k,

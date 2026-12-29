@@ -850,7 +850,7 @@ std::unordered_map<int, std::string> OfflineRenderer::buildRenderProxyPlan(
     std::unordered_map<int, double> baseHeightByTrack;
     // A free layer (boxed): its box height times the largest Track Motion scale
     // it reaches (base and keys; a layout switch keyed on scale can outgrow
-    // the box). Bezier overshoot between keys is not counted.
+    // the box). Bezier and Elastic overshoot between keys is not counted.
     for (const auto& fl : grid.fullscreenLayers) {
         if (fl.trackId < 0) continue;
         double h = static_cast<double>(H_out);

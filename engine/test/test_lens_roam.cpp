@@ -343,6 +343,58 @@ static void test_round_trip() {
     RoamKey linA = lk, linB = lk;
     linB.bez = { 0.5, 0.5, 0.5, 0.5 };
     CHECK(linA == linB, "a non-Bezier key's unread handles never make it differ");
+
+    // Elastic keys carry "elastic": [amplitude, period]; no other key writes it.
+    using xleth::keycurve::ElasticShape;
+    using xleth::keycurve::Interp;
+    TrackInfo te;
+    te.id = 5; te.name = "E"; te.type = TrackInfo::Type::Pattern;
+    RoamKey ek;
+    ek.channel = RoamChannel::Scale; ek.value = 1.0;
+    ek.interp = Interp::Elastic; ek.elastic = { 2.5, 0.45 };
+    te.roam.keys = { ek, lk };
+    const std::vector<FxKey> efx = { FxKey{ 3, 0, 0.0, 0.5, Interp::Elastic, {}, { 3.0, 0.2 } } };
+    json je = te;
+    CHECK(je["roam"]["keys"][0]["interp"] == "Elastic"
+          && je["roam"]["keys"][0]["elastic"] == json::array({ 2.5, 0.45 })
+          && !je["roam"]["keys"][0].contains("bez"), "an Elastic key writes interp Elastic and [amplitude, period]");
+    CHECK(!je["roam"]["keys"][1].contains("elastic") && jb.dump().find("elastic") == std::string::npos,
+          "no other key writes elastic: old projects save as before");
+    TrackInfo te2 = json::parse(je.dump()).get<TrackInfo>();
+    CHECK(te2.roam.keys == te.roam.keys && te2.roam.keys[0].elastic == ek.elastic, "Elastic round-trips exactly");
+    CHECK(lensroam::fxKeysFromJson(lensroam::fxKeysToJson(efx)) == efx, "an effect key's elastic round-trips");
+    auto loadElastic = [&](const json& v) {
+        json j = je;
+        if (v.is_null()) j["roam"]["keys"][0].erase("elastic"); else j["roam"]["keys"][0]["elastic"] = v;
+        const TrackInfo t = j.get<TrackInfo>();
+        return t.roam.keys.size() == 2 && t.roam.keys[0].interp == Interp::Elastic
+            ? t.roam.keys[0].elastic : ElasticShape{ -1.0, -1.0 };
+    };
+    CHECK(loadElastic(nullptr) == ElasticShape{}, "missing elastic loads as the default");
+    CHECK(loadElastic(json::array({ 2.0 })) == ElasticShape{} && loadElastic("big") == ElasticShape{},
+          "malformed elastic loads as the default, the key is kept");
+    CHECK((loadElastic(json::array({ 99, 0 })) == ElasticShape{ 4.0, 0.1 }), "out-of-range elastic is clamped");
+    RoamKey ek2 = ek;
+    ek2.elastic.period = 0.5;
+    CHECK(!(ek2 == ek) && !(efx[0] == FxKey{ 3, 0, 0.0, 0.5, Interp::Elastic, {}, { 3.0, 0.3 } }),
+          "Elastic keys with different settings differ");
+    RoamKey linE = lk;
+    linE.elastic = { 4.0, 1.0 };
+    CHECK(linE == lk, "a non-Elastic key's unread settings never make it differ");
+
+    // The strict parse every key RPC uses.
+    auto strict = [](const json& e, ElasticShape& out, std::string& err) {
+        Interp in; xleth::keycurve::BezierHandles b;
+        return lensroam::keyInterpFromJsonStrict(e, "key", in, b, out, err);
+    };
+    ElasticShape es; std::string serr;
+    CHECK(strict({ { "interp", "Elastic" }, { "elastic", { 2.0, 0.5 } } }, es, serr) && (es == ElasticShape{ 2.0, 0.5 }),
+          "strict: accepted");
+    CHECK(strict({ { "interp", "Linear" }, { "elastic", { 2.0, 0.5 } } }, es, serr) && es == ElasticShape{},
+          "strict: elastic on another curve is accepted and dropped");
+    for (const json& bad : { json(5), json::array({ 1.0 }), json::array({ 1.0, "x" }), json::array({ std::nan(""), 0.3 }) })
+        CHECK(!strict({ { "interp", "Elastic" }, { "elastic", bad } }, es, serr) && serr.find("elastic must be") != std::string::npos,
+              "strict: malformed elastic rejected");
 }
 
 // ─── [3] tolerant loading ─────────────────────────────────────────────────────
@@ -1502,6 +1554,31 @@ static void test_p7_roam_keys() {
                       roamKey(RoamChannel::Scale, 960, 2.0) };
     s = buildLensRoamSnapshot(f.tl);
     CHECK(s->roamAt(f.clipTrack, 480).scale > 0.0f, "a Bezier scale overshoot never reaches 0");
+
+    // Elastic at its wildest (A = 4, P = 0.1) swings far below its start, on
+    // every limited channel: the existing clamps hold each one in range.
+    auto wild = [](RoamChannel ch, double v) {
+        RoamKey k = roamKey(ch, 0, v, Interp::Elastic);
+        k.elastic = { 4.0, 0.1 };
+        return k;
+    };
+    ct->roam.base.scaleLinked = false;
+    ct->roam.keys = { wild(RoamChannel::Scale, 0.1), roamKey(RoamChannel::Scale, 960, 2.0),
+                      wild(RoamChannel::ScaleY, 0.1), roamKey(RoamChannel::ScaleY, 960, 2.0),
+                      wild(RoamChannel::Opacity, 0.0), roamKey(RoamChannel::Opacity, 960, 1.0),
+                      wild(RoamChannel::CropLeft, 0.0), roamKey(RoamChannel::CropLeft, 960, 0.5),
+                      wild(RoamChannel::OffsetX, 0.0), roamKey(RoamChannel::OffsetX, 960, 1.0) };
+    s = buildLensRoamSnapshot(f.tl);
+    bool inRange = true, dipped = false;
+    for (int t = 0; t <= 960; ++t) {
+        const RoamParams r = s->roamAt(f.clipTrack, t);
+        if (!(r.scale >= 1e-3f) || !(r.scaleY >= 1e-3f) || !(r.opacity >= 0.0f && r.opacity <= 1.0f)
+            || !(r.cropLeft >= 0.0f && r.cropLeft <= 0.99f)) inRange = false;
+        if (r.offsetX < -1.0f) dipped = true;
+    }
+    CHECK(dipped, "the curve really dips below its start (offsetX is unlimited)");
+    CHECK(inRange, "Elastic: size stays above 0, opacity and crop in 0..1, at A = 4");
+    ct->roam.base.scaleLinked = true;
 }
 
 static void test_p7_hit_curve() {
@@ -3280,6 +3357,7 @@ static void test_mv_strict_parse() {
     rejects(with([](json& j) { j[0]["keys"][0]["value"] = 2.0; }), "a feather key > 1", "feather value must be in");
     rejects(with([](json& j) { j[0]["keys"][0]["interp"] = "Cubic"; }), "an unknown interp", "interp must be");
     rejects(with([](json& j) { j[0]["keys"][1]["bez"] = json::array({ 1, 2 }); }), "a malformed bez", "bez must be");
+    rejects(with([](json& j) { j[0]["shapeKeys"][1]["elastic"] = json::array({ 1 }); }), "a malformed elastic", "elastic must be");
     rejects(with([](json& j) { j[0]["shapeKeys"][1]["vertices"].erase(0); }), "a shape key with the wrong vertex count", "the base has 4");
     rejects(with([](json& j) { j[0]["shapeKeys"][1]["pos"] = 0; }), "two shape keys at one pos", "already sits at pos");
     rejects(with([](json& j) { j[0]["shapeKeys"][1]["pos"] = -2; }), "a negative shape key pos", "pos must be");
@@ -3402,6 +3480,28 @@ static void test_mv_masks_at() {
     const double bf = xleth::keycurve::bezierEase(ease, 0.25);
     CHECK(nearD(vertex0X(Interp::Bezier, ease, 1200), -0.4 + 0.2 * bf, 1e-6) && bf > 0.3,
           "Bezier: the leaving key's handles give the factor");
+    {
+        // Elastic: the leaving key's settings give the factor, overshoot included.
+        RoamMask m = rectMask(1, 0.1);
+        MaskShapeKey a = shapeKeyAt(960, bigShape, Interp::Elastic);
+        a.elastic = { 2.0, 0.5 };
+        m.shapeKeys = { a, shapeKeyAt(1920, smallShape) };
+        json j = lensroam::masksToJson({ m });
+        CHECK(j[0]["shapeKeys"][0]["elastic"] == json::array({ 2.0, 0.5 }) && !j[0]["shapeKeys"][1].contains("elastic"),
+              "shape key: elastic only on Elastic");
+        std::vector<RoamMask> strict;
+        std::string err;
+        CHECK(lensroam::masksFromJson(j) == std::vector<RoamMask>{ m }
+              && lensroam::masksFromJsonStrict(j, strict, err) && strict == std::vector<RoamMask>{ m },
+              "shape key: Elastic survives the load and the strict parse");
+        evalAt(strict, 960 + 96, fr);
+        CHECK(nearD(fr.verts[0].x, -0.4 + 0.2 * 1.668477, 1e-5), "Elastic at u=0.1: past the next shape");
+        evalAt(strict, 1920, fr);
+        CHECK(fr.verts[0].x == -0.2f, "Elastic: lands on the next shape");
+        RoamMask other = m;
+        other.shapeKeys[0].elastic.amplitude = 3.0;
+        CHECK(other != m, "a settings-only edit makes the mask differ");
+    }
     {
         // Every coordinate (tangents too) lerps by the same factor.
         RoamMask m = rectMask(1, 0.1);

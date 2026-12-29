@@ -45,6 +45,16 @@ describe('paste', () => {
     }])
   })
 
+  it('an Elastic key keeps its amplitude and period through copy, cut and paste', () => {
+    const { data, inst } = setup()
+    const a = inst('r:1:offsetX:0')
+    Object.assign(a.key, { interp: 'Elastic', elastic: [2.5, 0.45] })
+    const want = { ...K('offsetX', 1000, 0, 'Elastic'), elastic: [2.5, 0.45] }
+    for (const clip of [copyKeys(data, [a]), cutKeys(data, [a]).clipboard]) {
+      expect(pasteKeysPlan(data, clip, { tick: 1000 }).plan[0].keys).toContainEqual(want)
+    }
+  })
+
   it('exactly one selected track takes every key; a pasted key replaces one at its place', () => {
     const { data, inst } = setup()
     const clip = copyKeys(data, [inst('r:1:offsetX:0'), inst('r:1:offsetX:3840')])

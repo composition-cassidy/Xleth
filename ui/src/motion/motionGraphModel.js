@@ -17,7 +17,7 @@
 // Pure: no canvas, no store. The painter is components/motionView/motionGraph.js.
 
 import {
-  noteCurveTime, noteTimeToCurveTime, segmentEase, sortNoteKeys, unitToValue, valueToUnit,
+  elasticReach, noteCurveTime, noteTimeToCurveTime, segmentEase, sortNoteKeys, unitToValue, valueToUnit,
 } from '../lensRoam/lensKeyModel.js'
 import { isLayer, propertyById, rangeOf } from './schema.js'
 import { propNodesUnder, rowKeys } from './rowRegistry.js'
@@ -172,7 +172,7 @@ export function runValueAtTick(run, tick, rd = {}) {
 /**
  * The value of a run's curve at `tick` (held before the first key and after the last).
  * tickOf / valueOf / easeOf read a key through a gesture's draft (easeOf: the object
- * whose interp / bez shape the segment leaving it).
+ * whose interp and settings shape the segment leaving it).
  */
 export function runValueAt(keys, tick, tickOf = (k) => k.tick, valueOf = (k) => k.value, easeOf = (k) => k) {
   const n = keys.length
@@ -195,7 +195,7 @@ export function runValueAt(keys, tick, tickOf = (k) => k.tick, valueOf = (k) => 
 
 /**
  * The value range of one curve: every key's value and the overshoot of its Bezier
- * segments, padded; a log range for multipliers. Returns { min, max, log }.
+ * and Elastic segments, padded; a log range for multipliers. Returns { min, max, log }.
  */
 export function fitGraphRange(prop, values, { layer = false } = {}) {
   const p = typeof prop === 'string' ? propertyById(prop) : prop
@@ -228,12 +228,15 @@ export function fitGraphRange(prop, values, { layer = false } = {}) {
 }
 
 /**
- * Every value a row's curve reaches: its keys and the extremes of its Bezier segments
- * (note runs in the engine's curve order). Every hollow run holds the same hit-curve
+ * Every value a row's curve reaches: its keys and the extremes of its Bezier and
+ * Elastic segments (note runs in the engine's curve order). Every hollow run holds the same hit-curve
  * keys, so only the first one is read.
  */
 export function curveValues(row, data) {
   const out = []
+  const layer = isLayerRow(row)
+  // An Elastic size can dip under 0: a log graph shows it down to the property's own range.
+  const min = row.prop?.log ? rangeOf(row.prop, { layer })?.[0] : undefined
   let hollowDone = false
   for (const run of curveRuns(row, data)) {
     if (run.hollow) {
@@ -241,6 +244,7 @@ export function curveValues(row, data) {
       hollowDone = true
     }
     const ks = run.keys
+    out.push(...elasticReach(ks, min))
     for (let i = 0; i < ks.length; i++) {
       out.push(ks[i].value)
       if (ks[i].interp === 'Bezier' && i + 1 < ks.length) {

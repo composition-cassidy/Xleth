@@ -135,5 +135,10 @@ describe('trail helpers', () => {
     expect(trailOpacityAt(c, 480)).toBeCloseTo(0.5, 9)
     expect(trailOpacityAt(c, 5000)).toBe(1)
     expect(trailOpacityAt({ opacity: 0.75, opacityKeys: [] }, 100)).toBe(0.75)
+    // Curved segments follow the engine too, held inside 0..1.
+    const curve = (k) => ({ opacity: 1, opacityKeys: [{ pos: 0, value: 0, ...k }, { pos: 1000, value: 0.5, interp: 'Linear' }] })
+    expect(trailOpacityAt(curve({ interp: 'Elastic', elastic: [2, 0.5] }), 250)).toBeCloseTo(0.5 * 1.175972, 6)
+    expect(trailOpacityAt(curve({ interp: 'Elastic', elastic: [4, 0.1] }), 50)).toBeGreaterThanOrEqual(0)
+    expect(trailOpacityAt(curve({ interp: 'Bezier', bez: [0.42, 0, 1, 1] }), 250)).toBeLessThan(0.1)
   })
 })

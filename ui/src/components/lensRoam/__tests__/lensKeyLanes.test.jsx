@@ -205,6 +205,43 @@ describe('LensKeyLanes: gestures are local, one commit on mouseup', () => {
     for (const o of op.ops) expect(o.patch).toEqual({ interp: 'Bezier', bez: [0.42, 0, 0.58, 1] })
   })
 
+  it('the menu offers Elastic; the inspector boxes edit every selected Elastic key in ONE batch op', async () => {
+    const own = [
+      { ...key('zoom', 'Head', 0, 1.35, 'Elastic'), elastic: [2, 0.5] }, key('zoom', 'Head', 120, 1.0),
+      { ...key('centerX', 'Body', 0.5, 0.1, 'Elastic'), elastic: [3, 0.2] },
+    ]
+    const groupRef = { current: null }
+    const { onOp, props } = await mount({ ownKeys: own, groupRef })
+    const c = canvas()
+    await fire(c, ptr('pointerdown', 20, RULER_H + 1, { shiftKey: true }))   // marquee over every lane
+    await fire(c, ptr('pointermove', W, RULER_H + 4 * LANE_H, { shiftKey: true }))
+    await fire(c, ptr('pointerup', W, RULER_H + 4 * LANE_H, { shiftKey: true }))
+    expect(groupRef.current()).toEqual(own)
+    await fire(c, ptr('contextmenu', xOf(600, 960), laneMidY('rotationDeg'), { button: 2 }))
+    expect(menuItem('Elastic')).not.toBeNull()
+    await clickMenuItem('Elastic')
+    expect(onOp.mock.calls[0][0].ops.map((o) => o.patch.elastic)).toEqual([[2, 0.5], [1, 0.3], [3, 0.2]])
+
+    onOp.mockClear()
+    const onSelect = vi.fn()
+    await act(async () => {
+      root.render(<>
+        <LensKeyLanes {...props} selected={own[0]} />
+        <LensKeyInspector keyObj={own[0]} kind="note" zones={DEFAULT_ZONES} lengthTicks={960} onOp={onOp} onSelect={onSelect} groupRef={groupRef} />
+      </>)
+    })
+    const box = container.querySelector('[aria-label="Amplitude"]')
+    await act(async () => { box.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true })) })
+    expect(onOp).toHaveBeenCalledTimes(1)
+    expect(onOp.mock.calls[0][0].ops.map((o) => [o.match, o.patch.elastic])).toEqual([[own[0], [2.5, 0.5]], [own[2], [2.5, 0.2]]])
+    expect(onSelect).toHaveBeenCalledWith({ ...own[0], elastic: [2.5, 0.5] })
+
+    // Leaving Elastic drops the settings from the selection too, so it still matches the stored key.
+    await act(async () => { container.querySelector('[aria-label="Key interpolation"]').click() })
+    await act(async () => { [...document.querySelectorAll('[role="option"]')].find((o) => o.textContent.trim() === 'Linear').click() })
+    expect(onSelect).toHaveBeenLastCalledWith(key('zoom', 'Head', 0, 1.35))
+  })
+
   it('Shift-drag draws a marquee; the keys inside become the selection (Delete in the menu removes them all)', async () => {
     const own = [key('zoom', 'Head', 0, 1.35), key('zoom', 'Head', 120, 1.0), key('centerX', 'Body', 0.5, 0.1)]
     const { onOp } = await mount({ ownKeys: own })

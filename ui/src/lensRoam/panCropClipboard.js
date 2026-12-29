@@ -7,7 +7,7 @@ import {
   LENS_FIELDS, getLensRoam, resetClipLens, setClipLens, setClipLensKeys, setTrackLens,
 } from './lensRoamApi.js'
 
-const KEY_FIELDS = ['channel', 'anchor', 'pos', 'value', 'interp', 'bez']
+const KEY_FIELDS = ['channel', 'anchor', 'pos', 'value', 'interp', 'bez', 'elastic']
 const pick = (o, fields) => Object.fromEntries(fields.filter((f) => o?.[f] !== undefined).map((f) => [f, o[f]]))
 
 /**

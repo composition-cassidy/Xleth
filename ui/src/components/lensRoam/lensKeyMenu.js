@@ -1,5 +1,5 @@
 // The Advanced Lens editor lanes' right-click menu: set the interpolation of every
-// selected own key (Hold, Linear, Ease out, or Bezier from a preset shape) or delete
+// selected own key (Hold, Linear, Ease out, Elastic, or Bezier from a preset shape) or delete
 // them. The lane edits through onOp: the whole menu action is ONE batch op
 // (lensKeyModel.applyKeyOp), so it is one commit and one undo step, and a multi-note edit applies it to each note's own keys.
 
@@ -21,7 +21,7 @@ const sameBez = (a, b) => {
  * @param {object} o
  * @param {object[]} o.targets   the key objects the menu acts on (as they are now)
  * @param {(op: object) => void} o.onOp
- * @param {(interp: string, bez: number[]|null) => void} [o.afterInterp]
+ * @param {(interp: string, shape: number[]|null) => void} [o.afterInterp]
  * @param {() => void} [o.afterDelete]
  * @returns {{ items: object[], count: number }}
  */
@@ -29,9 +29,9 @@ export function lensKeyMenuItems({ targets, onOp, afterInterp, afterDelete }) {
   const keys = targets ?? []
   const count = keys.length
   const all = (pred) => count > 0 && keys.every(pred)
-  const setInterp = (interp, bez = null) => {
-    onOp(interpOp(keys, interp, bez))
-    afterInterp?.(interp, bez)
+  const setInterp = (interp, shape = null) => {
+    onOp(interpOp(keys, interp, shape))
+    afterInterp?.(interp, shape)
   }
   const items = INTERP_ITEMS.map(({ interp, label }) => ({
     label,
@@ -46,6 +46,11 @@ export function lensKeyMenuItems({ targets, onOp, afterInterp, afterDelete }) {
       onClick: () => setInterp('Bezier', p.bez),
     })
   }
+  items.push({
+    label: 'Elastic',
+    checked: all((k) => k.interp === 'Elastic'),
+    onClick: () => setInterp('Elastic'),
+  })
   items.push({ type: 'separator' })
   items.push({
     label: count === 1 ? 'Delete key' : `Delete ${count} keys`,

@@ -1,9 +1,10 @@
 import { Button, NumberBox, SegmentedControl, Select } from '../../ui-kit'
 import { channelNumberProps, pctFmt, ticksFmt } from '../../lensRoam/lensFormats.js'
-import { NOTE_ANCHORS, anchorReached, noteSpan, reanchorKey } from '../../lensRoam/lensKeyModel.js'
+import { NOTE_ANCHORS, anchorReached, curvePatch, interpOp, keyEquals, makeKey, noteSpan, reanchorKey } from '../../lensRoam/lensKeyModel.js'
 import styles from '../inspector/Inspector.module.css'
 import lens from './lensRoam.module.css'
 import BezierShapeSelect, { BEZIER_INTERP_OPTION } from './BezierShapeSelect.jsx'
+import ElasticShapeBoxes, { ELASTIC_INTERP_OPTION } from './ElasticShapeBoxes.jsx'
 
 // The selected key's numbers: value, anchor, position, interpolation. The same
 // edit the lane's drag makes, typed. Every field is ONE commit (one undo step);
@@ -22,6 +23,7 @@ const INTERP_OPTIONS = [
   { value: 'Linear', label: 'Linear', hint: 'A straight line to the next key.' },
   { value: 'EaseOut', label: 'Ease out', hint: 'Fast off this key, settling into the next one.' },
   BEZIER_INTERP_OPTION,
+  ELASTIC_INTERP_OPTION,
 ]
 
 function Row({ label, children }) {
@@ -41,14 +43,21 @@ function Row({ label, children }) {
  * @param {number} props.lengthTicks    the note's / event's length
  * @param {(op: object) => void} props.onOp
  * @param {(key: object|null) => void} props.onSelect
+ * @param {{current: (() => object[])|null}} [props.groupRef]  the lanes' whole selection: the Elastic
+ *   boxes edit every Elastic key in it (one batch op, one undo step)
  */
-export default function LensKeyInspector({ keyObj, kind, zones, lengthTicks, onOp, onSelect }) {
+export default function LensKeyInspector({ keyObj, kind, zones, lengthTicks, onOp, onSelect, groupRef }) {
   if (!keyObj) return null
   const absolute = kind === 'event'
   const span = kind === 'note' ? noteSpan(lengthTicks, zones) : null
   const update = (patch) => {
     onOp({ type: 'update', match: keyObj, patch })
-    onSelect({ ...keyObj, ...patch })
+    onSelect(makeKey({ ...keyObj, ...patch }))   // drops the settings of a curve it left, like the stored key
+  }
+  const setElastic = (shape) => {
+    const group = (groupRef?.current?.() ?? []).filter((k) => k.interp === 'Elastic')
+    onOp(interpOp(group.some((k) => keyEquals(k, keyObj)) ? group : [keyObj], 'Elastic', shape))
+    onSelect({ ...keyObj, ...curvePatch(keyObj, 'Elastic', shape) })
   }
   const reached = !span || anchorReached(span, keyObj.anchor, keyObj.pos)
 
@@ -114,6 +123,7 @@ export default function LensKeyInspector({ keyObj, kind, zones, lengthTicks, onO
           <BezierShapeSelect bez={keyObj.bez} onChange={(bez) => update({ bez })} />
         </Row>
       )}
+      {keyObj.interp === 'Elastic' && <ElasticShapeBoxes elastic={keyObj.elastic} onChange={setElastic} Row={Row} />}
       {!reached && (
         <p className={lens.note} data-testid="lens-key-unreached">
           This key is cut off at this note length (Cut). A longer note plays it.

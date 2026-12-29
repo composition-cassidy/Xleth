@@ -196,11 +196,13 @@ struct RoamParams {
 //   Tail    `pos` ticks before the clamped note end.
 //
 // `interp` shapes the segment LEAVING the key (Hold | Linear | EaseOut |
-// Bezier; see KeyCurve.h). P7 replaced P1's never-evaluated p1x..p2y handles
+// Bezier | Elastic; see KeyCurve.h). P7 replaced P1's never-evaluated p1x..p2y handles
 // with it; a stored key without "interp" loads as Linear, which is what P1's
 // default handles described. A Bezier key carries its own handles in `bez`
 // (saved as "bez": [x1, y1, x2, y2]); every other key ignores `bez` and keeps
 // the default, so two keys that only differ in an unread `bez` never exist.
+// An Elastic key's `elastic` (saved as "elastic": [amplitude, period]) follows
+// the same rule.
 //
 // What a key's value MEANS (P7):
 //   Clip lens keys and Roam keys are ABSOLUTE: a keyed channel follows its
@@ -233,6 +235,7 @@ struct LensRoamKey {
     double                  value  = 0.0;
     xleth::keycurve::Interp interp = xleth::keycurve::Interp::Linear;
     xleth::keycurve::BezierHandles bez;   // Bezier only; default otherwise
+    xleth::keycurve::ElasticShape elastic; // Elastic only; default otherwise
 };
 
 using LensKey = LensRoamKey<LensChannel>;
@@ -314,16 +317,18 @@ struct MaskParams {
     bool operator!=(const MaskParams& o) const { return !(*this == o); }
 };
 
-// A shape key: the whole path at one timeline tick. interp/bez shape the
+// A shape key: the whole path at one timeline tick. interp/bez/elastic shape the
 // segment LEAVING the key (the blend factor every vertex and tangent lerps by).
 struct MaskShapeKey {
     double                         pos    = 0.0;   // timeline ticks
     xleth::keycurve::Interp        interp = xleth::keycurve::Interp::Linear;
     xleth::keycurve::BezierHandles bez;            // Bezier only; default otherwise
+    xleth::keycurve::ElasticShape  elastic;        // Elastic only; default otherwise
     std::vector<MaskVertex>        vertices;       // the base's vertex count
     bool operator==(const MaskShapeKey& o) const {
         return pos == o.pos && interp == o.interp
             && (interp != xleth::keycurve::Interp::Bezier || bez == o.bez)
+            && (interp != xleth::keycurve::Interp::Elastic || elastic == o.elastic)
             && vertices == o.vertices;
     }
     bool operator!=(const MaskShapeKey& o) const { return !(*this == o); }
@@ -363,10 +368,12 @@ struct FxKey {
     double                  value  = 0.0;
     xleth::keycurve::Interp interp = xleth::keycurve::Interp::Linear;
     xleth::keycurve::BezierHandles bez;   // Bezier only; default otherwise
+    xleth::keycurve::ElasticShape elastic; // Elastic only; default otherwise
     bool operator==(const FxKey& o) const {
         return uid == o.uid && param == o.param && pos == o.pos && value == o.value
             && interp == o.interp
-            && (interp != xleth::keycurve::Interp::Bezier || bez == o.bez);
+            && (interp != xleth::keycurve::Interp::Bezier || bez == o.bez)
+            && (interp != xleth::keycurve::Interp::Elastic || elastic == o.elastic);
     }
     bool operator!=(const FxKey& o) const { return !(*this == o); }
 };
@@ -425,13 +432,14 @@ struct LensNoteOverride {
 using LensNoteOverridePtr = std::shared_ptr<const LensNoteOverride>;
 
 // Exact compares (channel, anchor, pos, value, interp, and a Bezier key's
-// handles, in stored order): what an edit command uses to decide whether it
+// handles or an Elastic key's settings, in stored order): what an edit command uses to decide whether it
 // changes anything.
 template <typename Channel>
 inline bool operator==(const LensRoamKey<Channel>& a, const LensRoamKey<Channel>& b) {
     return a.channel == b.channel && a.anchor == b.anchor && a.pos == b.pos
         && a.value == b.value && a.interp == b.interp
-        && (a.interp != xleth::keycurve::Interp::Bezier || a.bez == b.bez);
+        && (a.interp != xleth::keycurve::Interp::Bezier || a.bez == b.bez)
+        && (a.interp != xleth::keycurve::Interp::Elastic || a.elastic == b.elastic);
 }
 template <typename Channel>
 inline bool operator!=(const LensRoamKey<Channel>& a, const LensRoamKey<Channel>& b) {
@@ -496,6 +504,7 @@ xleth::keycurve::Key toCurveKey(const LensRoamKey<Channel>& k, xleth::keycurve::
     c.value  = k.value;
     c.interp = k.interp;
     if (k.interp == xleth::keycurve::Interp::Bezier) c.bez = k.bez;
+    if (k.interp == xleth::keycurve::Interp::Elastic) c.elastic = k.elastic;
     switch (k.anchor) {
         case KeyAnchor::Head: c.position = Position::head(k.pos); break;
         case KeyAnchor::Body: c.position = Position::body(k.pos); break;
@@ -539,8 +548,8 @@ SweepTrack     sweepTrackFromJson(const nlohmann::json& j);
 //     base: { shape: { closed: true, vertices: [[x,y,inX,inY,outX,outY], ...] },
 //             feather, expansion, opacity, mode: Add|Subtract|Intersect, invert },
 //     keys: [{ channel: feather|expansion|opacity, anchor: Origin, pos, value,
-//              interp, bez? }],
-//     shapeKeys: [{ pos, interp, bez?, vertices: [[...6 numbers], ...] }] }
+//              interp, bez?, elastic? }],
+//     shapeKeys: [{ pos, interp, bez?, elastic?, vertices: [[...6 numbers], ...] }] }
 nlohmann::json        maskToJson(const RoamMask& m);
 nlohmann::json        masksToJson(const std::vector<RoamMask>& masks);
 // TOLERANT (project load): a mask whose base shape is malformed (not 3..32
@@ -607,11 +616,24 @@ const char* interpToString(xleth::keycurve::Interp i);
 // numbers; x1 / x2 are clamped into [0, 1] (KeyCurve's sanitizeBezier).
 nlohmann::json bezierToJson(const xleth::keycurve::BezierHandles& b);
 bool           bezierFromJson(const nlohmann::json& j, xleth::keycurve::BezierHandles& out);
+// An Elastic key's settings as [amplitude, period]. Strict like bezierFromJson:
+// false unless `j` is an array of two finite numbers; both are clamped into
+// range (KeyCurve's sanitizeElastic).
+nlohmann::json elasticToJson(const xleth::keycurve::ElasticShape& e);
+bool           elasticFromJson(const nlohmann::json& j, xleth::keycurve::ElasticShape& out);
+// A key's interp / bez / elastic as every RPC takes them. Strict: interp is
+// optional (Linear) but must be a known name; bez / elastic are optional or
+// null, else well-formed. Settings on a key of another interp are accepted and
+// dropped (a key switched to Linear may still carry them), so they never make
+// two keys differ. false = rejected, `err` says why (prefixed with `at`).
+bool keyInterpFromJsonStrict(const nlohmann::json& e, const std::string& at,
+                             xleth::keycurve::Interp& interp, xleth::keycurve::BezierHandles& bez,
+                             xleth::keycurve::ElasticShape& elastic, std::string& err);
 const char* shortNoteRuleToString(xleth::keycurve::ShortNoteRule r);
 nlohmann::json             noteZonesToJson(const xleth::keycurve::NoteZones& z);
 xleth::keycurve::NoteZones noteZonesFromJson(const nlohmann::json& j);
 
-// TrackInfo::fxKeys as an array of {uid, param, pos, value, interp, bez?}. The
+// TrackInfo::fxKeys as an array of {uid, param, pos, value, interp, bez?, elastic?}. The
 // reader drops a malformed key (non-finite, uid <= 0, param outside 0..15).
 nlohmann::json      fxKeysToJson(const std::vector<FxKey>& keys);
 std::vector<FxKey>  fxKeysFromJson(const nlohmann::json& j);
@@ -718,6 +740,7 @@ struct LensRoamSnapshot {
         double                         pos = 0.0;      // timeline ticks
         xleth::keycurve::Interp        interp = xleth::keycurve::Interp::Linear;
         xleth::keycurve::BezierHandles bez;            // sanitized; Bezier only
+        xleth::keycurve::ElasticShape  elastic;        // sanitized; Elastic only
         uint32_t                       firstVertex = 0;
     };
     struct ClipEntry {

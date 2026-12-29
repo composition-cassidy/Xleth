@@ -49,6 +49,7 @@ export const masterFxProvider = {
       value: k.value,
       interp: k.interp ?? 'Linear',
       bez: k.bez,
+      elastic: k.elastic,
       hollow: false,
       ref: { kind: 'masterFx', trackId: MASTER_TRACK_ID, fxId: fx.id, channel: INTENSITY_CHANNEL, pos: k.pos },
       key: k,

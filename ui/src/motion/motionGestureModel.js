@@ -4,7 +4,7 @@
 // while the pointer moves and turns it into ONE motion plan on pointerup.
 //
 // A selected key is a key INSTANCE (providers/common.js): { id, tick, value, interp,
-// bez, hollow, ref, key }. Its ref names what an edit addresses, and refTarget(ref)
+// bez, elastic, hollow, ref, key }. Its ref names what an edit addresses, and refTarget(ref)
 // its EDIT identity: one hit-curve key is drawn under every note (many instances)
 // but is one target, so every edit here works per target.
 //
@@ -26,8 +26,8 @@
 // keys) just go.
 
 import {
-  DEFAULT_BEZ, DEFAULT_ZONES, anchorOffset, keyEquals, keysOfChannel, layerIdentity, makeKey, normalizeZones, noteSpan,
-  positionAtNoteTime, sanitizeBez, sortEventKeys, sortNoteKeys, valueAtEvent, valueAtNote, zoneSpan,
+  DEFAULT_ZONES, anchorOffset, curvePatch, keyEquals, keysOfChannel, layerIdentity, makeKey, normalizeZones, noteSpan,
+  positionAtNoteTime, sortEventKeys, sortNoteKeys, valueAtEvent, valueAtNote, zoneSpan,
 } from '../lensRoam/lensKeyModel.js'
 import { resolveRoamAt } from '../lensRoam/roamKeyModel.js'
 import { ROAM_IDENTITY, LENS_IDENTITY } from '../lensRoam/lensRoamModel.js'
@@ -399,18 +399,11 @@ function findKey(list, key, listKind) {
 }
 
 function rebuildKey(listKind, old, e) {
-  const interp = e.interp ?? old.interp ?? 'Linear'
-  let bez
-  if (interp === 'Bezier') bez = e.bez ?? (old.interp === 'Bezier' ? old.bez : DEFAULT_BEZ)
+  const curve = curvePatch(old, e.interp ?? old.interp ?? 'Linear', e.shape)
   const pos = e.pos ?? old.pos
-  if (listKind === 'shape') {
-    const k = { pos, interp }
-    if (interp === 'Bezier') k.bez = sanitizeBez(bez)
-    k.vertices = old.vertices
-    return k
-  }
+  if (listKind === 'shape') return { pos, ...curve, vertices: old.vertices }
   const value = e.value ?? old.value
-  return makeKey({ channel: old.channel, anchor: old.anchor ?? 'Origin', pos, value, interp, bez })
+  return makeKey({ channel: old.channel, anchor: old.anchor ?? 'Origin', pos, value, ...curve })
 }
 
 /** The list a ref's key lives in: { id, kind ('origin' | 'note' | 'shape'), list, ... }. */
@@ -475,7 +468,7 @@ const channelsOf = (list) => new Set(list.map((k) => k.channel))
 
 /**
  * The plan of a set of key edits: [{ ref, key (the wire key as drawn), pos?, value?,
- * interp?, bez?, remove? }] or [{ ref, add: newWireKey }] (a key added, replacing a
+ * interp?, shape?, remove? }] or [{ ref, add: newWireKey }] (a key added, replacing a
  * key at its place). One write per touched list (see the file header).
  * `foldTick`: where a base-backed channel whose last key goes takes its base from.
  */
@@ -618,13 +611,13 @@ export function deleteKeysPlan(data, instances, { foldTick = null } = {}) {
   return planKeyEdits(data, edits, { foldTick })
 }
 
-/** The plan that gives every selected key `interp` (Bezier: the preset's handles, else each key's own). */
-export function interpPlan(data, instances, interp, bez = null) {
+/** The plan that gives every selected key `interp` (`shape`: Bezier handles or Elastic settings, see curvePatch). */
+export function interpPlan(data, instances, interp, shape = null) {
   const edits = [...dedupeByTarget(instances).values()].map((inst) => ({
     ref: inst.ref,
     key: inst.key,
     interp,
-    bez: interp === 'Bezier' ? (bez ?? (inst.key?.interp === 'Bezier' ? inst.key.bez : DEFAULT_BEZ)) : undefined,
+    shape,
   }))
   return planKeyEdits(data, edits)
 }
@@ -633,7 +626,7 @@ export function interpPlan(data, instances, interp, bez = null) {
 export const movePlan = (data, moved) => planKeyEdits(data, moved.edits)
 
 /** The plan that sets one key's Bezier handles (graph handle drag). */
-export const bezierPlan = (data, inst, bez) => planKeyEdits(data, [{ ref: inst.ref, key: inst.key, interp: 'Bezier', bez }])
+export const bezierPlan = (data, inst, bez) => planKeyEdits(data, [{ ref: inst.ref, key: inst.key, interp: 'Bezier', shape: bez }])
 
 /**
  * The pos a "Nudge this note" key takes at `tick` (the hollow key's anchor kept),
@@ -713,7 +706,7 @@ export function nudgeNotePlan(data, inst, { tick = inst.tick, desired = inst.val
   const own = note.lensOverride?.keys ?? NONE
   const place = placeKey('note', { channel: ch, anchor: ref.anchor, pos })
   const keys = own.filter((k) => placeKey('note', k) !== place)
-  keys.push(makeKey({ channel: ch, anchor: ref.anchor, pos, value, interp: inst.key?.interp ?? inst.interp ?? 'Linear', bez: inst.key?.bez }))
+  keys.push(makeKey({ channel: ch, anchor: ref.anchor, pos, value, interp: inst.key?.interp ?? inst.interp ?? 'Linear', bez: inst.key?.bez, elastic: inst.key?.elastic }))
   return [{ kind: 'notesLensKeys', entries: [{ patternId: ref.patternId, noteId: ref.noteId, keys: sortNoteKeys(keys, src.zones) }] }]
 }
 

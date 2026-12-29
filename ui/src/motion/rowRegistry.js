@@ -23,7 +23,7 @@
 //   PropNode  = { key, prop (schema property), provider, target }
 //
 // ── Key instances and keyId formats (providers/common.js) ─────────────────────
-//   { id, rowKey, tick, value, interp, bez?, hollow, outside?, ref, key }
+//   { id, rowKey, tick, value, interp, bez?, elastic?, hollow, outside?, ref, key }
 //   r:<trackId>:<channel>:<pos>                         Roam key        ref { kind:'roam', trackId, channel, pos }
 //   s:<trackId>:<channel>:<pos>                         Sweep key       ref { kind:'sweep', trackId, channel, pos }
 //   c:<clipId>:<channel>:<pos>                          clip Lens key   ref { kind:'clipLens', trackId, clipId, channel, pos }

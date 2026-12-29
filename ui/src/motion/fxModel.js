@@ -8,15 +8,15 @@
 // so formatValue / numberBoxProps / clampValue work on it like on any other.
 //
 // Keys in the UI keep the Roam key shape ({ channel, anchor: 'Origin', pos, value,
-// interp, bez? }) with channel = 'uid:param' (uid = the chain effect's stable id), so
+// interp, bez?, elastic? }) with channel = 'uid:param' (uid = the chain effect's stable id), so
 // every key helper and gesture is shared. On the wire a key is { uid, param, pos,
-// value, interp, bez? } (timeline_setTrackFxKeys); fxKeysToWire / fxKeysFromWire convert.
+// value, interp, bez?, elastic? } (timeline_setTrackFxKeys); fxKeysToWire / fxKeysFromWire convert.
 //
 // Not animatable: colours (RGB triplets), enums, flags and the Echo's tap count.
 // Mirrored by the engine's fxparam::range (engine/src/model/LensRoam.cpp).
 
 import { CHAIN_PARAMS, FX, chainName } from '../components/devices/video/videoFxCatalog.js'
-import { makeKey } from '../lensRoam/lensKeyModel.js'
+import { curveFields, makeKey } from '../lensRoam/lensKeyModel.js'
 import { registerProperty } from './schema.js'
 
 export const FX_GROUP_ID = 'fx'
@@ -107,7 +107,7 @@ export function fxKeysFromWire(list) {
   const out = []
   for (const k of list) {
     if (!k || !Number.isInteger(k.uid) || !Number.isInteger(k.param) || !Number.isFinite(k.pos) || !Number.isFinite(k.value)) continue
-    out.push(makeKey({ channel: fxChannel(k.uid, k.param), anchor: 'Origin', pos: k.pos, value: k.value, interp: k.interp ?? 'Linear', bez: k.bez }))
+    out.push(makeKey({ channel: fxChannel(k.uid, k.param), anchor: 'Origin', pos: k.pos, value: k.value, interp: k.interp ?? 'Linear', bez: k.bez, elastic: k.elastic }))
   }
   return out
 }
@@ -118,9 +118,7 @@ export function fxKeysToWire(keys) {
   for (const k of keys ?? []) {
     const [uid, param] = parseFxChannel(k.channel)
     if (!Number.isInteger(uid) || !Number.isInteger(param)) continue
-    const w = { uid, param, pos: k.pos, value: k.value, interp: k.interp ?? 'Linear' }
-    if (w.interp === 'Bezier' && k.bez) w.bez = k.bez
-    out.push(w)
+    out.push({ uid, param, pos: k.pos, value: k.value, ...curveFields(k) })
   }
   return out
 }

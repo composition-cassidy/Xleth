@@ -206,6 +206,12 @@ describe('Trail opacity keys in the key editor', () => {
     expect(opacityKeysToWire(plan[0].patch.opacityKeys)[0]).toEqual({ pos: 0, value: 1, interp: 'Bezier', bez: [0.1, 0, 0.9, 1] })
   })
 
+  it('Elastic settings reach the wire form and come back', () => {
+    const wire = opacityKeysToWire(interpPlan(keyed, [a], 'Elastic', [2, 0.5])[0].patch.opacityKeys)
+    expect(wire[0]).toEqual({ pos: 0, value: 1, interp: 'Elastic', elastic: [2, 0.5] })
+    expect(opacityKeysToWire(opacityKeysFromWire(wire))).toEqual(wire)
+  })
+
   it('copy / paste: onto a Trail clone only', () => {
     const clip = copyKeys(keyed, [b])
     expect(clip.entries[0].kind).toBe('trailOpacity')

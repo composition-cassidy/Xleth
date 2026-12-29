@@ -10,6 +10,7 @@ import {
 import { SCALE_SCALE, degFmt, cellFmt, scaleFmt } from './roamFormats.js'
 import { Field, Fields, TRow, trackStyles as t } from '../inspector/TrackSection.jsx'
 import BezierShapeSelect, { BEZIER_INTERP_OPTION } from './BezierShapeSelect.jsx'
+import ElasticShapeBoxes, { ELASTIC_INTERP_OPTION } from './ElasticShapeBoxes.jsx'
 import { requestMotionReveal } from '../timeline/motionReveal.js'
 
 const IcRecord = iconComponent('record')
@@ -26,6 +27,7 @@ const INTERP_OPTIONS = [
   { value: 'Linear', label: 'Linear', hint: 'A straight line to the next key.' },
   { value: 'EaseOut', label: 'Ease out', hint: 'Fast off this key, settling into the next one.' },
   BEZIER_INTERP_OPTION,
+  ELASTIC_INTERP_OPTION,
 ]
 
 const ROTATION_BOX = [-3600, 3600]
@@ -91,15 +93,14 @@ export default function RoamKeys({ trackId, roam, placed, channels = null }) {
       : applyKeyOp(keys, { type: 'update', match: keyObj, patch })
     if (next) write(next)
   }
-  const setInterp = (interp, bez = null) => {
+  const setInterp = (interp, shape = null, refs = groupRefs) => {
     if (!keyObj) return
-    if (groupRefs) {
-      const next = setInterpForRefs(keys, groupRefs, trackId, interp, bez)
-      if (next !== keys) write(next)
-      return
-    }
-    updateKey(interp === 'Bezier' && bez ? { interp, bez } : { interp })
+    const next = setInterpForRefs(keys, refs ?? [{ trackId, channel: keyObj.channel, pos: keyObj.pos }], trackId, interp, shape)
+    if (next !== keys) write(next)
   }
+  // The boxes shape the Elastic keys of the selection; they never turn another key Elastic.
+  const setElastic = (shape) => setInterp('Elastic', shape, groupRefs
+    && keysForRefs(keys, groupRefs, trackId).filter((k) => k.interp === 'Elastic').map((k) => ({ trackId, channel: k.channel, pos: k.pos })))
   const keyHere = () => {
     const tick = Math.round(playheadTick())
     write(keyAtPlayhead(keys, base ?? {}, channel, tick), { trackId, channel, pos: tick })
@@ -197,6 +198,7 @@ export default function RoamKeys({ trackId, roam, placed, channels = null }) {
                 <BezierShapeSelect bez={keyObj.bez} onChange={(bez) => setInterp('Bezier', bez)} />
               </Field>
             )}
+            {keyObj.interp === 'Elastic' && <ElasticShapeBoxes elastic={keyObj.elastic} onChange={setElastic} Row={Field} />}
           </Fields>
           {groupRefs && (
             <p className={t.note} data-testid="roam-key-group">

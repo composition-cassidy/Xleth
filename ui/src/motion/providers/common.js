@@ -2,7 +2,7 @@
 // 5.3, R3, R4). Pure: no React, no IPC.
 //
 // A KEY INSTANCE is one key as Motion view draws and selects it:
-//   { id, rowKey, tick, value, interp, bez?, hollow, outside?, ref, key }
+//   { id, rowKey, tick, value, interp, bez?, elastic?, hollow, outside?, ref, key }
 //     id      unique per drawn key (see the keyId formats in rowRegistry.js)
 //     tick    where it is drawn, timeline ticks
 //     hollow  an inherited key (a hit-curve key drawn under a note, R5)

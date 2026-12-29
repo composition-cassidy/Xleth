@@ -119,7 +119,7 @@ export function setTrackSweepKeys(trackId, keys) {
 
 /**
  * Replace a track's video effect parameter keys (the whole list) as ONE undo step.
- * keys: [{ uid, param, pos, value, interp?, bez? }] (uid = a chain effect's uid, param =
+ * keys: [{ uid, param, pos, value, interp?, bez?, elastic? }] (uid = a chain effect's uid, param =
  * its params[] index, pos = timeline ticks). Resolves to { trackId, changed, fxKeys }.
  */
 export function setTrackFxKeys(trackId, keys) {

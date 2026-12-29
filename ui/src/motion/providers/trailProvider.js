@@ -59,6 +59,7 @@ export const trailProvider = {
         value: k.value,
         interp: k.interp ?? 'Linear',
         bez: k.bez,
+        elastic: k.elastic,
         hollow: false,
         ref: { kind: 'trailOpacity', trackId: row.trackId, channel: OPACITY_CHANNEL, pos: k.pos },
         key: k,

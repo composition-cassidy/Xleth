@@ -14,6 +14,7 @@
 import {
   applyChain, composePose, indexTracks, lookupTrack, ownOffsetForScreenCenter, parentChain,
 } from '../../motion/parentModel.js'
+import { curveSamples } from '../../lensRoam/lensKeyModel.js'
 import { ROAM_IDENTITY, cellGeometry, roamMoveOffset } from '../../lensRoam/lensRoamModel.js'
 import {
   compileRoamKeys, positionKeyTicks, resolveRoamAt, roamMotionPath,
@@ -167,8 +168,11 @@ export function chainMotionPath({ base, keys, geo, ancestors, poseAt, parented, 
     }
   } else if (ticks.length > 1) {
     const segs = ticks.length - 1
+    // An Elastic key anywhere in the chain needs more samples than a plain curve.
+    let fine = steps
+    for (const list of [own, ...[...ancestors.values()].map((a) => a?.keys ?? [])]) for (const k of list) fine = curveSamples(k, fine)
     // segs * n + 1 samples in all, never more than the cap.
-    const n = Math.max(2, Math.min(steps, Math.floor((cap - 1) / segs)))
+    const n = Math.max(2, Math.min(fine, Math.floor((cap - 1) / segs)))
     for (let i = 0; i < segs; i++) {
       const a = ticks[i]
       const b = ticks[i + 1]

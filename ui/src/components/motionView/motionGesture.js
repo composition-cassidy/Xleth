@@ -520,11 +520,20 @@ export function nudgeSelected(ctx, direction, fine) {
   return true
 }
 
-export function setSelectedInterp(ctx, interp, bez = null) {
+export function setSelectedInterp(ctx, interp, shape = null) {
   const sel = selection(ctx)
   if (sel.length === 0) return false
-  commit(ctx, interpPlan(ctx.data, sel, interp, bez), interp === 'Bezier' ? 'Bezier keys' : `${interp === 'EaseOut' ? 'Ease out' : interp} keys`)
+  commit(ctx, interpPlan(ctx.data, sel, interp, shape), interp === 'Bezier' ? 'Bezier keys' : `${interp === 'EaseOut' ? 'Ease out' : interp} keys`)
   return true
+}
+
+/** The selected Elastic keys: the ones the Amplitude and Period boxes edit. */
+export const selectedElastic = (ctx) => selection(ctx).filter((k) => k.interp === 'Elastic')
+
+/** Set the Amplitude and / or Period (null = leave it) of every selected Elastic key: one undo step. */
+export function setSelectedElastic(ctx, shape) {
+  const sel = selectedElastic(ctx)
+  if (sel.length > 0) commit(ctx, interpPlan(ctx.data, sel, 'Elastic', shape), 'Elastic keys')
 }
 
 export function nudgeThisNote(ctx, inst) {
@@ -557,7 +566,7 @@ export function motionGestureContextMenu(e, ctx) {
     hitKey,
     canPaste: !!ctx.store.getState().clipboard?.entries?.length,
     on: {
-      interp: (interp, bez) => setSelectedInterp(ctx, interp, bez),
+      interp: (interp, shape) => setSelectedInterp(ctx, interp, shape),
       copy: () => copySelected(ctx),
       paste: () => pasteClipboard(ctx),
       remove: () => deleteSelected(ctx),

@@ -41,6 +41,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   alignment, colour, outline and shadow, on a transparent full-frame picture you drag onto a
   track like any still. Right-click or double-click it to edit; every clip follows. A text edit
   cannot be undone.
+- **Elastic keyframes.** A new curve next to Bezier for PanCrop, Track Motion, mask, Sweep,
+  Trail opacity, effect and Master effect keys: the value shoots past the next key and bounces into
+  it. Amplitude sets how far it overshoots and Period the time between bounces, on one
+  key or several at once. Preview and export match.
 - **Four more XLETH pitch and stretch engines, for any sound.** XLETH Hybrid keeps lows smooth
   and highs crisp by treating them separately; XLETH Spectral is the smoothest on chords and
   pads, and softens attacks. Both keep their own character on purpose. XLETH Hybrid+ and

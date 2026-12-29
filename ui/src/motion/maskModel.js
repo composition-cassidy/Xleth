@@ -13,8 +13,8 @@
 //     base: { shape: { closed: true, vertices: [[x, y, inX, inY, outX, outY], ...] },
 //             feather, expansion, opacity, mode: 'Add'|'Subtract'|'Intersect', invert },
 //     keys: [{ channel: 'feather'|'expansion'|'opacity', anchor: 'Origin', pos, value,
-//              interp, bez? }],
-//     shapeKeys: [{ pos, interp, bez?, vertices: [[...6 numbers], ...] }] }
+//              interp, bez?, elastic? }],
+//     shapeKeys: [{ pos, interp, bez?, elastic?, vertices: [[...6 numbers], ...] }] }
 //
 // Space (R11): vertices are in normalized CELL space, origin at the centre of the
 // drawn cell, x in [-0.5, 0.5] left -> right, y in [-0.5, 0.5] top -> bottom (y
@@ -22,11 +22,11 @@
 // expansion are distances in units of the drawn cell's SHORTER side.
 //
 // Shape keys (R14) store every vertex; all of a mask's shape keys have the base's
-// vertex count. The leaving key's interp / bez gives the blend factor and every
+// vertex count. The leaving key's curve gives the blend factor and every
 // vertex and tangent lerps with it.
 
 import { LIMITS, INTERPS, clampValue, identityOf, propertyById, propertiesOfGroup } from './schema.js'
-import { sanitizeBez, segmentEase, sortEventKeys, valueAtEvent } from '../lensRoam/lensKeyModel.js'
+import { curveFields, segmentEase, sortEventKeys, valueAtEvent } from '../lensRoam/lensKeyModel.js'
 
 export const MASK_KINDS = Object.freeze([...propertyById('mask.shape').options])
 export const MASK_MODES = Object.freeze([...propertyById('mask.mode').options])
@@ -200,6 +200,9 @@ function checkInterp(k, at) {
   if (k.bez !== undefined && k.bez !== null && !(Array.isArray(k.bez) && k.bez.length === 4 && k.bez.every(fin))) {
     return `${at}: bez must be [x1, y1, x2, y2], four finite numbers`
   }
+  if (k.elastic !== undefined && k.elastic !== null && !(Array.isArray(k.elastic) && k.elastic.length === 2 && k.elastic.every(fin))) {
+    return `${at}: elastic must be [amplitude, period], two finite numbers`
+  }
   return null
 }
 
@@ -217,8 +220,8 @@ function checkScalarField(prop, v, at) {
  * base { shape, feather?, expansion?, opacity?, mode?, invert? } with values inside
  * the schema clamp; shape { closed?: true, vertices: 3..32 x six finite numbers with
  * |v| <= 10000 } (open paths rejected); keys { channel,
- * anchor: 'Origin', pos >= 0, value inside the clamp, interp?, bez? }; shapeKeys
- * { pos >= 0 (one per pos), interp?, bez?, vertices with the base's count }.
+ * anchor: 'Origin', pos >= 0, value inside the clamp, interp?, bez?, elastic? }; shapeKeys
+ * { pos >= 0 (one per pos), interp?, bez?, elastic?, vertices with the base's count }.
  */
 export function validateMask(mask, at = 'mask') {
   const fail = (error) => ({ ok: false, error })
@@ -265,7 +268,7 @@ export function validateMask(mask, at = 'mask') {
       const k = mask.keys[i]
       const kat = `${at}.keys[${i}]`
       if (!isObj(k)) return fail(`${kat} must be an object`)
-      const uk = unknownField(k, ['channel', 'anchor', 'pos', 'value', 'interp', 'bez'], kat)
+      const uk = unknownField(k, ['channel', 'anchor', 'pos', 'value', 'interp', 'bez', 'elastic'], kat)
       if (uk) return fail(uk)
       if (!MASK_CHANNELS.includes(k.channel)) return fail(`${kat}: channel must be ${MASK_CHANNELS.join(' | ')}`)
       if (k.anchor !== 'Origin') return fail(`${kat}: anchor must be 'Origin' (a Mask key is timeline ticks)`)
@@ -284,7 +287,7 @@ export function validateMask(mask, at = 'mask') {
       const k = mask.shapeKeys[i]
       const kat = `${at}.shapeKeys[${i}]`
       if (!isObj(k)) return fail(`${kat} must be an object`)
-      const uk = unknownField(k, ['pos', 'interp', 'bez', 'vertices'], kat)
+      const uk = unknownField(k, ['pos', 'interp', 'bez', 'elastic', 'vertices'], kat)
       if (uk) return fail(uk)
       if (!fin(k.pos) || k.pos < 0) return fail(`${kat}: pos must be a finite number >= 0`)
       if (seen.includes(k.pos)) return fail(`${kat}: a second shape key at pos ${k.pos} (one per pos)`)
@@ -325,22 +328,17 @@ export function validateMasks(masks) {
 
 function wireKey(k) {
   const interp = INTERPS.includes(k.interp) ? k.interp : 'Linear'
-  const out = { channel: k.channel, anchor: 'Origin', pos: k.pos, value: k.value, interp }
-  if (interp === 'Bezier') out.bez = sanitizeBez(k.bez)
-  return out
+  return { channel: k.channel, anchor: 'Origin', pos: k.pos, value: k.value, ...curveFields({ ...k, interp }) }
 }
 
 function wireShapeKey(k) {
   const interp = INTERPS.includes(k.interp) ? k.interp : 'Linear'
-  const out = { pos: k.pos, interp }
-  if (interp === 'Bezier') out.bez = sanitizeBez(k.bez)
-  out.vertices = copyVertices(k.vertices)
-  return out
+  return { pos: k.pos, ...curveFields({ ...k, interp }), vertices: copyVertices(k.vertices) }
 }
 
 /**
  * A clean copy in wire form: known fields only, every base field present, keys in
- * wire form (bez only on Bezier keys), shape keys sorted by pos. Does not validate.
+ * wire form (bez only on Bezier keys, elastic only on Elastic ones), shape keys sorted by pos. Does not validate.
  */
 export function toWire(mask) {
   const b = mask.base ?? {}
@@ -503,10 +501,10 @@ export const isShapeAnimated = (mask) => (mask?.shapeKeys?.length ?? 0) > 0
 
 /**
  * Set the shape at `tick`: the shape key within half a tick is replaced (its
- * interp / bez kept unless given), else one is added. `vertices` must have the
+ * curve kept unless given), else one is added. `vertices` must have the
  * base's count (insert or delete points across every key first).
  */
-export function upsertShapeKey(mask, tick, vertices, { interp, bez } = {}) {
+export function upsertShapeKey(mask, tick, vertices, { interp, bez, elastic } = {}) {
   const count = mask.base.shape.vertices.length
   if (!Array.isArray(vertices) || vertices.length !== count) {
     throw new Error(`upsertShapeKey: a shape key needs the base's ${count} points (got ${vertices?.length})`)
@@ -516,7 +514,7 @@ export function upsertShapeKey(mask, tick, vertices, { interp, bez } = {}) {
   const i = keys.findIndex((k) => Math.abs(k.pos - pos) < SAME_TICK)
   const prev = i >= 0 ? keys[i] : null
   const nextInterp = interp ?? prev?.interp ?? 'Linear'
-  const key = wireShapeKey({ pos: prev ? prev.pos : pos, interp: nextInterp, bez: bez ?? prev?.bez, vertices })
+  const key = wireShapeKey({ pos: prev ? prev.pos : pos, interp: nextInterp, bez: bez ?? prev?.bez, elastic: elastic ?? prev?.elastic, vertices })
   const list = i >= 0 ? keys.map((k, j) => (j === i ? key : k)) : [...keys, key]
   return { ...mask, shapeKeys: sortEventKeys(list) }
 }
@@ -532,15 +530,15 @@ export function removeShapeKey(mask, tick) {
  * Set a scalar channel's value at `tick`: the key within half a tick is updated
  * (interp kept unless given), else one is added. The value is clamped to the schema.
  */
-export function upsertMaskKey(mask, { channel, pos, value, interp, bez }) {
+export function upsertMaskKey(mask, { channel, pos, value, interp, bez, elastic }) {
   if (!MASK_CHANNELS.includes(channel)) throw new Error(`upsertMaskKey: unknown channel '${channel}'`)
   const p = Math.max(0, Math.round(pos))
   const v = clampValue(CHANNEL_PROP[channel], value)
   const keys = mask.keys ?? []
   const i = keys.findIndex((k) => k.channel === channel && Math.abs(k.pos - p) < SAME_TICK)
-  if (i < 0) return { ...mask, keys: [...keys, wireKey({ channel, pos: p, value: v, interp: interp ?? 'Linear', bez })] }
+  if (i < 0) return { ...mask, keys: [...keys, wireKey({ channel, pos: p, value: v, interp: interp ?? 'Linear', bez, elastic })] }
   const prev = keys[i]
-  const key = wireKey({ ...prev, value: v, interp: interp ?? prev.interp, bez: bez ?? prev.bez })
+  const key = wireKey({ ...prev, value: v, interp: interp ?? prev.interp, bez: bez ?? prev.bez, elastic: elastic ?? prev.elastic })
   return { ...mask, keys: keys.map((k, j) => (j === i ? key : k)) }
 }
 

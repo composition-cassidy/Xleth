@@ -158,6 +158,7 @@ Interp interpFromString(const std::string& s) {
     if (s == "Hold")    return Interp::Hold;
     if (s == "EaseOut") return Interp::EaseOut;
     if (s == "Bezier")  return Interp::Bezier;
+    if (s == "Elastic") return Interp::Elastic;
     return Interp::Linear;
 }
 
@@ -171,6 +172,7 @@ json keyToJson(const LensRoamKey<Channel>& k) {
         {"interp",  interpToString(k.interp)},
     };
     if (k.interp == Interp::Bezier) j["bez"] = bezierToJson(k.bez);
+    if (k.interp == Interp::Elastic) j["elastic"] = elasticToJson(k.elastic);
     return j;
 }
 
@@ -178,7 +180,7 @@ json keyToJson(const LensRoamKey<Channel>& k) {
 // finite number is dropped rather than guessed at. `interp` is tolerant
 // (missing/unknown = Linear); P1's p1x..p2y handles, if present, are ignored.
 // A Bezier key's "bez" is tolerant too: missing or malformed = the default
-// handles (CSS ease-in-out).
+// handles (CSS ease-in-out). An Elastic key's "elastic" likewise.
 template <typename Channel>
 bool keyFromJson(const json& j, LensRoamKey<Channel>& k) {
     if (!j.is_object()) return false;
@@ -192,6 +194,8 @@ bool keyFromJson(const json& j, LensRoamKey<Channel>& k) {
     k.interp = interpFromString(stringOr(j, "interp"));
     if (k.interp == Interp::Bezier && j.contains("bez"))
         bezierFromJson(j.at("bez"), k.bez);
+    if (k.interp == Interp::Elastic && j.contains("elastic"))
+        elasticFromJson(j.at("elastic"), k.elastic);
     return true;
 }
 
@@ -342,6 +346,7 @@ json fxKeysToJson(const std::vector<FxKey>& keys) {
             {"interp", interpToString(k.interp)},
         };
         if (k.interp == Interp::Bezier) j["bez"] = bezierToJson(k.bez);
+        if (k.interp == Interp::Elastic) j["elastic"] = elasticToJson(k.elastic);
         arr.push_back(j);
     }
     return arr;
@@ -365,6 +370,7 @@ std::vector<FxKey> fxKeysFromJson(const json& j) {
         if (!std::isfinite(k.pos) || !std::isfinite(k.value)) continue;
         k.interp = interpFromString(stringOr(e, "interp"));
         if (k.interp == Interp::Bezier && e.contains("bez")) bezierFromJson(e.at("bez"), k.bez);
+        if (k.interp == Interp::Elastic && e.contains("elastic")) elasticFromJson(e.at("elastic"), k.elastic);
         out.push_back(k);
     }
     return out;
@@ -488,32 +494,6 @@ void sortDedupeShapeKeys(std::vector<MaskShapeKey>& keys) {
     keys = std::move(out);
 }
 
-// Strict interp / bez (the RPC contract): interp optional (Linear), must be
-// Hold | Linear | EaseOut | Bezier; bez optional / null, else four finite
-// numbers; kept only on a Bezier key.
-bool interpFromJsonStrict(const json& e, const std::string& at, Interp& interp,
-                          xleth::keycurve::BezierHandles& bez, std::string& err) {
-    interp = Interp::Linear;
-    bez    = xleth::keycurve::BezierHandles{};
-    if (e.contains("interp")) {
-        const std::string in = e["interp"].is_string() ? e["interp"].get<std::string>() : "";
-        if      (in == "Hold")    interp = Interp::Hold;
-        else if (in == "Linear")  interp = Interp::Linear;
-        else if (in == "EaseOut") interp = Interp::EaseOut;
-        else if (in == "Bezier")  interp = Interp::Bezier;
-        else { err = at + ": interp must be Hold | Linear | EaseOut | Bezier"; return false; }
-    }
-    if (e.contains("bez") && !e["bez"].is_null()) {
-        xleth::keycurve::BezierHandles b;
-        if (!bezierFromJson(e["bez"], b)) {
-            err = at + ": bez must be [x1, y1, x2, y2], four finite numbers";
-            return false;
-        }
-        if (interp == Interp::Bezier) bez = b;
-    }
-    return true;
-}
-
 bool onlyFields(const json& o, std::initializer_list<const char*> allowed, const std::string& at,
                 std::string& err) {
     for (auto it = o.begin(); it != o.end(); ++it) {
@@ -575,6 +555,7 @@ json maskToJson(const RoamMask& m) {
         sk["pos"]      = k.pos;
         sk["interp"]   = interpToString(k.interp);
         if (k.interp == Interp::Bezier) sk["bez"] = bezierToJson(k.bez);
+        if (k.interp == Interp::Elastic) sk["elastic"] = elasticToJson(k.elastic);
         sk["vertices"] = verticesToJson(k.vertices);
         shapeKeys.push_back(std::move(sk));
     }
@@ -671,6 +652,7 @@ std::vector<RoamMask> masksFromJson(const json& j) {
                 if (k.vertices.size() != vc) continue;
                 k.interp = interpFromString(stringOr(sk, "interp"));
                 if (k.interp == Interp::Bezier && sk.contains("bez")) bezierFromJson(sk.at("bez"), k.bez);
+                if (k.interp == Interp::Elastic && sk.contains("elastic")) elasticFromJson(sk.at("elastic"), k.elastic);
                 m.shapeKeys.push_back(std::move(k));
             }
             sortDedupeShapeKeys(m.shapeKeys);
@@ -830,7 +812,7 @@ bool masksFromJsonStrict(const json& j, std::vector<RoamMask>& outMasks, std::st
                 const json& kj = arr[k];
                 const std::string atK = at + ".keys[" + std::to_string(k) + "]";
                 if (!kj.is_object()) { err = atK + " must be an object"; return false; }
-                if (!onlyFields(kj, { "channel", "anchor", "pos", "value", "interp", "bez" }, atK, err)) return false;
+                if (!onlyFields(kj, { "channel", "anchor", "pos", "value", "interp", "bez", "elastic" }, atK, err)) return false;
                 MaskKey key;
                 if (!kj.contains("channel") || !kj["channel"].is_string()
                     || !channelFromString(kj["channel"].get<std::string>(), key.channel)) {
@@ -855,7 +837,7 @@ bool masksFromJsonStrict(const json& j, std::vector<RoamMask>& outMasks, std::st
                         + fmtNum(p.clampHi) + "]";
                     return false;
                 }
-                if (!interpFromJsonStrict(kj, atK, key.interp, key.bez, err)) return false;
+                if (!keyInterpFromJsonStrict(kj, atK, key.interp, key.bez, key.elastic, err)) return false;
                 m.keys.push_back(key);
             }
         }
@@ -868,7 +850,7 @@ bool masksFromJsonStrict(const json& j, std::vector<RoamMask>& outMasks, std::st
                 const json& kj = arr[k];
                 const std::string atK = at + ".shapeKeys[" + std::to_string(k) + "]";
                 if (!kj.is_object()) { err = atK + " must be an object"; return false; }
-                if (!onlyFields(kj, { "pos", "interp", "bez", "vertices" }, atK, err)) return false;
+                if (!onlyFields(kj, { "pos", "interp", "bez", "elastic", "vertices" }, atK, err)) return false;
                 MaskShapeKey sk;
                 if (!kj.contains("pos") || !kj["pos"].is_number() || !std::isfinite(kj["pos"].get<double>())
                     || kj["pos"].get<double>() < 0.0) {
@@ -884,7 +866,7 @@ bool masksFromJsonStrict(const json& j, std::vector<RoamMask>& outMasks, std::st
                         + std::to_string(vc) + " (every shape key has the base's vertex count)";
                     return false;
                 }
-                if (!interpFromJsonStrict(kj, atK, sk.interp, sk.bez, err)) return false;
+                if (!keyInterpFromJsonStrict(kj, atK, sk.interp, sk.bez, sk.elastic, err)) return false;
                 m.shapeKeys.push_back(std::move(sk));
             }
             std::stable_sort(m.shapeKeys.begin(), m.shapeKeys.end(),
@@ -949,6 +931,7 @@ const char* interpToString(Interp i) {
         case Interp::Hold:    return "Hold";
         case Interp::EaseOut: return "EaseOut";
         case Interp::Bezier:  return "Bezier";
+        case Interp::Elastic: return "Elastic";
         default:              return "Linear";
     }
 }
@@ -966,6 +949,51 @@ bool bezierFromJson(const json& j, xleth::keycurve::BezierHandles& out) {
         if (!std::isfinite(v[i])) return false;
     }
     out = xleth::keycurve::sanitizeBezier({ v[0], v[1], v[2], v[3] });
+    return true;
+}
+
+json elasticToJson(const xleth::keycurve::ElasticShape& e) {
+    return json::array({ e.amplitude, e.period });
+}
+
+bool elasticFromJson(const json& j, xleth::keycurve::ElasticShape& out) {
+    if (!j.is_array() || j.size() != 2 || !j[0].is_number() || !j[1].is_number()) return false;
+    const double a = j[0].get<double>(), p = j[1].get<double>();
+    if (!std::isfinite(a) || !std::isfinite(p)) return false;
+    out = xleth::keycurve::sanitizeElastic({ a, p });
+    return true;
+}
+
+bool keyInterpFromJsonStrict(const json& e, const std::string& at, Interp& interp,
+                             xleth::keycurve::BezierHandles& bez,
+                             xleth::keycurve::ElasticShape& elastic, std::string& err) {
+    interp  = Interp::Linear;
+    bez     = xleth::keycurve::BezierHandles{};
+    elastic = xleth::keycurve::ElasticShape{};
+    if (e.contains("interp")) {
+        const std::string in = e["interp"].is_string() ? e["interp"].get<std::string>() : "";
+        interp = interpFromString(in);
+        if (in != interpToString(interp)) {   // interpFromString reads an unknown name as Linear
+            err = at + ": interp must be Hold | Linear | EaseOut | Bezier | Elastic";
+            return false;
+        }
+    }
+    if (e.contains("bez") && !e["bez"].is_null()) {
+        xleth::keycurve::BezierHandles b;
+        if (!bezierFromJson(e["bez"], b)) {
+            err = at + ": bez must be [x1, y1, x2, y2], four finite numbers";
+            return false;
+        }
+        if (interp == Interp::Bezier) bez = b;
+    }
+    if (e.contains("elastic") && !e["elastic"].is_null()) {
+        xleth::keycurve::ElasticShape s;
+        if (!elasticFromJson(e["elastic"], s)) {
+            err = at + ": elastic must be [amplitude, period], two finite numbers";
+            return false;
+        }
+        if (interp == Interp::Elastic) elastic = s;
+    }
     return true;
 }
 
@@ -1122,8 +1150,8 @@ float absoluteAt(const std::vector<xleth::keycurve::Key>& pool,
 }
 
 // A zoom / scale the renderer can divide by. Linear, Hold and EaseOut between
-// positive keys stay positive, but a Bezier segment may overshoot past 0 (its
-// y handles are unclamped), so every multiplier leaving the evaluator is held
+// positive keys stay positive, but a Bezier or Elastic segment may overshoot
+// past 0, so every multiplier leaving the evaluator is held
 // above this floor. A no-op for every key the UI can write (>= 0.05).
 constexpr double kMinMultiplier = 1e-3;
 inline double floorMultiplier(double v) { return v > kMinMultiplier ? v : kMinMultiplier; }
@@ -1426,7 +1454,7 @@ bool LensRoamSnapshot::masksAt(int trackId, double frameTick, MaskFrame& out) co
                     const ShapeKeyEntry& b = k[lo];
                     const double u = (frameTick - a.pos) / (b.pos - a.pos);
                     xleth::keycurve::Key ka, kb;
-                    ka.value = 0.0; ka.interp = a.interp; ka.bez = a.bez;
+                    ka.value = 0.0; ka.interp = a.interp; ka.bez = a.bez; ka.elastic = a.elastic;
                     kb.value = 1.0;
                     const double fct = xleth::keycurve::interpolate(ka, kb, u);
                     const MaskVertexF* va = maskVertices.data() + a.firstVertex;
@@ -1643,6 +1671,7 @@ void compileTrackMasks(const std::vector<RoamMask>& stored, bool withKeys,
                 se.pos         = k->pos;
                 se.interp      = k->interp;
                 se.bez         = xleth::keycurve::sanitizeBezier(k->bez);
+                se.elastic     = xleth::keycurve::sanitizeElastic(k->elastic);
                 se.firstVertex = static_cast<uint32_t>(snap.maskVertices.size());
                 for (const auto& v : k->vertices) snap.maskVertices.push_back(toVertexF(v));
                 // One key per pos: a later key at the same pos replaces the earlier.
@@ -1691,6 +1720,7 @@ void compileTrackFxKeys(const TrackInfo& t, LensRoamSnapshot& snap, LensRoamSnap
                 c.value  = k.value;
                 c.interp = k.interp;
                 if (k.interp == xleth::keycurve::Interp::Bezier) c.bez = k.bez;
+                if (k.interp == xleth::keycurve::Interp::Elastic) c.elastic = k.elastic;
                 c.position = { xleth::keycurve::TimeBase::TimelineTicks, k.pos };
                 scratch.push_back(c);
             }

@@ -115,6 +115,7 @@ describe('validateMask (mirror of the strict RPC parser)', () => {
       [(m) => { m.keys = [{ channel: 'opacity', anchor: 'Origin', pos: 0, value: 2 }] }, /value must be in 0\.\.1/],
       [(m) => { m.keys = [{ channel: 'opacity', anchor: 'Origin', pos: 0, value: 1, interp: 'Cubic' }] }, /interp must be/],
       [(m) => { m.keys = [{ channel: 'opacity', anchor: 'Origin', pos: 0, value: 1, interp: 'Bezier', bez: [1, 2, 3] }] }, /bez must be/],
+      [(m) => { m.keys = [{ channel: 'opacity', anchor: 'Origin', pos: 0, value: 1, interp: 'Elastic', elastic: [1] }] }, /elastic must be/],
       [(m) => { m.keys = [{ channel: 'opacity', anchor: 'Origin', pos: 0, value: 1, extra: 1 }] }, /unknown field 'extra'/],
       [(m) => { m.shapeKeys = [{ pos: 0, vertices: square(0.4).slice(0, 3) }] }, /must hold the base's 4 points/],
       [(m) => { m.shapeKeys = [{ pos: 5, vertices: square(0.4) }, { pos: 5, vertices: square(0.3) }] }, /a second shape key at pos 5/],
@@ -151,6 +152,22 @@ describe('validateMask (mirror of the strict RPC parser)', () => {
 
 describe('wire', () => {
   const good = () => toWire(makeMask('Rectangle', 1))
+
+  it('Elastic: scalar and shape keys keep their settings, and opacity stays in 0..1', () => {
+    let m = upsertMaskKey(makeMask('Rectangle', 1), { channel: 'opacity', pos: 0, value: 0, interp: 'Elastic', elastic: [4, 0.1] })
+    m = upsertMaskKey(m, { channel: 'opacity', pos: 1000, value: 1 })
+    m = upsertShapeKey(m, 0, square(0.2), { interp: 'Elastic', elastic: [2, 0.5] })
+    m = upsertShapeKey(m, 1000, square(0.4))
+    const w = toWire(m)
+    expect(w.keys[0].elastic).toEqual([4, 0.1])
+    expect(w.shapeKeys[0].elastic).toEqual([2, 0.5])
+    expect(w.shapeKeys[1]).not.toHaveProperty('elastic')
+    for (let t = 0; t <= 1000; t += 5) {
+      const o = maskScalarAt(m, 'opacity', t)
+      expect(o).toBeGreaterThanOrEqual(0)
+      expect(o).toBeLessThanOrEqual(1)
+    }
+  })
 
   it('toWire: known fields only, bez only on Bezier keys, shape keys sorted', () => {
     const m = {

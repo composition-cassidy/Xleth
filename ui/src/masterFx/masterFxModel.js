@@ -3,7 +3,7 @@
 // Track Motion channel. Engine side: MasterFx in model/TimelineTypes.h.
 //
 // An effect here is { id, enabled, type, intensity, keys, ...settings }. `keys`
-// are Motion view keys ({ channel, pos, value, interp, bez? }).
+// are Motion view keys ({ channel, pos, value, interp, bez?, elastic? }).
 // shortcut: Intensity keys reuse the Trail opacity key shape and schema property
 // (0..1, shown as percent); give Intensity its own schema entry when its range or unit differs.
 

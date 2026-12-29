@@ -89,6 +89,9 @@
 //     ease-in-out default). Written only on Bezier keys, so a project with
 //     none saves byte-identical. An OLDER build reads "Bezier" as an unknown
 //     interp and falls back to Linear.
+//     Elastic keys (no bump, additive): "interp": "Elastic" plus "elastic"
+//     [amplitude, period] (missing/malformed = 1, 0.3). Written only on
+//     Elastic keys; an older build reads them as Linear, like Bezier.
 // v9: Motion view (docs/XLETH_MOTION_VIEW_DESIGN.md R16, 2.1-2.3). All
 //     additive and written only when set, so a project that uses none of it
 //     re-saves byte-identical apart from schema_version:
@@ -111,7 +114,7 @@
 //       - a Clone track carries "cloneOf" (source track id), "cloneKind"
 //         (Voice|Trail) and, for a Voice clone, "lensMode" (Linked|Own); a Trail
 //         clone "delayTicks", "tint" ("#RRGGBB"), "opacity" and, when keyed,
-//         "opacityKeys" [{pos, value, interp, bez?}]. Its added Roam is the
+//         "opacityKeys" [{pos, value, interp, bez?, elastic?}]. Its added Roam is the
 //         track's ordinary "roam". Missing / malformed "cloneOf" = an ordinary
 //         track; an unknown "cloneKind" (newer build) also loads as one;
 //       - a pattern note MAY carry "voicePin" (int >= 0; absent = Auto).

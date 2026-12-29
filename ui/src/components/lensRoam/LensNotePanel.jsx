@@ -73,6 +73,7 @@ function NotePose({ notes, base, stage, frameAt, span }) {
  */
 export default function LensNotePanel({ notes, base, curve, trackId, stage }) {
   const [selected, setSelected] = useState(null)
+  const groupRef = useRef(null)
   const playhead = usePlayhead()
   const sweep = useSweepLayer(trackId)
   const { primary, placements } = notes
@@ -143,7 +144,7 @@ export default function LensNotePanel({ notes, base, curve, trackId, stage }) {
       <LensKeyLanes
         kind="note" zones={zones} lengthTicks={noteLen}
         ownKeys={primary.keys} inheritedKeys={mode === 'Own' ? [] : hitKeys}
-        selected={selected} onSelect={setSelected} onOp={notes.applyOp}
+        selected={selected} onSelect={setSelected} onOp={notes.applyOp} groupRef={groupRef}
         getPlayhead={getPlayhead} subscribePlayhead={playhead.subscribe}
         onSeek={placements.length ? seek : undefined}
         label={`PanCrop keys of the ${notes.count === 1 ? 'selected note' : 'first of the selected notes'}`}
@@ -155,7 +156,7 @@ export default function LensNotePanel({ notes, base, curve, trackId, stage }) {
       )}
       <LensKeyInspector
         keyObj={selected} kind="note" zones={zones} lengthTicks={noteLen}
-        onOp={notes.applyOp} onSelect={setSelected}
+        onOp={notes.applyOp} onSelect={setSelected} groupRef={groupRef}
       />
       <LayerValues
         rows={rows} compute={compute} playhead={playhead} trackId={trackId}

@@ -36,6 +36,14 @@ describe('PanCrop clipboard', () => {
     expect(usePanCropClipboard.getState().copied.label).toBe('Hit')
   })
 
+  it('an Elastic key keeps its amplitude and period', async () => {
+    const elastic = { channel: 'zoom', anchor: 'Origin', pos: 0, value: 1, interp: 'Elastic', elastic: [2.5, 0.45] }
+    tl.getLensRoam.mockResolvedValue({ clips: [{ clipId: 1, lens: LENS, keys: [elastic] }] })
+    await copyClipPanCrop(1, 'Hit')
+    await pasteClipPanCrop([4])
+    expect(tl.setClipLensKeys.mock.calls[0][1]).toEqual([elastic])
+  })
+
   it('pastes onto every clip in ONE undo group', async () => {
     await copyClipPanCrop(1, 'Hit')
     const n = await pasteClipPanCrop([4, 5, 5, 6])

@@ -74,7 +74,7 @@
     { "id": "trail.tint",            "group": "trail", "owner": "clone",  "channel": "tint",        "label": "Tint",      "type": "color",  "identity": "#FFFFFF", "animatable": false, "timeBase": "static" },
     { "id": "trail.opacity",         "group": "trail", "owner": "clone",  "channel": "opacity",     "label": "Opacity",   "type": "scalar", "unit": "pct",     "identity": 1,   "range": [0, 1],      "clamp": [0, 1],        "log": false, "animatable": true,  "timeBase": "timeline", "blend": "absolute", "engineIndex": 0 }
   ],
-  "interps": ["Hold", "Linear", "EaseOut", "Bezier"],
+  "interps": ["Hold", "Linear", "EaseOut", "Bezier", "Elastic"],
   "limits": {
     "maxParentDepth": 4,
     "maxMasksPerTrack": 8,

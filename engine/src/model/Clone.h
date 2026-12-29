@@ -76,7 +76,7 @@ bool        cloneLensModeFromString(const std::string& s, CloneLensMode& out);
 std::string tintToString(uint32_t rgb);
 bool        tintFromString(const std::string& s, uint32_t& out);
 
-// Opacity keys as [{pos, value, interp, bez?}]. Tolerant reader: a key with a
+// Opacity keys as [{pos, value, interp, bez?, elastic?}]. Tolerant reader: a key with a
 // non-finite / missing pos or value is dropped; values are clamped to [0, 1];
 // keys are sorted by pos (stable).
 nlohmann::json                    opacityKeysToJson(const std::vector<xleth::keycurve::Key>& keys);

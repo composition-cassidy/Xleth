@@ -78,6 +78,7 @@ export const fxProvider = {
         value: k.value,
         interp: k.interp ?? 'Linear',
         bez: k.bez,
+        elastic: k.elastic,
         hollow: false,
         ref: { kind: 'fx', trackId: row.trackId, channel, uid, param, type: row.target.type, pos: k.pos },
         key: k,

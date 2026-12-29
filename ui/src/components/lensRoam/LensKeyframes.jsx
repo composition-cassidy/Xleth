@@ -101,6 +101,7 @@ export function LayerValues({ rows, compute, playhead, trackId, label }) {
 export function HitKeyframes({ source, trackId }) {
   const { curve } = source
   const [selected, setSelected] = useState(null)
+  const groupRef = useRef(null)
   const [referenceTicks, setReferenceTicks] = useState(960)
 
   if (!curve) return <p className={lens.note}>Loading hit curve…</p>
@@ -116,12 +117,12 @@ export function HitKeyframes({ source, trackId }) {
       <LensKeyLanes
         kind="note" zones={zones} lengthTicks={referenceTicks}
         ownKeys={keys} inheritedKeys={[]}
-        selected={selected} onSelect={setSelected} onOp={onOp}
+        selected={selected} onSelect={setSelected} onOp={onOp} groupRef={groupRef}
         label="Hit curve keys over a reference note"
       />
       <LensKeyInspector
         keyObj={selected} kind="note" zones={zones} lengthTicks={referenceTicks}
-        onOp={onOp} onSelect={setSelected}
+        onOp={onOp} onSelect={setSelected} groupRef={groupRef}
       />
       <div className={lens.fields}>
         <Fields>
@@ -177,6 +178,7 @@ export function ClipKeyframes({ clipId, trackId = null, base, clipTiming }) {
   const sweep = useSweepLayer(trackId)
   const [folded, toggle] = useFold(KEYFRAMES_FOLD, true)
   const [selected, setSelected] = useState(null)
+  const groupRef = useRef(null)
   const playhead = usePlayhead()
   useEffect(() => { setSelected(null) }, [clipId])
 
@@ -224,11 +226,11 @@ export function ClipKeyframes({ clipId, trackId = null, base, clipTiming }) {
         <div data-testid="lens-keyframes" data-kind="event">
           <LensKeyLanes
             kind="event" lengthTicks={len} base={base}
-            ownKeys={keys} selected={selected} onSelect={setSelected} onOp={onOp}
+            ownKeys={keys} selected={selected} onSelect={setSelected} onOp={onOp} groupRef={groupRef}
             getPlayhead={rel} subscribePlayhead={playhead.subscribe} onSeek={(t) => seekTo(start + Math.round(t))}
             label="PanCrop keys of this clip, in ticks from its start"
           />
-          <LensKeyInspector keyObj={selected} kind="event" lengthTicks={len} onOp={onOp} onSelect={setSelected} />
+          <LensKeyInspector keyObj={selected} kind="event" lengthTicks={len} onOp={onOp} onSelect={setSelected} groupRef={groupRef} />
           <LayerValues
             rows={rows} compute={compute} playhead={playhead} trackId={trackId}
             label="PanCrop layers: base, this clip's keys, sweep, and the resolved value at the playhead"

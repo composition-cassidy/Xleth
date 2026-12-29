@@ -7,7 +7,7 @@
 //            (clips / notes, dimmed, in the track row) and note-on guides through
 //            the track's child rows
 //   keys     the keys of every visible property row (glyph by interp: Hold square,
-//            Linear circle, Ease out diamond, Bezier hexagon; hollow = inherited,
+//            Linear circle, Ease out diamond, Bezier hexagon, Elastic triangle; hollow = inherited,
 //            filled = own; selected in --ui-select), and the summary of collapsed
 //            track / group rows
 //   overlay  the playhead (never eased), a gesture's marquee and snap line
@@ -110,7 +110,7 @@ export function hitTestKey(view, x, y) {
 
 // ── Glyphs ───────────────────────────────────────────────────────────────────
 
-/** The key glyph path by interp (Hold square, Linear circle, Ease out diamond, Bezier hexagon). */
+/** The key glyph path by interp (Hold square, Linear circle, Ease out diamond, Bezier hexagon, Elastic triangle). */
 export function keyGlyph(ctx, interp, x, y, r) {
   ctx.beginPath()
   if (interp === 'Hold') {
@@ -127,6 +127,8 @@ export function keyGlyph(ctx, interp, x, y, r) {
       if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py)
     }
     ctx.closePath()
+  } else if (interp === 'Elastic') {
+    ctx.moveTo(x, y - r * 1.3); ctx.lineTo(x + r * 1.25, y + r * 0.95); ctx.lineTo(x - r * 1.25, y + r * 0.95); ctx.closePath()
   } else {
     ctx.arc(x, y, r, 0, Math.PI * 2)
   }

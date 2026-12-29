@@ -3,9 +3,9 @@ import { tokenValue } from '../../theming/tokenValue.ts'
 import { useThemeEpoch } from '../../theming/useThemeEpoch.js'
 import {
   LENS_CHANNELS, anchorOffset, anchorReached, applyKeyOp, bezierHandlePoints, clampChannelValue, clampKeyPos,
-  describeKeyPlace, dragBezierHandle, interpOp, keyEquals, keyPlaceAt, laneRange, makeKey, noteSpan,
-  positionAtNoteTime, sanitizeBez, sortEventKeys, sortNoteKeys, unitToValue, valueAtEvent, valueAtNote,
-  valueToUnit, zoneSpan, layerIdentity,
+  VALUE_MIN, describeKeyPlace, dragBezierHandle, elasticReach, interpOp, keyEquals, keyPlaceAt, laneRange, makeKey, noteCurveTime,
+  noteSpan, noteTimeToCurveTime, positionAtNoteTime, sanitizeBez, sortEventKeys, sortNoteKeys, unitToValue,
+  valueToUnit, walkCurve, zoneSpan, layerIdentity,
 } from '../../lensRoam/lensKeyModel.js'
 import ContextMenu from '../ContextMenu.jsx'
 import { lensKeyMenuItems } from './lensKeyMenu.js'
@@ -24,7 +24,7 @@ import styles from './lensRoam.module.css'
 //   Ctrl/Shift-click a key add it to / take it out of the multi-selection
 //   Ctrl/Shift-drag        marquee: select every own key inside the rectangle
 //   drag a Bezier handle   reshape the segment of a selected Bezier key
-//   right-click            key menu: Hold / Linear / Ease out / Bezier / Delete, for the
+//   right-click            key menu: Hold / Linear / Ease out / Bezier / Elastic / Delete, for the
 //                          whole selection (ONE batch op: one commit, one undo step)
 //   Delete / arrows        delete the selection / nudge the selected key (the drag alternative)
 //   Esc                    cancels a drag, nothing is sent
@@ -66,7 +66,7 @@ const spotOf = (k) => ({ channel: k.channel, anchor: k.anchor, pos: k.pos })
 const sameSpot = (k, m) => !!k && !!m && k.channel === m.channel && k.anchor === m.anchor && Math.abs(k.pos - m.pos) < 1e-9
 
 // The key's interp as its shape (the Roam lane's code): Hold square, Linear circle,
-// EaseOut diamond, Bezier hexagon.
+// EaseOut diamond, Bezier hexagon, Elastic triangle.
 function keyPath(ctx, interp, x, y, r) {
   ctx.beginPath()
   if (interp === 'Hold') {
@@ -81,6 +81,8 @@ function keyPath(ctx, interp, x, y, r) {
       if (i === 0) ctx.moveTo(x + d, y); else ctx.lineTo(x + d * Math.cos(t), y + d * Math.sin(t))
     }
     ctx.closePath()
+  } else if (interp === 'Elastic') {
+    ctx.moveTo(x, y - r * 1.3); ctx.lineTo(x + r * 1.25, y + r * 0.95); ctx.lineTo(x - r * 1.25, y + r * 0.95); ctx.closePath()
   } else {
     ctx.arc(x, y, r, 0, Math.PI * 2)
   }
@@ -103,6 +105,7 @@ export const LANES_HEIGHT = RULER_H + LENS_CHANNELS.length * LANE_H
  * @param {() => ({t:number, inside:boolean}|null)} [props.getPlayhead]
  * @param {(cb: () => void) => (() => void)} [props.subscribePlayhead]
  * @param {(t: number) => void} [props.onSeek]  the ruler was clicked or dragged at `t` ticks in
+ * @param {{current: (() => object[])|null}} [props.groupRef]  filled with a function that returns every selected own key
  * @param {string} props.label            accessible name
  */
 export default function LensKeyLanes({
@@ -119,6 +122,7 @@ export default function LensKeyLanes({
   getPlayhead,
   subscribePlayhead,
   onSeek,
+  groupRef,
   label,
 }) {
   const epoch = useThemeEpoch()
@@ -179,9 +183,17 @@ export default function LensKeyLanes({
     return anchorOffset(spanOf(), k.anchor, k.pos)
   }
 
-  const rangeFor = (ch, keys) => {
+  const isNote = () => live.current.kind === 'note'
+  const sortKeys = (keys) => (isNote() ? sortNoteKeys(keys, live.current.zones) : sortEventKeys(keys))
+
+  /** The range of a lane: its own and inherited keys, and how far their Elastic curves swing. */
+  const rangeFor = (ch, own = live.current.ownKeys) => {
     const L = live.current
-    return laneRange(ch, keys.map((k) => k.value), { absolute: L.absolute, base: L.absolute ? L.base?.[ch] : null })
+    const values = [own, isNote() ? L.inheritedKeys : []].flatMap((list) => {
+      const keys = sortKeys(list.filter((k) => k.channel === ch))
+      return [...keys.map((k) => k.value), ...elasticReach(keys, ch === 'zoom' ? VALUE_MIN.zoom : undefined)]
+    })
+    return laneRange(ch, values, { absolute: L.absolute, base: L.absolute ? L.base?.[ch] : null })
   }
 
   const valueToY = (range, i, v) => {
@@ -199,6 +211,7 @@ export default function LensKeyLanes({
   }
   /** The multi-selection's own keys as they are now. */
   const multiKeys = () => live.current.ownKeys.filter(inMulti)
+  useEffect(() => { if (groupRef) groupRef.current = multiKeys })
 
   /** The own keys as drawn: the dragged key swapped for its draft (or its dragged handles). */
   const drawnOwn = () => {
@@ -294,7 +307,7 @@ export default function LensKeyLanes({
 
       const chOwn = own.filter((k) => k.channel === ch)
       const chInh = note ? L.inheritedKeys.filter((k) => k.channel === ch) : []
-      const range = d?.ranges?.[ch] ?? rangeFor(ch, [...chOwn, ...chInh])
+      const range = d?.ranges?.[ch] ?? rangeFor(ch, own)
 
       // Identity / base reference.
       const refValue = L.absolute ? (L.base?.[ch] ?? layerIdentity(ch)) : layerIdentity(ch)
@@ -313,19 +326,17 @@ export default function LensKeyLanes({
 
       const curve = (keys, color, width, dash) => {
         if (!note && keys.length === 0 && !L.absolute) return
-        let sorted
-        if (note) sorted = sortNoteKeys(keys, L.zones)
-        else sorted = sortEventKeys(keys)
+        const sorted = sortKeys(keys)
         ctx.beginPath()
-        for (let x = p.x0; x <= p.x1 + 0.01; x += CURVE_STEP) {
-          const t = ((x - p.x0) / p.w) * len
-          const v = note
-            ? valueAtNote(sorted, span, t, refValue)
-            : valueAtEvent(sorted, t, refValue)
+        walkCurve({
+          keys: sorted, times: sorted.map((k) => (note ? noteCurveTime(span, k.anchor, k.pos) : k.pos)), fallback: refValue,
+          x0: p.x0, x1: p.x1, stepPx: CURVE_STEP, pxPerTick: p.w / Math.max(len, 1),
+          timeAt: (x) => { const t = ((x - p.x0) / p.w) * len; return note ? noteTimeToCurveTime(span, t) : t },
+        }, (x, v) => {
           const y = valueToY(range, i, v)
           if (x === p.x0) ctx.moveTo(x, y)
           else ctx.lineTo(x, y)
-        }
+        })
         ctx.strokeStyle = color
         ctx.lineWidth = width
         ctx.setLineDash(dash)
@@ -336,7 +347,7 @@ export default function LensKeyLanes({
       if (chOwn.length || L.absolute) curve(chOwn, ink2, 1.5, [])
 
       // A selected own Bezier key's two handles, under the keys.
-      const sortedOwn = note ? sortNoteKeys(chOwn, L.zones) : sortEventKeys(chOwn)
+      const sortedOwn = sortKeys(chOwn)
       for (let j = 0; j + 1 < sortedOwn.length; j++) {
         const a = sortedOwn[j]
         if (a.interp !== 'Bezier' || !isSelectedKey(a)) continue
@@ -499,8 +510,7 @@ export default function LensKeyLanes({
     let best = null
     const consider = (k, idx, own) => {
       const i = LENS_CHANNELS.indexOf(k.channel)
-      const chKeys = [...L.ownKeys, ...L.inheritedKeys].filter((x) => x.channel === k.channel)
-      const range = rangeFor(k.channel, chKeys)
+      const range = rangeFor(k.channel)
       const x = timeToX(keyTime(k))
       const y = valueToY(range, i, k.value)
       const dist = Math.hypot(px - x, py - y)
@@ -518,9 +528,8 @@ export default function LensKeyLanes({
     let best = null
     LENS_CHANNELS.forEach((ch, i) => {
       const chOwn = L.ownKeys.filter((k) => k.channel === ch)
-      const chInh = L.kind === 'note' ? L.inheritedKeys.filter((k) => k.channel === ch) : []
-      const range = rangeFor(ch, [...chOwn, ...chInh])
-      const sorted = L.kind === 'note' ? sortNoteKeys(chOwn, L.zones) : sortEventKeys(chOwn)
+      const range = rangeFor(ch)
+      const sorted = sortKeys(chOwn)
       for (let j = 0; j + 1 < sorted.length; j++) {
         const a = sorted[j]
         if (a.interp !== 'Bezier' || !isSelectedKey(a)) continue
@@ -544,9 +553,8 @@ export default function LensKeyLanes({
     const y0 = Math.min(r.y0, r.y1); const y1 = Math.max(r.y0, r.y1)
     return L.ownKeys.filter((k) => {
       const i = LENS_CHANNELS.indexOf(k.channel)
-      const chKeys = [...L.ownKeys, ...(L.kind === 'note' ? L.inheritedKeys : [])].filter((x) => x.channel === k.channel)
       const x = timeToX(keyTime(k))
-      const y = valueToY(rangeFor(k.channel, chKeys), i, k.value)
+      const y = valueToY(rangeFor(k.channel), i, k.value)
       return x >= x0 && x <= x1 && y >= y0 && y <= y1
     })
   }
@@ -584,10 +592,7 @@ export default function LensKeyLanes({
     const L = live.current
     const ch = LENS_CHANNELS[laneIndex]
     const ranges = {}
-    LENS_CHANNELS.forEach((c) => {
-      ranges[c] = rangeFor(c, [...L.ownKeys, ...(L.kind === 'note' ? L.inheritedKeys : []), draft]
-        .filter((k) => k.channel === c))
-    })
+    LENS_CHANNELS.forEach((c) => { ranges[c] = rangeFor(c, [...L.ownKeys, draft]) })
     const startUnit = valueToUnit(ranges[ch], draft.value)
     dragRef.current = {
       idx, start, draft, laneIndex, ranges, startUnit, startUnitRaw: yToUnit(laneIndex, py), moved: idx < 0,
@@ -653,7 +658,7 @@ export default function LensKeyLanes({
       if (laneIndex < 0 || live.current.readOnly) { onSelect?.(null); return }
       const L = live.current
       const ch = LENS_CHANNELS[laneIndex]
-      const range = rangeFor(ch, [...L.ownKeys, ...(L.kind === 'note' ? L.inheritedKeys : [])].filter((k) => k.channel === ch))
+      const range = rangeFor(ch)
       const t = xToTime(px)
       const placed = L.kind === 'event' ? { anchor: 'Origin', pos: Math.round(t) } : keyPlaceAt(spanOf(), t)
       const seed = clampKeyPos({
@@ -783,11 +788,11 @@ export default function LensKeyLanes({
     const { items, count } = lensKeyMenuItems({
       targets,
       onOp: (op) => onOp?.(op),
-      afterInterp: (interp, bez) => {
+      afterInterp: (interp, shape) => {
         // Keep the primary selection pointing at its key after the edit changed it.
         const sel = live.current.selected
         if (sel && targets.some((t) => keyEquals(t, sel))) {
-          const next = applyKeyOp([sel], interpOp([sel], interp, bez))
+          const next = applyKeyOp([sel], interpOp([sel], interp, shape))
           if (next) onSelect?.(next[0])
         }
       },
@@ -861,7 +866,7 @@ export default function LensKeyLanes({
   const keyCount = ownKeys.length
   const aria = `${label}. ${keyCount} ${keyCount === 1 ? 'key' : 'keys'}${inheritedKeys.length ? `, ${inheritedKeys.length} inherited from the hit curve` : ''}. `
     + 'Click a lane to add a key, drag a key to move it. Ctrl or Shift click or drag to select several keys; '
-    + 'right-click for interpolation, Bezier and delete. Bracket keys select a key, arrows nudge it, Delete removes the selection.'
+    + 'right-click for interpolation, Bezier, Elastic and delete. Bracket keys select a key, arrows nudge it, Delete removes the selection.'
 
   return (
     <div ref={wrapRef} className={styles.lanes} style={{ height: LANES_HEIGHT }} data-theme-epoch={epoch}>
@@ -877,8 +882,8 @@ export default function LensKeyLanes({
           ? 'PanCrop keys over one note. Filled keys are this curve\'s own; hollow keys are inherited from the hit curve. Click a lane to add a key.'
           : 'PanCrop keys over one event, in ticks from its start. A keyed channel follows its keys; an unkeyed one holds the static value.'}
         data-hint-mods={kind === 'note'
-          ? 'Ruler: move the playhead · Drag: move · Alt-drag across a band edge: change anchor · Shift: fine · Ctrl/Shift-click or drag: select several · Right-click: interp, Bezier, delete · Esc: cancel'
-          : 'Ruler: move the playhead · Drag: move · Shift: fine · Ctrl/Shift-click or drag: select several · Right-click: interp, Bezier, delete · Esc: cancel'}
+          ? 'Ruler: move the playhead · Drag: move · Alt-drag across a band edge: change anchor · Shift: fine · Ctrl/Shift-click or drag: select several · Right-click: interp, Bezier, Elastic, delete · Esc: cancel'
+          : 'Ruler: move the playhead · Drag: move · Shift: fine · Ctrl/Shift-click or drag: select several · Right-click: interp, Bezier, Elastic, delete · Esc: cancel'}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={(e) => end(e, true)}
