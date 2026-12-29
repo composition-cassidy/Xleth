@@ -34,6 +34,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **Trimming shows the picture.** While you trim a clip that has video, its first or last frame is
+  shown beside the edge you are dragging, right for reversed and stretched clips too.
 - **Clips are dragged for real.** Moving, duplicating, trimming or stretching a clip shows the clip
   itself, with its waveform, title and crossfades, instead of a dashed box. Clips the drop would
   remove are dimmed and clips it would cut are already cut, so releasing changes nothing on

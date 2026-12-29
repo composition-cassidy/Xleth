@@ -47,14 +47,16 @@ const edit = (name) => (...args) => {
   return new Promise((resolve, reject) => { reply = { resolve, reject } })
 }
 
-async function mount(clips) {
+async function mount(clips, over = {}) {
   window.xleth = api({
     timeline: {
       getTracks: async () => [TRACK],
       getClips: async () => clips,
       moveClipsBatch: edit('move'), resizeClip: edit('resize'), resizeClipLeft: edit('resizeLeft'),
       stretchClip: edit('stretch'), stretchClipLeft: edit('stretchLeft'), pasteClipsBatch: edit('paste'),
+      ...over.timeline,
     },
+    video: over.video ?? {},
   })
   await act(async () => { root.render(<ToastProvider><TimelineView activeSampleId={null} /></ToastProvider>) })
 }
@@ -69,6 +71,8 @@ const move = (tick, mods) => run(async () => {
   await new Promise((r) => requestAnimationFrame(r))
 })
 const up = (tick, mods) => run(() => fire(window, 'mouseup', xOf(tick), { altKey: true, ...mods }))
+// jsdom decodes no pictures.
+class FakeImage { set src(url) { this.url = url; this.width = 160; this.height = 90; queueMicrotask(() => this.onload()) } }
 const last = (layer) => layer.mock.lastCall[0].map((c) => [c.id, c.positionTicks, c.durationTicks])
 
 beforeEach(() => {
@@ -177,4 +181,35 @@ describe('dragging a clip', () => {
     expect(last(paint.content)).toEqual(CLIPS.map((c) => [c.id, c.positionTicks, c.durationTicks]))
     expect(paint.overlay).not.toHaveBeenCalled()
   })
+})
+
+describe('the picture beside a trimmed edge', () => {
+  const REGION = { id: 1, sourceId: 3, name: 'A', startTime: 2, endTime: 10, slots: [] }
+  const SOURCE = { id: 3, filePath: 'a.mp4', fps: 30, hasVideo: true }
+  const trim = async ({ region = REGION, source = SOURCE, mods = {} } = {}) => {
+    vi.stubGlobal('Image', FakeImage)
+    const video = {
+      getFrameAtTime: vi.fn(async () => 'data:image/jpeg;base64,x'),
+      openSource: vi.fn(async () => ({ success: true })),
+    }
+    await mount(CLIPS, { video, timeline: { getRegions: async () => [region], getSources: async () => [source] } })
+    await down(1920); await up(1920)
+    await down(3830, mods)
+    await move(2880, mods)
+    return video.getFrameAtTime.mock.calls
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('is the last frame the trimmed clip plays, asked for without any edit', async () => {
+    const [id, time, w, h] = (await trim()).at(-1)
+    // Three beats at 140 BPM are 38.57 frames, from frame 60.
+    expect([id, Math.floor(time * 30), w, h]).toEqual([3, 98, 160, 90])
+    expect(edits).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a stretch', { mods: { shiftKey: true } }],
+    ['a source without video', { source: { ...SOURCE, hasVideo: false } }],
+    ['a sample with a replaced picture', { region: { ...REGION, hasSwappedVideo: true } }],
+  ])('is not there for %s', async (_what, over) => expect(await trim(over)).toEqual([]))
 })

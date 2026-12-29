@@ -53,7 +53,7 @@ const DRAW_STATS_SIZE = 120
 const TimelineCanvas = forwardRef(function TimelineCanvas(
   {
     trackCount, pixelsPerBeatRef, scrollOffsetRef, playheadBeatRef, onWheel,
-    clips, regions, tracks, selectedClipIds, dropPreviewRef, seekSnapLineRef, waveformCacheRef, hiResCacheRef, bpmRef,
+    clips, regions, sources, tracks, selectedClipIds, dropPreviewRef, seekSnapLineRef, waveformCacheRef, hiResCacheRef, bpmRef,
     patternBlocks, patterns, selectedBlockIds, setSelectedBlockIds,
     currentPatternIdByTrack,
     onCreatePatternBlock, onMovePatternBlocks, onDuplicatePatternBlocks, onResizePatternBlock, onResizePatternBlockLeft, onDeletePatternBlock, onSplitPatternBlock,
@@ -118,6 +118,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
     () => [...(clips || [])].sort((a, b) => a.positionTicks - b.positionTicks), [clips])
   const clipsRef = useRef(orderedClips)
   const regionsRef = useRef(regions)
+  const sourcesRef = useRef(sources)
   const tracksRef = useRef(tracks)
   const selectedRef = useRef(selectedClipIds)
   const activeSampleIdRef = useRef(activeSampleId)
@@ -155,6 +156,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
 
   clipsRef.current = orderedClips
   regionsRef.current = regions
+  sourcesRef.current = sources
   tracksRef.current = tracks
   selectedRef.current = selectedClipIds
 
@@ -543,7 +545,7 @@ const TimelineCanvas = forwardRef(function TimelineCanvas(
 
   useEffect(() => {
     const toolDeps = {
-      clipsRef, tracksRef, regionsRef, selectedRef,
+      clipsRef, tracksRef, regionsRef, sourcesRef, selectedRef,
       pixelsPerBeatRef, scrollOffsetRef, bpmRef,
       trackIdToIndexRef,
       // The colour a track's blocks are painted in, for drag / draw previews.

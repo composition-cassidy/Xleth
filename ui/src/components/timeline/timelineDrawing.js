@@ -2372,6 +2372,25 @@ export function drawSnapLine(ctx, w, h, scrollOffset, ppb, line, trackIdToIndex,
   ctx.fillRect(x, y, 1, height)
 }
 
+const TRIM_FRAME_GAP = 6
+
+/**
+ * The source picture beside a trimmed edge: over the kept side of the clip, above
+ * its row, or below it where there is no room. `view` is the part of the canvas
+ * that is scrolled into sight.
+ */
+export function drawTrimFrame(ctx, image, { edgeX, right, rowTop, view }) {
+  if (!image) return
+  const { width: iw, height: ih } = image
+  const x = Math.round(Math.max(view.left + 1, Math.min(right ? edgeX - iw : edgeX, view.right - iw - 1)))
+  const above = rowTop - TRIM_FRAME_GAP - ih
+  const y = Math.round(above > view.top ? above
+    : Math.max(view.top + 1, Math.min(rowTop + TRACK_HEIGHT + TRIM_FRAME_GAP, view.bottom - ih - 1)))
+  ctx.fillStyle = resolveTimelinePalette().ink
+  ctx.fillRect(x - 1, y - 1, iw + 2, ih + 2)
+  ctx.drawImage(image, x, y, iw, ih)
+}
+
 // `fillColor`/`strokeColor` are pre-resolved rgba() strings (see selectTool's
 // ghostColors) rather than a hex string to convert here — with up to
 // hundreds of these drawn per drag frame, re-parsing the same hex color on

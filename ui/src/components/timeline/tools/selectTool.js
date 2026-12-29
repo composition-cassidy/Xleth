@@ -4,7 +4,7 @@ import {
 } from '../../../constants/timeline.js'
 import { labelHexColor } from '../../../constants/labels.js'
 import { uiCanvasFont } from '../../../styles/typography.js'
-import { drawRubberBand, drawMovePreview, drawSnapLine, hexToRgba, resolveTimelinePalette } from '../timelineDrawing.js'
+import { drawRubberBand, drawMovePreview, drawSnapLine, drawTrimFrame, hexToRgba, resolveTimelinePalette } from '../timelineDrawing.js'
 import {
   blockRect, blockEdgeAt, blockEdgeHitWidth, blocksInPixelRect, hitTestBlockAt, trackIndexAtY, trackTopOf,
 } from '../blockGeometry.js'
@@ -15,6 +15,7 @@ import { resolveLeftTrim, resolveRightTrim } from '../clipTrim.js'
 import { clipEdgeRange } from '../clipOverlap.js'
 import { isStrictlyInside, snapClipTick } from '../clipSnap.js'
 import { previewDrag } from '../liveDrag.js'
+import { createTrimFrames, trimFrameNumber } from '../trimFrame.js'
 import {
   AUTOMATION_MIN_DURATION_TICKS,
   automationClipBodyRect,
@@ -43,6 +44,8 @@ function ghostColors(hex) {
 export function createSelectTool(deps) {
   const {
     clipsRef, tracksRef, regionsRef, selectedRef,
+    // { [id]: source }: which clips have a picture to show while trimming. Optional.
+    sourcesRef,
     pixelsPerBeatRef, scrollOffsetRef, bpmRef,
     // Track id → index lookup (rebuilt only when the tracks array changes) —
     // avoids an O(tracks) tracks.findIndex() scan inside per-clip/per-block
@@ -503,6 +506,22 @@ export function createSelectTool(deps) {
       redrawOverlay()
     })
     Promise.resolve(edit()).then(release, release)
+  }
+
+  const wantTrimFrame = createTrimFrames(scheduleOverlayRedraw)
+
+  // The source picture at the trimmed edge; null when there is none to show.
+  function trimFrameImage(clip) {
+    const region = regionsRef.current?.[clip.regionId]
+    const source = sourcesRef?.current?.[region?.sourceId]
+    // A sample whose picture was replaced plays another file, which the still decoder cannot read.
+    if (!source?.hasVideo || !(source.fps > 0) || region.hasSwappedVideo) return wantTrimFrame(null)
+    const edge = dragMode === 'resize' ? 'right' : 'left'
+    return wantTrimFrame({
+      source,
+      frame: trimFrameNumber({ clip, edge, region, fps: source.fps, bpm: bpmRef.current }),
+      edgeKey: `${clip.id}:${edge}`,
+    })
   }
 
   function paintSnapLine(ctx, w, h, { scrollOffset, pixelsPerBeat }, line) {
@@ -1574,12 +1593,14 @@ export function createSelectTool(deps) {
         ctx.setLineDash([])
       }
 
-      if ((dragMode === 'resize' || dragMode === 'resize-left') && dragClip) {
+      const trimming = (dragMode === 'resize' || dragMode === 'resize-left') && !!dragClip
+      if (!trimming || lastModifiers.shift) wantTrimFrame(null)
+      if (trimming) {
         const trim = clipTrimFromPointer(lastModifiers, scrollOffset, ppb)
+        const right = dragMode === 'resize'
+        const edgeTicks = trim.positionTicks + (right ? trim.durationTicks : 0)
+        const trackIdx = trackIdToIndexRef.current[dragClip.trackId] ?? 0
         if (lastModifiers.shift) {
-          const right = dragMode === 'resize'
-          const edgeTicks = trim.positionTicks + (right ? trim.durationTicks : 0)
-          const trackIdx = trackIdToIndexRef.current[dragClip.trackId] ?? 0
           ctx.save()
           ctx.font = uiCanvasFont('11px')
           ctx.fillStyle = resolveTimelinePalette().fgInverse
@@ -1588,6 +1609,13 @@ export function createSelectTool(deps) {
             beatToPixel(ticksToBeats(edgeTicks), scrollOffset, ppb) + (right ? -4 : 4),
             topOf(trackIdx) + TRACK_HEIGHT * 0.5 - 2)
           ctx.restore()
+        } else {
+          const scroller = containerRef.current?.parentElement
+          drawTrimFrame(ctx, trimFrameImage(edgeDragClip(trim)), {
+            edgeX: beatToPixel(ticksToBeats(edgeTicks), scrollOffset, ppb), right,
+            rowTop: topOf(trackIdx),
+            view: { left: 0, right: w, top: scroller?.scrollTop ?? 0, bottom: Math.min(h, (scroller?.scrollTop ?? 0) + (scroller?.clientHeight || h)) },
+          })
         }
         paintSnapLine(ctx, w, h, viewState, trim.snapLine)
       }
@@ -1596,6 +1624,7 @@ export function createSelectTool(deps) {
     cleanup() {
       dragCancelled = false
       heldPreview = null
+      wantTrimFrame(null)
       dragMode = null
       dragKind = null
       pendingHit = null

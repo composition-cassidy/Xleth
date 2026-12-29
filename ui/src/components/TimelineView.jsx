@@ -4713,6 +4713,7 @@ export default function TimelineView({
                   onWheel={handleWheel}
                   clips={clips}
                   regions={regions}
+                  sources={sources}
                   tracks={visibleTracks}
                   selectedClipIds={selectedClipIds}
                   dropPreviewRef={dropPreviewRef}
