@@ -157,12 +157,12 @@ inline bool proxyPipelineEnabled()
 // Helper threads that run independent track effect chains during the audio
 // callback (MixEngine). 0 = the historical serial mix. Below 8 logical cores the
 // wake/hand-off overhead and the contention with the UI/video threads are not
-// worth it; above, one helper per 6 logical cores, at most 4 (the audio thread
+// worth it; above, half the logical cores minus one, at most 4 (the audio thread
 // itself is the fifth). XLETH_HW_AUDIO_WORKERS overrides (0 disables).
 inline int audioWorkerThreads()
 {
     const int cores = logicalCores();
-    const int n = (cores >= 8) ? std::clamp(cores / 6, 1, 4) : 0;
+    const int n = (cores >= 8) ? std::clamp(cores / 2 - 1, 1, 4) : 0;
     return envInt("XLETH_HW_AUDIO_WORKERS", n, 0, 16);
 }
 

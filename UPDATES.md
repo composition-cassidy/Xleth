@@ -21,6 +21,12 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+### Fixed
+
+- **More audio helper threads on mid-size PCs.** On PCs with 8 or more logical cores, track
+  effect chains now get half the cores minus one helper threads, up to 4. An 8-thread laptop
+  gets 3 instead of 1, to spread the load of busy projects.
+
 ---
 
 ## 1.3.3-beta
