@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, NumberBox, Select } from '../../ui-kit'
 import InspectorSection from './InspectorSection.jsx'
-import { getGlobalStretchMethodLabel } from '../../constants/globalStretchMethods.js'
+import { GLOBAL_STRETCH_METHOD_OPTIONS, getGlobalStretchMethodLabel } from '../../constants/globalStretchMethods.js'
 import { scratchCurveSummary } from '../timeline/clipScratch.js'
 import { formatClipPan, parseClipPan } from '../timeline/clipPan.js'
 import { openClipFxEditor } from '../timeline/clipFxEditorOpeners.js'
@@ -13,9 +13,6 @@ import GradeSection from '../colorGrade/GradeSection.jsx'
 import { sourceTimeForClip } from '../grid/zprTimeline/zprSourceFrame.js'
 import { getTransportState } from '../../transportStore.js'
 import styles from './Inspector.module.css'
-
-// Stretch methods in the order the clip menu always listed them.
-const STRETCH_METHODS = [1, 2, 3, 5, 4, 6, 7, 8, 9]
 
 function Row({ label, children }) {
   return (
@@ -90,7 +87,7 @@ export default function ClipInspector({ context, actions }) {
 
   const stretchOptions = useMemo(() => [
     { value: 0, label: `Global (${getGlobalStretchMethodLabel(actions.globalStretchMethod)})` },
-    ...STRETCH_METHODS.map((m) => ({ value: m, label: getGlobalStretchMethodLabel(m) })),
+    ...GLOBAL_STRETCH_METHOD_OPTIONS,
   ], [actions.globalStretchMethod])
 
   let clipName = region?.name || 'Clip'

@@ -875,7 +875,7 @@ export default function TimelineView({
 
     const onGlobalStretchMethodChanged = (event) => {
       const method = Number(event.detail?.method)
-      if (method >= 1 && method <= 5) setGlobalStretchMethod(method)
+      if (method >= 1) setGlobalStretchMethod(method)
     }
     window.addEventListener('xleth:globalStretchMethod-changed', onGlobalStretchMethodChanged)
 

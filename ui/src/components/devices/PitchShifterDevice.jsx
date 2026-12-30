@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react'
 import { DeviceSection, SegmentedControl, Select, Toggle } from '../../ui-kit'
+import { GLOBAL_STRETCH_METHOD_OPTIONS } from '../../constants/globalStretchMethods.js'
 import AutomatableKnob from './AutomatableKnob.jsx'
 import { fractionPercent, suffixFormat } from './deviceFormat.js'
 import useDeviceParams from './useDeviceParams.js'
@@ -36,11 +37,8 @@ const MODES = [
   { value: 2, label: 'Voice', hint: 'Voice live shifter with formant control.' },
   { value: 3, label: 'Clip', hint: 'Clip mode. An offline render for audio clips; the live controls do not apply.' },
 ]
-// Index = engine clip_method choice. Only ever append (saved projects store the index).
-const CLIP_METHODS = ['PSOLA', 'Rubber', 'WSOLA', 'PhaseVocoder', 'WORLD',
-  'XLETH Mono', 'XLETH Speech', 'XLETH Mono+', 'XLETH Speech+',
-  'XLETH Hybrid', 'XLETH Spectral', 'XLETH Hybrid+', 'XLETH Spectral+']
-const CLIP_METHOD_OPTIONS = CLIP_METHODS.map((label, value) => ({ value, label }))
+// The engine's clip_method choice is StretchMethod - 1 (saved projects store it).
+const CLIP_METHOD_OPTIONS = GLOBAL_STRETCH_METHOD_OPTIONS.map((o) => ({ ...o, value: o.value - 1 }))
 
 const ST = suffixFormat('st', 1, true)
 const CT = suffixFormat('ct', 0, true)
@@ -122,7 +120,7 @@ export default function PitchShifterDevice({ target, registerApplied }) {
               <Select
                 size="sm"
                 ariaLabel="Clip stretch method"
-                value={choiceIndex(params.clip_method, CLIP_METHODS.length)}
+                value={choiceIndex(params.clip_method, CLIP_METHOD_OPTIONS.length)}
                 options={CLIP_METHOD_OPTIONS}
                 onChange={(v) => commit('clip_method', Number(v))}
                 hint="Clip stretch method. PSOLA and WORLD resynthesize, so a middle Mix can comb. Rubber, WSOLA and PhaseVocoder blend cleanly. Of the XLETH engines, Speech+, Hybrid, Hybrid+ and Spectral+ use Formant."

@@ -7,21 +7,12 @@ import {
 
 describe('globalStretchMethods', () => {
   it('exports the canonical stretch method options', () => {
-    expect(GLOBAL_STRETCH_METHOD_OPTIONS).toEqual([
-      { value: 2, label: 'Rubber Band' },
-      { value: 3, label: 'WSOLA' },
-      { value: 1, label: 'TD-PSOLA' },
-      { value: 5, label: 'WORLD' },
-      { value: 4, label: 'Phase Vocoder' },
-      { value: 6, label: 'XLETH Mono' },
-      { value: 7, label: 'XLETH Speech' },
-      { value: 8, label: 'XLETH Mono+' },
-      { value: 9, label: 'XLETH Speech+' },
-      { value: 10, label: 'XLETH Hybrid' },
-      { value: 11, label: 'XLETH Spectral' },
-      { value: 12, label: 'XLETH Hybrid+' },
-      { value: 13, label: 'XLETH Spectral+' },
+    expect(GLOBAL_STRETCH_METHOD_OPTIONS.map(o => `${o.group}: ${o.label}`)).toEqual([
+      'XLETH V2: XLETH Mono+', 'XLETH V2: XLETH Speech+', 'XLETH V2: XLETH Hybrid+', 'XLETH V2: XLETH Spectral+',
+      'XLETH V1: XLETH Mono', 'XLETH V1: XLETH Speech', 'XLETH V1: XLETH Hybrid', 'XLETH V1: XLETH Spectral',
+      'Open-source: Rubber Band', 'Open-source: WSOLA', 'Open-source: TD-PSOLA', 'Open-source: WORLD', 'Open-source: Phase Vocoder',
     ])
+    expect(GLOBAL_STRETCH_METHOD_OPTIONS.map(o => o.value)).toEqual([8, 9, 12, 13, 6, 7, 10, 11, 2, 3, 1, 5, 4])
   })
 
   it('returns the expected label for each method value', () => {

@@ -10,6 +10,7 @@ import {
 import {
   LOOP_MODES, PITCH_ENGINES, effectProps, loopState, noEffectReasons, noteBehaviour, noteBehaviourPatch,
 } from './samplerModes.js'
+import { GLOBAL_STRETCH_METHOD_OPTIONS } from '../../constants/globalStretchMethods.js'
 import { slotDisplayName } from './SlotTabs.jsx'
 import styles from './Sampler.module.css'
 
@@ -27,22 +28,8 @@ export { PITCH_ENGINES, noteBehaviour, noteBehaviourPatch }
 // in the Modulation view.
 
 // PREP algorithms. Values are engine StretchMethod ids, the same ones the
-// timeline's clip stretch uses, ordered by how often they are the right answer.
-export const PREP_ALGOS = [
-  { value: 2, label: 'Rubber Band' },
-  { value: 3, label: 'WSOLA' },
-  { value: 1, label: 'TD-PSOLA' },
-  { value: 5, label: 'WORLD' },
-  { value: 4, label: 'Phase Vocoder' },
-  { value: 6, label: 'XLETH Mono' },
-  { value: 7, label: 'XLETH Speech' },
-  { value: 8, label: 'XLETH Mono+' },
-  { value: 9, label: 'XLETH Speech+' },
-  { value: 10, label: 'XLETH Hybrid' },
-  { value: 11, label: 'XLETH Spectral' },
-  { value: 12, label: 'XLETH Hybrid+' },
-  { value: 13, label: 'XLETH Spectral+' },
-]
+// timeline's clip stretch uses.
+export const PREP_ALGOS = GLOBAL_STRETCH_METHOD_OPTIONS
 
 const RELEASE_OPTIONS = [
   { value: 'loop', label: 'Keep looping' },

@@ -21,6 +21,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+---
+
+## 1.3.3-beta
+
 ### Added
 
 - **Transpose for pattern blocks.** Place one pattern several times at different pitches:
@@ -62,6 +66,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **Stretch and pitch menus are grouped.** XLETH V2 (the + engines) comes first, then XLETH V1,
+  then the open-source methods.
 - **Removing media cleans up after itself, and Ctrl+Z brings it back.** When samples, clips or patterns
   use a video you remove from Media, a dialog counts them and offers Media only or Remove everything,
   which takes its samples and clips along. Patterns keep their notes and blocks. Either way it is one

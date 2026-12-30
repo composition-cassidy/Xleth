@@ -104,7 +104,7 @@ export default function Select<T = unknown>(props: SelectProps<T>) {
     const below = seen.bottom - rect.bottom - pad;
     const above = rect.top - pad;
     const opensUp = below < 180 && above > below;
-    const maxHeight = Math.min(280, Math.max(120, opensUp ? above : below));
+    const maxHeight = Math.min(440, Math.max(120, opensUp ? above : below));
     setPosition(opensUp
       ? { left, width, maxHeight, bottom: Math.max(pad, window.innerHeight - rect.top + 4), placement: 'top' }
       : { left, width, maxHeight, top: Math.min(seen.bottom - pad, rect.bottom + 4), placement: 'bottom' });

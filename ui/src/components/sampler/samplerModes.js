@@ -6,15 +6,15 @@
 // Live pitch engine per slot (engine Sampler::setSlotVoiceEngine). 0 is the
 // classic resampler; 6..13 are the XLETH engines, played per note.
 export const PITCH_ENGINES = [
-  { value: 0, label: 'Resample', hint: 'Classic: higher notes play faster and shorter, formants move' },
-  { value: 6, label: 'XLETH Mono', hint: 'Keeps speed and formants. For one voice at a time' },
-  { value: 7, label: 'XLETH Speech', hint: 'Keeps speed; formants move with pitch. Copes with chords and noise' },
-  { value: 8, label: 'XLETH Mono+', hint: 'Mono, cleaner: grains morph cycle to cycle, breaths pass through' },
-  { value: 9, label: 'XLETH Speech+', hint: 'Speech, cleaner: smooth blends, attacks kept' },
-  { value: 10, label: 'XLETH Hybrid', hint: 'Keeps speed; formants move with pitch. Smooth lows, crisp highs. Any sample' },
-  { value: 11, label: 'XLETH Spectral', hint: 'Keeps speed; formants move with pitch. Smooth on chords and pads, softens attacks' },
-  { value: 12, label: 'XLETH Hybrid+', hint: 'Hybrid, cleaner: sharp attacks on time, no phasiness. Uses the most CPU' },
-  { value: 13, label: 'XLETH Spectral+', hint: 'Spectral, cleaner: sharp attacks on time, no phasiness' },
+  { value: 8, label: 'XLETH Mono+', hint: 'Mono, cleaner: grains morph cycle to cycle, breaths pass through', group: 'XLETH V2' },
+  { value: 9, label: 'XLETH Speech+', hint: 'Speech, cleaner: smooth blends, attacks kept', group: 'XLETH V2' },
+  { value: 12, label: 'XLETH Hybrid+', hint: 'Hybrid, cleaner: sharp attacks on time, no phasiness. Uses the most CPU', group: 'XLETH V2' },
+  { value: 13, label: 'XLETH Spectral+', hint: 'Spectral, cleaner: sharp attacks on time, no phasiness', group: 'XLETH V2' },
+  { value: 6, label: 'XLETH Mono', hint: 'Keeps speed and formants. For one voice at a time', group: 'XLETH V1' },
+  { value: 7, label: 'XLETH Speech', hint: 'Keeps speed; formants move with pitch. Copes with chords and noise', group: 'XLETH V1' },
+  { value: 10, label: 'XLETH Hybrid', hint: 'Keeps speed; formants move with pitch. Smooth lows, crisp highs. Any sample', group: 'XLETH V1' },
+  { value: 11, label: 'XLETH Spectral', hint: 'Keeps speed; formants move with pitch. Smooth on chords and pads, softens attacks', group: 'XLETH V1' },
+  { value: 0, label: 'Resample', hint: 'Classic: higher notes play faster and shorter, formants move', group: 'Classic' },
 ]
 
 // SampleLoopMode: 0 = Forward, 1 = Ping-pong, 2 = Reverse.

@@ -14,24 +14,16 @@ const GLOBAL_STRETCH_METHOD_LABELS = {
   13: 'XLETH Spectral+',
 }
 
+// Every stretch menu shows this order: the newest engines first.
 export const GLOBAL_STRETCH_METHOD_OPTIONS = [
-  2,
-  3,
-  1,
-  5,
-  4,
-  6,
-  7,
-  8,
-  9,
-  10,
-  11,
-  12,
-  13,
-].map(value => ({
+  ['XLETH V2', [8, 9, 12, 13]],
+  ['XLETH V1', [6, 7, 10, 11]],
+  ['Open-source', [2, 3, 1, 5, 4]],
+].flatMap(([group, values]) => values.map(value => ({
   value,
   label: GLOBAL_STRETCH_METHOD_LABELS[value],
-}))
+  group,
+})))
 
 export function sanitizeGlobalStretchMethod(value) {
   const numericValue = Number(value)
