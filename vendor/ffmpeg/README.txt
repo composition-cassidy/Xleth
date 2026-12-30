@@ -1,17 +1,12 @@
 FFmpeg 64-bit static Windows build from www.gyan.dev
 
-Version: 2026-04-26-git-4867d251ad-full_build-www.gyan.dev
+Version: 2026-04-26-git-4867d251ad-essentials_build-www.gyan.dev
 
 License: GPL v3
 
 Source Code: https://github.com/FFmpeg/FFmpeg/commit/4867d251ad
 
-External Assets
-frei0r plugins:   https://www.gyan.dev/ffmpeg/builds/ffmpeg-frei0r-plugins
-lensfun database: https://www.gyan.dev/ffmpeg/builds/ffmpeg-lensfun-db
-whisper models:   https://huggingface.co/ggerganov/whisper.cpp/tree/main
-
-git-full build configuration: 
+git-essentials build configuration: 
 
 ARCH                      x86 (generic)
 big-endian                no
@@ -53,41 +48,27 @@ experimental features     yes
 xmllint enabled           yes
 
 External libraries:
-avisynth                libgsm                  libsvtav1
-bzlib                   libharfbuzz             libsvtjpegxs
-cairo                   libilbc                 libtheora
-chromaprint             libjxl                  libtwolame
-frei0r                  liblc3                  libuavs3d
-gmp                     liblensfun              libvidstab
-gnutls                  libmodplug              libvmaf
-iconv                   libmp3lame              libvo_amrwbenc
-ladspa                  libmysofa               libvorbis
-lcms2                   liboapv                 libvpx
-libaom                  libopencore_amrnb       libvvenc
-libaribb24              libopencore_amrwb       libwebp
-libaribcaption          libopenjpeg             libx264
-libass                  libopenmpt              libx265
-libbluray               libopus                 libxavs2
-libbs2b                 libplacebo              libxevd
-libcaca                 libqrencode             libxeve
-libcdio                 libquirc                libxml2
-libcodec2               librav1e                libxvid
-libdav1d                librist                 libzimg
-libdavs2                librubberband           libzmq
-libdvdnav               libshaderc              libzvbi
-libdvdread              libshine                lzma
-libflite                libsnappy               mediafoundation
-libfontconfig           libsoxr                 openal
-libfreetype             libspeex                sdl2
-libfribidi              libsrt                  whisper
-libgme                  libssh                  zlib
+avisynth                libmp3lame              libvorbis
+bzlib                   libopencore_amrnb       libvpx
+cairo                   libopencore_amrwb       libwebp
+gmp                     libopenjpeg             libx264
+gnutls                  libopenmpt              libx265
+iconv                   libopus                 libxml2
+libaom                  librubberband           libxvid
+libass                  libspeex                libzimg
+libfontconfig           libsrt                  libzmq
+libfreetype             libssh                  lzma
+libfribidi              libtheora               mediafoundation
+libgme                  libvidstab              openal
+libgsm                  libvmaf                 sdl2
+libharfbuzz             libvo_amrwbenc          zlib
 
 External libraries providing hardware acceleration:
 amf                     d3d12va                 nvdec
 cuda                    dxva2                   nvenc
-cuda_llvm               ffnvcodec               opencl
-cuvid                   libmfx                  vaapi
-d3d11va                 libvpl                  vulkan
+cuda_llvm               ffnvcodec               vaapi
+cuvid                   libmfx
+d3d11va                 libvpl
 
 Libraries:
 avcodec                 avformat                swscale
@@ -98,298 +79,284 @@ Programs:
 ffmpeg                  ffplay                  ffprobe
 
 Enabled decoders:
-aac                     fmvc                    pcm_u32be
-aac_fixed               fourxm                  pcm_u32le
-aac_latm                fraps                   pcm_u8
-aasc                    frwu                    pcm_vidc
-ac3                     ftr                     pcx
-ac3_fixed               g2m                     pdv
-acelp_kelvin            g723_1                  pfm
-adpcm_4xm               g728                    pgm
-adpcm_adx               g729                    pgmyuv
-adpcm_afc               gdv                     pgssub
-adpcm_agm               gem                     pgx
-adpcm_aica              gif                     phm
-adpcm_argo              gremlin_dpcm            photocd
-adpcm_circus            gsm                     pictor
-adpcm_ct                gsm_ms                  pixlet
-adpcm_dtk               h261                    pjs
-adpcm_ea                h263                    png
-adpcm_ea_maxis_xa       h263i                   ppm
-adpcm_ea_r1             h263p                   prores
-adpcm_ea_r2             h264                    prores_raw
-adpcm_ea_r3             h264_amf                prosumer
-adpcm_ea_xas            h264_cuvid              psd
-adpcm_g722              h264_qsv                ptx
-adpcm_g726              hap                     qcelp
-adpcm_g726le            hca                     qdm2
-adpcm_ima_acorn         hcom                    qdmc
-adpcm_ima_alp           hdr                     qdraw
-adpcm_ima_amv           hevc                    qoa
-adpcm_ima_apc           hevc_amf                qoi
-adpcm_ima_apm           hevc_cuvid              qpeg
-adpcm_ima_cunning       hevc_qsv                qtrle
-adpcm_ima_dat4          hnm4_video              r10k
-adpcm_ima_dk3           hq_hqa                  r210
-adpcm_ima_dk4           hqx                     ra_144
-adpcm_ima_ea_eacs       huffyuv                 ra_288
-adpcm_ima_ea_sead       hymt                    ralf
-adpcm_ima_escape        iac                     rasc
-adpcm_ima_hvqm2         idcin                   rawvideo
-adpcm_ima_hvqm4         idf                     realtext
-adpcm_ima_iss           iff_ilbm                rka
-adpcm_ima_magix         ilbc                    rl2
-adpcm_ima_moflex        imc                     roq
-adpcm_ima_mtf           imm4                    roq_dpcm
-adpcm_ima_oki           imm5                    rpza
-adpcm_ima_pda           indeo2                  rscc
-adpcm_ima_qt            indeo3                  rtv1
-adpcm_ima_rad           indeo4                  rv10
-adpcm_ima_smjpeg        indeo5                  rv20
-adpcm_ima_ssi           interplay_acm           rv30
-adpcm_ima_wav           interplay_dpcm          rv40
-adpcm_ima_ws            interplay_video         rv60
-adpcm_ima_xbox          ipu                     s302m
-adpcm_ms                jacosub                 sami
-adpcm_mtaf              jpeg2000                sanm
-adpcm_n64               jpegls                  sbc
-adpcm_psx               jv                      scpr
-adpcm_psxc              kgv1                    screenpresso
-adpcm_sanyo             kmvc                    sdx2_dpcm
-adpcm_sbpro_2           lagarith                sga
-adpcm_sbpro_3           lead                    sgi
-adpcm_sbpro_4           libaom_av1              sgirle
-adpcm_swf               libaribb24              sheervideo
-adpcm_thp               libaribcaption          shorten
-adpcm_thp_le            libcodec2               simbiosis_imx
-adpcm_vima              libdav1d                sipr
-adpcm_xa                libdavs2                siren
-adpcm_xmd               libgsm                  smackaud
-adpcm_yamaha            libgsm_ms               smacker
-adpcm_zork              libilbc                 smc
-agm                     libjxl                  smvjpeg
-ahx                     libjxl_anim             snow
-aic                     liblc3                  sol_dpcm
-alac                    libopencore_amrnb       sonic
-alias_pix               libopencore_amrwb       sp5x
-als                     libopus                 speedhq
-amrnb                   libspeex                speex
-amrwb                   libsvtjpegxs            srgc
-amv                     libuavs3d               srt
-anm                     libvorbis               ssa
-ansi                    libvpx_vp8              stl
-anull                   libvpx_vp9              subrip
-apac                    libxevd                 subviewer
-ape                     libzvbi_teletext        subviewer1
-apng                    loco                    sunrast
-aptx                    lscr                    svq1
-aptx_hd                 m101                    svq3
-apv                     mace3                   tak
-arbc                    mace6                   targa
-argo                    magicyuv                targa_y216
-ass                     mdec                    tdsc
-asv1                    media100                text
-asv2                    metasound               theora
-atrac1                  microdvd                thp
-atrac3                  mimic                   tiertexseqvideo
-atrac3al                misc4                   tiff
-atrac3p                 mjpeg                   tmv
-atrac3pal               mjpeg_cuvid             truehd
-atrac9                  mjpeg_qsv               truemotion1
-aura                    mjpegb                  truemotion2
-aura2                   mlp                     truemotion2rt
-av1                     mmvideo                 truespeech
-av1_amf                 mobiclip                tscc
-av1_cuvid               motionpixels            tscc2
-av1_qsv                 movtext                 tta
-avrn                    mp1                     twinvq
-avrp                    mp1float                txd
-avs                     mp2                     ulti
-avui                    mp2float                utvideo
-bethsoftvid             mp3                     v210
-bfi                     mp3adu                  v210x
-bink                    mp3adufloat             v308
-binkaudio_dct           mp3float                v408
-binkaudio_rdft          mp3on4                  v410
-bintext                 mp3on4float             vb
-bitpacked               mpc7                    vble
-bmp                     mpc8                    vbn
-bmv_audio               mpeg1_cuvid             vc1
-bmv_video               mpeg1video              vc1_cuvid
-bonk                    mpeg2_cuvid             vc1_qsv
-brender_pix             mpeg2_qsv               vc1image
-c93                     mpeg2video              vcr1
-cavs                    mpeg4                   vmdaudio
-cbd2_dpcm               mpeg4_cuvid             vmdvideo
-ccaption                mpegvideo               vmix
-cdgraphics              mpl2                    vmnc
-cdtoons                 msa1                    vnull
-cdxl                    mscc                    vorbis
-cfhd                    msmpeg4v1               vp3
-cinepak                 msmpeg4v2               vp4
-clearvideo              msmpeg4v3               vp5
-cljr                    msnsiren                vp6
-cllc                    msp2                    vp6a
-comfortnoise            msrle                   vp6f
-cook                    mss1                    vp7
-cpia                    mss2                    vp8
-cri                     msvideo1                vp8_cuvid
-cscd                    mszh                    vp8_qsv
-cyuv                    mts2                    vp9
-dca                     mv30                    vp9_amf
-dds                     mvc1                    vp9_cuvid
-derf_dpcm               mvc2                    vp9_qsv
-dfa                     mvdv                    vplayer
-dfpwm                   mvha                    vqa
-dirac                   mwsc                    vqc
-dnxhd                   mxpeg                   vvc
-dolby_e                 nellymoser              vvc_qsv
-dpx                     notchlc                 wady_dpcm
-dsd_lsbf                nuv                     wavarc
-dsd_lsbf_planar         on2avc                  wavpack
-dsd_msbf                opus                    wbmp
-dsd_msbf_planar         osq                     wcmv
-dsicinaudio             paf_audio               webp
-dsicinvideo             paf_video               webvtt
-dss_sp                  pam                     wmalossless
-dst                     pbm                     wmapro
-dvaudio                 pcm_alaw                wmav1
-dvbsub                  pcm_bluray              wmav2
-dvdsub                  pcm_dvd                 wmavoice
-dvvideo                 pcm_f16le               wmv1
-dxa                     pcm_f24le               wmv2
-dxtory                  pcm_f32be               wmv3
-dxv                     pcm_f32le               wmv3image
-eac3                    pcm_f64be               wnv1
-eacmv                   pcm_f64le               wrapped_avframe
-eamad                   pcm_lxf                 ws_snd1
-eatgq                   pcm_mulaw               xan_dpcm
-eatgv                   pcm_s16be               xan_wc3
-eatqi                   pcm_s16be_planar        xan_wc4
-eightbps                pcm_s16le               xbin
-eightsvx_exp            pcm_s16le_planar        xbm
-eightsvx_fib            pcm_s24be               xface
-escape124               pcm_s24daud             xl
-escape130               pcm_s24le               xma1
-evrc                    pcm_s24le_planar        xma2
-exr                     pcm_s32be               xpm
-fastaudio               pcm_s32le               xsub
-ffv1                    pcm_s32le_planar        xwd
-ffvhuff                 pcm_s64be               y41p
-ffwavesynth             pcm_s64le               ylc
-fic                     pcm_s8                  yop
-fits                    pcm_s8_planar           yuv4
-flac                    pcm_sga                 zero12v
-flashsv                 pcm_u16be               zerocodec
-flashsv2                pcm_u16le               zlib
-flic                    pcm_u24be               zmbv
-flv                     pcm_u24le
+aac                     flashsv                 pdv
+aac_fixed               flashsv2                pfm
+aac_latm                flic                    pgm
+aasc                    flv                     pgmyuv
+ac3                     fmvc                    pgssub
+ac3_fixed               fourxm                  pgx
+acelp_kelvin            fraps                   phm
+adpcm_4xm               frwu                    photocd
+adpcm_adx               ftr                     pictor
+adpcm_afc               g2m                     pixlet
+adpcm_agm               g723_1                  pjs
+adpcm_aica              g728                    png
+adpcm_argo              g729                    ppm
+adpcm_circus            gdv                     prores
+adpcm_ct                gem                     prores_raw
+adpcm_dtk               gif                     prosumer
+adpcm_ea                gremlin_dpcm            psd
+adpcm_ea_maxis_xa       gsm                     ptx
+adpcm_ea_r1             gsm_ms                  qcelp
+adpcm_ea_r2             h261                    qdm2
+adpcm_ea_r3             h263                    qdmc
+adpcm_ea_xas            h263i                   qdraw
+adpcm_g722              h263p                   qoa
+adpcm_g726              h264                    qoi
+adpcm_g726le            h264_amf                qpeg
+adpcm_ima_acorn         h264_cuvid              qtrle
+adpcm_ima_alp           h264_qsv                r10k
+adpcm_ima_amv           hap                     r210
+adpcm_ima_apc           hca                     ra_144
+adpcm_ima_apm           hcom                    ra_288
+adpcm_ima_cunning       hdr                     ralf
+adpcm_ima_dat4          hevc                    rasc
+adpcm_ima_dk3           hevc_amf                rawvideo
+adpcm_ima_dk4           hevc_cuvid              realtext
+adpcm_ima_ea_eacs       hevc_qsv                rka
+adpcm_ima_ea_sead       hnm4_video              rl2
+adpcm_ima_escape        hq_hqa                  roq
+adpcm_ima_hvqm2         hqx                     roq_dpcm
+adpcm_ima_hvqm4         huffyuv                 rpza
+adpcm_ima_iss           hymt                    rscc
+adpcm_ima_magix         iac                     rtv1
+adpcm_ima_moflex        idcin                   rv10
+adpcm_ima_mtf           idf                     rv20
+adpcm_ima_oki           iff_ilbm                rv30
+adpcm_ima_pda           ilbc                    rv40
+adpcm_ima_qt            imc                     rv60
+adpcm_ima_rad           imm4                    s302m
+adpcm_ima_smjpeg        imm5                    sami
+adpcm_ima_ssi           indeo2                  sanm
+adpcm_ima_wav           indeo3                  sbc
+adpcm_ima_ws            indeo4                  scpr
+adpcm_ima_xbox          indeo5                  screenpresso
+adpcm_ms                interplay_acm           sdx2_dpcm
+adpcm_mtaf              interplay_dpcm          sga
+adpcm_n64               interplay_video         sgi
+adpcm_psx               ipu                     sgirle
+adpcm_psxc              jacosub                 sheervideo
+adpcm_sanyo             jpeg2000                shorten
+adpcm_sbpro_2           jpegls                  simbiosis_imx
+adpcm_sbpro_3           jv                      sipr
+adpcm_sbpro_4           kgv1                    siren
+adpcm_swf               kmvc                    smackaud
+adpcm_thp               lagarith                smacker
+adpcm_thp_le            lead                    smc
+adpcm_vima              libaom_av1              smvjpeg
+adpcm_xa                libgsm                  snow
+adpcm_xmd               libgsm_ms               sol_dpcm
+adpcm_yamaha            libopencore_amrnb       sonic
+adpcm_zork              libopencore_amrwb       sp5x
+agm                     libopus                 speedhq
+ahx                     libspeex                speex
+aic                     libvorbis               srgc
+alac                    libvpx_vp8              srt
+alias_pix               libvpx_vp9              ssa
+als                     loco                    stl
+amrnb                   lscr                    subrip
+amrwb                   m101                    subviewer
+amv                     mace3                   subviewer1
+anm                     mace6                   sunrast
+ansi                    magicyuv                svq1
+anull                   mdec                    svq3
+apac                    media100                tak
+ape                     metasound               targa
+apng                    microdvd                targa_y216
+aptx                    mimic                   tdsc
+aptx_hd                 misc4                   text
+apv                     mjpeg                   theora
+arbc                    mjpeg_cuvid             thp
+argo                    mjpeg_qsv               tiertexseqvideo
+ass                     mjpegb                  tiff
+asv1                    mlp                     tmv
+asv2                    mmvideo                 truehd
+atrac1                  mobiclip                truemotion1
+atrac3                  motionpixels            truemotion2
+atrac3al                movtext                 truemotion2rt
+atrac3p                 mp1                     truespeech
+atrac3pal               mp1float                tscc
+atrac9                  mp2                     tscc2
+aura                    mp2float                tta
+aura2                   mp3                     twinvq
+av1                     mp3adu                  txd
+av1_amf                 mp3adufloat             ulti
+av1_cuvid               mp3float                utvideo
+av1_qsv                 mp3on4                  v210
+avrn                    mp3on4float             v210x
+avrp                    mpc7                    v308
+avs                     mpc8                    v408
+avui                    mpeg1_cuvid             v410
+bethsoftvid             mpeg1video              vb
+bfi                     mpeg2_cuvid             vble
+bink                    mpeg2_qsv               vbn
+binkaudio_dct           mpeg2video              vc1
+binkaudio_rdft          mpeg4                   vc1_cuvid
+bintext                 mpeg4_cuvid             vc1_qsv
+bitpacked               mpegvideo               vc1image
+bmp                     mpl2                    vcr1
+bmv_audio               msa1                    vmdaudio
+bmv_video               mscc                    vmdvideo
+bonk                    msmpeg4v1               vmix
+brender_pix             msmpeg4v2               vmnc
+c93                     msmpeg4v3               vnull
+cavs                    msnsiren                vorbis
+cbd2_dpcm               msp2                    vp3
+ccaption                msrle                   vp4
+cdgraphics              mss1                    vp5
+cdtoons                 mss2                    vp6
+cdxl                    msvideo1                vp6a
+cfhd                    mszh                    vp6f
+cinepak                 mts2                    vp7
+clearvideo              mv30                    vp8
+cljr                    mvc1                    vp8_cuvid
+cllc                    mvc2                    vp8_qsv
+comfortnoise            mvdv                    vp9
+cook                    mvha                    vp9_amf
+cpia                    mwsc                    vp9_cuvid
+cri                     mxpeg                   vp9_qsv
+cscd                    nellymoser              vplayer
+cyuv                    notchlc                 vqa
+dca                     nuv                     vqc
+dds                     on2avc                  vvc
+derf_dpcm               opus                    vvc_qsv
+dfa                     osq                     wady_dpcm
+dfpwm                   paf_audio               wavarc
+dirac                   paf_video               wavpack
+dnxhd                   pam                     wbmp
+dolby_e                 pbm                     wcmv
+dpx                     pcm_alaw                webp
+dsd_lsbf                pcm_bluray              webvtt
+dsd_lsbf_planar         pcm_dvd                 wmalossless
+dsd_msbf                pcm_f16le               wmapro
+dsd_msbf_planar         pcm_f24le               wmav1
+dsicinaudio             pcm_f32be               wmav2
+dsicinvideo             pcm_f32le               wmavoice
+dss_sp                  pcm_f64be               wmv1
+dst                     pcm_f64le               wmv2
+dvaudio                 pcm_lxf                 wmv3
+dvbsub                  pcm_mulaw               wmv3image
+dvdsub                  pcm_s16be               wnv1
+dvvideo                 pcm_s16be_planar        wrapped_avframe
+dxa                     pcm_s16le               ws_snd1
+dxtory                  pcm_s16le_planar        xan_dpcm
+dxv                     pcm_s24be               xan_wc3
+eac3                    pcm_s24daud             xan_wc4
+eacmv                   pcm_s24le               xbin
+eamad                   pcm_s24le_planar        xbm
+eatgq                   pcm_s32be               xface
+eatgv                   pcm_s32le               xl
+eatqi                   pcm_s32le_planar        xma1
+eightbps                pcm_s64be               xma2
+eightsvx_exp            pcm_s64le               xpm
+eightsvx_fib            pcm_s8                  xsub
+escape124               pcm_s8_planar           xwd
+escape130               pcm_sga                 y41p
+evrc                    pcm_u16be               ylc
+exr                     pcm_u16le               yop
+fastaudio               pcm_u24be               yuv4
+ffv1                    pcm_u24le               zero12v
+ffvhuff                 pcm_u32be               zerocodec
+ffwavesynth             pcm_u32le               zlib
+fic                     pcm_u8                  zmbv
+fits                    pcm_vidc
+flac                    pcx
 
 Enabled encoders:
-a64multi                hevc_nvenc              pcm_s64be
-a64multi5               hevc_qsv                pcm_s64le
-aac                     hevc_vaapi              pcm_s8
-aac_mf                  hevc_vulkan             pcm_s8_planar
-ac3                     huffyuv                 pcm_u16be
-ac3_fixed               jpeg2000                pcm_u16le
-ac3_mf                  jpegls                  pcm_u24be
-adpcm_adx               libaom_av1              pcm_u24le
-adpcm_argo              libcodec2               pcm_u32be
-adpcm_g722              libgsm                  pcm_u32le
-adpcm_g726              libgsm_ms               pcm_u8
-adpcm_g726le            libilbc                 pcm_vidc
-adpcm_ima_alp           libjxl                  pcx
-adpcm_ima_amv           libjxl_anim             pdv
-adpcm_ima_apm           liblc3                  pfm
-adpcm_ima_qt            libmp3lame              pgm
-adpcm_ima_ssi           liboapv                 pgmyuv
-adpcm_ima_wav           libopencore_amrnb       phm
-adpcm_ima_ws            libopenjpeg             png
-adpcm_ms                libopus                 ppm
-adpcm_swf               librav1e                prores
-adpcm_yamaha            libshine                prores_aw
-alac                    libspeex                prores_ks
-alias_pix               libsvtav1               prores_ks_vulkan
-amv                     libsvtjpegxs            qoi
-anull                   libtheora               qtrle
-apng                    libtwolame              r10k
-aptx                    libvo_amrwbenc          r210
-aptx_hd                 libvorbis               ra_144
-ass                     libvpx_vp8              rawvideo
-asv1                    libvpx_vp9              roq
-asv2                    libvvenc                roq_dpcm
-av1_amf                 libwebp                 rpza
-av1_d3d12va             libwebp_anim            rv10
-av1_mf                  libx264                 rv20
-av1_nvenc               libx264rgb              s302m
-av1_qsv                 libx265                 sbc
-av1_vaapi               libxavs2                sgi
-av1_vulkan              libxeve                 smc
-avrp                    libxvid                 snow
-avui                    ljpeg                   speedhq
-bitpacked               magicyuv                srt
-bmp                     mjpeg                   ssa
-cfhd                    mjpeg_qsv               subrip
-cinepak                 mjpeg_vaapi             sunrast
-cljr                    mlp                     svq1
-comfortnoise            movtext                 targa
-dca                     mp2                     text
-dfpwm                   mp2fixed                tiff
-dnxhd                   mp3_mf                  truehd
-dpx                     mpeg1video              tta
-dvbsub                  mpeg2_qsv               ttml
-dvdsub                  mpeg2_vaapi             utvideo
-dvvideo                 mpeg2video              v210
-dxv                     mpeg4                   v308
-eac3                    msmpeg4v2               v408
-exr                     msmpeg4v3               v410
-ffv1                    msrle                   vbn
-ffv1_vulkan             msvideo1                vc2
-ffvhuff                 nellymoser              vnull
-fits                    opus                    vorbis
-flac                    pam                     vp8_vaapi
-flashsv                 pbm                     vp9_qsv
-flashsv2                pcm_alaw                vp9_vaapi
-flv                     pcm_bluray              wavpack
-g723_1                  pcm_dvd                 wbmp
-gif                     pcm_f32be               webvtt
-h261                    pcm_f32le               wmav1
-h263                    pcm_f64be               wmav2
-h263p                   pcm_f64le               wmv1
-h264_amf                pcm_mulaw               wmv2
-h264_d3d12va            pcm_s16be               wrapped_avframe
-h264_mf                 pcm_s16be_planar        xbm
-h264_nvenc              pcm_s16le               xface
-h264_qsv                pcm_s16le_planar        xsub
-h264_vaapi              pcm_s24be               xwd
-h264_vulkan             pcm_s24daud             y41p
-hap                     pcm_s24le               yuv4
-hdr                     pcm_s24le_planar        zlib
-hevc_amf                pcm_s32be               zmbv
-hevc_d3d12va            pcm_s32le
-hevc_mf                 pcm_s32le_planar
+a64multi                hevc_amf                pcm_u16le
+a64multi5               hevc_d3d12va            pcm_u24be
+aac                     hevc_mf                 pcm_u24le
+aac_mf                  hevc_nvenc              pcm_u32be
+ac3                     hevc_qsv                pcm_u32le
+ac3_fixed               hevc_vaapi              pcm_u8
+ac3_mf                  huffyuv                 pcm_vidc
+adpcm_adx               jpeg2000                pcx
+adpcm_argo              jpegls                  pdv
+adpcm_g722              libaom_av1              pfm
+adpcm_g726              libgsm                  pgm
+adpcm_g726le            libgsm_ms               pgmyuv
+adpcm_ima_alp           libmp3lame              phm
+adpcm_ima_amv           libopencore_amrnb       png
+adpcm_ima_apm           libopenjpeg             ppm
+adpcm_ima_qt            libopus                 prores
+adpcm_ima_ssi           libspeex                prores_aw
+adpcm_ima_wav           libtheora               prores_ks
+adpcm_ima_ws            libvo_amrwbenc          qoi
+adpcm_ms                libvorbis               qtrle
+adpcm_swf               libvpx_vp8              r10k
+adpcm_yamaha            libvpx_vp9              r210
+alac                    libwebp                 ra_144
+alias_pix               libwebp_anim            rawvideo
+amv                     libx264                 roq
+anull                   libx264rgb              roq_dpcm
+apng                    libx265                 rpza
+aptx                    libxvid                 rv10
+aptx_hd                 ljpeg                   rv20
+ass                     magicyuv                s302m
+asv1                    mjpeg                   sbc
+asv2                    mjpeg_qsv               sgi
+av1_amf                 mjpeg_vaapi             smc
+av1_d3d12va             mlp                     snow
+av1_mf                  movtext                 speedhq
+av1_nvenc               mp2                     srt
+av1_qsv                 mp2fixed                ssa
+av1_vaapi               mp3_mf                  subrip
+avrp                    mpeg1video              sunrast
+avui                    mpeg2_qsv               svq1
+bitpacked               mpeg2_vaapi             targa
+bmp                     mpeg2video              text
+cfhd                    mpeg4                   tiff
+cinepak                 msmpeg4v2               truehd
+cljr                    msmpeg4v3               tta
+comfortnoise            msrle                   ttml
+dca                     msvideo1                utvideo
+dfpwm                   nellymoser              v210
+dnxhd                   opus                    v308
+dpx                     pam                     v408
+dvbsub                  pbm                     v410
+dvdsub                  pcm_alaw                vbn
+dvvideo                 pcm_bluray              vc2
+dxv                     pcm_dvd                 vnull
+eac3                    pcm_f32be               vorbis
+exr                     pcm_f32le               vp8_vaapi
+ffv1                    pcm_f64be               vp9_qsv
+ffvhuff                 pcm_f64le               vp9_vaapi
+fits                    pcm_mulaw               wavpack
+flac                    pcm_s16be               wbmp
+flashsv                 pcm_s16be_planar        webvtt
+flashsv2                pcm_s16le               wmav1
+flv                     pcm_s16le_planar        wmav2
+g723_1                  pcm_s24be               wmv1
+gif                     pcm_s24daud             wmv2
+h261                    pcm_s24le               wrapped_avframe
+h263                    pcm_s24le_planar        xbm
+h263p                   pcm_s32be               xface
+h264_amf                pcm_s32le               xsub
+h264_d3d12va            pcm_s32le_planar        xwd
+h264_mf                 pcm_s64be               y41p
+h264_nvenc              pcm_s64le               yuv4
+h264_qsv                pcm_s8                  zlib
+h264_vaapi              pcm_s8_planar           zmbv
+hdr                     pcm_u16be
 
 Enabled hwaccels:
-av1_d3d11va             hevc_dxva2              vc1_dxva2
-av1_d3d11va2            hevc_nvdec              vc1_nvdec
-av1_d3d12va             hevc_vaapi              vc1_vaapi
-av1_dxva2               hevc_vulkan             vp8_nvdec
-av1_nvdec               mjpeg_nvdec             vp8_vaapi
-av1_vaapi               mjpeg_vaapi             vp9_d3d11va
-av1_vulkan              mpeg1_nvdec             vp9_d3d11va2
-dpx_vulkan              mpeg2_d3d11va           vp9_d3d12va
-ffv1_vulkan             mpeg2_d3d11va2          vp9_dxva2
-h263_vaapi              mpeg2_d3d12va           vp9_nvdec
-h264_d3d11va            mpeg2_dxva2             vp9_vaapi
-h264_d3d11va2           mpeg2_nvdec             vp9_vulkan
-h264_d3d12va            mpeg2_vaapi             vvc_vaapi
-h264_dxva2              mpeg4_nvdec             wmv3_d3d11va
-h264_nvdec              mpeg4_vaapi             wmv3_d3d11va2
-h264_vaapi              prores_raw_vulkan       wmv3_d3d12va
-h264_vulkan             prores_vulkan           wmv3_dxva2
-hevc_d3d11va            vc1_d3d11va             wmv3_nvdec
-hevc_d3d11va2           vc1_d3d11va2            wmv3_vaapi
-hevc_d3d12va            vc1_d3d12va
+av1_d3d11va             hevc_nvdec              vc1_nvdec
+av1_d3d11va2            hevc_vaapi              vc1_vaapi
+av1_d3d12va             mjpeg_nvdec             vp8_nvdec
+av1_dxva2               mjpeg_vaapi             vp8_vaapi
+av1_nvdec               mpeg1_nvdec             vp9_d3d11va
+av1_vaapi               mpeg2_d3d11va           vp9_d3d11va2
+h263_vaapi              mpeg2_d3d11va2          vp9_d3d12va
+h264_d3d11va            mpeg2_d3d12va           vp9_dxva2
+h264_d3d11va2           mpeg2_dxva2             vp9_nvdec
+h264_d3d12va            mpeg2_nvdec             vp9_vaapi
+h264_dxva2              mpeg2_vaapi             vvc_vaapi
+h264_nvdec              mpeg4_nvdec             wmv3_d3d11va
+h264_vaapi              mpeg4_vaapi             wmv3_d3d11va2
+hevc_d3d11va            vc1_d3d11va             wmv3_d3d12va
+hevc_d3d11va2           vc1_d3d11va2            wmv3_dxva2
+hevc_d3d12va            vc1_d3d12va             wmv3_nvdec
+hevc_dxva2              vc1_dxva2               wmv3_vaapi
 
 Enabled parsers:
 aac                     dvdsub                  mpegaudio
@@ -481,97 +448,95 @@ cdg                     kvag                    smjpeg
 cdxl                    laf                     smush
 cine                    lc3                     sol
 codec2                  libgme                  sox
-codec2raw               libmodplug              spdif
-concat                  libopenmpt              srt
-dash                    live_flv                stl
-data                    lmlm4                   str
-daud                    loas                    subviewer
-dcstr                   lrc                     subviewer1
-derf                    luodat                  sup
-dfa                     lvf                     svag
-dfpwm                   lxf                     svs
-dhav                    m4v                     swf
-dirac                   matroska                tak
-dnxhd                   mca                     tedcaptions
-dsf                     mcc                     thp
-dsicin                  mgsts                   threedostr
-dss                     microdvd                tiertexseq
-dts                     mjpeg                   tmv
-dtshd                   mjpeg_2000              truehd
-dv                      mlp                     tta
-dvbsub                  mlv                     tty
-dvbtxt                  mm                      txd
-dvdvideo                mmf                     ty
-dxa                     mods                    usm
-ea                      moflex                  v210
-ea_cdata                mov                     v210x
-eac3                    mp3                     vag
-epaf                    mpc                     vc1
-evc                     mpc8                    vc1t
-ffmetadata              mpegps                  vividas
-filmstrip               mpegts                  vivo
-fits                    mpegtsraw               vmd
-flac                    mpegvideo               vobsub
-flic                    mpjpeg                  voc
-flv                     mpl2                    vpk
-fourxm                  mpsub                   vplayer
-frm                     msf                     vqf
-fsb                     msnwc_tcp               vvc
-fwse                    msp                     w64
-g722                    mtaf                    wady
-g723_1                  mtv                     wav
-g726                    musx                    wavarc
-g726le                  mv                      wc3
-g728                    mvi                     webm_dash_manifest
-g729                    mxf                     webvtt
-gdv                     mxg                     wsaud
-genh                    nc                      wsd
-gif                     nistsphere              wsvqa
-gsm                     nsp                     wtv
-gxf                     nsv                     wv
-h261                    nut                     wve
-h263                    nuv                     xa
-h264                    obu                     xbin
-hca                     ogg                     xmd
-hcom                    oma                     xmv
-hevc                    osq                     xvag
-hls                     paf                     xwma
-hnm                     pcm_alaw                yop
-hxvs                    pcm_f32be               yuv4mpegpipe
-iamf                    pcm_f32le
+codec2raw               libopenmpt              spdif
+concat                  live_flv                srt
+dash                    lmlm4                   stl
+data                    loas                    str
+daud                    lrc                     subviewer
+dcstr                   luodat                  subviewer1
+derf                    lvf                     sup
+dfa                     lxf                     svag
+dfpwm                   m4v                     svs
+dhav                    matroska                swf
+dirac                   mca                     tak
+dnxhd                   mcc                     tedcaptions
+dsf                     mgsts                   thp
+dsicin                  microdvd                threedostr
+dss                     mjpeg                   tiertexseq
+dts                     mjpeg_2000              tmv
+dtshd                   mlp                     truehd
+dv                      mlv                     tta
+dvbsub                  mm                      tty
+dvbtxt                  mmf                     txd
+dxa                     mods                    ty
+ea                      moflex                  usm
+ea_cdata                mov                     v210
+eac3                    mp3                     v210x
+epaf                    mpc                     vag
+evc                     mpc8                    vc1
+ffmetadata              mpegps                  vc1t
+filmstrip               mpegts                  vividas
+fits                    mpegtsraw               vivo
+flac                    mpegvideo               vmd
+flic                    mpjpeg                  vobsub
+flv                     mpl2                    voc
+fourxm                  mpsub                   vpk
+frm                     msf                     vplayer
+fsb                     msnwc_tcp               vqf
+fwse                    msp                     vvc
+g722                    mtaf                    w64
+g723_1                  mtv                     wady
+g726                    musx                    wav
+g726le                  mv                      wavarc
+g728                    mvi                     wc3
+g729                    mxf                     webm_dash_manifest
+gdv                     mxg                     webvtt
+genh                    nc                      wsaud
+gif                     nistsphere              wsd
+gsm                     nsp                     wsvqa
+gxf                     nsv                     wtv
+h261                    nut                     wv
+h263                    nuv                     wve
+h264                    obu                     xa
+hca                     ogg                     xbin
+hcom                    oma                     xmd
+hevc                    osq                     xmv
+hls                     paf                     xvag
+hnm                     pcm_alaw                xwma
+hxvs                    pcm_f32be               yop
+iamf                    pcm_f32le               yuv4mpegpipe
 
 Enabled muxers:
-a64                     h263                    pcm_s24be
-ac3                     h264                    pcm_s24le
-ac4                     hash                    pcm_s32be
-adts                    hds                     pcm_s32le
-adx                     hevc                    pcm_s8
-aea                     hls                     pcm_u16be
-aiff                    iamf                    pcm_u16le
-alp                     ico                     pcm_u24be
-amr                     ilbc                    pcm_u24le
-amv                     image2                  pcm_u32be
-apm                     image2pipe              pcm_u32le
-apng                    ipod                    pcm_u8
-aptx                    ircam                   pcm_vidc
-aptx_hd                 ismv                    pdv
-apv                     ivf                     psp
-argo_asf                jacosub                 rawvideo
-argo_cvg                kvag                    rcwt
-asf                     latm                    rm
-asf_stream              lc3                     roq
-ass                     lrc                     rso
-ast                     m4v                     rtp
-au                      matroska                rtp_mpegts
-avi                     matroska_audio          rtsp
-avif                    mcc                     sap
-avm2                    md5                     sbc
-avs2                    microdvd                scc
-avs3                    mjpeg                   segafilm
-bit                     mkvtimestamp_v2         segment
-caf                     mlp                     smjpeg
-cavsvideo               mmf                     smoothstreaming
-chromaprint             mov                     sox
+a64                     h264                    pcm_s24le
+ac3                     hash                    pcm_s32be
+ac4                     hds                     pcm_s32le
+adts                    hevc                    pcm_s8
+adx                     hls                     pcm_u16be
+aea                     iamf                    pcm_u16le
+aiff                    ico                     pcm_u24be
+alp                     ilbc                    pcm_u24le
+amr                     image2                  pcm_u32be
+amv                     image2pipe              pcm_u32le
+apm                     ipod                    pcm_u8
+apng                    ircam                   pcm_vidc
+aptx                    ismv                    pdv
+aptx_hd                 ivf                     psp
+apv                     jacosub                 rawvideo
+argo_asf                kvag                    rcwt
+argo_cvg                latm                    rm
+asf                     lc3                     roq
+asf_stream              lrc                     rso
+ass                     m4v                     rtp
+ast                     matroska                rtp_mpegts
+au                      matroska_audio          rtsp
+avi                     mcc                     sap
+avif                    md5                     sbc
+avm2                    microdvd                scc
+avs2                    mjpeg                   segafilm
+avs3                    mkvtimestamp_v2         segment
+bit                     mlp                     smjpeg
+caf                     mmf                     smoothstreaming
+cavsvideo               mov                     sox
 codec2                  mp2                     spdif
 codec2raw               mp3                     spx
 crc                     mp4                     srt
@@ -603,217 +568,200 @@ gif                     pcm_f64le               wtv
 gsm                     pcm_mulaw               wv
 gxf                     pcm_s16be               yuv4mpegpipe
 h261                    pcm_s16le
+h263                    pcm_s24be
 
 Enabled protocols:
 async                   http                    rtmp
-bluray                  httpproxy               rtmpe
-cache                   https                   rtmps
-concat                  icecast                 rtmpt
-concatf                 ipfs_gateway            rtmpte
-crypto                  ipns_gateway            rtmpts
-data                    librist                 rtp
-dtls                    libsrt                  srtp
-fd                      libssh                  subfile
-ffrtmpcrypt             libzmq                  tcp
-ffrtmphttp              md5                     tee
-file                    mmsh                    tls
-ftp                     mmst                    udp
-gopher                  pipe                    udplite
-gophers                 prompeg
+cache                   httpproxy               rtmpe
+concat                  https                   rtmps
+concatf                 icecast                 rtmpt
+crypto                  ipfs_gateway            rtmpte
+data                    ipns_gateway            rtmpts
+dtls                    libsrt                  rtp
+fd                      libssh                  srtp
+ffrtmpcrypt             libzmq                  subfile
+ffrtmphttp              md5                     tcp
+file                    mmsh                    tee
+ftp                     mmst                    tls
+gopher                  pipe                    udp
+gophers                 prompeg                 udplite
 
 Enabled filters:
-a3dscope                deconvolve              perms
-aap                     dedot                   perspective
-abench                  deesser                 phase
-abitscope               deflate                 photosensitivity
-acompressor             deflicker               pixdesctest
-acontrast               deinterlace_d3d12       pixelize
-acopy                   deinterlace_qsv         pixscope
-acrossfade              deinterlace_vaapi       pp7
-acrossover              dejudder                premultiply
-acrusher                delogo                  premultiply_dynamic
-acue                    denoise_vaapi           prewitt
-addroi                  deshake                 prewitt_opencl
-adeclick                deshake_opencl          procamp_vaapi
-adeclip                 despill                 program_opencl
-adecorrelate            detelecine              pseudocolor
-adelay                  dialoguenhance          psnr
-adenorm                 dilation                pullup
-aderivative             dilation_opencl         qp
-adrawgraph              displace                qrencode
-adrc                    doubleweave             qrencodesrc
-adynamicequalizer       drawbox                 quirc
-adynamicsmooth          drawbox_vaapi           random
-aecho                   drawgraph               readeia608
-aemphasis               drawgrid                readvitc
-aeval                   drawtext                realtime
-aevalsrc                drawvg                  remap
-aexciter                drmeter                 remap_opencl
-afade                   dynaudnorm              removegrain
-afdelaysrc              earwax                  removelogo
-afftdn                  ebur128                 repeatfields
-afftfilt                edgedetect              replaygain
-afir                    elbg                    reverse
-afireqsrc               entropy                 rgbashift
-afirsrc                 epx                     rgbtestsrc
-aformat                 eq                      roberts
-afreqshift              equalizer               roberts_opencl
-afwtdn                  erosion                 rotate
-agate                   erosion_opencl          rubberband
-agraphmonitor           estdif                  sab
-ahistogram              exposure                scale
-aiir                    extractplanes           scale2ref
-aintegral               extrastereo             scale_cuda
-ainterleave             fade                    scale_d3d11
-alatency                feedback                scale_d3d12
-alimiter                fftdnoiz                scale_qsv
-allpass                 fftfilt                 scale_vaapi
-allrgb                  field                   scale_vulkan
-allyuv                  fieldhint               scdet
-aloop                   fieldmatch              scdet_vulkan
-alphaextract            fieldorder              scharr
-alphamerge              fillborders             scroll
-amerge                  find_rect               segment
-ametadata               firequalizer            select
-amf_capture             flanger                 selectivecolor
-amix                    flip_vulkan             sendcmd
-amovie                  flite                   separatefields
-amplify                 floodfill               setdar
-amultiply               format                  setfield
-anequalizer             fps                     setparams
-anlmdn                  framepack               setpts
-anlmf                   framerate               setrange
-anlms                   framestep               setsar
-anoisesrc               frc_amf                 settb
-anull                   freezedetect            sharpness_vaapi
-anullsink               freezeframes            shear
-anullsrc                frei0r                  showcqt
-apad                    frei0r_src              showcwt
-aperms                  fspp                    showfreqs
-aphasemeter             fsync                   showinfo
-aphaser                 gblur                   showpalette
-aphaseshift             gblur_vulkan            showspatial
-apsnr                   geq                     showspectrum
-apsyclip                gfxcapture              showspectrumpic
-apulsator               gradfun                 showvolume
-arealtime               gradients               showwaves
-aresample               graphmonitor            showwavespic
-areverse                grayworld               shuffleframes
-arls                    greyedge                shufflepixels
-arnndn                  guided                  shuffleplanes
-asdr                    haas                    sidechaincompress
-asegment                haldclut                sidechaingate
-aselect                 haldclutsrc             sidedata
-asendcmd                hdcd                    sierpinski
-asetnsamples            headphone               signalstats
-asetpts                 hflip                   signature
-asetrate                hflip_vulkan            silencedetect
-asettb                  highpass                silenceremove
-ashowinfo               highshelf               sinc
-asidedata               hilbert                 sine
-asisdr                  histeq                  siti
-asoftclip               histogram               smartblur
-aspectralstats          hqdn3d                  smptebars
-asplit                  hqx                     smptehdbars
-ass                     hstack                  sobel
-astats                  hstack_qsv              sobel_opencl
-astreamselect           hstack_vaapi            sofalizer
-asubboost               hsvhold                 spectrumsynth
-asubcut                 hsvkey                  speechnorm
-asupercut               hue                     split
-asuperpass              huesaturation           spp
-asuperstop              hwdownload              sr_amf
-atadenoise              hwmap                   ssim
-atempo                  hwupload                ssim360
-atilt                   hwupload_cuda           stereo3d
-atrim                   hysteresis              stereotools
-avectorscope            iccdetect               stereowiden
-avgblur                 iccgen                  streamselect
-avgblur_opencl          identity                subtitles
-avgblur_vulkan          idet                    super2xsai
-avsynctest              il                      superequalizer
-axcorrelate             inflate                 surround
-azmq                    interlace               swaprect
-backgroundkey           interlace_vulkan        swapuv
-bandpass                interleave              tblend
-bandreject              join                    telecine
-bass                    kerndeint               testsrc
-bbox                    kirsch                  testsrc2
-bench                   ladspa                  thistogram
-bilateral               lagfun                  threshold
-bilateral_cuda          latency                 thumbnail
-biquad                  lenscorrection          thumbnail_cuda
-bitplanenoise           lensfun                 tile
-blackdetect             libplacebo              tiltandshift
-blackdetect_vulkan      libvmaf                 tiltshelf
-blackframe              life                    tinterlace
-blend                   limitdiff               tlut2
-blend_vulkan            limiter                 tmedian
-blockdetect             loop                    tmidequalizer
-blurdetect              loudnorm                tmix
-bm3d                    lowpass                 tonemap
-boxblur                 lowshelf                tonemap_opencl
-boxblur_opencl          lumakey                 tonemap_vaapi
-bs2b                    lut                     tpad
-bwdif                   lut1d                   transpose
-bwdif_cuda              lut2                    transpose_cuda
-bwdif_vulkan            lut3d                   transpose_opencl
-cas                     lutrgb                  transpose_vaapi
-ccrepack                lutyuv                  transpose_vulkan
-cellauto                mandelbrot              treble
-channelmap              maskedclamp             tremolo
-channelsplit            maskedmax               trim
-chorus                  maskedmerge             unpremultiply
-chromaber_vulkan        maskedmin               unsharp
-chromahold              maskedthreshold         unsharp_opencl
-chromakey               maskfun                 untile
-chromakey_cuda          mcdeint                 uspp
-chromanr                mcompand                v360
-chromashift             median                  v360_vulkan
-ciescope                mergeplanes             vaguedenoiser
-codecview               mestimate               varblur
-color                   mestimate_d3d12         vectorscope
-color_vulkan            metadata                vflip
-colorbalance            midequalizer            vflip_vulkan
-colorchannelmixer       minterpolate            vfrdet
-colorchart              mix                     vibrance
-colorcontrast           monochrome              vibrato
-colorcorrect            morpho                  vidstabdetect
-colordetect             movie                   vidstabtransform
-colorhold               mpdecimate              vif
-colorize                mptestsrc               vignette
-colorkey                msad                    virtualbass
-colorkey_opencl         multiply                vmafmotion
-colorlevels             negate                  volume
-colormap                nlmeans                 volumedetect
-colormatrix             nlmeans_opencl          vpp_amf
-colorspace              nlmeans_vulkan          vpp_qsv
-colorspace_cuda         nnedi                   vstack
-colorspectrum           noformat                vstack_qsv
-colortemperature        noise                   vstack_vaapi
-compand                 normalize               w3fdif
-compensationdelay       null                    waveform
-concat                  nullsink                weave
-convolution             nullsrc                 whisper
-convolution_opencl      openclsrc               xbr
-convolve                oscilloscope            xcorrelate
-copy                    overlay                 xfade
-corr                    overlay_cuda            xfade_opencl
-cover_rect              overlay_opencl          xfade_vulkan
-crop                    overlay_qsv             xmedian
-cropdetect              overlay_vaapi           xpsnr
-crossfeed               overlay_vulkan          xstack
-crystalizer             owdenoise               xstack_qsv
-cue                     pad                     xstack_vaapi
-curves                  pad_cuda                yadif
-datascope               pad_opencl              yadif_cuda
-dblur                   pad_vaapi               yaepblur
-dcshift                 pal100bars              yuvtestsrc
-dctdnoiz                pal75bars               zmq
-ddagrab                 palettegen              zoneplate
-deband                  paletteuse              zoompan
-deblock                 pan                     zscale
-decimate                perlin
+a3dscope                dcshift                 pan
+aap                     dctdnoiz                perlin
+abench                  ddagrab                 perms
+abitscope               deband                  perspective
+acompressor             deblock                 phase
+acontrast               decimate                photosensitivity
+acopy                   deconvolve              pixdesctest
+acrossfade              dedot                   pixelize
+acrossover              deesser                 pixscope
+acrusher                deflate                 pp7
+acue                    deflicker               premultiply
+addroi                  deinterlace_d3d12       premultiply_dynamic
+adeclick                deinterlace_qsv         prewitt
+adeclip                 deinterlace_vaapi       procamp_vaapi
+adecorrelate            dejudder                pseudocolor
+adelay                  delogo                  psnr
+adenorm                 denoise_vaapi           pullup
+aderivative             deshake                 qp
+adrawgraph              despill                 random
+adrc                    detelecine              readeia608
+adynamicequalizer       dialoguenhance          readvitc
+adynamicsmooth          dilation                realtime
+aecho                   displace                remap
+aemphasis               doubleweave             removegrain
+aeval                   drawbox                 removelogo
+aevalsrc                drawbox_vaapi           repeatfields
+aexciter                drawgraph               replaygain
+afade                   drawgrid                reverse
+afdelaysrc              drawtext                rgbashift
+afftdn                  drawvg                  rgbtestsrc
+afftfilt                drmeter                 roberts
+afir                    dynaudnorm              rotate
+afireqsrc               earwax                  rubberband
+afirsrc                 ebur128                 sab
+aformat                 edgedetect              scale
+afreqshift              elbg                    scale2ref
+afwtdn                  entropy                 scale_cuda
+agate                   epx                     scale_d3d11
+agraphmonitor           eq                      scale_d3d12
+ahistogram              equalizer               scale_qsv
+aiir                    erosion                 scale_vaapi
+aintegral               estdif                  scdet
+ainterleave             exposure                scharr
+alatency                extractplanes           scroll
+alimiter                extrastereo             segment
+allpass                 fade                    select
+allrgb                  feedback                selectivecolor
+allyuv                  fftdnoiz                sendcmd
+aloop                   fftfilt                 separatefields
+alphaextract            field                   setdar
+alphamerge              fieldhint               setfield
+amerge                  fieldmatch              setparams
+ametadata               fieldorder              setpts
+amf_capture             fillborders             setrange
+amix                    find_rect               setsar
+amovie                  firequalizer            settb
+amplify                 flanger                 sharpness_vaapi
+amultiply               floodfill               shear
+anequalizer             format                  showcqt
+anlmdn                  fps                     showcwt
+anlmf                   framepack               showfreqs
+anlms                   framerate               showinfo
+anoisesrc               framestep               showpalette
+anull                   frc_amf                 showspatial
+anullsink               freezedetect            showspectrum
+anullsrc                freezeframes            showspectrumpic
+apad                    fspp                    showvolume
+aperms                  fsync                   showwaves
+aphasemeter             gblur                   showwavespic
+aphaser                 geq                     shuffleframes
+aphaseshift             gfxcapture              shufflepixels
+apsnr                   gradfun                 shuffleplanes
+apsyclip                gradients               sidechaincompress
+apulsator               graphmonitor            sidechaingate
+arealtime               grayworld               sidedata
+aresample               greyedge                sierpinski
+areverse                guided                  signalstats
+arls                    haas                    signature
+arnndn                  haldclut                silencedetect
+asdr                    haldclutsrc             silenceremove
+asegment                hdcd                    sinc
+aselect                 headphone               sine
+asendcmd                hflip                   siti
+asetnsamples            highpass                smartblur
+asetpts                 highshelf               smptebars
+asetrate                hilbert                 smptehdbars
+asettb                  histeq                  sobel
+ashowinfo               histogram               spectrumsynth
+asidedata               hqdn3d                  speechnorm
+asisdr                  hqx                     split
+asoftclip               hstack                  spp
+aspectralstats          hstack_qsv              sr_amf
+asplit                  hstack_vaapi            ssim
+ass                     hsvhold                 ssim360
+astats                  hsvkey                  stereo3d
+astreamselect           hue                     stereotools
+asubboost               huesaturation           stereowiden
+asubcut                 hwdownload              streamselect
+asupercut               hwmap                   subtitles
+asuperpass              hwupload                super2xsai
+asuperstop              hwupload_cuda           superequalizer
+atadenoise              hysteresis              surround
+atempo                  identity                swaprect
+atilt                   idet                    swapuv
+atrim                   il                      tblend
+avectorscope            inflate                 telecine
+avgblur                 interlace               testsrc
+avsynctest              interleave              testsrc2
+axcorrelate             join                    thistogram
+azmq                    kerndeint               threshold
+backgroundkey           kirsch                  thumbnail
+bandpass                lagfun                  thumbnail_cuda
+bandreject              latency                 tile
+bass                    lenscorrection          tiltandshift
+bbox                    libvmaf                 tiltshelf
+bench                   life                    tinterlace
+bilateral               limitdiff               tlut2
+bilateral_cuda          limiter                 tmedian
+biquad                  loop                    tmidequalizer
+bitplanenoise           loudnorm                tmix
+blackdetect             lowpass                 tonemap
+blackframe              lowshelf                tonemap_vaapi
+blend                   lumakey                 tpad
+blockdetect             lut                     transpose
+blurdetect              lut1d                   transpose_cuda
+bm3d                    lut2                    transpose_vaapi
+boxblur                 lut3d                   treble
+bwdif                   lutrgb                  tremolo
+bwdif_cuda              lutyuv                  trim
+cas                     mandelbrot              unpremultiply
+ccrepack                maskedclamp             unsharp
+cellauto                maskedmax               untile
+channelmap              maskedmerge             uspp
+channelsplit            maskedmin               v360
+chorus                  maskedthreshold         vaguedenoiser
+chromahold              maskfun                 varblur
+chromakey               mcdeint                 vectorscope
+chromakey_cuda          mcompand                vflip
+chromanr                median                  vfrdet
+chromashift             mergeplanes             vibrance
+ciescope                mestimate               vibrato
+codecview               mestimate_d3d12         vidstabdetect
+color                   metadata                vidstabtransform
+colorbalance            midequalizer            vif
+colorchannelmixer       minterpolate            vignette
+colorchart              mix                     virtualbass
+colorcontrast           monochrome              vmafmotion
+colorcorrect            morpho                  volume
+colordetect             movie                   volumedetect
+colorhold               mpdecimate              vpp_amf
+colorize                mptestsrc               vpp_qsv
+colorkey                msad                    vstack
+colorlevels             multiply                vstack_qsv
+colormap                negate                  vstack_vaapi
+colormatrix             nlmeans                 w3fdif
+colorspace              nnedi                   waveform
+colorspace_cuda         noformat                weave
+colorspectrum           noise                   xbr
+colortemperature        normalize               xcorrelate
+compand                 null                    xfade
+compensationdelay       nullsink                xmedian
+concat                  nullsrc                 xpsnr
+convolution             oscilloscope            xstack
+convolve                overlay                 xstack_qsv
+copy                    overlay_cuda            xstack_vaapi
+corr                    overlay_qsv             yadif
+cover_rect              overlay_vaapi           yadif_cuda
+crop                    owdenoise               yaepblur
+cropdetect              pad                     yuvtestsrc
+crossfeed               pad_cuda                zmq
+crystalizer             pad_vaapi               zoneplate
+cue                     pal100bars              zoompan
+curves                  pal75bars               zscale
+datascope               palettegen
+dblur                   paletteuse
 
 Enabled bsfs:
 aac_adtstoasc           h264_metadata           pcm_rechunk
@@ -835,65 +783,33 @@ extract_extradata       null                    vvc_mp4toannexb
 filter_units            opus_metadata
 
 Enabled indevs:
-dshow                   lavfi                   openal
-gdigrab                 libcdio                 vfwcap
+dshow                   lavfi                   vfwcap
+gdigrab                 openal
 
 Enabled outdevs:
-caca
 
-git-full external libraries' versions: 
+git-essentials external libraries' versions: 
 
 AMF v1.5.0-1-gd0b3e6d
 aom v3.13.3-415-g92dea57540
-aribcaption 1.1.1
 AviSynthPlus v3.7.5-281-g23f0e3fa
-bs2b 3.1.0
 cairo 1.18.5
-chromaprint 1.6.0
-codec2 1.2.0-108-g310777b1
-dav1d 1.5.3-32-gc0f2fe3
-davs2 1.7-1-gb41cf11
-dvdnav 7.0.0-1-gcf11277
-dvdread 7.0.1-55-ge4d9a03
 ffnvcodec n13.0.19.0-3-g33a9ede
-flite v2.2-55-g6c9f20d
-frei0r v3.1.3-4-gc546bce
 gsm 1.0.24
-ladspa-sdk 1.17
 lame 3.100
-lc3 1.1.3
-lcms2 2.16
-lensfun v0.3.95-1955-g6789e379
-libcdio-paranoia 10.2
 libgme 0.6.6
-libilbc v3.0.4-346-g6adb26d4a4
-libjxl v0.11-snapshot-566-g05baa5ee
 libopencore-amrnb 0.1.6
 libopencore-amrwb 0.1.6
-libplacebo v7.360.0-21-g5f919b4
-libsoxr 0.1.3
 libssh 0.12.0
 libtheora v1.2.0
 libwebp v1.6.0-172-g5003e56
 openal-soft latest
-openapv v0.2.1.2-1-g4aad1d1
 openmpt libopenmpt-0.6.28-14-gd0e05aa3
 opus v1.6.1-12-gc6f8d82f
-qrencode 4.1.1
-quirc 1.2
-rav1e p20250624-3-g564ae3b
-rist 0.2.14
 rubberband v1.8.1
 SDL release-2.32.0-194-g26616cd65
-shaderc v2026.1-7-g5ccedd3
-shine 3.1.1
-snappy 1.2.2
 speex Speex-1.2.1-51-g0589522
 srt v1.5.5-rc.2-1-gb6b4ae9
-SVT-AV1 v4.1.0-11-gdc1d2102
-SVT-JPEG-XS v0.9.0-50-gc36f29a
-twolame 0.4.0
-uavs3d v1.1-50-g0e20d2c
 VAAPI 2.24.0.
 vidstab v1.1.1-24-g92bc0b0
 vmaf v3.1.0-16-geb88c009
@@ -901,16 +817,9 @@ vo-amrwbenc 0.1.3
 vorbis v1.3.7-24-g68a7fc22
 VPL 2.16
 vpx v1.16.0-96-g5197d83ba
-vulkan-loader v1.4.349-1-g15a8465
-vvenc v1.14.0-102-gcaa9f3d
-whisper.cpp 1.8.4
 x264 v0.165.3223
 x265 4.2
-xavs2 1.4
-xevd 0.5.0
-xeve 0.5.1
 xvid v1.3.7
 zeromq 4.3.5
 zimg release-3.0.6-218-gfa52dee
-zvbi v0.2.44-4-g41477c9
 

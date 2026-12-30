@@ -21,6 +21,16 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+---
+
+## 1.3.4-beta
+
+### Changed
+
+- **Smaller installer.** The bundled FFmpeg is now gyan.dev's "essentials" build of the same
+  version, which takes about 31 MB off the download. AV1 files are now decoded by libaom
+  instead of dav1d, so their thumbnails can take a little longer.
+
 ### Fixed
 
 - **More audio helper threads on mid-size PCs.** On PCs with 8 or more logical cores, track
