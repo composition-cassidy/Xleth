@@ -33,10 +33,10 @@ function useClipThumbnail(clip, wanted) {
         const source = Array.isArray(sources) ? sources.find((s) => s.id === region?.sourceId) : sources?.[region?.sourceId]
         if (!source) { if (!cancelled) setState({ thumb: null, hasVideo: false }); return }
         const hasVideo = source.hasVideo !== false
-        let thumb = thumbCache.get(source.id) ?? null
+        let thumb = thumbCache.get(source.filePath) ?? null
         if (!thumb && hasVideo && source.filePath) {
           thumb = await window.xleth?.project?.getSourceThumbnail?.(source.filePath, source.duration) ?? null
-          if (thumb) thumbCache.set(source.id, thumb)
+          if (thumb) thumbCache.set(source.filePath, thumb)
         }
         if (!cancelled) setState({ thumb, hasVideo })
       } catch (e) {

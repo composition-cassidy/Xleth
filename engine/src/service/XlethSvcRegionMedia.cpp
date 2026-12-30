@@ -464,7 +464,7 @@ JsonApi::Value Audio_ProbeAudioDuration(const JsonApi::CallbackInfo& info)
 // its proxy transcode. Same clip-selection logic as timeline_modifyRegion's
 // trim-change branch (XlethSvcRegions.cpp, Timeline_ModifyRegion) — kept as
 // a private helper here since both Swap and Revert Video need it.
-static void reenqueueRegionProxy(int regionId, bool forceRetranscode = false) {
+void reenqueueRegionProxy(int regionId, bool forceRetranscode) {
     if (!g_timeline) return;
     const GridLayout& gl = g_timeline->getGridLayout();
     std::unordered_set<int> fullscreenTracks;
@@ -924,4 +924,34 @@ JsonApi::Value Video_RevertRegionVideo(const JsonApi::CallbackInfo& info)
     JsonApi::Object result = JsonApi::Object::New(env);
     result.Set("success", JsonApi::Boolean::New(env, true));
     return result;
+}
+
+void forgetRelinkedSource(int sourceId, const std::string& oldPath) {
+    std::vector<std::pair<int, bool>> regions;   // id, had a proxy
+    {
+        std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
+        if (!g_timeline) return;
+        g_posterEnqueued.erase(sourceId);
+        g_sourcePreviewEnqueued.erase(sourceId);
+        g_genFailCount.erase(sourceId);
+        g_genDisabled.erase(sourceId);
+        for (auto it = g_thumbnailEnqueued.begin(); it != g_thumbnailEnqueued.end(); )
+            it = (*it >> 32) == sourceId ? g_thumbnailEnqueued.erase(it) : std::next(it);
+        for (const SampleRegion* r : g_timeline->getAllRegions()) {
+            // A swapped region draws its replacement file, not this source.
+            if (r->sourceId != sourceId || r->hasSwappedVideo) continue;
+            regions.emplace_back(r->id, r->proxyReady && !r->proxyPath.empty());
+            g_proxyEnqueuedRegions.erase(r->id);
+        }
+        if (frameCache) frameCache->clear();   // keyed by source id
+    }
+    // A region proxy keeps one name per region, so the old file has to go. A job
+    // still running on the old file is dropped when it finishes (drain*Results).
+    for (const auto& [regionId, hadProxy] : regions) {
+        invalidateRegionProxy(regionId);
+        if (hadProxy) reenqueueRegionProxy(regionId, /*forceRetranscode=*/true);
+    }
+    std::lock_guard<std::mutex> lock(g_previewCompositorMutex);
+    if (g_previewRenderCache)   g_previewRenderCache->clear();
+    if (g_previewRenderDecoder) g_previewRenderDecoder->closeSource(oldPath);
 }

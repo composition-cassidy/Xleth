@@ -2541,13 +2541,25 @@ JsonApi::Value Project_RelinkSource(const JsonApi::CallbackInfo& info)
     std::string newPath   = info[1].As<JsonApi::String>().Utf8Value();
     BridgeCallLog log("project.relinkSource");
 
-    const bool ok = g_projectManager->relinkSource(*g_timeline, sourceId, newPath);
+    bool ok = false;
+    std::string oldPath;
+    {
+        // Rewrites SourceMedia strings the video thread reads every frame.
+        std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
+        if (const SourceMedia* src = g_timeline->getSource(sourceId)) oldPath = src->filePath;
+        ok = g_projectManager->relinkSource(*g_timeline, sourceId, newPath);
+    }
     if (ok) {
+        forgetRelinkedSource(sourceId, oldPath);
         const SourceMedia* src = g_timeline->getSource(sourceId);
-        if (src && src->hasVideo) {
-            if (g_frameServer)
-                g_frameServer->openSourceFromTimeline(sourceId, *g_timeline);
+        if (src && g_frameServer) {
+            if (src->hasVideo) g_frameServer->openSourceFromTimeline(sourceId, *g_timeline);
+            else               g_frameServer->closeSource(sourceId);
         }
+        // Not on the undo stack, but a change to the saved project.
+        if (g_undoManager) g_undoManager->markDirty();
+        g_videoEventsDirty.store(true, std::memory_order_release);
+        g_previewDirty.store(true);
     }
 
     log.done(ok ? "ok" : "fail");

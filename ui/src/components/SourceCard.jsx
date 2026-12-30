@@ -19,6 +19,7 @@ const IcImage = iconComponent('images-square')
  *   onSelect      – (source) => void
  *   onContextMenu – (e) => void
  *   onDoubleClick – (source) => void  — opens Sample Picker
+ *   onOpenStill   – (source) => void  — the same gesture on an image source
  */
 export default function SourceCard({
   source,
@@ -26,6 +27,7 @@ export default function SourceCard({
   onSelect,
   onContextMenu,
   onDoubleClick,
+  onOpenStill,
 }) {
   const isVideo = source.hasVideo !== false
   const still = isStillSource(source)
@@ -52,7 +54,7 @@ export default function SourceCard({
   } : undefined
 
   const kind = still ? 'Image' : isVideo ? 'Video' : 'Audio'
-  const openPicker = still ? null : onDoubleClick
+  const openPicker = still ? onOpenStill : onDoubleClick
   const proxyPending = !source.proxyReady
 
   return (

@@ -60,6 +60,7 @@ public:
     };
 
     struct Result {
+        std::string inputPath;     // echoed from the request: a relink can outdate it
         int         regionId   = 0;
         bool        ok         = false;
         std::string outputPath;
@@ -89,6 +90,7 @@ public:
     };
 
     struct PosterResult {
+        std::string inputPath;     // echoed from the request: a relink can outdate it
         int         sourceId   = 0;
         bool        ok         = false;
         std::string outputPath;
@@ -116,6 +118,7 @@ public:
     };
 
     struct SourcePreviewResult {
+        std::string inputPath;     // echoed from the request: a relink can outdate it
         int         sourceId    = 0;
         bool        ok          = false;
         std::string outputPath;

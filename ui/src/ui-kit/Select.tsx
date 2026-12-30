@@ -191,6 +191,19 @@ export default function Select<T = unknown>(props: SelectProps<T>) {
     });
   }, [options]);
 
+  // Open, typing jumps to the next option that starts that way (a few hundred fonts).
+  const typed = useRef({ text: '', at: 0 });
+  const typeAhead = (key: string) => {
+    const now = Date.now();
+    const text = (now - typed.current.at < 700 ? typed.current.text : '') + key.toLowerCase();
+    typed.current = { text, at: now };
+    const from = text.length > 1 ? highlighted : highlighted + 1;
+    for (let i = 0; i < options.length; i += 1) {
+      const index = (from + i) % options.length;
+      if (!options[index].disabled && options[index].label.toLowerCase().startsWith(text)) { setHighlighted(index); return; }
+    }
+  };
+
   const onTriggerKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return;
     switch (e.key) {
@@ -218,6 +231,10 @@ export default function Select<T = unknown>(props: SelectProps<T>) {
         close();
         break;
       default:
+        if (!open || e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) break;
+        e.preventDefault();
+        e.stopPropagation();
+        typeAhead(e.key);
         break;
     }
   };

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { isOwnPage, isWebLink, ffmpegInput, isBundledMedia, networkHosts, confirmNetworkPaths } = require('./security.js');
+const { isOwnPage, isWebLink, permissionCheck, ffmpegInput, isBundledMedia, networkHosts, confirmNetworkPaths } = require('./security.js');
 
 const appDir = path.resolve('some app');
 const own = (url, devOrigin = null) => isOwnPage(url, { appDir, devOrigin });
@@ -27,6 +27,14 @@ describe('window lock', () => {
     expect(own(`${dev}/?view=x`, dev)).toBe(true);
     expect(own(`${dev}/`)).toBe(false);
     expect(own('http://localhost:5173.evil.com/', dev)).toBe(false);
+  });
+
+  it('lists installed fonts for own pages only, and leaves other permissions alone', () => {
+    const at = (permission, url) => permissionCheck(permission, url, { appDir, devOrigin: null });
+    expect(at('local-fonts', fileUrl(appDir, 'index.html'))).toBe(true);
+    expect(at('local-fonts', 'https://example.com/')).toBe(false);
+    expect(at('local-fonts', undefined)).toBe(false);
+    expect(at('media', 'https://example.com/')).toBe(true);
   });
 
   it('sends only web links to the browser', () => {

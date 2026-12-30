@@ -24,6 +24,7 @@ public:
     {
         ProxyManager::Result r;
         r.regionId   = req_.regionId;
+        r.inputPath  = req_.inputPath;
         r.outputPath = req_.outputPath;
         r.startTime  = req_.startTime;
         r.endTime    = req_.endTime;
@@ -81,6 +82,7 @@ public:
     {
         ProxyManager::PosterResult r;
         r.sourceId    = req_.sourceId;
+        r.inputPath   = req_.inputPath;
         r.outputPath  = req_.outputPath;
         r.frameBucket = req_.frameBucket;
 
@@ -126,6 +128,7 @@ public:
     {
         ProxyManager::SourcePreviewResult r;
         r.sourceId    = req_.sourceId;
+        r.inputPath   = req_.inputPath;
         r.outputPath  = req_.outputPath;
         r.proxyHeight = req_.proxyHeight;
         r.migration   = req_.migration;
@@ -192,6 +195,7 @@ void ProxyManager::enqueue(const Request& req)
     {
         Result r;
         r.regionId   = req.regionId;
+        r.inputPath  = req.inputPath;
         r.ok         = true;
         r.outputPath = req.outputPath;
         r.startTime  = req.startTime;
@@ -293,6 +297,7 @@ void ProxyManager::enqueuePoster(const PosterRequest& req)
     {
         PosterResult r;
         r.sourceId    = req.sourceId;
+        r.inputPath   = req.inputPath;
         r.ok          = true;
         r.outputPath  = req.outputPath;
         r.frameBucket = req.frameBucket;
@@ -351,6 +356,7 @@ void ProxyManager::enqueueSourcePreview(const SourcePreviewRequest& req)
     {
         SourcePreviewResult r;
         r.sourceId    = req.sourceId;
+        r.inputPath   = req.inputPath;
         r.ok          = true;
         r.outputPath  = req.outputPath;
         r.proxyHeight = req.proxyHeight;

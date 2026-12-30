@@ -26,6 +26,7 @@ import BulkApplyDialog from './colorGrade/BulkApplyDialog.jsx'
 import GeneratedMediaDialog from './GeneratedMediaDialog.jsx'
 import { isStillSource } from './stillSource.js'
 import { announceHistoryStep, countPhrase } from '../utils/historyStep.js'
+import { renderText } from './textSource.js'
 
 const IcArrowsClockwise = iconComponent('arrows-clockwise')
 const IcFolderOpen = iconComponent('folder-open')
@@ -34,6 +35,8 @@ const IcPaintBrush = iconComponent('paint-brush')
 const IcWand = iconComponent('magic-wand')
 const IcPlay = iconComponent('play')
 const IcPlus = iconComponent('plus')
+const IcPencil = iconComponent('pencil-simple')
+const IcCopy = iconComponent('copy')
 const IcStopFill = iconComponent('stop', 'fill')
 const IcTrash = iconComponent('trash')
 
@@ -44,6 +47,16 @@ const SOURCE_IMPORT_FILTERS = [
   { name: 'Audio Files', extensions: ['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'] },
   { name: 'All Files', extensions: ['*'] },
 ]
+
+// The settings inside a text picture, or null for any other source.
+async function textRecipeOf(source) {
+  if (!isStillSource(source)) return null
+  try {
+    return (await window.xleth?.project?.readTextMedia?.(source.filePath)) ?? null
+  } catch {
+    return null
+  }
+}
 
 function previewRegionFor(source) {
   return {
@@ -75,10 +88,11 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
   const [labelPickerMenu, setLabelPickerMenu] = useState(null) // { x, y, source }
   // Color Grade bulk apply: { fromSourceId, fromName, grade, preselected? } while its dialog is open.
   const [bulkApply, setBulkApply] = useState(null)
-  const [generateOpen, setGenerateOpen] = useState(false)
+  // { frame, edit: null | { source, recipe } } while the dialog is open.
+  const [generate, setGenerate] = useState(null)
   const [selectedId, setSelectedId] = useState(null)
   const autoPreview = useBrowserStore((s) => s.autoPreview)
-  const prevSourceIds = useRef(new Set())
+  const prevSourceFiles = useRef(new Map()) // id -> the file its thumbnail is of
   const sourceRequestId = useRef(0)
   const projectGeneration = useRef(0)
 
@@ -113,7 +127,7 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
   const refreshSources = useCallback(async ({ resetProject = false } = {}) => {
     if (resetProject) {
       projectGeneration.current += 1
-      prevSourceIds.current.clear()
+      prevSourceFiles.current.clear()
       setThumbnails({})
     }
 
@@ -133,8 +147,9 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
     ))
 
     for (const source of srcs) {
-      if (!prevSourceIds.current.has(source.id)) {
-        prevSourceIds.current.add(source.id)
+      // New, or relinked to another file (an edited text, a found file).
+      if (prevSourceFiles.current.get(source.id) !== source.filePath) {
+        prevSourceFiles.current.set(source.id, source.filePath)
         if (source.hasVideo !== false) fetchThumbnail(source, generation)
       }
     }
@@ -224,20 +239,53 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
     }
   }
 
-  // ── New solid colour / gradient source ──────────────────────────────────
+  // ── New solid colour / gradient / text source, or an edited text ─────────
+  const openGenerated = useCallback(async (edit = null) => {
+    let layout = null
+    try { layout = await window.xleth?.timeline?.getGridLayout?.() } catch {}
+    setGenerate({ edit, frame: { width: layout?.canvasWidth || 1920, height: layout?.canvasHeight || 1080 } })
+  }, [])
+
   const handleCreateGenerated = useCallback(async (spec) => {
+    const edited = generate?.edit?.source
     setImporting(true)
     try {
-      const filePath = await window.xleth?.project?.createGeneratedMedia(spec)
-      await importFiles([filePath])
-      setGenerateOpen(false)
+      const project = window.xleth?.project
+      if (spec.kind !== 'text') {
+        await importFiles([await project?.createGeneratedMedia(spec)])
+      } else {
+        const { recipe, width, height } = spec
+        const pixels = await renderText(recipe, width, height)
+        const filePath = await project.createTextMedia({ recipe, width, height, pixels })
+        if (!edited) {
+          await importFiles([filePath])
+        } else if (filePath !== edited.filePath) {
+          // The same source on a new file, so every clip of it follows.
+          if (!(await project.relinkSource(edited.id, filePath))) throw new Error('Engine rejected the new picture.')
+          await refreshSources()
+          timelineEvents.dispatchEvent(new Event('timeline-sources-changed'))
+          timelineEvents.dispatchEvent(new CustomEvent('timeline-regions-changed', { detail: { keepAudio: true } }))
+        }
+      }
+      setGenerate(null)
     } catch (e) {
-      console.error('[Browser] Colour source error:', e)
-      showToast(`Could not make the colour source (${e?.message || 'unknown error'})`, 'error')
+      console.error('[Browser] Generated source error:', e)
+      const what = spec.kind === 'text' ? 'text' : 'colour source'
+      showToast(`Could not ${edited ? 'save' : 'make'} the ${what} (${e?.message || 'unknown error'})`, 'error')
     } finally {
       setImporting(false)
     }
-  }, [showToast])
+  }, [showToast, generate, refreshSources])
+
+  // A copy is a source of its own: editing one writes a new file for it only.
+  const duplicateText = useCallback(async (source) => {
+    setImporting(true)
+    try {
+      await importFiles([source.filePath])
+    } finally {
+      setImporting(false)
+    }
+  }, [refreshSources])
 
   // ── Poll while any source is still transcoding ─────────────────────────────
   useEffect(() => {
@@ -257,9 +305,10 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
   }, [sources])
 
   // ── Context menu ──────────────────────────────────────────────────────────
-  const handleContextMenu = useCallback((e, source) => {
+  const handleContextMenu = useCallback(async (e, source) => {
     e.preventDefault()
-    setContextMenu({ x: e.clientX, y: e.clientY, source })
+    const at = { x: e.clientX, y: e.clientY, source }
+    setContextMenu({ ...at, recipe: await textRecipeOf(source) })
   }, [])
 
   const closeContextMenu = useCallback(() => {
@@ -278,6 +327,14 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
         window.xleth?.shell?.showItemInFolder(contextMenu.source.filePath)
       },
     },
+    ...(contextMenu.recipe ? [
+      {
+        label: 'Edit text…',
+        icon: IcPencil,
+        onClick: () => openGenerated({ source: contextMenu.source, recipe: contextMenu.recipe }),
+      },
+      { label: 'Duplicate text', icon: IcCopy, onClick: () => duplicateText(contextMenu.source) },
+    ] : []),
     // A still is dragged onto a track as it is: no samples, no proxy.
     ...(isStillSource(contextMenu.source) ? [] : [
       {
@@ -399,6 +456,13 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
     })
   }, [autoPreview])
 
+  // Double-click / Enter on a still: a text opens its editor.
+  const handleOpenStill = useCallback(async (source) => {
+    handleSelect(source)
+    const recipe = await textRecipeOf(source)
+    if (recipe) openGenerated({ source, recipe })
+  }, [handleSelect, openGenerated])
+
   const visibleSources = useMemo(() => {
     const q = query.trim().toLowerCase()
     return q ? sources.filter(s => String(s.name || '').toLowerCase().includes(q)) : sources
@@ -441,8 +505,8 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
           <IconButton
             size="sm"
             label="New colour source"
-            hint="Add a solid colour or gradient you can place like any video"
-            onClick={() => setGenerateOpen(true)}
+            hint="Add a solid colour, gradient or text you can place like any video"
+            onClick={() => openGenerated()}
             disabled={importing}
           >
             <IcPaintBrush size={14} aria-hidden="true" />
@@ -473,6 +537,7 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
                 onSelect={handleSelect}
                 onContextMenu={(e) => handleContextMenu(e, source)}
                 onDoubleClick={onOpenPicker || null}
+                onOpenStill={handleOpenStill}
               />
             ))
           )}
@@ -494,11 +559,13 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
           />
         )}
 
-        {generateOpen && (
+        {generate && (
           <GeneratedMediaDialog
             busy={importing}
+            frame={generate.frame}
+            edit={generate.edit}
             onCreate={handleCreateGenerated}
-            onClose={() => setGenerateOpen(false)}
+            onClose={() => setGenerate(null)}
           />
         )}
 

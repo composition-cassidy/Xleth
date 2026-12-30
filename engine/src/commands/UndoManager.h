@@ -137,6 +137,10 @@ public:
     void markSavepoint();
     bool isDirty() const;
 
+    // An edit that is not on the undo stack (a relinked source). Only a save or
+    // a new / loaded project makes it clean again, never an undo.
+    void markDirty() { savepointPoisoned_ = true; }
+
     // ─── Post-mutation hook ───────────────────────────────────────────────────
     // Invoked once after every execute / undo / redo that actually changed the
     // timeline. Exists so engine-side derived state that depends on timeline

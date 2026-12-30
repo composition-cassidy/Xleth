@@ -136,6 +136,8 @@ window.xleth = ({
     getSourceThumbnail: (filePath, duration) => invoke('xleth:project:getSourceThumbnail', filePath, duration),
     prepareImport:      (filePath)  => invoke('xleth:project:prepareImport', filePath),
     createGeneratedMedia: (spec)    => invoke('xleth:project:createGeneratedMedia', spec),
+    createTextMedia:    (image)     => invoke('xleth:project:createTextMedia', image),
+    readTextMedia:      (filePath)  => invoke('xleth:project:readTextMedia', filePath),
     newBlank:           ()          => invoke('xleth:project:newBlank'),
     // Same engine calls as load/newBlank above, but wrapped in main.js with a
     // splash/loading window around the workspace-window hide+show — used when

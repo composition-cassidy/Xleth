@@ -157,6 +157,9 @@ struct SourceMedia {
     // video thread (drain installs, FrameCollector reads).
     std::unordered_map<int, std::string> thumbnailPaths;
 
+    // Counts relinks (runtime only), so a held frame knows its file was replaced.
+    int mediaRevision = 0;
+
     // Source Color Grade (model/ColorGrade.h): the repair of this footage.
     // Belongs to the source, so every clip and region cut from it inherits it
     // and deleting a clip never loses it. Default = neutral, no change.

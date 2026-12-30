@@ -54,7 +54,9 @@ function writeHalfTransparentBmp(file) {
   const hd = Buffer.alloc(54);
   hd.write('BM', 0, 'ascii'); hd.writeUInt32LE(54 + px.length, 2); hd.writeUInt32LE(54, 10); hd.writeUInt32LE(40, 14);
   hd.writeInt32LE(w, 18); hd.writeInt32LE(-h, 22); hd.writeUInt16LE(1, 26); hd.writeUInt16LE(32, 28); hd.writeUInt32LE(px.length, 34);
-  fs.writeFileSync(file, Buffer.concat([hd, px]));
+  // XLETH's text images carry their settings after the last pixel.
+  const tail = Buffer.from('XLETHTEXT1\n' + JSON.stringify({ text: 'Привет 日本 😀' }), 'utf8');
+  fs.writeFileSync(file, Buffer.concat([hd, px, tail]));
 }
 
 async function main() {

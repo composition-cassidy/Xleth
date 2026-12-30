@@ -30,6 +30,12 @@ function isWebLink(url) {
   try { return ['http:', 'https:'].includes(new URL(url).protocol); } catch { return false; }
 }
 
+// The installed-font list (queryLocalFonts, for text pictures) is for XLETH's
+// own pages only. Every other permission keeps Electron's default, which grants.
+function permissionCheck(permission, pageUrl, own) {
+  return permission !== 'local-fonts' || isOwnPage(pageUrl, own);
+}
+
 // `ffmpeg -i` also opens URLs, and a source path can come from a shared project.
 function ffmpegInput(filePath) {
   return ['-protocol_whitelist', 'file', '-i', String(filePath)];
@@ -100,12 +106,15 @@ function lockWindows({ appDir, devOrigin, log }) {
     };
     contents.on('will-navigate', guard);
     contents.on('will-redirect', guard);
+    contents.session.setPermissionCheckHandler((wc, permission) =>
+      permissionCheck(permission, wc?.getURL(), { appDir, devOrigin }));
   });
 }
 
 module.exports = {
   isOwnPage,
   isWebLink,
+  permissionCheck,
   ffmpegInput,
   isBundledMedia,
   networkHosts,

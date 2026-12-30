@@ -20,6 +20,7 @@
 #include "service/XlethSvcHelpers.h"
 #include "service/XlethSvcPoster.h"
 #include "service/XlethSvcProxy.h"
+#include "service/XlethSvcRegionMedia.h"
 
 using namespace xleth::svc;
 
@@ -389,12 +390,13 @@ void drainProxyResults() {
         double      startTime;
         double      endTime;
         bool        migration;
+        std::string inputPath;
     };
     std::vector<Ready> ready;
     ready.reserve(results.size());
 
     for (auto& r : results) {
-        Ready out{ r.regionId, r.ok, r.outputPath, r.startTime, r.endTime, r.migration };
+        Ready out{ r.regionId, r.ok, r.outputPath, r.startTime, r.endTime, r.migration, r.inputPath };
         if (r.ok && (r.outputPath.empty() || !ProxyTranscoder::fileExistsUtf8(r.outputPath))) {
             std::cerr << "[Proxy] region=" << r.regionId
                       << " — reported OK but file missing: " << r.outputPath << "\n";
@@ -408,11 +410,19 @@ void drainProxyResults() {
     // AFTER the lock is released (retireSupersededProxy takes the compositor
     // mutex and does file I/O).
     std::vector<std::string> superseded;
+    std::vector<std::pair<int, std::string>> outdated;  // {region, proxy of a file it no longer draws}
     {
     std::lock_guard<std::recursive_mutex> lk(syncEventsMutex);
     for (auto& r : ready) {
         SampleRegion* region = g_timeline ? g_timeline->getRegionMutable(r.regionId) : nullptr;
         if (!region) continue;
+
+        const SourceMedia* source = g_timeline->getSource(region->sourceId);
+        const bool swapped = region->hasSwappedVideo && !region->swappedVideoPath.empty();
+        if (!source || r.inputPath != (swapped ? region->swappedVideoPath : source->filePath)) {
+            outdated.emplace_back(r.regionId, r.outputPath);
+            continue;
+        }
 
         // A failed codec migration must not touch the region: its legacy intra
         // proxy is still valid and engaged. Only log it.
@@ -470,6 +480,13 @@ void drainProxyResults() {
     }
     for (const std::string& path : superseded)
         retireSupersededProxy(path);
+    // The job's file is on disk under the region's one proxy name: replace it.
+    for (const auto& [regionId, path] : outdated) {
+        if (ProxyTranscoder::fileExistsUtf8(path))
+            tryDeleteProxyFile(path);  // takes the compositor lock: none held here
+        std::lock_guard<std::recursive_mutex> lk(syncEventsMutex);
+        reenqueueRegionProxy(regionId, /*forceRetranscode=*/true);
+    }
 }
 
 static constexpr int kGenMaxFailures = 2;
@@ -598,6 +615,14 @@ void drainSourcePreviewResults() {
     for (auto& r : results) {
         SourceMedia* src = g_timeline ? g_timeline->getSourceMutable(r.sourceId) : nullptr;
         if (!src) continue;
+
+        // Built from the file the source pointed at before a relink: the new
+        // file needs its own.
+        if (r.inputPath != src->filePath) {
+            g_sourcePreviewEnqueued.erase(r.sourceId);
+            maybeEnqueueSourcePreviewProxy(r.sourceId);
+            continue;
+        }
 
         const bool ok = r.ok && !r.outputPath.empty() && posterFileExists(r.outputPath);
         // A file the decoder already refused this session stays out of service.

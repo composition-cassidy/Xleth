@@ -327,7 +327,15 @@ void drainSourcePosterResults() {
         SourceMedia* src = g_timeline ? g_timeline->getSourceMutable(r.sourceId) : nullptr;
         if (!src) continue;
 
-        const bool ok = r.ok && !r.outputPath.empty() && posterFileExists(r.outputPath);
+        // Made from the file the source pointed at before a relink: install
+        // nothing, and let the new file ask again.
+        const bool stale = r.inputPath != src->filePath;
+        if (stale) {
+            if (r.frameBucket >= 0) g_thumbnailEnqueued.erase(thumbKey(r.sourceId, r.frameBucket));
+            else                    g_posterEnqueued.erase(r.sourceId);
+        }
+        const bool ok = !stale && r.ok && !r.outputPath.empty()
+                        && posterFileExists(r.outputPath);
 
         if (r.frameBucket >= 0) {
             // ── Per-cell thumbnail (Fix 2) ────────────────────────────────────
@@ -337,7 +345,7 @@ void drainSourcePosterResults() {
                 noteGenSuccess(r.sourceId);
                 std::cout << "[Poster] thumbnail ready source=" << r.sourceId
                           << " bucket=" << r.frameBucket << " -> " << r.outputPath << "\n";
-            } else {
+            } else if (!stale) {
                 // Cell keeps falling back to the base poster; count the failure.
                 noteGenFailure(r.sourceId);
                 std::cerr << "[Poster] thumbnail FAILED source=" << r.sourceId
@@ -373,7 +381,7 @@ void drainSourcePosterResults() {
             noteGenSuccess(r.sourceId);
             std::cout << "[Poster] source=" << r.sourceId
                       << " ready -> " << r.outputPath << "\n";
-        } else {
+        } else if (!stale) {
             // Leave posterReady=false → poster mode keeps using live frames for
             // this source. g_posterEnqueued still holds the id, so we don't spin.
             noteGenFailure(r.sourceId);

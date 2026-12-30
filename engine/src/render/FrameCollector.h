@@ -456,6 +456,10 @@ private:
         int         lastSourceId = -1;
         int         lastClipId   = -1;
         int         lastRegionId = -1;
+        // The frame in the source's own file (lastFrame may index a proxy of
+        // it), and which file that was: a relink replaces the held picture.
+        int64_t     lastSourceFrame    = 0;
+        int         lastSourceRevision = 0;
     };
     std::unordered_map<int, HoldState> holdByTrack_;
 

@@ -1035,6 +1035,14 @@ bool ProjectManager::relinkSource(Timeline& timeline, int sourceId,
         return false;
     }
 
+    // A still's clips share one region named after its file, and that name is
+    // what they are labelled with. A region the user renamed keeps its name.
+    if (src->hasVideo && src->fps > 0.0 && src->duration * src->fps < 1.5) {
+        for (SampleRegion* r : timeline.getAllRegionsMutable())
+            if (r->sourceId == sourceId && r->name == src->fileName)
+                r->name = filenameFromUtf8Path(newPath);
+    }
+
     src->filePath   = newPath;
     src->fileName   = filenameFromUtf8Path(newPath);
     // The old proxy belongs to the old file — clear so it regenerates on demand.
@@ -1045,6 +1053,10 @@ bool ProjectManager::relinkSource(Timeline& timeline, int sourceId,
     src->previewProxyPath.clear();
     src->previewProxyReady  = false;
     src->previewProxyHeight = 0;
+    src->posterPath.clear();
+    src->posterReady = false;
+    src->thumbnailPaths.clear();
+    ++src->mediaRevision;
 
 #ifdef XLETH_HAS_DECODER
     // Best-effort re-probe so resolution/fps/duration match the new file.

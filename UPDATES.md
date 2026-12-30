@@ -37,6 +37,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   selection for Left, Centre and Right on all its clips at once. It comes before the track's
   pan, works on every kind of clip (Pitch Shifter, Vibrato and Scratch included), and a panned
   clip shows a small chip such as `50% L`. Clips you leave centred sound exactly as before.
+- **Text on the video.** The colour source dialog has a Text kind: font, size, bold, italic,
+  alignment, colour, outline and shadow, on a transparent full-frame picture you drag onto a
+  track like any still. Right-click or double-click it to edit; every clip follows. A text edit
+  cannot be undone.
 - **Four more XLETH pitch and stretch engines, for any sound.** XLETH Hybrid keeps lows smooth
   and highs crisp by treating them separately; XLETH Spectral is the smoothest on chords and
   pads, and softens attacks. Both keep their own character on purpose. XLETH Hybrid+ and
@@ -110,6 +114,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   Now only the line is redrawn.
 - **Right-clicking a multi-selection on the timeline keeps it.** The selection shrank to the
   one clip or block under the pointer before its menu opened.
+- **Relinking a source takes effect at once.** The preview, thumbnail and proxies switch to the
+  new file, also while playing, and the project is marked as changed until you save.
 - **Moved projects find their extra sampler layers and swapped videos.** Opening a project
   from another folder or PC relinked its main media, but not the audio of added sample slots
   or a sample's replacement video, so those kept pointing at the old place.

@@ -17,6 +17,50 @@
     background: repeating-conic-gradient(var(--ui-boundary) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
   }
 
+  /* The frame's own shape, at most 40% of the window tall. The canvas is the
+     full video size, so what is cut off here is cut off in the video. */
+  .textPreview {
+    box-sizing: border-box;
+    align-self: center;
+    width: min(100%, calc(40vh * var(--frame, 1.7778)));
+    aspect-ratio: var(--frame, 1.7778);
+    border: 1px solid var(--ui-boundary);
+    border-radius: 2px;
+    background: repeating-conic-gradient(var(--ui-boundary) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+  }
+
+  .textInput {
+    box-sizing: border-box;
+    width: 100%;
+    resize: vertical;
+    padding: var(--space-2);
+    background: var(--ui-g0);
+    color: var(--ui-ink);
+    border: 1px solid var(--ui-boundary);
+    border-radius: var(--ui-radius-1);
+    font-family: var(--ui-font);
+    font-size: var(--type-12);
+  }
+
+  .textInput:focus-visible {
+    outline: 1px solid var(--ui-select);
+    outline-offset: 0;
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .warning {
+    margin: 0;
+    color: var(--ui-ink);
+    border-left: 3px solid var(--ui-ink);
+    padding-left: var(--space-2);
+  }
+
   .previewFill {
     width: 100%;
     height: 100%;

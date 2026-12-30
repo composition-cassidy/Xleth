@@ -899,6 +899,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
             s.lastSourcePixelW     = req.sourcePixelW;
             s.lastSourcePixelH     = req.sourcePixelH;
             s.lastSourceId         = ev->sourceId;
+            s.lastSourceFrame      = srcFrame;
+            s.lastSourceRevision   = src->mediaRevision;
             s.lastClipId           = ev->clipId;
             s.lastRegionId         = ev->regionId;
             s.suppressAfterFadeOut = ev->fadeOutPercent > 0.0f
@@ -1001,6 +1003,18 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         req.lens             = hold.lastLens;   // the picture as last drawn (no Sweep: see below)
         req.sourcePixelW     = hold.lastSourcePixelW;
         req.sourcePixelH     = hold.lastSourcePixelH;
+        // Relinked since it was drawn: the held picture is of the old file.
+        // A swapped region draws its replacement file, which a relink leaves alone.
+        const SourceMedia* heldSource = timeline.getSource(hold.lastSourceId);
+        const SampleRegion* heldRegion =
+            hold.lastRegionId > 0 ? timeline.getRegion(hold.lastRegionId) : nullptr;
+        if (heldSource && heldSource->mediaRevision != hold.lastSourceRevision
+            && !(heldRegion && heldRegion->hasSwappedVideo)) {
+            req.sourcePath       = heldSource->filePath;
+            req.sourceFrameIndex = hold.lastSourceFrame;
+            req.sourcePixelW     = heldSource->width;
+            req.sourcePixelH     = heldSource->height;
+        }
         // The held picture keeps its grades (resolved now, so an edit made
         // while it is held shows at once).
         resolveGrades(req, hold.lastSourceId, hold.lastClipId, hold.lastRegionId, trackId);
