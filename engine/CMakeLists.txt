@@ -479,6 +479,18 @@ target_link_libraries(XlethEngineCore PRIVATE
     # Electron GPU process conflicts. (GL is gone from the whole tree.)
 )
 
+# JUCE's plugin formats hold a lock while the plugin runs. pluginGuardCall catches
+# a plugin fault with SEH, and under /EHsc that skips destructors, so the lock
+# stayed held for good. /EHa makes the fault release it.
+if(MSVC)
+    get_target_property(_xleth_juce_ap_sources juce_audio_processors INTERFACE_SOURCES)
+    list(FILTER _xleth_juce_ap_sources INCLUDE REGEX "juce_audio_processors\\.cpp$")
+    if(NOT _xleth_juce_ap_sources)
+        message(FATAL_ERROR "juce_audio_processors.cpp not found: cannot set /EHa on it")
+    endif()
+    set_source_files_properties(${_xleth_juce_ap_sources} PROPERTIES COMPILE_OPTIONS "/EHa")
+endif()
+
 # MixEngine uses Timeline/Clip/TrackInfo from XlethEngineModel.
 # PUBLIC so consumers of XlethEngineCore (e.g. bridge addon) get the symbols.
 target_link_libraries(XlethEngineCore PUBLIC

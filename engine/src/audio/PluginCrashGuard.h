@@ -34,12 +34,30 @@
     #define WIN32_LEAN_AND_MEAN
   #endif
   #include <windows.h>   // for EXCEPTION_EXECUTE_HANDLER
+  #include <cstdio>
 #endif
 
 namespace xleth
 {
 
 #ifdef _MSC_VER
+
+// Logs where the plugin faulted (module + offset): the only trace of it left.
+inline int logPluginFault(const EXCEPTION_RECORD* record) noexcept
+{
+    HMODULE module = nullptr;
+    char    path[MAX_PATH] = "?";
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                               | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           static_cast<LPCSTR>(record->ExceptionAddress), &module))
+        GetModuleFileNameA(module, path, MAX_PATH);
+    std::fprintf(stderr, "[PluginHost] FAULT code=0x%08lx at %s+0x%llx\n",
+                 record->ExceptionCode, path,
+                 static_cast<unsigned long long>(
+                     static_cast<const char*>(record->ExceptionAddress)
+                     - reinterpret_cast<const char*>(module)));
+    return EXCEPTION_EXECUTE_HANDLER;
+}
 
 template <typename Func>
 inline bool pluginGuardCall(Func&& fn) noexcept
@@ -49,7 +67,7 @@ inline bool pluginGuardCall(Func&& fn) noexcept
         fn();
         return true;
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (logPluginFault(GetExceptionInformation()->ExceptionRecord))
     {
         return false;
     }

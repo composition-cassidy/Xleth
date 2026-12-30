@@ -21,10 +21,13 @@ class NamedAudioRing;
 // wrapped — we want their crashes to surface immediately.
 //
 // On first SEH exception inside processBlock:
-//   • crashed_ is set (atomic, single-writer = audio thread)
+//   • crashed_ is set (atomic)
 //   • subsequent processBlock calls return immediately (passthrough: the APG
 //     render sequence leaves the input audio in the buffer, so a no-op equals
 //     dry signal)
+//   • no other call reaches the plugin either, not even its destructor (it is
+//     leaked): it may have died holding a lock, and waiting on that lock froze
+//     the whole engine on the next seek
 //   • getChainState() exposes "crashed": true so the UI can display a badge
 //
 // Recovery:
@@ -103,6 +106,9 @@ public:
     const juce::AudioProcessor* getInner() const noexcept { return inner_.get(); }
 
     bool isCrashed() const noexcept { return crashed_.load(std::memory_order_acquire); }
+
+    // Plugin crashes since the engine started. The UI polls it to know when to warn.
+    static std::uint32_t crashCount() noexcept { return crashCount_.load(std::memory_order_relaxed); }
 
     // ── Sidechain capability (session-only, never persisted) ────────────
     // Probed once at construction (SEH-guarded). `supported` means the inner
@@ -233,6 +239,15 @@ private:
     juce::String cachedName_;
 
     std::atomic<bool> crashed_{false};
+    static inline std::atomic<std::uint32_t> crashCount_{0};
+    void markCrashed() noexcept
+    {
+        if (!crashed_.exchange(true, std::memory_order_acq_rel))
+            crashCount_.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    // Last state the plugin gave or was given: what a save writes once it crashed.
+    juce::MemoryBlock lastState_;
 
     std::atomic<std::uint64_t> nonRealtimeLatencyRefreshCount_{0};
     std::atomic<std::uint64_t> latencyChangePublishCount_{0};

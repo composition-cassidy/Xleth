@@ -82,6 +82,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **A crashed plugin no longer freezes XLETH.** It is bypassed, everything else keeps playing and a
+  warning offers Reset. Saving keeps the plugin's last good settings instead of dropping them.
 - **Moved projects find their extra sampler layers and swapped videos.** Opening a project
   from another folder or PC relinked its main media, but not the audio of added sample slots
   or a sample's replacement video, so those kept pointing at the old place.

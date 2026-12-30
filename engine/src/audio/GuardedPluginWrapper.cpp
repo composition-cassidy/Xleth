@@ -160,6 +160,11 @@ GuardedPluginWrapper::~GuardedPluginWrapper()
 {
     if (auto* clap = dynamic_cast<xleth::clap::ClapPluginInstance*>(inner_.get()))
         clap->setLatencyObserver(nullptr);
+
+    // Leaked on purpose: tearing down a faulted plugin runs its code again, which
+    // can hang on a lock it died holding or fault outside the guard.
+    if (crashed_.load(std::memory_order_acquire))
+        (void)inner_.release();
 }
 
 void GuardedPluginWrapper::clapLatencyChangedOutsideOwnerPaths()
@@ -182,6 +187,9 @@ bool GuardedPluginWrapper::isBusesLayoutSupported(const BusesLayout& layouts) co
         return layouts.getMainInputChannelSet()  == juce::AudioChannelSet::stereo()
             && layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
     }
+
+    if (crashed_.load(std::memory_order_acquire))
+        return layouts == getBusesLayout();
 
     auto* innerPtr = inner_.get();
     bool supported = false;
@@ -228,8 +236,7 @@ bool GuardedPluginWrapper::setSidechainInputEnabled(bool enabled)
     // re-activates) the inner with the new layout. Plain/stock processors are
     // unaffected — their isBusesLayoutSupported() ignores active state, and the
     // release is a benign no-op sitting between two prepareToPlay() calls.
-    if (inner_)
-        xleth::pluginGuardCall([&]{ inner_->releaseResources(); });
+    releaseResources();
 
     // Apply to the wrapper's own buses. The inner receives the same layout on the
     // next prepareToPlay (see prepareToPlay), so the change is not live until the
@@ -243,7 +250,7 @@ bool GuardedPluginWrapper::setSidechainInputEnabled(bool enabled)
 
 void GuardedPluginWrapper::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
-    if (!inner_) return;
+    if (!inner_ || crashed_.load(std::memory_order_acquire)) return;
 
     // Mirror the wrapper's currently-negotiated bus layout onto the inner rather
     // than forcing (2,2). For stereo-only plugins this is stereo in/out (no
@@ -262,7 +269,7 @@ void GuardedPluginWrapper::prepareToPlay(double sampleRate, int samplesPerBlock)
 
     if (!ok)
     {
-        crashed_.store(true, std::memory_order_release);
+        markCrashed();
 #ifdef XLETH_DEBUG
         std::fprintf(stderr,
                      "[PluginHost] CRASH: \"%s\" in prepareToPlay — auto-bypassed\n",
@@ -281,16 +288,17 @@ void GuardedPluginWrapper::prepareToPlay(double sampleRate, int samplesPerBlock)
 
 void GuardedPluginWrapper::releaseResources()
 {
-    if (!inner_) return;
+    if (!inner_ || crashed_.load(std::memory_order_acquire)) return;
     auto* innerPtr = inner_.get();
     xleth::pluginGuardCall([&]{ innerPtr->releaseResources(); });
 }
 
 void GuardedPluginWrapper::reset()
 {
-    if (!inner_) return;
+    if (!inner_ || crashed_.load(std::memory_order_acquire)) return;
     auto* innerPtr = inner_.get();
-    xleth::pluginGuardCall([&]{ innerPtr->reset(); });
+    if (!xleth::pluginGuardCall([&]{ innerPtr->reset(); }))
+        markCrashed();
 }
 
 void GuardedPluginWrapper::setCurrentProgram(int index)
@@ -307,7 +315,7 @@ bool GuardedPluginWrapper::setWrappedCurrentProgram(int index)
     const bool ok = xleth::pluginGuardCall([&]{ innerPtr->setCurrentProgram(index); });
     if (!ok)
     {
-        crashed_.store(true, std::memory_order_release);
+        markCrashed();
         return false;
     }
 
@@ -325,7 +333,7 @@ void GuardedPluginWrapper::changeProgramName(int index, const juce::String& newN
     auto* innerPtr = inner_.get();
     const bool ok = xleth::pluginGuardCall([&]{ innerPtr->changeProgramName(index, newName); });
     if (!ok)
-        crashed_.store(true, std::memory_order_release);
+        markCrashed();
 }
 
 // ─── Audio thread ───────────────────────────────────────────────────────────
@@ -423,7 +431,7 @@ void GuardedPluginWrapper::processBlock(juce::AudioBuffer<float>& buffer,
 
     if (!ok)
     {
-        crashed_.store(true, std::memory_order_release);
+        markCrashed();
         // One-shot logging — subsequent crashes on this node short-circuit above.
 #ifdef XLETH_DEBUG
         std::fprintf(stderr,
@@ -528,15 +536,22 @@ juce::AudioProcessorEditor* GuardedPluginWrapper::createEditor()
 
 void GuardedPluginWrapper::getStateInformation(juce::MemoryBlock& destData)
 {
-    if (!inner_ || crashed_.load(std::memory_order_acquire)) return;
+    if (!inner_) return;
+    if (crashed_.load(std::memory_order_acquire))
+    {
+        destData = lastState_;
+        return;
+    }
     auto* innerPtr = inner_.get();
     const bool ok = xleth::pluginGuardCall([&]{ innerPtr->getStateInformation(destData); });
-    if (!ok)
+    if (ok)
+        lastState_ = destData;
+    else
     {
-        destData.setSize(0);
+        destData = lastState_;
 #ifdef XLETH_DEBUG
         std::fprintf(stderr,
-                     "[PluginHost] CRASH: \"%s\" in getStateInformation — skipping state save\n",
+                     "[PluginHost] CRASH: \"%s\" in getStateInformation — saving its last good state\n",
                      cachedName_.toRawUTF8());
 #endif
     }
@@ -545,11 +560,13 @@ void GuardedPluginWrapper::getStateInformation(juce::MemoryBlock& destData)
 void GuardedPluginWrapper::setStateInformation(const void* data, int sizeInBytes)
 {
     if (!inner_) return;
+    lastState_.replaceAll(data, static_cast<std::size_t>(std::max(0, sizeInBytes)));
+    if (crashed_.load(std::memory_order_acquire)) return;
     auto* innerPtr = inner_.get();
     const bool ok = xleth::pluginGuardCall([&]{ innerPtr->setStateInformation(data, sizeInBytes); });
     if (!ok)
     {
-        crashed_.store(true, std::memory_order_release);
+        markCrashed();
 #ifdef XLETH_DEBUG
         std::fprintf(stderr,
                      "[PluginHost] CRASH: \"%s\" in setStateInformation — plugin bypassed, default state\n",
@@ -581,7 +598,7 @@ bool GuardedPluginWrapper::refreshReportedLatency()
 
     if (!ok)
     {
-        crashed_.store(true, std::memory_order_release);
+        markCrashed();
         return false;
     }
 
@@ -681,7 +698,7 @@ bool GuardedPluginWrapper::setWrappedParameterValue(const std::string& paramId,
     });
     if (!bypassLookupOk)
     {
-        crashed_.store(true, std::memory_order_release);
+        markCrashed();
         return false;
     }
     const bool targetsBypass = (bypassParam != nullptr && target == bypassParam);
@@ -694,7 +711,7 @@ bool GuardedPluginWrapper::setWrappedParameterValue(const std::string& paramId,
 
     if (!ok)
     {
-        crashed_.store(true, std::memory_order_release);
+        markCrashed();
         return false;
     }
 
@@ -724,7 +741,7 @@ bool GuardedPluginWrapper::setWrappedBypass(bool bypassed)
 
     if (!ok)
     {
-        crashed_.store(true, std::memory_order_release);
+        markCrashed();
         return false;
     }
 
@@ -756,7 +773,7 @@ bool GuardedPluginWrapper::syncBypassStateFromInner()
 
     if (!ok)
     {
-        crashed_.store(true, std::memory_order_release);
+        markCrashed();
         return false;
     }
 

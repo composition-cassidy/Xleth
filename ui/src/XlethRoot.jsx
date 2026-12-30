@@ -6,6 +6,7 @@ import ExportZipDialog from './components/ExportZipDialog.jsx'
 import MidiImportDialog from './components/MidiImport/MidiImportDialog.jsx'
 import SettingsPanel from './components/SettingsPanel.jsx'
 import { setEngineStopNotifier } from './plugins/engineStopNotice.js'
+import { watchPluginCrashes } from './plugins/pluginCrashNotice.js'
 import { usePluginManagerNav } from './plugins/pluginManagerNav.js'
 import MissingPluginsDialog from './components/MissingPluginsDialog.jsx'
 import PluginLoadingDialog from './components/PluginLoadingDialog.jsx'
@@ -503,6 +504,9 @@ function XlethRootInner() {
   // ...and one for a plugin whose load kills the engine NOW (P5): the insert
   // paths hand their errors to engineStopNotice, which toasts through here.
   useEffect(() => setEngineStopNotifier(showToast), [showToast])
+
+  // A plugin that crashes while playing: the engine keeps going without it, so say so.
+  useEffect(watchPluginCrashes, [])
 
   // "Manage plugins…" from the PluginBrowser opens Settings > Plugins.
   const pluginManagerRequest = usePluginManagerNav((s) => s.request)

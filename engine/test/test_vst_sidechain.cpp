@@ -24,6 +24,7 @@
 #include "audio/AudioGraph.h"
 #include "audio/GuardedPluginWrapper.h"
 #include "audio/NamedAudioRing.h"
+#include "audio/PluginCrashGuard.h"
 #include "audio/MixEngine.h"
 #include "model/Timeline.h"
 #include "SampleBank.h"
@@ -36,10 +37,12 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef _MSC_VER
@@ -558,6 +561,104 @@ static void testCrashPassthroughNoLeak()
     CHECK(bufferPeak(io) < kKeyAmp * 0.5f, "no key leaked into output of crashed wrapper");
 }
 
+// ─── A crashed plugin is never called again ──────────────────────────────────
+
+// Faults in processBlock, then counts every later call that still reaches it.
+class FakeFaultingCounter : public FakeFaulting
+{
+public:
+    explicit FakeFaultingCounter(int& calls) : calls_(calls) {}
+    ~FakeFaultingCounter() override { ++calls_; }
+    void prepareToPlay(double, int) override { ++calls_; }
+    void releaseResources() override { ++calls_; }
+    void reset() override { ++calls_; }
+    void getStateInformation(juce::MemoryBlock& mb) override { ++calls_; mb.replaceAll("live", 4); }
+    void setStateInformation(const void*, int) override { ++calls_; }
+    bool isBusesLayoutSupported(const BusesLayout& l) const override
+    {
+        ++calls_;
+        return FakeFaulting::isBusesLayoutSupported(l);
+    }
+
+private:
+    int& calls_;
+};
+
+static void testCrashedPluginIsLeftAlone()
+{
+    std::cout << "[V9] Nothing calls into a crashed plugin except resetCrashed\n";
+
+    int calls = 0;
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> io(2, kBS);
+    io.clear();
+    {
+        GuardedPluginWrapper w(std::make_unique<FakeFaultingCounter>(calls));
+        w.prepareToPlay(kSR, kBS);
+        juce::MemoryBlock saved;
+        w.getStateInformation(saved);
+        const auto countBefore = GuardedPluginWrapper::crashCount();
+        w.processBlock(io, midi);
+        w.processBlock(io, midi);
+        CHECK(w.isCrashed(), "wrapper marked crashed after inner fault");
+        CHECK(GuardedPluginWrapper::crashCount() == countBefore + 1, "one crash is counted once");
+
+        calls = 0;
+        saved.reset();
+        w.getStateInformation(saved);
+        CHECK(saved.toString() == "live", "saving a crashed plugin keeps its last good state");
+        w.reset();
+        w.releaseResources();
+        w.prepareToPlay(kSR, kBS);
+        w.setStateInformation("x", 1);
+        w.setSidechainInputEnabled(true);
+        w.getStateInformation(saved);
+        CHECK(saved.toString() == "x", "a state set while crashed is the one saved");
+        CHECK(calls == 0, "reset/release/prepare/state/layout skip a crashed plugin");
+
+        CHECK(w.resetCrashed() && calls > 0, "resetCrashed still reaches the plugin");
+        w.processBlock(io, midi);
+        CHECK(w.isCrashed(), "wrapper marked crashed again");
+        calls = 0;
+    }
+    CHECK(calls == 0, "a crashed plugin is not torn down");
+}
+
+// JUCE holds listenerLock while it calls a listener. juce_audio_processors.cpp
+// is built with /EHa so that a fault caught by pluginGuardCall lets go of it;
+// the VST3 process lock in the same file relies on that too.
+static void testFaultReleasesJuceLock()
+{
+    std::cout << "[V10] A caught fault releases the JUCE lock it was under\n";
+
+    struct Faulting : juce::AudioProcessorParameter::Listener
+    {
+        void parameterValueChanged(int, float) override
+        {
+#ifdef _MSC_VER
+            RaiseException(0xE0000042, EXCEPTION_NONCONTINUABLE, 0, nullptr);
+#endif
+        }
+        void parameterGestureChanged(int, bool) override {}
+    };
+    struct Shared
+    {
+        juce::AudioParameterFloat param{ juce::ParameterID{ "p", 1 }, "p", 0.0f, 1.0f, 0.0f };
+        Faulting listener;
+        std::atomic<bool> released{ false };
+    };
+    auto s = std::make_shared<Shared>();   // shared: a stuck thread outlives the test
+    s->param.addListener(&s->listener);
+
+    const bool ok = xleth::pluginGuardCall([&]{ s->param.sendValueChangedMessageToListeners(0.5f); });
+    CHECK(!ok, "guard caught the fault");
+
+    std::thread([s] { s->param.removeListener(&s->listener); s->released = true; }).detach();
+    for (int i = 0; i < 200 && !s->released; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    CHECK(s->released, "another thread can take the lock after the fault");
+}
+
 // ─── Layout-rejecting fallback stays usable (V5) ────────────────────────────────
 
 static void testLayoutRejectingFallback()
@@ -997,6 +1098,8 @@ int main()
     testKeyDeliveryAndNoLeak();
     testActiveStateEnable();
     testCrashPassthroughNoLeak();
+    testCrashedPluginIsLeftAlone();
+    testFaultReleasesJuceLock();
     testLayoutRejectingFallback();
     testCapabilityNotPersisted();
     testStockCompressorStillSupported();

@@ -2,6 +2,7 @@
 
 #include "AudioEngine.h"
 #include "Transport.h"
+#include "audio/GuardedPluginWrapper.h"
 #include "audio/MixEngine.h"
 #include "model/Timeline.h"
 
@@ -201,6 +202,8 @@ JsonApi::Value GetTransportState(const JsonApi::CallbackInfo& info)
     // live audio-thread latch (true while the trap is actively wrapping).
     obj.Set("loopEnabled",   JsonApi::Boolean::New(env, t.isLoopEnabled()));
     obj.Set("loopArmed",     JsonApi::Boolean::New(env, t.isLoopArmed()));
+    obj.Set("pluginCrashCount",
+            JsonApi::Number::New(env, static_cast<double>(GuardedPluginWrapper::crashCount())));
     return obj;
 }
 
