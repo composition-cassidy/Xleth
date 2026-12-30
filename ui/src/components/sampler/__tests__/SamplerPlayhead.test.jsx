@@ -197,7 +197,11 @@ describe('Sampler playhead poll', () => {
   it.each([
     ['slot', pickLayer2],
     ['view', async () => { await h.view('Playback'); await h.view('Sample') }],
-    ['region', () => mountPanel(REGION_ID + 1)],
+    ['region', () => {
+      const get = window.xleth.timeline.getRegions // a sample that exists, or the panel says it was removed
+      window.xleth.timeline.getRegions = async () => { const [r] = await get(); return [r, { ...r, id: REGION_ID + 1 }] }
+      return mountPanel(REGION_ID + 1)
+    }],
   ])('another %s clears the line and stops the poll', async (_what, change) => {
     position = 5000
     await press('KeyZ')

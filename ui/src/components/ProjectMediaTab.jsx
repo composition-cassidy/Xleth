@@ -139,8 +139,8 @@ export default function ProjectMediaTab({ onOpenPicker, query = '' }) {
     setSources(srcs)
     const currentIds = new Set(srcs.map(s => String(s.id)))
     // A source that is gone can come back (undo): its still is fetched again then.
-    for (const id of prevSourceIds.current) {
-      if (!currentIds.has(String(id))) prevSourceIds.current.delete(id)
+    for (const id of prevSourceFiles.current.keys()) {
+      if (!currentIds.has(String(id))) prevSourceFiles.current.delete(id)
     }
     setThumbnails(prev => Object.fromEntries(
       Object.entries(prev).filter(([id]) => currentIds.has(id))
