@@ -3020,11 +3020,9 @@ export default function TimelineView({
           positionTicks: block.positionTicks,
           durationTicks: block.durationTicks,
           offsetTicks: block.offsetTicks ?? 0,
+          loopEnabled: block.loopEnabled ?? false,
           transposeSemis: block.transposeSemis ?? 0,
         })
-        if (block.loopEnabled && id != null && id >= 0) {
-          await window.xleth?.timeline?.setPatternBlockLoop(id, true)
-        }
         return { patternId, blockId: id }
       })
       if (!made) return
@@ -3398,6 +3396,7 @@ export default function TimelineView({
           positionTicks: splitPositionTicks,
           durationTicks: rightDur,
           offsetTicks: splitOffsetInPattern,
+          loopEnabled: block.loopEnabled ?? false,
           transposeSemis: block.transposeSemis ?? 0,
         })
         // -1 = the engine refused the second half (a block for this pattern

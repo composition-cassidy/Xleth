@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // Pattern block transpose, through the real TimelineView and real key commands: + / - on the
-// selection, the block's menu, and every gesture that copies a block.
+// selection, the block's menu, and every gesture that copies a block (the loop setting too).
 import { act, forwardRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
@@ -24,14 +24,14 @@ const TRACKS = [
   { id: 6, name: 'Lead', type: 'Pattern', muted: false, solo: false },
 ]
 const PATTERN = { id: 3, name: 'P', regionId: 1, lengthTicks: 3840, notes: [] }
-const block = (id, positionTicks, transposeSemis) => ({
-  id, trackId: 6, patternId: 3, positionTicks, durationTicks: 3840, offsetTicks: 0, loopEnabled: false, transposeSemis,
+const block = (id, positionTicks, transposeSemis, loopEnabled = false) => ({
+  id, trackId: 6, patternId: 3, positionTicks, durationTicks: 3840, offsetTicks: 0, loopEnabled, transposeSemis,
 })
 
 // Records history the way the engine does: one entry per command, or per group.
 function fakeEngine() {
   let clips = [{ id: 1, trackId: 5, regionId: 1, positionTicks: 0, durationTicks: 3840, regionOffsetTicks: 0, pitchOffset: 0 }]
-  let blocks = [block(10, 0, 2), block(11, 7680, 0)]
+  let blocks = [block(10, 0, 2, true), block(11, 7680, 0)]
   let nextId = 100
   let group = null
   const history = []
@@ -157,7 +157,7 @@ describe('+ / - on the selection', () => {
   })
 })
 
-describe('copies keep the transpose', () => {
+describe('copies keep the transpose and the loop setting', () => {
   it('copy and paste', async () => {
     await select([], [10])
     await run(() => useTimelineFocusStore.getState().setFocusedTrackId(6))
@@ -179,14 +179,19 @@ describe('copies keep the transpose', () => {
 
   it('split', async () => {
     await run(() => canvas.props.onSplitPatternBlock(10, 1920))
-    expect(engine.blocks().find((b) => b.id === 10)).toMatchObject({ durationTicks: 1920, transposeSemis: 2 })
-    expect(added()).toMatchObject([{ positionTicks: 1920, transposeSemis: 2 }])
+    expect(engine.blocks().find((b) => b.id === 10)).toMatchObject({ durationTicks: 1920, transposeSemis: 2, loopEnabled: true })
+    expect(added()).toMatchObject([{ positionTicks: 1920, transposeSemis: 2, loopEnabled: true }])
+  })
+
+  it('split of a block that does not loop', async () => {
+    await run(() => canvas.props.onSplitPatternBlock(11, 9600))
+    expect(added()).toMatchObject([{ positionTicks: 9600, loopEnabled: false }])
   })
 
   it('Make Unique Copy', async () => {
     await openMenu(10)
     await click('Make Unique Copy')
-    expect(added()).toMatchObject([{ patternId: 4, transposeSemis: 2 }])
+    expect(added()).toMatchObject([{ patternId: 4, transposeSemis: 2, loopEnabled: true }])
   })
 })
 

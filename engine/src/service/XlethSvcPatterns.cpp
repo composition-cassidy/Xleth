@@ -527,7 +527,7 @@ JsonApi::Value Timeline_AddPatternBlock(const JsonApi::CallbackInfo& info)
         return env.Undefined();
     }
     if (info.Length() < 1 || !info[0].IsObject()) {
-        JsonApi::TypeError::New(env, "timeline_addPatternBlock({ trackId, patternId, positionTicks, durationTicks, offsetTicks?, transposeSemis? })")
+        JsonApi::TypeError::New(env, "timeline_addPatternBlock({ trackId, patternId, positionTicks, durationTicks, offsetTicks?, loopEnabled?, transposeSemis? })")
             .ThrowAsJavaScriptException();
         return env.Undefined();
     }
@@ -541,6 +541,8 @@ JsonApi::Value Timeline_AddPatternBlock(const JsonApi::CallbackInfo& info)
     b.duration.ticks = static_cast<int64_t>(o.Get("durationTicks").As<JsonApi::Number>().DoubleValue());
     if (o.Has("offsetTicks") && o.Get("offsetTicks").IsNumber())
         b.offset.ticks = static_cast<int64_t>(o.Get("offsetTicks").As<JsonApi::Number>().DoubleValue());
+    if (o.Has("loopEnabled") && o.Get("loopEnabled").IsBoolean())
+        b.loopEnabled = o.Get("loopEnabled").As<JsonApi::Boolean>().Value();
     if (o.Has("transposeSemis") && o.Get("transposeSemis").IsNumber())
         b.transposeSemis = clampBlockTranspose(o.Get("transposeSemis").As<JsonApi::Number>().Int32Value());
     if (const TrackInfo* t = g_timeline->getTrack(b.trackId); t && t->isClone()) {

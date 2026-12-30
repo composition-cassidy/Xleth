@@ -134,8 +134,10 @@ try {
   check(loud[0].transposeSemis === 5 && semis(t1) === 5, 'transposeSemis arrives with a batch add and is stored');
   check(semis(t2) === 0, 'a block without it is at 0');
   check(semis(t3) === 48, 'and it is clamped to 48');
-  const single = addon.timeline_addPatternBlock(mk(trackB, 52 * PPQ, { transposeSemis: -3 }));
+  const single = addon.timeline_addPatternBlock(mk(trackB, 52 * PPQ, { transposeSemis: -3, loopEnabled: true }));
   check(semis(single) === -3, 'the single add keeps it too (split and Make Unique use it)');
+  check(blockById(single).loopEnabled === true, 'and the loop setting');
+  check(blockById(t2).loopEnabled === false, 'which is off when not given');
 
   const undoBefore = addon.undo_getUndoDescription();
   const moved = addon.timeline_transposePatternBlocksBatch([t1, t2, 999999], -12);
