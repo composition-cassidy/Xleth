@@ -726,6 +726,7 @@
       if (!result || !result.ok) {
         btnCreate.textContent = "Create project";
         validate();
+        if (result && result.cancelled) return;
         toast((result && result.error) || "Could not create the project.", true);
         return;
       }

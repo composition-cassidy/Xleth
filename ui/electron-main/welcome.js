@@ -14,6 +14,7 @@
 // reuses RPC methods that already existed.
 
 const { BrowserWindow, ipcMain } = require('electron');
+const fs = require('fs');
 const path = require('path');
 
 let welcomeWin = null;
@@ -70,8 +71,35 @@ function sanitizeFolderName(name) {
   return cleaned || 'Untitled Project';
 }
 
+async function createProject(form, { callWorker, askReplaceProject, log }) {
+  const parentDir = form && typeof form.parentDir === 'string' ? form.parentDir.trim() : '';
+  const name = form && typeof form.name === 'string' ? form.name.trim() : '';
+  if (!parentDir || !name) {
+    return { ok: false, error: 'Name and folder are both required.' };
+  }
+
+  const folder = sanitizeFolderName(name);
+  const dir = path.join(parentDir, folder);
+  if (fs.existsSync(path.join(dir, 'project.json')) && !(await askReplaceProject(folder))) {
+    return { ok: false, cancelled: true };
+  }
+  const videoSettings = {
+    width: Number(form.width) || 1920,
+    height: Number(form.height) || 1080,
+    fps: Number(form.fps) || 30,
+    aspectRatio: typeof form.aspectRatio === 'string' && form.aspectRatio ? form.aspectRatio : '16:9',
+  };
+
+  const ok = await callWorker('project_create', [dir, name, videoSettings]);
+  if (!ok) {
+    return { ok: false, error: 'The engine could not create the project at ' + dir + '.' };
+  }
+  log?.(`[Welcome] Created project '${name}' at ${dir}`);
+  return { ok: true, dir, name };
+}
+
 function init(deps) {
-  const { safeHandler, callWorker, log } = deps;
+  const { safeHandler } = deps;
 
   ipcMain.on('xleth:welcome:minimize', () => { welcomeWin?.minimize(); });
   ipcMain.on('xleth:welcome:close', () => { welcomeWin?.close(); });
@@ -86,28 +114,7 @@ function init(deps) {
     if (welcomeWin && !welcomeWin.isDestroyed()) welcomeWin.close();
   });
 
-  ipcMain.handle('xleth:welcome:createProject', safeHandler(async (_event, form) => {
-    const parentDir = form && typeof form.parentDir === 'string' ? form.parentDir.trim() : '';
-    const name = form && typeof form.name === 'string' ? form.name.trim() : '';
-    if (!parentDir || !name) {
-      return { ok: false, error: 'Name and folder are both required.' };
-    }
-
-    const dir = path.join(parentDir, sanitizeFolderName(name));
-    const videoSettings = {
-      width: Number(form.width) || 1920,
-      height: Number(form.height) || 1080,
-      fps: Number(form.fps) || 30,
-      aspectRatio: typeof form.aspectRatio === 'string' && form.aspectRatio ? form.aspectRatio : '16:9',
-    };
-
-    const ok = await callWorker('project_create', [dir, name, videoSettings]);
-    if (!ok) {
-      return { ok: false, error: 'The engine could not create the project at ' + dir + '.' };
-    }
-    log?.(`[Welcome] Created project '${name}' at ${dir}`);
-    return { ok: true, dir, name };
-  }));
+  ipcMain.handle('xleth:welcome:createProject', safeHandler((_event, form) => createProject(form, deps)));
 }
 
-module.exports = { init, createWelcomeWindow, getWelcomeWindow, sanitizeFolderName };
+module.exports = { init, createWelcomeWindow, getWelcomeWindow, sanitizeFolderName, createProject };

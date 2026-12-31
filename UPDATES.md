@@ -44,6 +44,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   sample audio, motion blur, the global stretch method, "Remove all missing" and tweaks made in a
   plugin's own window did not, so autosave skipped them and closing threw them away without asking.
   Playback, automation and just opening a plugin's window still leave the project saved.
+- **"Create project" on the Welcome screen asks before it replaces a project.** Using the name and folder
+  of an existing project emptied it without a word. It now asks "Replace project?", as Save As does.
 
 ---
 

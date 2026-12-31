@@ -172,6 +172,7 @@ welcomeHandlers.init({
   callWorker,
   log,
   onProjectReady: (dir, name) => launchWorkspace(dir, name),
+  askReplaceProject,
 });
 
 // ── Extracted Phase 1 Audio + Effects/Graph handler domains (S5 Stage 4) ──────
@@ -951,6 +952,16 @@ async function askNetworkHosts(hosts) {
     buttons: ['Open project', 'Cancel'],
   });
   log(`[Security] project uses ${hosts.join(', ')}: ${response === 0 ? 'allowed' : 'declined'}`);
+  return response === 0;
+}
+
+async function askReplaceProject(name) {
+  const response = await askInVisibleWindow({
+    type: 'warning', title: 'Replace project?', noLink: true, defaultId: 1, cancelId: 1,
+    message: `"${name}" already holds an XLETH project.`,
+    detail: 'Creating a new project here replaces it.',
+    buttons: ['Replace', 'Cancel'],
+  });
   return response === 0;
 }
 

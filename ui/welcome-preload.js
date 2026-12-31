@@ -24,7 +24,8 @@ window.xlethWelcome = {
     chooseNewProjectFolder:  () => invoke('xleth:dialog:newProject'),
     chooseOpenProjectFolder: () => invoke('xleth:dialog:openProject'),
     // Writes project.json to disk immediately (ProjectManager::createProject)
-    // and applies the chosen video settings. Resolves { ok, dir, name, error? }.
+    // and applies the chosen video settings. Asks before replacing a project.
+    // Resolves { ok, dir, name, error?, cancelled? }.
     create: (form) => invoke('xleth:welcome:createProject', form),
     // Reuses the existing project:load channel (electron-main/project.js) so
     // its xleth:project-loaded broadcast + autosave-restart stay in one
