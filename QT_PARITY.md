@@ -2,7 +2,7 @@
 
 This lists what today's Electron and React UI does, so the Qt version can be checked against it.
 
-- **Code state:** commit `0fd2b9e` on `main`, plus the uncommitted export dialog and file picker changes of 2026-12-31. Four data-loss fixes of the same day are included: safe saving with a backup, unsaved-changes questions, the Save As overwrite question, and the loop region and Tempo lock in the project file. The lines they changed were updated by hand; line numbers elsewhere in the touched files are from before them.
+- **Code state:** commit `0fd2b9e` on `main`, plus the uncommitted export dialog and file picker changes of 2026-12-31. Four data-loss fixes of the same day are included: safe saving with a backup, unsaved-changes questions, the Save As overwrite question, and the loop region and Tempo lock in the project file. Two later fixes are included too: every saved edit marks the project unsaved, and "Create project" asks before replacing a project. The lines they changed were updated by hand; line numbers elsewhere in the touched files are from before them.
 - **Scope:** `ui/src` with its tests, `ui/main.js`, `ui/electron-main/`, `ui/addon-worker.js`, and the preload scripts and HTML pages they load. 1275 source files (221,189 lines) and 481 test files (about 6,181 cases).
 - **Method:** the code was read, not run. Anything called broken below was found by reading, so try it in the app before acting on it.
 - **Accuracy:** 240 facts picked at random from Part 3 were checked against the code. 221 were right in every detail and 19 had one detail wrong, since fixed. Expect a similar rate in the rest: about one entry in twelve may have a small error. Check the source line when an exact number matters.
@@ -104,9 +104,7 @@ Today's UI can lose work or data in these cases. Do not copy them by accident.
 | Problem | What happens | Where |
 |---|---|---|
 | Shutting Windows down does not ask about unsaved work | A Windows shutdown, restart or sign-out discards edits without asking. New Project, Open Project, closing and quitting do ask | `main.js` |
-| "Create project" on Welcome, same name and folder as an existing project | The old `project.json` is replaced by an empty one, with no question. The old one stays as `project.json.bak` only until the next save | `welcome.js`, `ProjectManager.cpp` |
 | "Save As" of an already saved project | Media is not copied. The new project still points into the old folder | `ProjectManager.cpp` `saveProjectAs` |
-| Some changes do not count as unsaved | Imports, audio swaps, motion blur, global stretch settings and tweaks inside a plugin's own window are skipped by autosave and by the unsaved-changes question | [Crash recovery](#crash-recovery-and-protection-of-work) |
 | Projects never saved have no autosave | A crash loses everything except files left in a temp folder | `autosave.js` |
 | Sandbox "Swap In" can reuse a file name after a restart | A new file can replace audio that the saved project still uses | `XlethSvcSandbox.cpp` |
 | ZIP export leaves files out | Extra Sampler slots (`slots/`) and LUT files are not packed | `projectZip.js` |
@@ -1207,21 +1205,23 @@ Steps = engine entries for one user action.
 | sandbox-* | "Dynamics Mod"; copy selection to new layer; layer solo | yes | 2; 2; 1 per layer | |
 
 ### Not undoable
-"Saved" means the value is in the project file. None of these mark the project unsaved, except source relink and Tempo lock.
+"Saved" means the value is in the project file. The ones marked "unsaved" count as unsaved work; only a save clears that. The rest are view state, app settings or files on disk.
 
 | Area | Item | Source |
 |---|---|---|
-| project-media | Import source; duplicate text picture | `project.importSource` |
-| project-media | Region audio swap, revert, relink (saved) | `XlethSvcRegionMedia.cpp:240`, `:307` |
-| project-media | Source relink (marks unsaved; only a save clears it) | `XlethEngineService.cpp:2560` |
-| app-shell | Tempo lock (saved; a change marks unsaved) | `XlethSvcTimeline.cpp:330` |
-| settings | Global stretch method, formant preserve | `XlethSvcTimeline.cpp:150` |
-| settings, motion | Motion blur | `XlethSvcVisualFx.cpp:99` |
+| project-media | Import source; duplicate text picture (saved, unsaved) | `project.importSource` |
+| project-media | Region audio swap, revert, relink (saved, unsaved) | `XlethSvcRegionMedia.cpp:240`, `:307` |
+| project-media | Source relink (saved, unsaved) | `XlethEngineService.cpp:2560` |
+| app-shell | Tempo lock (saved, unsaved) | `XlethSvcTimeline.cpp:330` |
+| settings | Global stretch method (saved, unsaved) | `XlethSvcTimeline.cpp:150` |
+| settings | Formant preserve (an engine switch, not in the project file) | `engine_setGlobalFormantPreserve` |
+| settings, motion | Motion blur (saved, unsaved) | `XlethSvcVisualFx.cpp:99` |
 | motion, timeline | Motion view state, track height, scroll | `project.setMotionViewState` |
 | preview | Resolution, auto mode, effects bypass, poster mode, proxy height, visual chain preview mute, grade compare | `XlethSvcPreview.cpp:288-361` |
 | fxgraph-ui | Graph viewport, repair write-back, resync, runtime parameter drive (`setGraphEffectParameterNormalized`, graph node add/remove) | `XlethSvcEffects.cpp:846-1005` |
-| plugins | Edits made in a third-party plugin's own window (no parameter listener records them; redo of a later edit can carry them) | `applyEffectStateEdit` is only called from RPCs |
-| plugins | "Remove all missing", reset crashed plugin, scan paths, library | `XlethSvcPlugins.cpp:501` |
+| plugins | Edits made in a third-party plugin's own window (saved, unsaved; no undo step, and redo of a later edit can carry them) | `EditorProcessCoordinator.cpp`, `PluginWindowEdits.h` |
+| plugins | "Remove all missing" (saved, unsaved) | `XlethSvcPlugins.cpp:501` |
+| plugins | Reset crashed plugin, retry missing plugin, scan paths, library | `XlethSvcPlugins.cpp` |
 | effect-chain | GLOSS `bandmix` 0 on add | `effectChainStore.js:3404` |
 | settings | Audio device, buffer, sample rate, metronome, app settings, shortcuts, themes | |
 | selection/view | Note, clip and key selection, tools, zoom, Auto-key, reel lanes | renderer stores |
@@ -1254,7 +1254,6 @@ Detail lives in areas main-files, main-boot, app-shell, project-media, preview-e
 
 | Trap | What happens | Source |
 |---|---|---|
-| Welcome "Create project" on a folder that already holds a project | `project.json` is overwritten with an empty project. No check in the page, main or engine. Same parent folder and same name is enough | `welcome.js:89`, `ProjectManager.cpp:368-398` |
 | "Save As..." of an already saved project | Writes `project.json` and empty subfolders only. `media/`, `swapped/`, `slots/`, `external-edits/` are NOT copied; the new file still points into the old folder. Deleting the old folder breaks the new project. Only the first save copies files | `ProjectManager::saveProjectAs` (`!firstSave \|\| copyUnsavedFiles()`) |
 | Sandbox apply after a restart | The file is `swapped/sandbox_r<region>_<n>.wav`, `n` starts at 1 in every app run and an existing file is deleted. A new apply can replace the audio an earlier saved `project.json` still names | `XlethSvcGlobals.cpp:127`, `XlethSvcSandbox.cpp:1222`, `:1355` |
 
@@ -1466,7 +1465,7 @@ Text fields use normal Windows copy and paste.
 ### Qt notes
 
 - Use `QSaveFile` for every JSON store and `project.json`.
-- Keep the quit guard, the Save As overwrite check and `project.json.bak` (`QSaveFile` keeps no backup by itself). Add an overwrite check for create and a full copy on Save As if the behaviour is meant to change.
+- Keep the quit guard, the overwrite checks of Save As and "Create project", and `project.json.bak` (`QSaveFile` keeps no backup by itself). Add a full copy on Save As if the behaviour is meant to change.
 - Read the existing `%APPDATA%` files and migrate localStorage keys.
 
 ## Crash recovery and protection of work
@@ -1476,7 +1475,8 @@ Text fields use normal Windows copy and paste.
 - The engine is a child Node process. The UI survives its death. Detail: main-boot.
 - Work is protected by two things only: manual Save and autosave. Both write `project.json.tmp`, flush it to disk, copy the old file to `project.json.bak`, then rename the new one over `project.json`. A failed save leaves the old file as it was. One backup only: no recovery file, no journal.
 - Autosave runs every `autosaveInterval` min (default 5, 0 = off). It needs: engine ready, no export, project has a folder, dirty, transport stopped. Silent on success and failure. `autosave.js:28`
-- "Dirty" means the undo stack is past the savepoint, or `markDirty` was called (two callers: relink source and Tempo lock). `XlethEngineService.cpp:1607`, `:2560`
+- "Dirty" means the undo stack is past the savepoint, or `markDirty` was called. Callers: import, source relink, region audio relink, swap and revert, motion blur, global stretch method, Tempo lock, "Remove all missing", and tweaks in a plugin's own window. Setting a value to what it already was does not count.
+- **Plugin windows:** the editor host sends each change with a flag that says whether the user made it: a knob held in the window, or any change within 5 s of a click, wheel or key there (preset loads, plugins that report no knob hold). Changes from playback, mirrored automation and the state some plugins send on opening are applied but do not count. The flag arrives on the IPC thread; `project_isDirty` and the saves turn it into `markDirty` (`takePluginWindowEdit`). `PluginWindowEdits.h`, `EditorHostMain.cpp`
 - "New Project", "Open Project", closing and quitting ask about unsaved changes. Windows shutdown does not. `XlethRoot.jsx` `mayLeaveProject`, `electron-main/unsavedGuard.js`
 - A project never saved gets no autosave. Its files sit in a temp folder that is deleted on New, Open and clean quit. `ProjectManager.cpp:174-197`
 - Undo history never survives a restart, crash or project switch.
@@ -1543,12 +1543,10 @@ Text fields use normal Windows copy and paste.
 
 | Change | Source |
 |---|---|
-| Knobs and presets changed inside a third-party plugin's own window (no undo entry) | `EditorProcessCoordinator.cpp:567` |
-| Source import, audio swap and revert, region-audio relink | project-media |
-| "Global clip processing", motion blur | settings |
-| Motion view UI state | motion-model |
+| Motion view UI state, on purpose: it is view state | motion-model |
+| A CLAP plugin's change that is not a parameter (a preset with extra data). The engine's copy of the plugin does not get it either, so it is not heard or saved: the host's `state.mark_dirty` does nothing. Read from code, not run | `ClapHost.cpp:339` |
 
-They are written if something else makes the project dirty, or on manual Save.
+Motion view state is written on the next save.
 
 Other memory-only work, lost on any exit without a prompt: unsaved syllable markers (sample-picker), unsaved theme editor edits (theming), external-edit sessions (main-files; working files stay).
 
@@ -1573,7 +1571,7 @@ No crash dumps: no `crashReporter`, `MiniDumpWriteDump` or unhandled exception f
 2. One backup only (`project.json.bak`), replaced by every save and autosave.
 3. Autosave saves over the real project. A bad state is saved over the good one, and after two saves the backup holds it too.
 4. Never-saved projects have no autosave. After a crash their temp folder stays on disk at least 7 days (`ProjectManager.cpp:199-224`) with no UI to find it.
-5. Third-party plugin tweaks alone do not mark the project dirty.
+5. A CLAP preset change made in the plugin's window that is not a parameter never reaches the engine (see the table above).
 6. Newer-version project opens with no warning and is stripped on save.
 7. Renderer death or render error leaves a blank window. No reload, no message.
 8. Engine hang is not detected.
@@ -1812,8 +1810,8 @@ Id `app-shell`. Group: Shell. **Porting difficulty 3 of 5.** Menus, dialogs and 
 - "Save As..." of an already saved project writes only `project.json` and empty subfolders. `media/`, `swapped/`, `slots/` and `external-edits/` are not copied and the new file still points into the old folder. Files are copied on the first save only (`ProjectManager.cpp:560`).
 - Picker subtitles: Save without a folder "Choose the folder where this XLETH project should live."; Open "Choose an XLETH project folder or its project.json."; Save As "Choose the destination project folder."; Import "Choose audio, video or image sources to add to the current project."
 - The Missing media dialog appears only after an in-app Open Project (menu, shortcut, dropped folder), not after a Welcome, recent, boot or crash-restart open (`XlethRoot.jsx:305`).
-- Changes that are not undoable do not mark the project unsaved: motion blur, stretch method, region audio swap, revert or relink, source import. Only a source relink (`XlethEngineService.cpp:2560`) and Tempo lock call `markDirty`. For the rest nothing may ask before New, Open or close, and autosave may skip them.
-- Knob or preset changes made only inside a third-party plugin's own window add no undo entry and no `markDirty`: autosave skips them and nothing asks about them (`EditorProcessCoordinator.cpp`, "PARM" handling).
+- Changes that are not undoable still mark the project unsaved: source import, region audio swap, revert and relink, source relink, motion blur, stretch method, Tempo lock, "Remove all missing".
+- Knob or preset changes made only inside a third-party plugin's own window add no undo entry but mark the project unsaved. Playback, automation and opening the window do not (`EditorProcessCoordinator.cpp`, "PARM" and "STAT" handling).
 - Motion view: `beforeMotionViewProjectSwitch` flushes into the old project and holds pushes; `cancelMotionViewProjectSwitch` releases on a throw or a failed switch.
 - New Project failure toasts "New Project failed: ERROR".
 - After New Project: name "Untitled Project"; piano roll pattern cleared, undetached, centre tab "timeline"; Piano Roll and Sampler panels closed; active sample, picker, pattern-by-track, pattern list and missing-plugins list cleared.
@@ -2771,7 +2769,7 @@ Plugins page settings belong to the plugins area (the page is just `PluginManage
 **Rules to keep**
 - Autosave (main process): saves only when the engine is ready, no export runs, the project has a folder, it is dirty, and transport is stopped. 0 disables. A skipped tick waits for the next interval.
 - "Play / Stop": Space remembers the start position, stops and seeks back to it. In both modes a held Space (key repeat) counts as one press.
-- At app start the engine gets the stored new-project default stretch method and the stored formant value.
+- At app start the engine gets the stored new-project default stretch method and the stored formant value. A project created on Welcome saves that default method in its file and starts as saved.
 
 **Tests:** `SettingsPanel.test.jsx` (labels, motion blur write keeps shutter), `globalStretchMethods.test.js` (list and sanitise). `TransportBar.keys.test.jsx` (spacebar mode event, play / stop, held Space). **No test for:** the autosave and spacebar dropdowns, filename format, formant toggle, default stretch method.
 
@@ -3026,7 +3024,7 @@ Plugins page settings belong to the plugins area (the page is just `PluginManage
 
 ### Dead or doubtful
 - "New project default" offers methods 1 to 13, but `electron-main/settings.js:25` accepts only 1 to 5 when applying it. Choosing any XLETH method (6 to 13) is stored but starts projects with TD-PSOLA. Checked by reading; not run. Decide the intended behaviour before porting.
-- "Global clip processing" and motion blur are changed straight on the timeline: no undo entry and no `markDirty` (`XlethSvcTimeline.cpp:151`, `XlethSvcVisualFx.cpp:99`). So autosave and the unsaved-changes question may ignore them. Checked by reading.
+- "Global clip processing" and motion blur are changed straight on the timeline: no undo entry. A changed stretch method or motion blur value marks the project unsaved (`XlethSvcTimeline.cpp:151`, `XlethSvcVisualFx.cpp:99`).
 - "Video encode and decode" is read only by the export dialog and the diagnostic report (grep of `main.js`, `electron-main`, `src`). Nothing pushes it to preview decoding.
 - Appearance changes made less than 400 ms before closing the dialog are applied, but the theme file and the knob keys are not saved (the timer is cleared on unmount). `activeTheme` is already written at once by `setTheme`, so the next start loads the last saved `user-appearance` file.
 - Escape in the shortcut search box, the launcher label fields, or the file picker's path box also closes Settings (no `stopPropagation`). Not run.
@@ -14096,7 +14094,7 @@ Id `project-media`. Group: Files. **Porting difficulty 3 of 5.** Mostly lists an
 - While an import runs, the drop zone and buttons ignore new imports.
 - The disabled drop zone ignores a dropped .mid/.flp too. The MIDI header button stays enabled.
 - Ctrl+I / File menu import runs in `XlethRoot.jsx` and does not share that busy flag.
-- Importing does not mark the project unsaved (only undo-stack edits and source relink do).
+- Importing marks the project unsaved. It is not undoable.
 - PNG: decoded by the main process and written as a straight-alpha 32-bit BMP at `<mediaDir>/<8 hex of sha1(path,size,mtime)>/<name>.bmp`, because the bundled FFmpeg has no PNG decoder. Other types go to the engine as they are.
 - `<mediaDir>` = `<project>/media`, else `<userData>/generated-media`.
 - Sources are refreshed once after all files; `timeline-sources-changed` fires only if something imported.
@@ -14300,7 +14298,7 @@ Id `project-media`. Group: Files. **Porting difficulty 3 of 5.** Mostly lists an
 - Swap Video with a different length shows: "The replacement is X s and the sample Y s: it is cut to the sample's length, not stretched."
 - "Different length" means more than one frame of the replacement (30 fps if unknown).
 - Swap Audio and Swap Video need a saved project ("No project directory — save project first."). Swapped files are copied to `<project>/swapped/` as `r<id>_<name>` (audio) and `video_<id>_<name>` (video).
-- Audio swap and revert neither join undo nor mark the project unsaved.
+- Audio swap and revert mark the project unsaved. They do not join undo.
 - A failure without an error text from the engine is silent.
 - Export file names follow app setting `sampleNamingFormat` (`sampleNameOnly` default, `categoryAndName`, `sourceAndName`, `fullLegacy`).
 
@@ -14437,7 +14435,7 @@ Callers can override title, `actionLabel`, `subtitle` (default "Choose a filesys
 - After success fires `timeline-regions-changed` (not `timeline-sources-changed`).
 - Only this filter set includes webm and wmv among media.
 - The engine lists missing sources and missing swapped audio only; missing swapped video is never listed.
-- Relinking region audio does not mark the project unsaved; relinking a source does. Neither is undoable.
+- Relinking region audio or a source marks the project unsaved. Neither is undoable.
 - Nothing is remembered about ignored items; the check runs again on the next open.
 
 **Tests:** `overlaySurfaces.test.jsx` (lists name, path, error; one row at a time). **No test for:** which relink call is chosen.
@@ -14535,7 +14533,7 @@ Callers can override title, `actionLabel`, `subtitle` (default "Choose a filesys
 - "Delete" sample has no confirmation and leaves clips that point at the removed sample (`Timeline::removeRegion` erases only the region).
 - The Samples tab has no `onProjectLoaded` listener, and an in-app project switch hides and shows the same window. So detected root notes (cached by source id), collapsed groups and the dedup "already ran" flag carry into the next project. The Pitch group's "already fetched" flag also stays set, so the next project's root notes are not detected (read from code, not run).
 - The source "Transcoding proxy" spinner, the 2 s poll and "Transcoding proxy…" are practically unreachable: import and relink set a source's `proxyReady` true and no engine code sets it false (grep; only region proxies are set false). Only an old project.json could carry false.
-- Imports, audio swap/revert and region-audio relink never mark the project unsaved (grep of `markDirty`: only source relink and Tempo lock call it). Autosave skips them, and New Project, Open Project and closing do not ask to save them.
+- Imports, audio swap/revert and region-audio relink mark the project unsaved, so autosave saves them and New Project, Open Project and closing ask.
 - Esc in the file picker opened over another dialog (Missing media, ZIP export) closes both: each `Dialog` adds its own window keydown listener, and `stopPropagation` does not stop a second listener on the same window (read from code, not run).
 - The video replaced-picture tooltip shows the `video_<id>_` prefix: only `r<id>_` is stripped.
 
@@ -14953,7 +14951,7 @@ Id `main-boot`. Group: Main process. **Porting difficulty 4 of 5.** The engine h
 | Type name | Validates; "Create project" enabled only with trimmed name and folder | none | | `welcome.html` validate |
 | "Browse…" | Native folder dialog "Choose Project Folder" (can create folders); button disabled while open | `xleth:dialog:newProject` | | |
 | Change aspect | Resolution list rebuilt, same short side kept | none | | |
-| "Create project" or Enter | Button reads "Creating…" and is disabled (a failure restores it and toasts the error, fallback "Could not create the project."); creates `<folder>\<name>` with width, height, fps, aspect; toast "Created “name”. Opening workspace…" | `project_create`(dir, name, settings) via `xleth:welcome:createProject`, then `xleth:welcome:projectReady` | none | `welcome.js:89` |
+| "Create project" or Enter | Button reads "Creating…" and is disabled (a failure restores it and toasts the error, fallback "Could not create the project."). If `<folder>\<name>` already holds a `project.json`, asks "Replace project?" first (native box, "Replace" / "Cancel", Cancel focused; Cancel returns to the form with no toast). Creates `<folder>\<name>` with width, height, fps, aspect; toast "Created “name”. Opening workspace…" | `project_create`(dir, name, settings) via `xleth:welcome:createProject`, then `xleth:welcome:projectReady` | none | `welcome.js:89` |
 | Click recent row | Missing: error toast "Project not found: …\project.json. Remove it from the list or open the folder it moved to." Else "Opening name…" and load. A damaged file with a readable backup offers the backup first. Load returns false (declined network prompt, bad file): toast "Failed to load “name”."; a rejection toasts its message | `xleth:project:load` | | |
 | X on row | Removes from recents, toast "Removed from recent projects." Files untouched | `xleth:recentProjects:remove` | none | |
 | "Open project…" | Native file dialog "Open Project" filtered to "XLETH Project (project.json)"; loads its folder. Failure toast "No project found in that folder." | `xleth:dialog:openProject`, `xleth:project:load` | | |
@@ -14969,7 +14967,7 @@ Id `main-boot`. Group: Main process. **Porting difficulty 4 of 5.** The engine h
 - Pixel size: short side is the chosen number, long side = short x ratio rounded to even (min 2).
 - Main defaults if values are bad: 1920, 1080, 30, "16:9". Error texts "Name and folder are both required.", "The engine could not create the project at …".
 - Welcome shows only after both its page has painted and engine start-up has finished (a failed engine start still shows it).
-- Welcome does not check whether the target folder already holds a project, and neither do main or the engine: "Create project" on such a folder overwrites its `project.json` with an empty project (`ProjectManager.cpp:368`). The old file stays as `project.json.bak` only until the next save.
+- "Create project" on a folder that already holds a project asks "Replace project?", with the text ""NAME" already holds an XLETH project. Creating a new project here replaces it." (`welcome.js` `createProject`, `main.js` `askReplaceProject`). The check uses the cleaned folder name. The engine itself still does not check (`ProjectManager.cpp:368`). A replaced file stays as `project.json.bak` until the next save.
 - No Esc handling on the page.
 - The folder and file dialogs are parented to the workspace window, which does not exist yet, so they are not modal to Welcome.
 
@@ -16800,5 +16798,5 @@ Number of cases in brackets. A file is listed once, under the area it mainly tes
 | Project media, browser, file picker | `components/CleanupProjectDialog.test.jsx` (9)<br>`components/GeneratedMediaDialog.test.jsx` (4)<br>`components/ProjectMediaTab.remove.test.jsx` (8)<br>`components/SampleRow.preview.test.jsx` (1)<br>`components/SampleThumbnail.preview.test.jsx` (10)<br>`components/__tests__/SampleSelectorTab.hover.test.jsx` (1)<br>`components/__tests__/overlaySurfaces.test.jsx` (10)<br>`components/browser/browser.test.jsx` (8)<br>`components/browser/sampleMenu.test.js` (4)<br>`components/filePicker/XlethFilePickerModal.test.jsx` (4)<br>`components/filePicker/filePickerHelpers.test.js` (4)<br>`components/filePicker/filePickerService.test.js` (3)<br>`components/projectCleanup.test.js` (12)<br>`stores/externalEditStore.test.js` (8) |
 | Plugin browser, manager, editor windows | `components/__tests__/pluginQuarantine.test.jsx` (3)<br>`components/mixer/__tests__/pluginEditorLoader.test.js` (6)<br>`components/plugins/__tests__/PluginBrowser.test.jsx` (18)<br>`components/plugins/__tests__/PluginManager.test.jsx` (5)<br>`plugins/engineStopNotice.test.js` (2)<br>`plugins/familyKey.test.js` (12)<br>`plugins/frecency.test.js` (15)<br>`plugins/pluginCrashNotice.test.js` (1)<br>`plugins/pluginTaxonomy.test.js` (16)<br>`stores/__tests__/pluginLibraryStore.test.js` (14) |
 | Startup, windows, engine process, crash handling | `electron-main/console-log.test.js` (6)<br>`electron-main/engineRecovery.test.js` (8)<br>`electron-main/media-server.test.js` (9)<br>`electron-main/perf.test.js` (3)<br>`electron-main/security.test.js` (8)<br>`electron-main/ui-scale.test.js` (5)<br>`electron-main/worker.test.js` (3)<br>`worker-dispatch-priority.test.js` (5) |
-| File services: save, ZIP, FLP, export, stems | `electron-main/externalEditWatch.test.js` (7)<br>`electron-main/ffmpegDuration.test.js` (2)<br>`electron-main/flp-import.test.js` (16)<br>`electron-main/frameless-windows.test.js` (1)<br>`electron-main/openProject.test.js` (7)<br>`electron-main/pluginLibrary.test.js` (9)<br>`electron-main/projectBackup.test.js` (4)<br>`electron-main/projectZip.test.js` (3)<br>`electron-main/still-media.test.js` (14)<br>`electron-main/unsavedGuard.test.js` (5)<br>`components/sandbox/__tests__/separationWav.test.js` (11)<br>`rpcManifest.test.js` (12) |
+| File services: save, ZIP, FLP, export, stems | `electron-main/externalEditWatch.test.js` (7)<br>`electron-main/ffmpegDuration.test.js` (2)<br>`electron-main/flp-import.test.js` (16)<br>`electron-main/frameless-windows.test.js` (1)<br>`electron-main/openProject.test.js` (7)<br>`electron-main/pluginLibrary.test.js` (9)<br>`electron-main/projectBackup.test.js` (4)<br>`electron-main/projectZip.test.js` (3)<br>`electron-main/still-media.test.js` (14)<br>`electron-main/unsavedGuard.test.js` (5)<br>`electron-main/welcome.test.js` (3)<br>`components/sandbox/__tests__/separationWav.test.js` (11)<br>`rpcManifest.test.js` (12) |
 | Developer-only tools | `components/debug/AudioPerformanceDiagnosticsPanel.test.jsx` (2) |
