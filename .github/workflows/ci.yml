@@ -157,6 +157,7 @@ jobs:
           path: |
             bridge/build/Release/xleth_native.node
             bridge/build/Release/test_export_naming.exe
+            bridge/build/Release/xleth-engine.exe
             bridge/build/Release/*.dll
 
       # Runs every test_* executable registered with CTest (engine/CMakeLists

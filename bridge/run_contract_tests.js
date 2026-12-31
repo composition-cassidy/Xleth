@@ -19,7 +19,8 @@
 // passes is reported so its entry can be deleted. A `flaky` entry is retried
 // once and reported as flaky if the retry passes.
 //
-//   node run_contract_tests.js [--timeout=SECONDS] [--only=SUBSTRING] [--dir=PATH]
+//   node run_contract_tests.js [--timeout=SECONDS] [--only=SUBSTRING] [--dir=PATH] [--host=native]
+//   --host=native runs the same tests against xleth-engine.exe (native_host_shim.js)
 //   env: XLETH_TEST_TIMEOUT_S (default 120), XLETH_CI_NO_AUDIO, CI
 //   (--dir is for run_contract_tests.selftest.js: scripts + known-failures.json elsewhere)
 //
@@ -36,6 +37,7 @@ const arg = (name) => {
 const DIR        = arg('dir') ? path.resolve(arg('dir')) : __dirname;
 const TIMEOUT_S  = Number(arg('timeout') ?? process.env.XLETH_TEST_TIMEOUT_S ?? 120);
 const ONLY       = arg('only');
+const NATIVE     = arg('host') === 'native';
 const NO_AUDIO_OK = process.env.XLETH_CI_NO_AUDIO === '1';
 const IN_CI      = !!process.env.CI;
 const OUTPUT_CAP = 1 << 20; // keep the last 1 MB of each test's output for classification
@@ -50,6 +52,12 @@ const SKIP_LINE   = /^\s*(\[SKIP\]|SKIP\b)/gm;
 // initialize() only fails when no audio device could be opened
 // (XlethEngineService.cpp: "AudioEngine::initialize() failed").
 const NO_DEVICE_RE = /AudioEngine::initialize\(\) failed/;
+
+if (NATIVE) {
+  // NODE_OPTIONS, so the child processes some tests start use the native host too.
+  const shim = path.join(__dirname, 'native_host_shim.js').replace(/\\/g, '/');
+  process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS || ''} --require "${shim}"`.trim();
+}
 
 if (!Number.isFinite(TIMEOUT_S) || TIMEOUT_S <= 0) {
   console.error(`bad timeout: ${TIMEOUT_S}`);
@@ -192,7 +200,7 @@ function skipReason(out) {
     L.push(`${tag.padEnd(10)} ${r.name}${why}${r.note ? ` [${r.note}]` : ''}`);
   }
   L.push('');
-  L.push(`${results.length} bridge tests: ${pass.length} passed, ${fail.length} failed (${newFail.length} NEW, ${knownFail.length} known), ${skip.length} SKIPPED`);
+  L.push(`${results.length} bridge tests${NATIVE ? ' on xleth-engine.exe' : ''}: ${pass.length} passed, ${fail.length} failed (${newFail.length} NEW, ${knownFail.length} known), ${skip.length} SKIPPED`);
   if (skip.length) {
     L.push(`  skipped by reason: ${Object.entries(skipByReason).map(([k, v]) => `${v} ${k}`).join(', ')}`);
   }
