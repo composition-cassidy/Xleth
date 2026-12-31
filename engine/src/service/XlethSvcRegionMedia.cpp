@@ -856,7 +856,7 @@ JsonApi::Value Video_SwapRegionVideo(const JsonApi::CallbackInfo& info)
     invalidateRegionProxy(regionId);
     reenqueueRegionProxy(regionId, /*forceRetranscode=*/true);
 
-    // The regenerated proxy reuses the SAME on-disk path (<proxiesDir>/<regionId>.mxf,
+    // The regenerated proxy reuses the SAME on-disk path (<proxiesDir>/<regionId>.v2.mxf,
     // keyed by regionId, not content), so the live-preview GPU frame cache
     // (keyed on path+frameIndex) could otherwise keep serving decoded frames
     // from the video we just replaced. A full clear is cheap (frames are

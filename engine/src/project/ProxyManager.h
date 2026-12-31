@@ -18,8 +18,8 @@
 // A caller (XlethAddon bridge) enqueues a Request when a SampleRegion lands on
 // a non-Chorus/non-Crash grid cell. ProxyManager runs at most kWorkers worker
 // transcodes concurrently (juce::ThreadPool). Each worker calls
-// ProxyTranscoder::transcodeRange() to produce a proxy (H.264 <id>.h264.mov or
-// legacy intra <id>.mxf, per Request::codec) covering exactly
+// ProxyTranscoder::transcodeRange() to produce a proxy (H.264 <id>.v2.h264.mov or
+// legacy intra <id>.v2.mxf, per Request::codec) covering exactly
 // [startTime, endTime) of the source, scaled to targetW × targetH.
 //
 // On completion, the worker pushes a Result onto an internal queue. The

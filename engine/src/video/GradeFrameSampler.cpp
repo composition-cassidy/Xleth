@@ -70,15 +70,7 @@ int sampleSourceFrames(const std::string& filePath,
                                  SWS_BILINEAR, nullptr, nullptr, nullptr);
             swsW = frame.width;
             swsH = frame.height;
-            if (sws) {
-                // HD is Rec.709, SD is Rec.601: the same rule the export uses
-                // (FFmpegMuxer), limited range in, full range out.
-                const int* coeffs = sws_getCoefficients(
-                    frame.height >= 720 ? SWS_CS_ITU709 : SWS_CS_ITU601);
-                sws_setColorspaceDetails(sws, coeffs, /*srcRange=*/0,
-                                         sws_getCoefficients(SWS_CS_DEFAULT), /*dstRange=*/1,
-                                         0, 1 << 16, 1 << 16);
-            }
+            if (sws) xleth::setSwsColour(sws, frame.colour, frame.colour);
         }
         if (!sws) {
             error = "could not convert the source's frames";

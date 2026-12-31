@@ -55,17 +55,15 @@ static std::string findFfmpeg()
 
 // 2 s of testsrc2 at 1280x720 / 30 fps as long-GOP H.264 4:2:0 — the shape of
 // a whole-source preview proxy. tag709=true encodes the RGB test pattern with
-// the BT.709 matrix AND tags the stream bt709; otherwise libx264's input is
-// converted with swscale's default (BT.601) and left untagged, exactly like
-// the proxies ProxyTranscoder writes.
+// the BT.709 matrix and tags the stream bt709, otherwise the same with BT.601.
 static bool makeH264Fixture(const std::string& ffmpeg, const std::string& outPath, bool tag709)
 {
     std::string cmd = "\"\"" + ffmpeg + "\" -y -loglevel error -f lavfi "
                       "-i testsrc2=duration=2:size=1280x720:rate=30 ";
-    if (tag709) {
-        cmd += "-vf scale=out_color_matrix=bt709:out_range=tv "
-               "-colorspace bt709 -color_primaries bt709 -color_trc bt709 ";
-    }
+    cmd += tag709 ? "-vf scale=out_color_matrix=bt709:out_range=tv "
+                    "-colorspace bt709 -color_primaries bt709 -color_trc bt709 "
+                  : "-vf scale=out_color_matrix=bt601:out_range=tv "
+                    "-colorspace smpte170m -color_primaries smpte170m -color_trc smpte170m ";
     cmd += "-pix_fmt yuv420p -c:v libx264 -preset veryfast -crf 16 -g 48 \"" + outPath + "\"\"";
     const int rc = std::system(cmd.c_str());
     return rc == 0 && std::filesystem::exists(outPath);
@@ -398,7 +396,7 @@ int main()
                             ("xleth_test_render_decoder_" + std::to_string(::_getpid()));
         std::error_code ec;
         std::filesystem::create_directories(tmpDir, ec);
-        const std::string h264Path    = (tmpDir / "testsrc_601_untagged.mp4").string();
+        const std::string h264Path    = (tmpDir / "testsrc_601.mp4").string();
         const std::string h264Path709 = (tmpDir / "testsrc_709_tagged.mp4").string();
 
         if (ffmpeg.empty()) {
@@ -413,7 +411,7 @@ int main()
 
             // ── Test 11: GPU route, parity with the CPU route ──────────────
             {
-                std::fprintf(stderr, "\n[TEST:RenderDecoder] --- Test 11: hw frame stays on GPU (untagged, BT.601) ---\n");
+                std::fprintf(stderr, "\n[TEST:RenderDecoder] --- Test 11: hw frame stays on GPU (BT.601) ---\n");
 
                 FrameCacheEntry hw = decoder.decode(h264Path, 10, device, deviceCtx);
                 CHECK(hw.texture && hw.srv, "hw decode of frame 10 produced a texture");
@@ -446,7 +444,7 @@ int main()
                           "no av_hwframe_transfer_data on the hw path");
 
                     // Parity against sws_scale on the same frame. Both convert
-                    // with BT.601 (untagged source); sws_scale's unscaled
+                    // with BT.601; sws_scale's unscaled
                     // NV12→BGRA uses nearest chroma where the shader samples
                     // linearly, so edges of the test pattern differ by design —
                     // the mean must be within a couple of levels and the
@@ -576,12 +574,9 @@ int main()
                     }
 
                     // ── Test 13: BT.709-tagged source gets the BT.709 matrix ──
-                    // The same RGB pattern encoded with the 709 matrix and
-                    // tagged bt709 must decode (GPU route) to the same RGB as
-                    // the untagged 601 encode — matrices cancel. The CPU route
-                    // ignores the tag (sws_scale default) and must land
-                    // measurably further away: that is the difference the
-                    // GPU route is allowed to have from the old output.
+                    // The same RGB pattern encoded with the 709 matrix must
+                    // decode to the same RGB as the 601 encode on both routes:
+                    // the matrices cancel. test_video_colour checks the values.
                     if (!makeH264Fixture(ffmpeg, h264Path709, true)) {
                         std::fprintf(stderr, "\n[TEST:RenderDecoder] SKIP Test 13: ffmpeg could not encode the bt709 fixture\n");
                     } else {
@@ -594,14 +589,13 @@ int main()
                         int wt, ht, ws, hs;
                         CHECK(readbackBGRA(device, deviceCtx, hwT.texture.Get(), t, wt, ht), "readback tagged hw");
                         CHECK(readbackBGRA(device, deviceCtx, swT.texture.Get(), s, ws, hs), "readback tagged sw");
-                        const ImageDiff gpuTvsU = diffBGRA(t, hwPx, wt, ht);   // GPU 709 decode vs GPU 601 decode
-                        const ImageDiff swTvsU  = diffBGRA(s, hwPx, ws, hs);   // CPU (601 on 709 data) vs GPU 601 decode
-                        std::fprintf(stderr, "[TEST:RenderDecoder] 709-tagged: GPU(709) vs untagged GPU: mean=%.3f max=%d; "
-                                             "sws_scale(601 on 709 data) vs untagged GPU: mean=%.3f max=%d\n",
+                        const ImageDiff gpuTvsU = diffBGRA(t, hwPx, wt, ht);   // GPU 709 vs GPU 601
+                        const ImageDiff swTvsU  = diffBGRA(s, swPx, ws, hs);   // CPU 709 vs CPU 601
+                        std::fprintf(stderr, "[TEST:RenderDecoder] 709-tagged vs 601-tagged: GPU mean=%.3f max=%d; "
+                                             "CPU mean=%.3f max=%d\n",
                                      gpuTvsU.meanAbs, gpuTvsU.maxAbs, swTvsU.meanAbs, swTvsU.maxAbs);
                         CHECK(gpuTvsU.meanAbs <= 2.5, "GPU route decodes a 709-tagged source to the same RGB as the 601 encode");
-                        CHECK(swTvsU.meanAbs > gpuTvsU.meanAbs + 1.0,
-                              "the tag matters: the CPU route's untagged default lands further away");
+                        CHECK(swTvsU.meanAbs <= 2.5, "and so does the CPU route");
                         std::fprintf(stderr, "[TEST:RenderDecoder] Test 13: PASSED\n");
                     }
 

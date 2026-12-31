@@ -13,7 +13,7 @@
 //   1. proxy_setCodec / proxy_getCodec reach the engine (return values checked —
 //      an unexported method would be `undefined`, not a silent success).
 //   2. Intra setting → legacy proxies (whole-source MJPEG *.preview.720p.mov,
-//      region DNxHR <id>.mxf), exactly as before this change.
+//      region DNxHR <id>.v2.mxf), exactly as before this change.
 //   3. A leftover "*.tmp" from an interrupted generation is removed on open.
 //   4. H.264 setting + re-open → background migration: progress is reported,
 //      preview keeps working, a mid-migration project re-open cancels cleanly
@@ -198,10 +198,10 @@ async function main() {
     get h264A()   { return keyedFile(proxiesDir, 'clipA', `.preview.${h}p.h264.mov`); },
     get h264B()   { return keyedFile(proxiesDir, 'clipB', `.preview.${h}p.h264.mov`); },
   };
-  const regLegacyA = path.join(proxiesDir, `${regA}.mxf`);
-  const regLegacyB = path.join(proxiesDir, `${regB}.mxf`);
-  const regH264A   = path.join(proxiesDir, `${regA}.h264.mov`);
-  const regH264B   = path.join(proxiesDir, `${regB}.h264.mov`);
+  const regLegacyA = path.join(proxiesDir, `${regA}.v2.mxf`);
+  const regLegacyB = path.join(proxiesDir, `${regB}.v2.mxf`);
+  const regH264A   = path.join(proxiesDir, `${regA}.v2.h264.mov`);
+  const regH264B   = path.join(proxiesDir, `${regB}.v2.h264.mov`);
 
   let t0 = Date.now();
   ok(addon.project_load(projDir) === true, 'project_load (intra setting)');
@@ -330,7 +330,9 @@ async function main() {
   console.log(`  migration took ${migSec.toFixed(1)} s (incl. one cancelled attempt)`);
   console.log(`  SIZE source A proxy: intra ${mb(sizeIntraA)} → H.264 ${mb(sizeH264A)} (${(sizeIntraA / sizeH264A).toFixed(1)}x smaller)`);
   console.log(`  SIZE region A proxy: intra ${mb(sizeIntraRegA)} → H.264 ${mb(size(regH264A))}`);
-  ok(sizeH264A * 5 < sizeIntraA, 'H.264 proxy is at least 5x smaller than the intra one');
+  // 4.6x on the synthetic clip: its noise on fully saturated colours is clipped when the
+  // MJPEG proxy is converted to BT.601, which makes that proxy a third smaller.
+  ok(sizeH264A * 4 < sizeIntraA, 'H.264 proxy is at least 4x smaller than the intra one');
 
   const seekH264 = gpuOk ? await seekSuite('h264', P.h264A) : null;
 

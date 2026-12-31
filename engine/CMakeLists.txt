@@ -2347,6 +2347,39 @@ target_compile_definitions(test_render_decoder PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
+# ── test_video_colour ────────────────────────────────────────────────────────
+# BT.601 / BT.709 / BT.2020 colour bars through every decoder, from the original
+# and from every proxy, with D3D11VA on and off.
+add_executable(test_video_colour
+    test/test_video_colour.cpp
+)
+
+target_link_libraries(test_video_colour PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    d3d11
+    dxgi
+    ${FFMPEG_LIBRARIES}
+)
+
+target_include_directories(test_video_colour PRIVATE
+    ${FFMPEG_INCLUDE_DIRS}
+)
+
+target_link_directories(test_video_colour PRIVATE
+    ${FFMPEG_LIBRARY_DIRS}
+)
+
+target_compile_definitions(test_video_colour PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
 # ── bench_proxy_seek (tool, NOT a ctest test) ────────────────────────────────
 # Seek-latency + GOP-boundary accuracy benchmark for preview proxy files through
 # the live-preview RenderVideoDecoder. Needs a GPU and real proxy files:
@@ -2857,6 +2890,7 @@ set(XLETH_ENGINE_TESTS
     test_frame_collector
     test_frame_timing
     test_render_decoder
+    test_video_colour
     test_animation_manager
     test_param_track
     test_lens_roam
@@ -2918,6 +2952,7 @@ set_tests_properties(
     test_offline_render
     test_real_render
     test_render_decoder
+    test_video_colour
     test_master_fx
     test_visual_echo
     PROPERTIES SKIP_RETURN_CODE 77

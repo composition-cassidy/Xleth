@@ -6,6 +6,11 @@
 // modified time, not the full path: moving a project to another drive must not
 // rebuild every proxy. Header-only so the model-only build (RegenerableFiles and
 // its test) can use it without the decoder.
+//
+// kGeneratedVersion is part of the key and of the region proxy names. Raise it when
+// existing generated pictures are wrong and must be rebuilt: the old files stop
+// matching, so they are rebuilt from their source, and cleanup treats them like any
+// stale-key file. Version 2: colours (files before it do not say BT.601 or BT.709).
 
 #include <cstdint>
 #include <cstdio>
@@ -13,6 +18,9 @@
 #include <string>
 
 namespace xleth::project {
+
+inline constexpr unsigned char kGeneratedVersion  = 2;
+inline constexpr const char*   kRegionProxyTag    = ".v2";   // <regionId>.v2.h264.mov | <regionId>.v2.mxf
 
 // Six lowercase hex digits, or "" when the source cannot be read (offline).
 inline std::string sourceProxyKey(const std::string& utf8Path)
@@ -42,6 +50,7 @@ inline std::string sourceProxyKey(const std::string& utf8Path)
     mix(name.data(), name.size());
     mix(&sz, sizeof sz);
     mix(&mtime, sizeof mtime);
+    mix(&kGeneratedVersion, sizeof kGeneratedVersion);
     char buf[8];
     std::snprintf(buf, sizeof buf, "%06x", static_cast<unsigned>(h & 0xFFFFFFu));
     return buf;

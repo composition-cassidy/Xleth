@@ -228,6 +228,7 @@ ProjectView viewOf(const Timeline& tl)
 struct ProxyName {
     enum Kind { None, Region, SourcePreview, Poster } kind = None;
     int         regionId = -1;
+    bool        oldVersion = false;   // Region: made before kRegionProxyTag
     std::string stem;        // SourcePreview / Poster owner
     std::string altStem;     // Poster: owner if this is really a "<stem>.t<bucket>" thumbnail
 };
@@ -236,13 +237,16 @@ ProxyName parseProxyName(const std::string& name)
 {
     ProxyName out;
 
-    // <regionId>.h264.mov | <regionId>.mxf
+    // <regionId>.v2.h264.mov | <regionId>.v2.mxf, or without the version
     for (const char* ext : { ".h264.mov", ".mxf" }) {
         if (endsWith(name, ext)) {
-            const std::string_view id = std::string_view(name).substr(0, name.size() - std::string_view(ext).size());
+            std::string_view id = std::string_view(name).substr(0, name.size() - std::string_view(ext).size());
+            const bool current = endsWith(id, kRegionProxyTag);
+            if (current) id.remove_suffix(std::string_view(kRegionProxyTag).size());
             if (allDigits(id) && id.size() < 10) {
                 out.kind     = ProxyName::Region;
                 out.regionId = std::stoi(std::string(id));
+                out.oldVersion = !current;
                 return out;
             }
         }
@@ -294,6 +298,9 @@ void scanProxies(const RegenLayout& layout, const ProjectView& view, RegenScan& 
             if (it == view.regionRebuildable.end()) {
                 scan.entries.push_back(makeEntry(p, bytes, RegenCategory::Proxy, RegenClass::Orphan,
                     "its region is no longer in the project"));
+            } else if (it->second && pn.oldVersion) {
+                scan.entries.push_back(makeEntry(p, bytes, RegenCategory::Proxy, RegenClass::Orphan,
+                    "made by an older version of XLETH, with wrong colours"));
             } else if (it->second) {
                 scan.entries.push_back(makeEntry(p, bytes, RegenCategory::Proxy, RegenClass::Regenerable));
             } else {

@@ -241,6 +241,37 @@ static void testProxyPath(const juce::File& dir)
     if (!loaded) return;
     CHECK(loaded->getRegion(own)->proxyPath == proxy && loaded->getRegion(own)->proxyReady, "its own proxy is found again");
     CHECK(loaded->getRegion(other)->proxyPath.empty() && !loaded->getRegion(other)->proxyReady, "any other path is dropped");
+
+    std::cout << "an old-version proxy (wrong colours) is used only when its video is gone\n";
+    const juce::File video = dir.getChildFile("clip.mp4"), oldProxy = juce::File(juce::String(proxy))
+        .getSiblingFile(juce::String(own) + ".h264.mov");
+    video.create();
+    oldProxy.create();
+    SourceMedia source{};
+    source.filePath = video.getFullPathName().toStdString();
+    source.fileName = "clip.mp4";
+    source.hasVideo = true;
+    timeline.getRegionMutable(own)->sourceId  = timeline.addSource(source);
+    timeline.getRegionMutable(own)->proxyPath = oldProxy.getFullPathName().toStdString();
+    CHECK(pm.saveProject(timeline, project), "control: project saved again");
+    const auto online = pm.loadProject(project);
+    CHECK(online && online->getRegion(own)->proxyPath.empty() && !online->getRegion(own)->proxyReady,
+          "dropped while the video is there, so it is rebuilt");
+    video.deleteFile();
+    const auto offline = pm.loadProject(project);
+    CHECK(offline && offline->getRegion(own)->proxyPath == oldProxy.getFullPathName().toStdString(),
+          "kept when the video is offline");
+
+    const juce::File older = juce::File(juce::String(pm.getProxiesDir())).getChildFile("clip.000001.xlposter.jpg");
+    const juce::File newer = older.getSiblingFile("clip.ffffff.xlposter.jpg");
+    older.create();
+    newer.create();
+    for (const bool swap : {false, true}) {
+        (swap ? newer : older).setLastModificationTime(juce::Time::getCurrentTime() - juce::RelativeTime::hours(swap ? 2 : 1));
+        const std::string want = (swap ? older : newer).getFileName().toStdString();
+        CHECK(ProxyTranscoder::getPosterPath(source.filePath, pm.getProxiesDir()).find(want) != std::string::npos,
+              "an offline source uses the newest of its files");
+    }
 }
 
 int main()

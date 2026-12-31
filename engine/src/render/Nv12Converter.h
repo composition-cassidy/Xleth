@@ -25,11 +25,8 @@
  * saves and restores every slot it binds so a caller mid-way through its own
  * frame (the compositor rebinds per frame anyway) is unaffected.
  *
- * Colour: the YUV→RGB matrix is chosen per frame from the stream's
- * colorspace tag. Untagged sources (every proxy ProxyTranscoder writes) use
- * BT.601 — the same default sws_scale applies on the CPU path, so a software-
- * and a hardware-decoded frame of one untagged file match. A source tagged
- * BT.709 gets BT.709 (the CPU path's sws_scale ignored the tag).
+ * Colour: matrix and range come from util/VideoColour.h, the rule the CPU path
+ * uses too, so a software- and a hardware-decoded frame of one file match.
  */
 
 #include "GpuDeviceManager.h"   // guards NOMINMAX before <d3d11_4.h>; wrl ComPtr

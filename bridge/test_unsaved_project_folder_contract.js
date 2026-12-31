@@ -199,7 +199,7 @@ async function main() {
   const project = path.join(work, 'Проект 日本');
   const proxies = path.join(project, 'proxies');
   fs.mkdirSync(proxies, { recursive: true });
-  const foreign = path.join(proxies, '9001.h264.mov');
+  const foreign = path.join(proxies, '9001.v2.h264.mov');
   fs.copyFileSync(RED, foreign);
   ok(addon.project_saveAs(project, 'Saved') === true, 'project_saveAs succeeded');
   ok(!fs.existsSync(foreign), 'a region proxy of the project that was in that folder is gone');
@@ -231,7 +231,7 @@ async function main() {
   seen = await colorsUntilBuilt();
   ok(all(seen, isBlue), `the preview shows its video throughout (${show(seen)})`);
   const built = fs.readdirSync(path.join(early, 'proxies'));
-  ok(built.includes(`${b.regionId}.h264.mov`) && built.some((n) => n.includes('.preview.')),
+  ok(built.includes(`${b.regionId}.v2.h264.mov`) && built.some((n) => n.includes('.preview.')),
      `both proxies end up in the project folder (${built})`);
   ok(!JSON.stringify(addon.diag_getVisualPreviewDiagnostic()).includes('xleth-unsaved-'),
      'and the preview uses those');

@@ -1,6 +1,7 @@
 #include "RenderVideoDecoder.h"
 #include "../HardwareTier.h"
 #include "../util/MediaInput.h"
+#include "../util/VideoColour.h"
 
 #include "FrameRateMath.h"
 #include "PixelAlpha.h"
@@ -1065,16 +1066,11 @@ FrameCacheEntry RenderVideoDecoder::decode(const std::string& sourcePath,
 // Path A: D3D11VA hardware frame extraction
 // ===========================================================================
 
-// Colour matrix for a decoded frame's tags. Untagged → BT.601: that is what
-// sws_scale assumes by default on the CPU path (it never reads the tag), and
-// every proxy ProxyTranscoder writes is untagged, so a hw- and a sw-decoded
-// frame of the same file convert identically. Tagged sources get their matrix.
-static Nv12Converter::Matrix matrixForFrame(const AVFrame* frame)
+static Nv12Converter::Matrix nv12Matrix(AVColorSpace matrix)   // from videoColourOf()
 {
-    switch (frame->colorspace) {
+    switch (matrix) {
         case AVCOL_SPC_BT709:       return Nv12Converter::Matrix::BT709;
-        case AVCOL_SPC_BT2020_NCL:
-        case AVCOL_SPC_BT2020_CL:   return Nv12Converter::Matrix::BT2020;
+        case AVCOL_SPC_BT2020_NCL:  return Nv12Converter::Matrix::BT2020;
         case AVCOL_SPC_SMPTE240M:   return Nv12Converter::Matrix::SMPTE240M;
         default:                    return Nv12Converter::Matrix::BT601;
     }
@@ -1143,8 +1139,9 @@ FrameCacheEntry RenderVideoDecoder::extractHwFrameOnGpu(DecoderContext& ctx, AVF
     p.srcHeight = h;
     p.dstWidth  = outW;
     p.dstHeight = outH;
-    p.matrix    = matrixForFrame(frame);
-    p.fullRange = (frame->color_range == AVCOL_RANGE_JPEG);
+    const xleth::VideoColour colour = xleth::videoColourOf(frame);   // the CPU path's rule too
+    p.matrix    = nv12Matrix(colour.matrix);
+    p.fullRange = colour.fullRange;
     // 4:2:0 chroma siting. H.264/MPEG-2 (and anything untagged) site chroma on
     // the even luma column, vertically between the two rows: half a luma
     // pixel to the right of where a plain half-resolution sample lands.
@@ -1240,6 +1237,9 @@ FrameCacheEntry RenderVideoDecoder::extractHwFrame(DecoderContext& ctx, AVFrame*
         av_frame_unref(swFrame);
         return {};
     }
+    // The transfer copies pixels, not tags.
+    swFrame->colorspace  = frame->colorspace;
+    swFrame->color_range = frame->color_range;
     FrameCacheEntry entry = uploadSwFrame(ctx, swFrame, device, deviceCtx);
     if (entry.texture) {
         entry.origin = FrameOrigin::HardwareTransfer;
@@ -1290,6 +1290,8 @@ FrameCacheEntry RenderVideoDecoder::uploadSwFrame(DecoderContext& ctx, AVFrame* 
             av_frame_free(&swFrame);
             return empty;
         }
+        swFrame->colorspace  = frame->colorspace;
+        swFrame->color_range = frame->color_range;
         frame = swFrame;
         srcFmt = static_cast<AVPixelFormat>(frame->format);
     }
@@ -1314,6 +1316,8 @@ FrameCacheEntry RenderVideoDecoder::uploadSwFrame(DecoderContext& ctx, AVFrame* 
         if (swFrame) av_frame_free(&swFrame);
         return empty;
     }
+    const xleth::VideoColour colour = xleth::videoColourOf(frame);
+    xleth::setSwsColour(ctx.swsCtx, colour, colour);
 
     // Convert to BGRA. The destination carries sws_scale's write slack — see
     // video/SwsDestBuffer.h. A bare vector sized w*4*h here was the

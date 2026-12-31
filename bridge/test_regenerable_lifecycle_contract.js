@@ -134,7 +134,7 @@ function layoutOf(work, ctx) {
     srcProxyB: (codec) => keyedFile(proxiesDir, NAME_B, `.preview.${H}p${codec === 'h264' ? '.h264' : ''}.mov`),
     get posterA() { return keyedFile(proxiesDir, NAME_A, '.xlposter.jpg'); },
     get posterB() { return keyedFile(proxiesDir, NAME_B, '.xlposter.jpg'); },
-    regProxy: (id, codec) => path.join(proxiesDir, codec === 'h264' ? `${id}.h264.mov` : `${id}.mxf`),
+    regProxy: (id, codec) => path.join(proxiesDir, codec === 'h264' ? `${id}.v2.h264.mov` : `${id}.v2.mxf`),
     ...ctx,
   };
 }
@@ -226,7 +226,7 @@ async function phase1() {
   const projectJsonHash = sha(projectJson);
 
   // ── Stray files: things Clean up MUST and MUST NOT remove ─────────────────
-  const orphanRegion = path.join(L.proxiesDir, '4242.h264.mov');                  // no such region
+  const orphanRegion = path.join(L.proxiesDir, '4242.v2.h264.mov');                  // no such region
   const orphanSource = path.join(L.proxiesDir, `removed.preview.${H}p.h264.mov`); // no such source
   const orphanThumb  = path.join(L.proxiesDir, 'removed.t9.xlposter.jpg');
   const interrupted  = path.join(L.proxiesDir, `${NAME_A}.preview.${H}p.h264.mov.tmp`);

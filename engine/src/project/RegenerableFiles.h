@@ -21,11 +21,12 @@ class Timeline;
 // ── The registry ─────────────────────────────────────────────────────────────
 //   Category   Lives in                          Pattern                               Rebuilt by
 //   Proxy      <proj>/proxies                    <stem>.preview.<H>p[10][.h264].mov    project-open pass / video tick
-//                                                <regionId>.h264.mov | <regionId>.mxf  project-open pass / video tick
+//                                                <regionId>.v2.h264.mov | .v2.mxf      project-open pass / video tick
 //   Thumbnail  <proj>/proxies                    <stem>[.t<bucket>].xlposter.jpg       project-open pass (base poster) /
 //                                                                                     poster prepass, video tick (per-cell)
 //   Keys       since issue #26 <stem> in the two rows above is "<stem>.<key>" (project/SourceKey.h);
-//              a pre-key or stale-key name beside an online source is Orphan, beside an offline one Retained
+//              a pre-key or stale-key name beside an online source is Orphan, beside an offline one Retained;
+//              the same goes for a region proxy without the ".v2"
 //   PeakCache  beside each audio file the        <audio file>.xlpeak  (magic "XLPK")   WaveformMipmapCache, the first
 //              project references + <proj>/media|swapped|exports|slots                 time that waveform is drawn
 //   Partial    <proj>/proxies                    *.tmp

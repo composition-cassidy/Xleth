@@ -1,5 +1,7 @@
 #pragma once
 
+#include "util/VideoColour.h"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -21,6 +23,7 @@ public:
         int yStride = 0, uStride = 0, vStride = 0;
         int width = 0, height = 0;
         int frameNumber = 0;
+        xleth::VideoColour colour;   // what the YUV values mean
     };
 
     VideoDecoder();

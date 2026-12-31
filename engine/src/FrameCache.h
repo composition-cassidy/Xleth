@@ -38,6 +38,8 @@ struct CachedFrame {
     std::vector<uint8_t> vPlane;
     int width, height;
     int yStride, uStride, vStride;
+    int  colourMatrix = 2;      // AVColorSpace, from VideoDecoder::DecodedFrame::colour
+    bool fullRange    = false;
 
     size_t sizeBytes() const {
         return yPlane.size() + uPlane.size() + vPlane.size();

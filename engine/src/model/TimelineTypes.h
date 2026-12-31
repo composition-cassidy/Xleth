@@ -444,8 +444,8 @@ struct SampleRegion {
 
     // ── On-demand proxy state (per-region, quote-scoped) ─────────────────────
     // Generated when this region is placed on a non-Chorus/non-Crash grid cell.
-    // The proxy is a half-resolution transcode (H.264 <id>.h264.mov, or legacy
-    // DNxHR LB <id>.mxf — see ProxyCodec) covering only the
+    // The proxy is a half-resolution transcode (H.264 <id>.v2.h264.mov, or legacy
+    // DNxHR LB <id>.v2.mxf — see ProxyCodec) covering only the
     // [proxyStartTime, proxyEndTime] range in the source file (seconds).
     // When a VideoDecoder reads this proxy, time 0 in the proxy corresponds to
     // proxyStartTime in the source, so callers subtract proxyStartTime from

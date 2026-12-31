@@ -21,13 +21,6 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
-### Fixed
-
-- **AV1 videos show stills and no longer need a GPU that supports AV1.** Sample thumbnails and
-  other still frames from AV1 files were blank. They now show the picture. Preview, proxies and
-  export still decode AV1 on the GPU, and switch to the bundled dav1d decoder when the GPU can't.
-  Set `XLETH_HW_D3D11VA=0` to turn GPU decoding off for testing.
-
 ---
 
 ## 1.3.4-beta
@@ -40,6 +33,16 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **HD video keeps its right colours.** HD (BT.709) video was often converted as if it were SD
+  (BT.601), which shifted reds, greens and purples in proxies, posters, stills and Color Grade,
+  and in the preview without D3D11VA. The GPU and CPU now follow one rule: the file's own colour
+  tags, or its size when it has none. Proxies rebuild the first time each project opens. Color
+  grades and chroma keys set up on the old colours may need adjusting. "Clean up project"
+  removes the old proxies.
+- **AV1 videos show stills and no longer need a GPU that supports AV1.** Sample thumbnails and
+  other still frames from AV1 files were blank. They now show the picture. Preview, proxies and
+  export still decode AV1 on the GPU, and switch to the bundled dav1d decoder when the GPU can't.
+  Set `XLETH_HW_D3D11VA=0` to turn GPU decoding off for testing.
 - **More audio helper threads on mid-size PCs.** On PCs with 8 or more logical cores, track
   effect chains now get half the cores minus one helper threads, up to 4. An 8-thread laptop
   gets 3 instead of 1, to spread the load of busy projects.

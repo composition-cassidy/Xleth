@@ -978,13 +978,13 @@ int main() {
 
             // The chosen folder already held a project with the same kind of proxy names.
             write((saved / "proxies" / "1.h264.mov").string(), "another project's region 1");
-            write((saved / "proxies" / "7.mxf").string(), "another project's region 7");
+            write((saved / "proxies" / "7.v2.mxf").string(), "another project's region 7");
             write((saved / "proxies" / "123.a1b2c3.xlposter.jpg").string(), "a source poster");
             CHECK(pm.saveProjectAs(saved.string(), "First save", tl), "the first save works");
             CHECK(read((saved / "swapped" / "r1_take.wav").string()) == "swapped audio", "swapped/ was copied");
             CHECK(read((saved / "slots" / "r1_s1_layer.wav").string()) == "layer audio", "slots/ was copied");
             CHECK(read((saved / "proxies" / "1.h264.mov").string()) == "proxy", "our proxy replaced the old one");
-            CHECK(!fs::exists(saved / "proxies" / "7.mxf"), "the old project's region proxy is gone");
+            CHECK(!fs::exists(saved / "proxies" / "7.v2.mxf"), "the old project's region proxy is gone");
             CHECK(fs::exists(saved / "proxies" / "123.a1b2c3.xlposter.jpg"), "source files, which are keyed, stay");
             CHECK(!fs::exists(saved / "proxies" / "2.h264.mov.tmp"), "a partial file is not copied");
             CHECK(fs::exists(swap), "the temp folder stays while the project is open");

@@ -65,13 +65,18 @@ function openDb() {
   dbPromise = new Promise((resolve) => {
     try {
       if (typeof indexedDB === 'undefined') { resolve(null); return }
-      const req = indexedDB.open(DB_NAME, 1)
+      // Raise the version when saved stills are wrong: it drops them all.
+      // 2: stills of HD video had the wrong colours.
+      const req = indexedDB.open(DB_NAME, 2)
       req.onupgradeneeded = () => {
+        if (req.result.objectStoreNames.contains(DB_STORE)) req.result.deleteObjectStore(DB_STORE)
         const store = req.result.createObjectStore(DB_STORE, { keyPath: 'key' })
         store.createIndex('usedAt', 'usedAt')
       }
       req.onsuccess = () => {
         const db = req.result
+        // Let another window's newer version upgrade instead of blocking it.
+        db.onversionchange = () => db.close()
         resolve(db)
         prune(db)
       }

@@ -293,10 +293,13 @@ bool VideoDecoder::decodeUntilFrame(int64_t targetPTS, DecodedFrame& outFrame)
 void VideoDecoder::copyFrameToOutput(AVFrame* src, DecodedFrame& outFrame)
 {
     AVFrame* yuv = src;
+    outFrame.colour = xleth::videoColourOf(src);
 
-    // Convert to YUV420P if the decoder produced a different format
+    // Convert to YUV420P if the decoder produced a different format, keeping
+    // matrix and range.
     if (swsCtx_)
     {
+        xleth::setSwsColour(swsCtx_, outFrame.colour, outFrame.colour);
         sws_scale(swsCtx_,
                   src->data, src->linesize, 0, height_,
                   yuvFrame_->data, yuvFrame_->linesize);

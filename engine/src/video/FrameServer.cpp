@@ -133,6 +133,8 @@ std::vector<uint8_t> FrameServer::getFrameJPEG(int sourceId, double timeSeconds,
         cf.yStride = decoded.yStride;
         cf.uStride = decoded.uStride;
         cf.vStride = decoded.vStride;
+        cf.colourMatrix = decoded.colour.matrix;
+        cf.fullRange    = decoded.colour.fullRange;
 
         cache_.put(key, std::move(cf));
         cached = cache_.get(key);
@@ -147,6 +149,8 @@ std::vector<uint8_t> FrameServer::getFrameJPEG(int sourceId, double timeSeconds,
     // 4. Get or create libswscale context for YUV420P → RGB24 with downscale
     SwsContext* sws = getScaler(src, cached->width, cached->height, outW, outH);
     if (!sws) return {};
+    const xleth::VideoColour colour{ static_cast<AVColorSpace>(cached->colourMatrix), cached->fullRange };
+    xleth::setSwsColour(sws, colour, colour);
 
     // 5. Convert + downscale in one pass
     const uint8_t* srcSlice[3] = {

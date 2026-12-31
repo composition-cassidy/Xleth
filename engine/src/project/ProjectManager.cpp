@@ -1,4 +1,5 @@
 #include "project/ProjectManager.h"
+#include "project/SourceKey.h"
 #include "model/LensRoam.h"
 #include <algorithm>
 #include <cctype>
@@ -152,12 +153,15 @@ std::string newUnsavedDir()
     return utf8FromPath(base / name.str());
 }
 
-// "<region id>.h264.mov" or "<region id>.mxf" (ProxyTranscoder::getRegionProxyPath).
+// "<region id>.v2.h264.mov" or "<region id>.v2.mxf" (ProxyTranscoder::getRegionProxyPath),
+// or the same without the version (project/SourceKey.h).
 bool isRegionProxyName(const std::string& name)
 {
     const auto end = name.find_first_not_of("0123456789");
     if (end == 0 || end == std::string::npos) return false;
-    const std::string rest = name.substr(end);
+    std::string rest = name.substr(end);
+    const std::string tag = xleth::project::kRegionProxyTag;
+    if (rest.rfind(tag, 0) == 0) rest.erase(0, tag.size());
     return rest == ".h264.mov" || rest == ".mxf";
 }
 
@@ -877,21 +881,6 @@ ProjectManager::resolveMediaPath(const std::string& stored) const {
 void ProjectManager::resolveMediaPaths(Timeline& timeline) {
     int relinked = 0;
 
-#ifdef XLETH_HAS_DECODER
-    // Pre-key proxies/posters/thumbnails (issue #26) are renamed to keyed names
-    // for a source whose stem no other source shares (case-insensitive, as NTFS
-    // is). Relinking keeps the file name, so the stems counted here still hold.
-    std::unordered_map<std::string, int> stemCount;
-    auto stemOf = [](const std::string& p) {
-        std::string s = std::filesystem::path(p).stem().string();
-        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-        return s;
-    };
-    for (const SourceMedia* s : timeline.getAllSources())
-        if (s && s->hasVideo) ++stemCount[stemOf(s->filePath)];
-    std::optional<std::vector<std::string>> proxyNames;   // listed once, on first need
-#endif
-
     for (const SourceMedia* csrc : timeline.getAllSources()) {
         SourceMedia* src = timeline.getSourceMutable(csrc->id);
         if (!src) continue;
@@ -903,6 +892,9 @@ void ProjectManager::resolveMediaPaths(Timeline& timeline) {
         }
         if (auto r = resolveMediaPath(src->proxyPath); r && *r != src->proxyPath)
             src->proxyPath = *r;
+        // Whole-file proxies are no longer made, and the ones old projects have do
+        // not say what their colours mean. Kept only while they are the last copy.
+        if (!src->proxyPath.empty() && fileExistsUtf8(src->filePath)) src->proxyPath.clear();
 
         // ── Poster re-validation against disk (cross-session persistence) ────
         // Lazy poster self-heal (engine, video thread) writes a JPEG sidecar to
@@ -919,12 +911,6 @@ void ProjectManager::resolveMediaPaths(Timeline& timeline) {
 #ifdef XLETH_HAS_DECODER
         if (src->hasVideo) {
             const std::string proxiesDir = getProxiesDir();
-            if (stemCount[stemOf(src->filePath)] == 1) {
-                if (!proxyNames) proxyNames = ProxyTranscoder::listFileNames(proxiesDir);
-                if (const int n = ProxyTranscoder::adoptLegacyNames(src->filePath, proxiesDir, *proxyNames); n > 0)
-                    std::cout << "[Project] Renamed " << n << " proxy/poster file(s) of source id="
-                              << src->id << " to keyed names (issue #26)\n";
-            }
             if (ProxyTranscoder::posterExists(src->filePath, proxiesDir)) {
                 const std::string poster =
                     ProxyTranscoder::getPosterPath(src->filePath, proxiesDir);
@@ -1007,9 +993,17 @@ void ProjectManager::resolveMediaPaths(Timeline& timeline) {
         if (!reg->proxyPath.empty()) {
             const std::string name = filenameFromUtf8Path(reg->proxyPath);
             reg->proxyPath.clear();
+            const bool swapped = reg->hasSwappedVideo && !reg->swappedVideoPath.empty();
+            const SourceMedia* source = timeline.getSource(reg->sourceId);
+            const bool canRebuild = swapped ? fileExistsUtf8(reg->swappedVideoPath)
+                                            : source && fileExistsUtf8(source->filePath);
             for (ProxyCodec c : { ProxyCodec::H264, ProxyCodec::Intra }) {
                 const std::string own = ProxyTranscoder::getRegionProxyPath(getProxiesDir(), reg->id, c);
                 if (filenameFromUtf8Path(own) == name && fileExistsUtf8(own)) reg->proxyPath = own;
+                // An unversioned file has the wrong colours: used only when it is the last copy.
+                const std::string old = std::to_string(reg->id) + (c == ProxyCodec::H264 ? ".h264.mov" : ".mxf");
+                const std::string oldPath = (fs::path(getProxiesDir()) / old).string();
+                if (!canRebuild && name == old && fileExistsUtf8(oldPath)) reg->proxyPath = oldPath;
             }
             if (reg->proxyPath.empty()) reg->proxyReady = false;
         }

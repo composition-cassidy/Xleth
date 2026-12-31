@@ -146,11 +146,13 @@ struct Fixture {
         touch(P / fs::path(std::u8string(uk.begin(), uk.end()) + u8".preview.720p.h264.mov"), 3000);
         touch(P / fs::path(std::u8string(uk.begin(), uk.end()) + u8".xlposter.jpg"),          260);
         // Region proxies.
-        touch(P / (std::to_string(regOnline)  + ".h264.mov"), 2000);
-        touch(P / (std::to_string(regOnline)  + ".mxf"),      2500);
-        touch(P / (std::to_string(regOffline) + ".h264.mov"), 2100);   // Retained
-        touch(P / (std::to_string(regSwapped) + ".h264.mov"), 2200);   // swap file exists
-        touch(P / "999.mxf",                                  2300);   // no such region
+        touch(P / (std::to_string(regOnline)  + ".v2.h264.mov"), 2000);
+        touch(P / (std::to_string(regOnline)  + ".v2.mxf"),      2500);
+        touch(P / (std::to_string(regOffline) + ".v2.h264.mov"), 2100);   // Retained
+        touch(P / (std::to_string(regSwapped) + ".v2.h264.mov"), 2200);   // swap file exists
+        touch(P / (std::to_string(regOnline)  + ".h264.mov"), 2050);   // old version, rebuilt as .v2
+        touch(P / (std::to_string(regOffline) + ".mxf"),      2150);   // old version, last copy
+        touch(P / "999.v2.mxf",                                  2300);   // no such region
         // Partial outputs of interrupted jobs.
         touch(P / "vid.preview.720p.h264.mov.tmp", 8000);
         touch(P / "7.h264.mov.tmp",                1500);
@@ -213,7 +215,7 @@ static void protectedFilesSurvive(const Fixture& f, const char* when)
     CHECK(has(f.project / "proxies" / "gone.preview.720p.h264.mov"), w << ": offline-source proxy retained");
     CHECK(has(f.project / "proxies" / "gone.xlposter.jpg"),          w << ": offline-source thumbnail retained");
     CHECK(has(f.project / "proxies" / "gone.abcdef.xlposter.jpg"),   w << ": offline-source keyed thumbnail retained");
-    CHECK(has(f.project / "proxies" / (std::to_string(f.regOffline) + ".h264.mov")), w << ": offline region proxy retained");
+    CHECK(has(f.project / "proxies" / (std::to_string(f.regOffline) + ".v2.h264.mov")), w << ": offline region proxy retained");
 }
 
 int main()
@@ -245,11 +247,13 @@ int main()
               "non-ASCII source name is OWNED, not orphaned");
         CHECK(is(f.uk + ".xlposter.jpg", RegenClass::Regenerable),
               "non-ASCII poster is OWNED, not orphaned");
-        CHECK(is(std::to_string(f.regOnline) + ".h264.mov", RegenClass::Regenerable), "online region proxy Regenerable");
-        CHECK(is(std::to_string(f.regOnline) + ".mxf",      RegenClass::Regenerable), "legacy .mxf region proxy Regenerable");
-        CHECK(is(std::to_string(f.regOffline) + ".h264.mov",RegenClass::Retained),    "offline region proxy Retained");
-        CHECK(is(std::to_string(f.regSwapped) + ".h264.mov",RegenClass::Regenerable), "swapped region rebuilds from the swap file");
-        CHECK(is("999.mxf",                   RegenClass::Orphan),      "proxy of a removed region is Orphan");
+        CHECK(is(std::to_string(f.regOnline) + ".v2.h264.mov", RegenClass::Regenerable), "online region proxy Regenerable");
+        CHECK(is(std::to_string(f.regOnline) + ".v2.mxf",      RegenClass::Regenerable), "legacy .mxf region proxy Regenerable");
+        CHECK(is(std::to_string(f.regOffline) + ".v2.h264.mov",RegenClass::Retained),    "offline region proxy Retained");
+        CHECK(is(std::to_string(f.regSwapped) + ".v2.h264.mov",RegenClass::Regenerable), "swapped region rebuilds from the swap file");
+        CHECK(is(std::to_string(f.regOnline) + ".h264.mov", RegenClass::Orphan),     "old-version region proxy is Orphan");
+        CHECK(is(std::to_string(f.regOffline) + ".mxf",     RegenClass::Retained),   "... but Retained while its source is offline");
+        CHECK(is("999.v2.mxf",                   RegenClass::Orphan),      "proxy of a removed region is Orphan");
         CHECK(is("vid.preview.720p.h264.mov.tmp", RegenClass::Partial), "proxy .tmp is Partial");
         CHECK(is("7.h264.mov.tmp",            RegenClass::Partial),     "region .tmp is Partial");
         CHECK(is("a.wav.xlpeak",              RegenClass::Regenerable), "peak of an existing audio file is Regenerable");
@@ -281,7 +285,7 @@ int main()
         // Orphans gone.
         CHECK(!has(f.project / "proxies" / "removed.preview.720p.h264.mov"), "orphan proxy deleted");
         CHECK(!has(f.project / "proxies" / "removed.t9.xlposter.jpg"),       "orphan thumbnail deleted");
-        CHECK(!has(f.project / "proxies" / "999.mxf"),                       "orphan region proxy deleted");
+        CHECK(!has(f.project / "proxies" / "999.v2.mxf"),                       "orphan region proxy deleted");
         CHECK(!has(f.project / "proxies" / "vid.preview.720p.h264.mov"),     "pre-key proxy deleted");
         CHECK(!has(f.project / "proxies" / "vid.0f0f0f.xlposter.jpg"),       "stale-key poster deleted");
         CHECK(!has(f.project / "media" / "b.wav.xlpeak"),                    "orphan peak deleted");
@@ -294,7 +298,7 @@ int main()
         CHECK(has(f.project / "proxies" / (f.vk + ".preview.720p.h264.mov")), "live proxy kept by Cleanup");
         CHECK(has(f.project / "proxies" / (f.vk + ".preview.720p.mov")),      "live legacy proxy kept by Cleanup");
         CHECK(has(f.project / "proxies" / (f.vk + ".xlposter.jpg")),          "live poster kept by Cleanup");
-        CHECK(has(f.project / "proxies" / (std::to_string(f.regOnline) + ".h264.mov")), "live region proxy kept by Cleanup");
+        CHECK(has(f.project / "proxies" / (std::to_string(f.regOnline) + ".v2.h264.mov")), "live region proxy kept by Cleanup");
         CHECK(has(f.project / "media" / "a.wav.xlpeak"),                "live peak kept by Cleanup");
         protectedFilesSurvive(f, "after Cleanup");
     }
@@ -306,7 +310,7 @@ int main()
         const RegenScan scan = scanRegenerable(f.layout(), f.tl);
         removeRegenerable(scan, RegenScope::Cleanup, /*includePartials=*/false);
         CHECK(has(f.project / "proxies" / "vid.preview.720p.h264.mov.tmp"), "a running job's .tmp is not deleted");
-        CHECK(!has(f.project / "proxies" / "999.mxf"), "orphans are still deleted");
+        CHECK(!has(f.project / "proxies" / "999.v2.mxf"), "orphans are still deleted");
     }
 
     // ── [4] Purge scope: + Regenerable, still never Retained ─────────────────
@@ -327,9 +331,9 @@ int main()
         CHECK(!has(f.project / "proxies" / (f.vk + ".xlposter.jpg")),          "purged: poster");
         CHECK(!has(f.project / "proxies" / (f.vk + ".t5.xlposter.jpg")),       "purged: thumbnail");
         CHECK(!has(f.project / "proxies" / fs::path(std::u8string(f.uk.begin(), f.uk.end()) + u8".preview.720p.h264.mov")), "purged: non-ASCII proxy");
-        CHECK(!has(f.project / "proxies" / (std::to_string(f.regOnline) + ".h264.mov")), "purged: region proxy");
-        CHECK(!has(f.project / "proxies" / (std::to_string(f.regOnline) + ".mxf")),      "purged: legacy region proxy");
-        CHECK(!has(f.project / "proxies" / (std::to_string(f.regSwapped) + ".h264.mov")),"purged: swapped region proxy");
+        CHECK(!has(f.project / "proxies" / (std::to_string(f.regOnline) + ".v2.h264.mov")), "purged: region proxy");
+        CHECK(!has(f.project / "proxies" / (std::to_string(f.regOnline) + ".v2.mxf")),      "purged: legacy region proxy");
+        CHECK(!has(f.project / "proxies" / (std::to_string(f.regSwapped) + ".v2.h264.mov")),"purged: swapped region proxy");
         CHECK(!has(f.project / "media" / "a.wav.xlpeak"),                "purged: peak");
         CHECK(!has(fs::path(u8(f.extAudio) + ".xlpeak")),                "purged: peak beside external audio");
         protectedFilesSurvive(f, "after Purge");
@@ -349,7 +353,7 @@ int main()
         CHECK(r.removed.total.files == 5, "swept exactly the five partials (got " << r.removed.total.files << ")");
         CHECK(r.removed.perCategory[static_cast<int>(RegenCategory::Partial)].files == 5, "all counted as Partial");
         CHECK(has(f.project / "proxies" / "vid.preview.720p.h264.mov"), "live proxy untouched by the sweep");
-        CHECK(has(f.project / "proxies" / "999.mxf"),                   "orphan untouched by the sweep");
+        CHECK(has(f.project / "proxies" / "999.v2.mxf"),                   "orphan untouched by the sweep");
         CHECK(has(f.project / "media" / "a.wav.xlpeak"),                "live peak untouched by the sweep");
         protectedFilesSurvive(f, "after sweep");
     }

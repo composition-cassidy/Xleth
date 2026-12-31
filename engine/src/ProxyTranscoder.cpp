@@ -5,6 +5,7 @@
 #include "ProxyTranscoder.h"
 #include "util/MediaInput.h"
 #include "util/RunInMta.h"
+#include "util/VideoColour.h"
 #include "project/SourceKey.h"
 
 #include <algorithm>
@@ -130,27 +131,6 @@ static int proxyThreadCount()
 {
     return xleth::hw::proxyDecodeThreads();
 }
-
-// ╔══════════════════════════════════════════════════════════════════════════╗
-// ║  Why generation needs D3D11VA (the AV1-software-decode problem)            ║
-// ║                                                                           ║
-// ║  The vendored FFmpeg (8.1) is built --disable-libdav1d --disable-libaom,   ║
-// ║  so the ONLY AV1 decoder it has is the native "av1" decoder. That decoder  ║
-// ║  is a *hwaccel bitstream front-end* — it parses AV1 and hands the actual   ║
-// ║  decode to a hardware accelerator (D3D11VA here). With NO hwaccel attached  ║
-// ║  it emits ZERO frames. That is exactly why live preview (RenderVideoDecoder ║
-// ║  attaches D3D11VA) shows the 4K AV1 grid source fine, while the earlier     ║
-// ║  software-only generation path produced "0 frames"/"no decodable frame".   ║
-// ║                                                                           ║
-// ║  Fix: generation now attaches a D3D11VA hardware decoder too (a fresh,     ║
-// ║  thread-isolated device via av_hwdevice_ctx_create), decodes on the GPU,    ║
-// ║  then downloads each frame to system memory (av_hwframe_transfer_data) so   ║
-// ║  sws_scale + the JPEG/DNxHR encoder can run on the CPU. Codecs that already ║
-// ║  software-decode (H.264/HEVC/etc.) skip hwaccel. If the GPU path fails we   ║
-// ║  fall back to software and, if THAT also yields nothing, fail non-fatally   ║
-// ║  (live decode still works). The proper long-term fix is rebuilding FFmpeg   ║
-// ║  with --enable-libdav1d; this keeps generation working with zero rebuild.   ║
-// ╚══════════════════════════════════════════════════════════════════════════╝
 
 // Bound the heavy decode/encode across the ProxyManager workers. Originally a
 // plain mutex (one generation at a time) because the dev machine had a tiny
@@ -321,9 +301,7 @@ static AVFrame* mapToCpu(SrcCtx& s, AVFrame* in)
 
     int rc = av_hwframe_transfer_data(s.cpuFrame, in, 0);
     if (rc < 0) { logAvErr("av_hwframe_transfer_data (GPU→sysmem) failed", rc); return nullptr; }
-    // Carry timestamps across so range trimming/PTS logic keeps working.
-    s.cpuFrame->pts                  = in->pts;
-    s.cpuFrame->best_effort_timestamp = in->best_effort_timestamp;
+    av_frame_copy_props(s.cpuFrame, in);   // timestamps and colour tags
     return s.cpuFrame;
 }
 
@@ -370,6 +348,37 @@ static AVFrame* decodeFrameAt(SrcCtx& s, double seekSec, AVFrame* outFrame)
 
     av_packet_free(&pkt);
     return result;
+}
+
+// ── colour of generated pictures ──────────────────────────────────────────────
+// A proxy or poster is usually too small to be recognised as HD, so it has to say
+// what its colours mean. It keeps the source's matrix where the file can carry it;
+// two codecs always read back as one fixed matrix, so for those it is converted:
+//   MJPEG  the JPEG standard's BT.601, full range (FFmpeg's decoder reports nothing else)
+//   DNxHR  BT.709 (FFmpeg's encoder can write no other value in the frame header)
+// Everything else is limited range: QuickTime's colour atom cannot say "full".
+static xleth::VideoColour generatedColour(AVCodecID codec, const xleth::VideoColour& source)
+{
+    if (codec == AV_CODEC_ID_MJPEG) return { AVCOL_SPC_SMPTE170M, true };
+    if (codec == AV_CODEC_ID_DNXHD) return { AVCOL_SPC_BT709, false };
+    return { source.matrix, false };
+}
+
+static void tagEncoder(AVCodecContext* enc, const xleth::VideoColour& c, const AVCodecContext* source)
+{
+    enc->colorspace  = c.matrix;
+    enc->color_range = c.fullRange ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
+    // The mov muxer writes no colour atom at all while one of these is unknown.
+    enc->color_primaries = source->color_primaries;
+    enc->color_trc       = source->color_trc;
+    if (enc->color_primaries == AVCOL_PRI_UNSPECIFIED)
+        enc->color_primaries = c.matrix == AVCOL_SPC_SMPTE170M  ? AVCOL_PRI_SMPTE170M
+                             : c.matrix == AVCOL_SPC_BT2020_NCL ? AVCOL_PRI_BT2020
+                             : c.matrix == AVCOL_SPC_SMPTE240M  ? AVCOL_PRI_SMPTE240M : AVCOL_PRI_BT709;
+    if (enc->color_trc == AVCOL_TRC_UNSPECIFIED)
+        enc->color_trc = c.matrix == AVCOL_SPC_SMPTE170M  ? AVCOL_TRC_SMPTE170M
+                       : c.matrix == AVCOL_SPC_BT2020_NCL ? AVCOL_TRC_BT2020_10
+                       : c.matrix == AVCOL_SPC_SMPTE240M  ? AVCOL_TRC_SMPTE240M : AVCOL_TRC_BT709;
 }
 
 // ── decode smoke test ─────────────────────────────────────────────────────────
@@ -476,59 +485,29 @@ std::vector<std::string> ProxyTranscoder::listFileNames(const std::string& dir)
 // "<stem>.<key>" for a source that can be read (project/SourceKey.h). An
 // offline source has no key, so it keeps whatever name its files already have,
 // a keyed one, else the pre-key "<stem>": those files are the only copy of its
-// frames and must still be found.
+// frames and must still be found. The newest wins: an older key can be left over
+// from before a kGeneratedVersion change.
 static std::string ownerStem(const std::string& sourcePath, const std::string& outputDir,
                              const std::string& suffix)
 {
     const std::string stem = fs::path(sourcePath).stem().string();
     const std::string key = xleth::project::sourceProxyKey(sourcePath);
     if (!key.empty()) return stem + "." + key;
+    std::string best = stem;
+    fs::file_time_type bestTime = fs::file_time_type::min();
     for (const std::string& name : ProxyTranscoder::listFileNames(outputDir)) {
         if (name.size() == stem.size() + 7 + suffix.size()
             && name.compare(0, stem.size(), stem) == 0 && name[stem.size()] == '.'
             && xleth::project::isSourceProxyKey(name, stem.size() + 1)
-            && name.compare(stem.size() + 7, std::string::npos, suffix) == 0)
-            return name.substr(0, stem.size() + 7);
+            && name.compare(stem.size() + 7, std::string::npos, suffix) == 0) {
+            std::error_code ec;
+            const auto t = fs::last_write_time(utf8ToPath(outputDir + "/" + name), ec);
+            if (ec || t <= bestTime) continue;
+            best     = name.substr(0, stem.size() + 7);
+            bestTime = t;
+        }
     }
-    return stem;
-}
-
-// The part after "<stem>" of a pre-key name: ".xlposter.jpg", ".t<N>.xlposter.jpg"
-// or ".preview.<H>p[10][.h264].mov".
-static bool isPreKeyRest(const std::string& r)
-{
-    auto digitsThen = [&](std::size_t i, const char* tail) {
-        std::size_t j = i;
-        while (j < r.size() && r[j] >= '0' && r[j] <= '9') ++j;
-        return j > i && r.compare(j, std::string::npos, tail) == 0;
-    };
-    if (r == ".xlposter.jpg") return true;
-    if (r.rfind(".t", 0) == 0) return digitsThen(2, ".xlposter.jpg");
-    if (r.rfind(".preview.", 0) == 0)
-        return digitsThen(9, "p.mov") || digitsThen(9, "p10.mov") || digitsThen(9, "p.h264.mov");
-    return false;
-}
-
-int ProxyTranscoder::adoptLegacyNames(const std::string& sourcePath, const std::string& outputDir,
-                                      const std::vector<std::string>& names)
-{
-    const std::string key = xleth::project::sourceProxyKey(sourcePath);
-    if (key.empty()) return 0;
-    const std::string stem = fs::path(sourcePath).stem().string();
-    int renamed = 0;
-    for (const std::string& name : names) {
-        // shortcut: a source literally named "<stem>.t5" also matches "<stem>"'s
-        // thumbnail pattern; add the project's other stems here if that ever bites.
-        if (name.size() <= stem.size() || name.compare(0, stem.size(), stem) != 0) continue;
-        const std::string rest = name.substr(stem.size());
-        if (!isPreKeyRest(rest)) continue;
-        const fs::path to = utf8ToPath(outputDir + "/" + stem + "." + key + rest);
-        std::error_code ec;
-        if (fs::exists(to, ec)) continue;   // already rebuilt under the key: cleanup removes the old one
-        fs::rename(utf8ToPath(outputDir + "/" + name), to, ec);
-        if (!ec) ++renamed;
-    }
-    return renamed;
+    return best;
 }
 
 std::string ProxyTranscoder::getProxyPath(const std::string& sourcePath,
@@ -602,9 +581,8 @@ std::string ProxyTranscoder::getRegionProxyPath(const std::string& outputDir,
                                                 int regionId, ProxyCodec codec)
 {
     // ".mxf" is the historical region-proxy name (the payload has always been
-    // QuickTime — transcodeImpl forces the mov muxer). Kept for Intra so every
-    // existing project's region proxies still resolve.
-    const std::string name = std::to_string(regionId)
+    // QuickTime — transcodeImpl forces the mov muxer).
+    const std::string name = std::to_string(regionId) + xleth::project::kRegionProxyTag
                            + (codec == ProxyCodec::H264 ? ".h264.mov" : ".mxf");
     return (fs::path(outputDir) / name).string();
 }
@@ -792,12 +770,16 @@ bool ProxyTranscoder::extractPoster(const std::string& inputPath,
         ec2->flags         |= AV_CODEC_FLAG_QSCALE;
         ec2->global_quality = FF_QP2LAMBDA * 3;
 
+        const xleth::VideoColour from = xleth::videoColourOf(cpuFrame);
+        const xleth::VideoColour to   = generatedColour(AV_CODEC_ID_MJPEG, from);
+        tagEncoder(ec2, to, s.dec);
+
         int rc = avcodec_open2(ec2, enc, nullptr);
         if (rc < 0) { logAvErr("Poster avcodec_open2 (mjpeg) failed", rc); goto done; }
 
-        sws = sws_getContext(srcW, srcH, static_cast<AVPixelFormat>(cpuFrame->format),
-                             pw, ph, dstFmt, SWS_BILINEAR, nullptr, nullptr, nullptr);
-        if (!sws) { std::cerr << "[ProxyTranscoder] Poster: sws_getContext failed\n"; goto done; }
+        sws = xleth::createSwsWithColour(srcW, srcH, static_cast<AVPixelFormat>(cpuFrame->format), from,
+                                         pw, ph, dstFmt, to, SWS_BILINEAR);
+        if (!sws) { std::cerr << "[ProxyTranscoder] Poster: could not create the scaler\n"; goto done; }
 
         jpgFrame = av_frame_alloc();
         if (!jpgFrame) goto done;
@@ -1222,6 +1204,7 @@ static bool transcodeImplBody(const std::string& inputPath,
     bool             headerOK   = false;
     bool             ok         = false;
     const ProxyEnc*  picked     = nullptr;
+    xleth::VideoColour outColour;
 
     // Atomic write: mux into a temp file, swap onto the real path only on success
     // so a failed regen never destroys a previously-valid proxy.
@@ -1249,6 +1232,9 @@ static bool transcodeImplBody(const std::string& inputPath,
         enc->time_base    = av_inv_q(s.frameRate);
         enc->framerate    = s.frameRate;
         enc->thread_count = proxyThreadCount();
+        outColour = generatedColour(cand.codec->id, xleth::resolveVideoColour(
+            s.dec->colorspace, s.dec->color_range, s.dec->pix_fmt, s.width, s.height));
+        tagEncoder(enc, outColour, s.dec);
         if (cand.tuning != EncTuning::Intra)
             tuneH264Encoder(enc, cand.tuning);
         // Set the all-intra profile (e.g. dnxhr_lb). AV_OPT_SEARCH_CHILDREN so it
@@ -1316,9 +1302,8 @@ static bool transcodeImplBody(const std::string& inputPath,
     //   2. Decoding runs on a helper thread feeding a small bounded queue, so it
     //      overlaps scale+encode on this thread (which stays the MTA thread the
     //      Media Foundation encoder was opened on).
-    // Output is identical: same decoder, same scaler flags/colour handling
-    // (explicitly-initialised context — frame colour tags are NOT read, exactly
-    // like the legacy sws_scale path), same encoder, same frame order.
+    // Output is identical: same decoder, same scaler flags and colour handling,
+    // same encoder, same frame order.
     {
         if (startSec > 0.0) {
             int64_t seekTs = av_rescale_q(static_cast<int64_t>(startSec * AV_TIME_BASE),
@@ -1370,17 +1355,17 @@ static bool transcodeImplBody(const std::string& inputPath,
             return std::chrono::duration<double>(StageClock::now() - t).count();
         };
 
-        // The historical scaler: explicitly initialised, single-threaded.
+        // Single-threaded. Also converts matrix and range where outColour differs.
         auto makeScaler = [&](const AVFrame* cpu) -> SwsContext* {
-            return sws_getContext(cpu->width, cpu->height,
-                                  static_cast<AVPixelFormat>(cpu->format),
-                                  tw, th, enc->pix_fmt,
-                                  swsFlags, nullptr, nullptr, nullptr);
+            return xleth::createSwsWithColour(cpu->width, cpu->height,
+                                              static_cast<AVPixelFormat>(cpu->format),
+                                              xleth::videoColourOf(cpu),
+                                              tw, th, enc->pix_fmt, outColour, swsFlags);
         };
         auto scaleInto = [&](SwsContext*& ctx, AVFrame* dst, const AVFrame* cpu) -> bool {
             if (!ctx) {
                 ctx = makeScaler(cpu);
-                if (!ctx) { std::cerr << "[ProxyTranscoder] proxy sws_getContext failed\n"; return false; }
+                if (!ctx) { std::cerr << "[ProxyTranscoder] could not create the proxy scaler\n"; return false; }
             }
             const auto t = StageClock::now();
             sws_scale(ctx, cpu->data, cpu->linesize, 0, cpu->height, dst->data, dst->linesize);
