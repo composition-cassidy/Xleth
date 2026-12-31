@@ -9,6 +9,7 @@
   "asar": true,
   "asarUnpack": ["**/*.node"],
   "compression": "normal",
+  "afterPack": "./scripts/bundle-vcredist.cjs",
   "extraResources": [
     {
       "from": "../bridge/build/Release",

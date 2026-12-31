@@ -30,7 +30,7 @@ Source code for XLETH: https://github.com/composition-cassidy/Xleth
 | CLAP headers (`third_party/clap`, header-only, unmodified) | 1.2.10 (`195b42a0`) | MIT | Copyright (c) 2021 Alexandre BIQUE, https://github.com/free-audio/clap |
 | FST (Free Studio Technology) headers, reverse-engineered VST2 interface (`third_party/fst`, unmodified; hashes in `third_party/fst/VERSION`) | 0.177.0 | GPL-3.0-or-later (combined into this AGPL-3.0-or-later work under section 13 of the GPLv3 and section 13 of the AGPLv3) | Copyright (C) 2019 IOhannes m zmölnig, IEM, https://git.iem.at/zmoelnig/FST |
 | `pkgconf` runtime DLL (vcpkg build tool) | 7 | ISC | pkgconf contributors |
-| Microsoft Visual C++ runtime (`vcruntime140*`, `msvcp140*`) | VS 2022 | Microsoft redistributable terms | Microsoft Corporation |
+| Microsoft Visual C++ runtime (`msvcp140.dll`, `msvcp140_1.dll`, `msvcp140_atomic_wait.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`), unmodified, copied from the Visual Studio redist folder into `resources/bridge/`, `resources/shm_helper/` and the separation sidecar runtime | 14.x | Microsoft redistributable terms | Microsoft Corporation |
 
 ### Code bundled inside JUCE (compiled in on Windows)
 

@@ -21,6 +21,11 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+### Fixed
+
+- **Works without the Visual C++ Redistributable.** The build now ships the runtime DLLs beside the
+  engine, the preview helper and stem separation, so they no longer depend on the PC already having them.
+
 ---
 
 ## 1.3.4-beta
