@@ -36,7 +36,8 @@ const menuItems = () => Array.from(document.body.querySelectorAll('[role^="menui
 describe('confirm dialogs on the kit Dialog', () => {
   it('Unsaved changes: Save / Discard / Cancel, Enter saves, Escape cancels, Save has focus', async () => {
     const onSave = vi.fn(); const onDiscard = vi.fn(); const onCancel = vi.fn()
-    await render(<UnsavedChangesDialog onSave={onSave} onDiscard={onDiscard} onCancel={onCancel} />)
+    await render(<UnsavedChangesDialog before="closing XLETH" onSave={onSave} onDiscard={onDiscard} onCancel={onCancel} />)
+    expect(document.body.textContent).toContain('Save them before closing XLETH?')
     expect(document.querySelector('[role="dialog"]').getAttribute('aria-modal')).toBe('true')
     expect(document.activeElement).toBe(btn('Save'))
     await act(async () => { btn('Discard').click() })

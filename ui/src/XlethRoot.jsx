@@ -129,6 +129,16 @@ async function saveCurrentProject(showToast, setProjectName, openFilePicker = op
   }
 }
 
+// Asks about unsaved changes before the open project goes away. True: go ahead.
+async function mayLeaveProject(before, { xl, showToast, setProjectName, openFilePicker }) {
+  let dirty = false
+  try { dirty = !!(await xl.project.isDirty?.()) } catch {}
+  if (!dirty) return true
+  const choice = await showUnsavedChangesDialog(before)
+  if (choice !== 'save') return choice === 'discard'
+  return (await saveCurrentProject(showToast, setProjectName, openFilePicker)) === true
+}
+
 export async function hydrateProductionLayout({
   statePersistence = StatePersistence,
   panelRegistry = usePanelRegistry,
@@ -206,17 +216,7 @@ export async function handleXlethRootMenuAction(label, {
         }
       } catch {}
 
-      let dirty = false
-      try { dirty = !!(await xl.project.isDirty?.()) } catch {}
-      if (dirty) {
-        const choice = await showUnsavedChangesDialog()
-        if (choice === 'cancel') return
-        if (choice === 'save') {
-          const result = await saveCurrentProject(showToast, setProjectName, openFilePicker)
-          if (result === 'cancelled') return
-          if (result !== true) return
-        }
-      }
+      if (!(await mayLeaveProject('starting a new project', { xl, showToast, setProjectName, openFilePicker }))) return
 
       // Motion view: the pending push lands in THIS project, then pushes wait
       // for the new project's state to load (no old view in the new project).
@@ -269,6 +269,7 @@ export async function handleXlethRootMenuAction(label, {
         legacyPicker: () => xl.project.openProjectDialog(),
       }))
       if (!dir) return
+      if (!(await mayLeaveProject('opening another project', { xl, showToast, setProjectName, openFilePicker }))) return
       await beforeMotionViewProjectSwitch()
       let loaded
       try {
@@ -653,6 +654,10 @@ function XlethRootInner() {
       setSettingsInitialCategory,
     })
   }, [showToast, openRenderDialog])
+
+  useEffect(() => window.xleth?.onCloseRequest?.(
+    () => mayLeaveProject('closing XLETH', { xl: window.xleth, showToast, setProjectName }),
+  ), [showToast])
 
   // Dropping a project folder or its project.json anywhere on the window opens
   // it (issue #26). Capture phase, so the media drop zone never imports it.

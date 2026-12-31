@@ -127,6 +127,8 @@ gridLayout.init({ safeHandler });
 recentProjects.init();
 openProject.init({ touchRecent: recentProjects.touchRecent });
 pluginLibrary.init({ log });
+const unsavedGuard = require('./electron-main/unsavedGuard');
+unsavedGuard.init({ log, ipcMain, callWorker, isWorkerReady, getWindow: () => win, askNative: askCloseNative });
 const { loadSettings, saveSettings, getNewProjectGlobalStretchMethodDefault } = settingsStore;
 const { restartAutosaveTimer } = autosave;
 
@@ -771,6 +773,16 @@ function createWindow(bootState) {
       log(`${prefix} ${message}  (${source}:${line})`);
     });
   }
+
+  win.on('close', (event) => {
+    if (closeConfirmed || engineQuitStarted) return;
+    event.preventDefault();
+    void unsavedGuard.mayClose().then((ok) => {
+      if (!ok || thisWin.isDestroyed()) return;
+      closeConfirmed = true;
+      thisWin.close();
+    });
+  });
 
   win.on('closed', () => {
     if (boot.fallbackTimer) { clearTimeout(boot.fallbackTimer); boot.fallbackTimer = null; }
@@ -2234,12 +2246,38 @@ async function handleEngineDeath({ code, plugin, blamed }) {
   app.exit(0);
 }
 
+// The unsaved-changes question when the page cannot ask it (unsavedGuard.js).
+// `dirty` is false when the engine did not say.
+async function askCloseNative(dirty) {
+  const canSave = dirty && openProject.current();
+  const buttons = [...(canSave ? ['Save'] : []), 'Close without saving', 'Cancel'];
+  const choice = buttons[await askInVisibleWindow({
+    type: 'warning', title: 'XLETH', noLink: true, defaultId: canSave ? 0 : 1, cancelId: buttons.length - 1,
+    message: dirty ? 'You have unsaved changes.' : 'XLETH is not responding. Unsaved changes may be lost if you close it now.',
+    buttons,
+  })];
+  if (choice === 'Save') return (await callWorker('project_save')) || askCloseNative(dirty);
+  return choice === 'Close without saving';
+}
+
+// Set once the user agreed to close, so the quit that follows does not ask again.
+let closeConfirmed = false;
+// Test and measuring runs quit from code, with nobody there to answer.
+const quitsUnattended = process.env.XLETH_PLAYWRIGHT === '1' || !!(process.env.XLETH_PERF && process.env.XLETH_PERF !== '0');
 let engineQuitStarted = false;
 app.on('before-quit', (event) => {
   // Debounced plugin-library writes must reach disk before the process exits.
   try { pluginLibrary.flushSync(); } catch (e) { log('[PluginLib] flush on quit failed: ' + e.message); }
   if (engineQuitStarted) return;
   event.preventDefault();
+  if (!closeConfirmed && !quitsUnattended) {
+    void unsavedGuard.mayClose().then((ok) => {
+      if (!ok) return;
+      closeConfirmed = true;
+      app.quit();
+    });
+    return;
+  }
   engineQuitStarted = true;
   (async () => {
     try {

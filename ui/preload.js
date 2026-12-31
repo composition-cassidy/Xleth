@@ -635,6 +635,19 @@ window.xleth = ({
     ipcRenderer.on('xleth:project-loaded', h);
     return () => ipcRenderer.removeListener('xleth:project-loaded', h);
   },
+
+  // Main asks before the window closes with unsaved changes (unsavedGuard.js).
+  // `decide` resolves true when it may close; if it throws, main asks instead.
+  onCloseRequest: (decide) => {
+    const h = async () => {
+      ipcRenderer.send('xleth:close:asking');
+      let ok = null;
+      try { ok = await decide(); } catch (e) { console.error('[Close]', e); }
+      ipcRenderer.send('xleth:close:answer', ok);
+    };
+    ipcRenderer.on('xleth:close:request', h);
+    return () => ipcRenderer.removeListener('xleth:close:request', h);
+  },
 });
 
 // ── Manifest-generated RPC wrappers (AUDIT.md S1) ─────────────────────────────

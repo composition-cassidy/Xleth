@@ -25,6 +25,12 @@ vi.mock('./components/CleanupProjectDialog.jsx', () => ({
   showCleanupProjectDialog: vi.fn(async () => cleanupDialogChoice.value),
 }))
 
+const unsaved = vi.hoisted(() => ({ choice: 'cancel', asked: [] }))
+vi.mock('./components/UnsavedChangesDialog.jsx', () => ({
+  default: () => null,
+  showUnsavedChangesDialog: vi.fn(async (before) => { unsaved.asked.push(before); return unsaved.choice }),
+}))
+
 // Motion view persistence hooks: record the order against the project calls.
 const motionCalls = vi.hoisted(() => ({ log: [] }))
 vi.mock('./components/motionView/motionViewSession.js', async (importOriginal) => ({
@@ -120,6 +126,48 @@ describe('XlethRoot Motion view persistence around project switch / save', () =>
       openFilePicker: vi.fn().mockResolvedValue({ path: 'C:\\P\\Copy' }),
     })
     expect(motionCalls.log).toEqual(['flush', 'saveAs(C:\\P\\Copy,Copy)'])
+  })
+})
+
+describe('XlethRoot unsaved changes', () => {
+  const run = async (label, choice, { dirty = true, saved = true } = {}) => {
+    const calls = []
+    const rec = (name, value) => vi.fn(async () => { calls.push(name); return value })
+    const xl = {
+      project: {
+        isExportRunning: vi.fn(async () => false),
+        isDirty: vi.fn(async () => dirty),
+        hasProjectDir: vi.fn(async () => true),
+        save: rec('save', saved),
+        switchToNew: rec('switch', { ok: true }),
+        switchToLoad: rec('switch', true),
+        takeLastPurge: vi.fn(async () => null),
+        getInfo: vi.fn(async () => ({})),
+        validateMedia: vi.fn(async () => []),
+      },
+    }
+    unsaved.choice = choice
+    unsaved.asked.length = 0
+    vi.stubGlobal('window', { xleth: xl })
+    try {
+      await handleXlethRootMenuAction(label, { xl, showToast: vi.fn(), setProjectName: vi.fn(), projectDir: 'C:\\P\\Next' })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    return calls
+  }
+
+  it.each([
+    ['New Project', 'starting a new project'],
+    ['Open Project', 'opening another project'],
+  ])('%s asks first, and only leaves the project when it may', async (label, before) => {
+    expect(await run(label, 'cancel')).toEqual([])
+    expect(unsaved.asked).toEqual([before])
+    expect(await run(label, 'discard')).toEqual(['switch'])
+    expect(await run(label, 'save')).toEqual(['save', 'switch'])
+    expect(await run(label, 'save', { saved: false })).toEqual(['save'])
+    expect(await run(label, 'cancel', { dirty: false })).toEqual(['switch'])
+    expect(unsaved.asked).toEqual([])
   })
 })
 

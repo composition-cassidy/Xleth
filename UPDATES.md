@@ -30,6 +30,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   written beside the old one and swapped in, and the previous save stays as `project.json.bak`. If
   `project.json` cannot be read when you open a project, XLETH offers that backup and keeps the damaged
   file as `project.json.damaged`.
+- **XLETH asks before it throws away unsaved changes.** Only New Project asked. Closing the window,
+  quitting and opening another project now ask the same Save / Discard / Cancel question. If the
+  engine or the window has stopped responding, a plain message box asks instead, so XLETH can still be
+  closed. Windows shutdown does not ask yet.
 
 ---
 
