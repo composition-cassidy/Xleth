@@ -399,6 +399,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   {
     const TICKS = 30;
     let ticksWithData = 0, totalBuckets = 0, sample = null;
+    // Timed: 30 ticks take 1 s only while something in THIS process has raised the
+    // Windows timer rate. The in-process addon does; a separate engine does not.
+    const started = performance.now();
     for (let i = 0; i < TICKS; i++) {
       await sleep(1000 / 30);
       const r = api.vizDrain(TRACK, nodeId, 8);
@@ -412,16 +415,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       }
     }
 
+    const seconds = (performance.now() - started) / 1000;
+    const perSecond = totalBuckets / seconds;
     ok(totalBuckets > 0,
-       `metering produced ${totalBuckets} buckets over ${TICKS} ticks (~1 s)`);
+       `metering produced ${totalBuckets} buckets over ${TICKS} ticks (${seconds.toFixed(2)} s)`);
 
     if (totalBuckets > 0) {
       // The engine emits one bucket per >= 1024 samples, rounded up to a block
       // boundary — ~31-47/s across the realistic sample-rate / buffer-size
       // matrix. Anything in 25..70 means the cadence is right: at or above the
       // UI's 30 Hz poll, and not flooding it.
-      ok(totalBuckets >= 25 && totalBuckets <= 70,
-         `bucket cadence ≈ ${totalBuckets}/s (engine target ~31-47/s, UI polls at 30 Hz)`);
+      ok(perSecond >= 25 && perSecond <= 70,
+         `bucket cadence ≈ ${perSecond.toFixed(1)}/s (engine target ~31-47/s, UI polls at 30 Hz)`);
       ok(ticksWithData >= 20,
          `${ticksWithData}/${TICKS} ticks carried data (a 30 Hz UI is never starved)`);
 
@@ -464,9 +469,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       // At 441-sample blocks that is 3 blocks = 1323 samples → ~33 Hz.
       ok(b.bucketSamples >= 1024 && b.bucketSamples < 1024 + 2048,
          `bucket covers ${b.bucketSamples} samples (>= 1024, flushed on a block boundary)`);
-      ok(Math.abs(b.sampleRate / b.bucketSamples - totalBuckets) < 6,
+      ok(Math.abs(b.sampleRate / b.bucketSamples - perSecond) < 6,
          `header cadence (${(b.sampleRate / b.bucketSamples).toFixed(1)}/s) matches the ` +
-         `${totalBuckets} buckets actually observed in 1 s`);
+         `${perSecond.toFixed(1)}/s actually observed`);
       ok(b.spectrumBins === 1024, `bucket declares 1024 spectrum bins (got ${b.spectrumBins})`);
       ok(spectrum.length === 1024 && spectrum.every((v) => Number.isFinite(v)),
          'all 1024 spectrum bins decode to finite dB values');

@@ -319,6 +319,12 @@ async function measurePeak(trackId, label) {
 
   console.log('\n[ live playback: a peak burst per mode ]');
   {
+    // The round trip above left a 5 st - 60 c clip shift behind. Its background
+    // render takes about as long as one peak burst, so the clip would change pitch
+    // in the middle of the "untouched" check on some runs and not on others.
+    for (const id of ['clip_semitones', 'clip_cents', 'clip_formant']) {
+      addon.audio_setEffectParameter(trackId, nodeId, id, 0);
+    }
     addon.setBPM(120);
     const sampleId = addon.audio_loadSourceRegion(AUDIO, 0, 4);
     const regionId = addon.timeline_addRegion({
