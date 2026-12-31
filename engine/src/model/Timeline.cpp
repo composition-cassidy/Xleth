@@ -2895,6 +2895,7 @@ void Timeline::clear() {
     m_snapshotId   = generateSnapshotId();
     m_snapshotName = "Base";
     m_loopRegion = LoopRegion{};
+    m_tempoLocked = true;
 
     m_bpm        = 140.0;
     m_sampleRate = 44100.0;

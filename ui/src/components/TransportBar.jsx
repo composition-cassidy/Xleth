@@ -102,9 +102,11 @@ export default function TransportBar() {
   const [spacebarMode, setSpacebarMode] = useState('play-pause')
   const playStartBeatsRef = useRef(0)
 
-  // Load tempo-lock state from engine on mount
+  // Tempo lock is saved in the project: read it on mount and for every project opened
   useEffect(() => {
-    window.xleth?.timeline?.getTempoLocked?.().then(v => setTempoLocked(v)).catch(() => {})
+    const read = () => { window.xleth?.timeline?.getTempoLocked?.().then(v => setTempoLocked(v)).catch(() => {}) }
+    read()
+    return window.xleth?.onProjectLoaded?.(read)
   }, [])
 
   // Load spacebar mode from settings and listen for live changes from SettingsPanel

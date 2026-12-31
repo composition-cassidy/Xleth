@@ -984,6 +984,51 @@ int main() {
         fs::remove_all(dir);
     }
 
+    // Test 5.9c: the loop region and Tempo lock are saved; a project from before
+    // they were loads with the defaults.
+    std::cout << "\n[5.9c] loop region and Tempo lock\n";
+    {
+        const fs::path dir = fs::temp_directory_path() / "xleth_test_project_loop_region";
+        fs::remove_all(dir);
+        ProjectManager pm;
+        Timeline tl;
+        LoopRegion r;
+        r.startTick = 960; r.endTick = 9600; r.loopEnabled = true;
+        r.renderOrigin = LoopRegion::RenderOrigin::Normalized;
+        r.tailMode = LoopRegion::TailMode::Wrap;
+        r.tailThresholdDb = -48.0; r.tailMaxSeconds = 3.0;
+        tl.setLoopRegion(r);
+        tl.setTempoLocked(false);
+        REQUIRE(pm.createProject(dir.string(), "Loop") && pm.saveProject(tl), "save a loop region");
+
+        auto loaded = pm.loadProject(dir.string());
+        REQUIRE(loaded.has_value(), "load a loop region");
+        const LoopRegion& back = loaded->getLoopRegion();
+        CHECK(back.startTick == 960 && back.endTick == 9600 && back.loopEnabled, "the loop range comes back");
+        CHECK(back.renderOrigin == r.renderOrigin && back.tailMode == r.tailMode
+              && back.tailThresholdDb == r.tailThresholdDb && back.tailMaxSeconds == r.tailMaxSeconds,
+              "...and its render settings");
+        CHECK(!loaded->getTempoLocked(), "Tempo lock off comes back");
+
+        json onDisk;
+        { std::ifstream(dir / "project.json") >> onDisk; }
+        const auto loadsWithDefaults = [&] {
+            { std::ofstream(dir / "project.json") << onDisk.dump(); }
+            auto old = pm.loadProject(dir.string());
+            return old && old->getLoopRegion().endTick == LoopRegion{}.endTick
+                && !old->getLoopRegion().loopEnabled && old->getTempoLocked();
+        };
+        onDisk.erase("loopRegion");
+        onDisk.erase("tempoLocked");
+        CHECK(loadsWithDefaults(), "an old project loads with the defaults");
+        onDisk["loopRegion"]  = "x";
+        onDisk["tempoLocked"] = 1;
+        CHECK(loadsWithDefaults(), "values of the wrong type are ignored");
+        tl.clear();
+        CHECK(tl.getTempoLocked(), "a new project has Tempo lock on");
+        fs::remove_all(dir);
+    }
+
     // Test 5.10: every unsaved project has a folder of its own, and its first save
     // moves everything in it into the project folder.
     std::cout << "\n[5.10] unsaved projects: own folder, first save\n";

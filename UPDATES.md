@@ -37,6 +37,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 - **Saving into a folder that already holds a project asks first.** Save As, and
   the first Save of a new project, used to replace that project without a word.
   The project's own folder still saves without a question.
+- **The loop region and Tempo lock are saved in the project.** Reopening a project
+  used to reset both. Changing Tempo lock now counts as an unsaved change, and the
+  padlock follows the project you open. Older projects open with the defaults.
 
 ---
 

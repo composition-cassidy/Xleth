@@ -339,7 +339,9 @@ void Timeline_SetTempoLocked(const JsonApi::CallbackInfo& info)
             .ThrowAsJavaScriptException();
         return;
     }
-    g_timeline->setTempoLocked(info[0].As<JsonApi::Boolean>().Value());
+    const bool locked = info[0].As<JsonApi::Boolean>().Value();
+    if (locked != g_timeline->getTempoLocked() && g_undoManager) g_undoManager->markDirty();
+    g_timeline->setTempoLocked(locked);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

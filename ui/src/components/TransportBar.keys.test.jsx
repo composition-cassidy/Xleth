@@ -14,9 +14,10 @@ import { sendTransport } from '../transportStore.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-let container, root
+let container, root, projectLoaded
 beforeEach(async () => {
   window.xleth = {
+    onProjectLoaded: vi.fn((cb) => { projectLoaded = cb; return () => {} }),
     play: vi.fn(), pause: vi.fn(), stop: vi.fn(),
     settings: { get: vi.fn(async () => null) },
     timeline: { getTempoLocked: vi.fn(async () => false) },
@@ -44,6 +45,16 @@ const space = (el, init = {}) => {
   act(() => { el.dispatchEvent(e) })
   return e
 }
+
+describe('Tempo lock', () => {
+  it('follows the project that was just opened', async () => {
+    const lock = container.querySelector('[aria-label="Tempo lock"]')
+    expect(lock.getAttribute('aria-pressed')).toBe('false')
+    window.xleth.timeline.getTempoLocked.mockResolvedValue(true)
+    await act(async () => { projectLoaded() })
+    expect(lock.getAttribute('aria-pressed')).toBe('true')
+  })
+})
 
 describe('Space', () => {
   it('plays after a checkbox was clicked, and does not toggle it', () => {

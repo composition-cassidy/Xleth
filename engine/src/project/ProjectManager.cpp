@@ -510,6 +510,9 @@ bool ProjectManager::saveProject(const Timeline& timeline,
     // Project-wide motion blur. Whitelisted here AND below: ProjectManager
     // hand-copies keys, so a key missing from either list is silently lost.
     j["motionBlur"]     = tl.value("motionBlur", json::object());
+    // Loop region and Tempo lock. Same rule: whitelisted here AND below.
+    j["loopRegion"]     = tl.at("loopRegion");
+    j["tempoLocked"]    = tl.at("tempoLocked");
     // Master Color Grade. Same rule: whitelisted here AND below. Written only
     // when the timeline wrote one (it omits a default grade).
     if (tl.contains("masterColorGrade")) j["masterColorGrade"] = tl.at("masterColorGrade");
@@ -760,6 +763,9 @@ std::optional<Timeline> ProjectManager::loadProject(const std::string& projectDi
     tl["declickMs"] = j.value("declickMs", 0.0);
     tl["globalStretchMethod"] = j.value("globalStretchMethod", 1);
     if (j.contains("motionBlur")) tl["motionBlur"] = j["motionBlur"];
+    // Missing (every project before they were saved) = the defaults.
+    if (j.contains("loopRegion") && j["loopRegion"].is_object()) tl["loopRegion"] = j["loopRegion"];
+    if (j.contains("tempoLocked") && j["tempoLocked"].is_boolean()) tl["tempoLocked"] = j["tempoLocked"];
     if (j.contains("masterColorGrade")) tl["masterColorGrade"] = j.at("masterColorGrade");
     if (j.contains("masterFx")) tl["masterFx"] = j.at("masterFx");
 

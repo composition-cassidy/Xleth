@@ -132,6 +132,8 @@
 //     on offset / scale / opacity at its tick, each Landing an eased pair of
 //     keys over its lead-in, slot and layer opacity move into Roam opacity, and
 //     draw order is renumbered 0..n-1. A static project renders as before.
+//     Loop region and Tempo lock (no bump, additive): top-level "loopRegion" and
+//     "tempoLocked", as Timeline::toJSON writes them. Missing = the defaults.
 inline constexpr int XLETH_PROJECT_SCHEMA_VERSION = 11;
 
 class ProjectManager {
