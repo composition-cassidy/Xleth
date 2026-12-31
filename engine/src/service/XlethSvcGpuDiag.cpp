@@ -147,12 +147,13 @@ JsonApi::Value Diag_GetSamplerState(const JsonApi::CallbackInfo& info)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// diag_getBankStats() → { slots, live, mipmapEntries }
+// diag_getBankStats() → { slots, live, mipmapEntries, retired }
 //
 // slots: SampleBank slots in storage; live: those holding audio; mipmapEntries:
 // waveform mipmaps held (ready or generating). Test-and-diagnostics only, like
 // diag_getSamplerState: how a contract test proves project load does not grow
-// the bank. Storage holds live samples only, so slots == live.
+// the bank. Storage holds live samples only, so slots == live. retired: sample
+// tables, sampler sets and timeline snapshots replaced but not freed yet.
 JsonApi::Value Diag_GetBankStats(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
@@ -164,7 +165,20 @@ JsonApi::Value Diag_GetBankStats(const JsonApi::CallbackInfo& info)
     out.Set("slots",         JsonApi::Number::New(env, sampleBank->getNumSamples()));
     out.Set("live",          JsonApi::Number::New(env, static_cast<double>(sampleBank->liveIds().size())));
     out.Set("mipmapEntries", JsonApi::Number::New(env, g_mipmapCache ? static_cast<double>(g_mipmapCache->size()) : 0.0));
+    out.Set("retired",       JsonApi::Number::New(env, static_cast<double>(
+        sampleBank->retiredCount() + audioEngine->getMixEngine().retiredSnapshotCount())));
     return out;
+}
+
+// diag_stallAudioDevice() — contract tests only. Leaves the device open but
+// silent, which is what a sleep/resume does to it.
+void Diag_StallAudioDevice(const JsonApi::CallbackInfo& info)
+{
+    if (!isInitialised()) {
+        JsonApi::Error::New(info.Env(), "Engine not initialised.").ThrowAsJavaScriptException();
+        return;
+    }
+    audioEngine->stallDeviceForTest();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -8,6 +8,7 @@
 JsonApi::Value Gpu_GetAvailableGpus(const JsonApi::CallbackInfo& info);
 JsonApi::Value Diag_GetSamplerState(const JsonApi::CallbackInfo& info);
 JsonApi::Value Diag_GetBankStats(const JsonApi::CallbackInfo& info);
+void Diag_StallAudioDevice(const JsonApi::CallbackInfo& info);
 JsonApi::Value Diag_GetVisualPreviewDiagnostic(const JsonApi::CallbackInfo& info);
 JsonApi::Value Gpu_SetAdapter(const JsonApi::CallbackInfo& info);
 JsonApi::Value HwEnc_GetAvailableEncoders(const JsonApi::CallbackInfo& info);

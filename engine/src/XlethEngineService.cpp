@@ -115,6 +115,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <set>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -505,47 +506,63 @@ void refreshAllClipCaches()
 
 // ── WORLD processing indicator ───────────────────────────────────────────────
 
+// Clips whose render serviceRenders() started since the last
+// cache_getWorldActiveJobs. A short render can start and finish between two UI
+// polls; reporting it once keeps its spinner.
+static std::set<int> g_upkeepRenders;
+
+// tick()'s render half. Returns true while clip renders are in flight.
+static bool serviceRenders()
+{
+    auto& mix = audioEngine->getMixEngine();
+    const auto activeIds = mix.getWorldActiveJobIds();
+    const std::set<int> before(activeIds.begin(), activeIds.end());
+
+    // Clip-mode pitch changes. With no chain/parameter change this is an
+    // allocation-free walk that publishes nothing.
+    mix.pollSourceTransformTable();
+    // Free samplers a rebuild replaced mid-block, and sample-bank tables (with
+    // the buffers only they still held) an unload retired mid-block.
+    mix.reclaimRetiredSamplers();
+    if (sampleBank) sampleBank->reclaim();
+    // Resubmit clips the audio thread reported as missing a render (evicted, or
+    // a key that went stale), and flush a due Clip-mode settle queue: the settle
+    // timer is a juce::Timer, which never fires in this process.
+    mix.serviceClipRenderCache();
+
+    const auto after = mix.getWorldActiveJobIds();
+    for (int id : after)
+        if (before.count(id) == 0) g_upkeepRenders.insert(id);
+    return !after.empty();
+}
+
 // cache_getWorldActiveJobs() → number[]
-// Returns the clip IDs currently being processed by a WORLD render job.
-// Called by the main-process poll (100ms interval) to drive the UI spinner.
+// Returns the clip IDs being processed by a WORLD render job, plus any the
+// engine's own upkeep started since the last call. Drives the UI spinner.
 JsonApi::Value Cache_GetWorldActiveJobIds(const JsonApi::CallbackInfo& info)
 {
     auto env = info.Env();
     if (!audioEngine) return JsonApi::Array::New(env, 0);
-    // Piggyback the per-track source transform table on this poll's cadence:
-    // it already runs on this thread for the whole session, fast while clip
-    // renders are in flight and 1 Hz otherwise. A poll with no chain/parameter
-    // change is an allocation-free walk that publishes nothing.
-    audioEngine->getMixEngine().pollSourceTransformTable();
-    // Same cadence: free samplers a rebuild replaced mid-block, and sample-bank
-    // tables (with the buffers only they still held) an unload retired mid-block.
-    audioEngine->getMixEngine().reclaimRetiredSamplers();
-    if (sampleBank) sampleBank->reclaim();
-    // Same cadence: resubmit clips the audio thread reported as missing a
-    // render (evicted, or a key that went stale), and flush a due Clip-mode
-    // settle queue in case the settle timer has not fired yet.
-    audioEngine->getMixEngine().serviceClipRenderCache();
-    const auto ids = audioEngine->getMixEngine().getWorldActiveJobIds();
+    std::set<int> ids = std::exchange(g_upkeepRenders, {});
+    for (int id : audioEngine->getMixEngine().getWorldActiveJobIds()) ids.insert(id);
     auto arr = JsonApi::Array::New(env, ids.size());
-    for (size_t i = 0; i < ids.size(); ++i)
-        arr.Set(static_cast<uint32_t>(i), JsonApi::Number::New(env, ids[i]));
+    uint32_t i = 0;
+    for (int id : ids) arr.Set(i++, JsonApi::Number::New(env, id));
     return arr;
 }
 
 // ── Per-slot PREP bake indicator ─────────────────────────────────────────────
 
 // Main-thread pump for the bake pipeline: publish every completed PREP bake into
-// the live samplers. Called from getTransportState (the always-on UI poll) and
-// from timeline_getSlotBakeStatus (the editor's poll). Before the transport poll
-// pumped it, only the editor did, so with the editor closed a bake that landed
-// after Play()'s rebuild played RAW until the next Play. Cheap when idle:
+// the live samplers. Called from tick(), so a bake that lands after Play()'s
+// rebuild is heard without waiting for the next Play. Cheap when idle:
 // drainSlotBakes() returns on an empty pending map or an unchanged epoch.
 //
 // Skipped while an export owns the MixEngine: the export settled every bake
 // before it started, and swapping a buffer in mid-render would make the output
 // depend on when a late bake happened to finish. The post-export restore
 // rebuilds the samplers, which picks up anything that landed meanwhile.
-void pumpSlotBakes()
+static void pumpSlotBakes()
 {
     if (!audioEngine) return;
     if (g_exportRunning.load() || g_audioSuspendedForExport.load()) return;
@@ -2769,6 +2786,35 @@ static void verifyTimelineSnapshotAfter(const std::string& method)
                      method.c_str(), diff.c_str());
 }
 
+void XlethEngineService::tick()
+{
+    if (!isInitialised()) return;
+
+    using namespace std::chrono_literals;
+    using Clock = std::chrono::steady_clock;
+    // The rates of the UI polls that used to drive these jobs. Renders run fast
+    // while any are in flight and for a moment after, then once a second.
+    static Clock::time_point nextDevice{}, nextRenders{}, lastRendering{};
+    const auto now = Clock::now();
+
+    try {
+        if (now >= nextDevice) {
+            nextDevice = now + 250ms;
+            // Two atomic loads on a healthy device.
+            audioEngine->checkDeviceHealth();
+            pumpSlotBakes();
+        }
+        if (now >= nextRenders) {
+            nextRenders = now + 1000ms;
+            if (serviceRenders()) lastRendering = now;
+            if (now - lastRendering < 1500ms) nextRenders = now + 150ms;
+        }
+    } catch (const std::exception& e) {
+        // No caller to report to: an RPC would have returned this as its error.
+        std::fprintf(stderr, "[EngineTick] upkeep failed: %s\n", e.what());
+    }
+}
+
 nlohmann::json XlethEngineService::dispatch(const std::string& method,
                                             const nlohmann::json& args)
 {
@@ -2897,6 +2943,7 @@ nlohmann::json XlethEngineService::dispatch(const std::string& method,
     if (method == "diag_getVisualPreviewDiagnostic") return Diag_GetVisualPreviewDiagnostic(info).raw();
     if (method == "diag_getSamplerState") return Diag_GetSamplerState(info).raw();
     if (method == "diag_getBankStats") return Diag_GetBankStats(info).raw();
+    if (method == "diag_stallAudioDevice") { Diag_StallAudioDevice(info); return JsonApi::Env{}.Undefined().raw(); }
     if (method == "hwenc_refresh") return HwEnc_Refresh(info).raw();
     if (method == "midi_parseSummary") return Midi_ParseSummary(info).raw();
     if (method == "midi_importFull") return Midi_ImportFull(info).raw();

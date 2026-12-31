@@ -29,9 +29,8 @@ using namespace xleth::svc;
 // timeline_getSlotBakeStatus(regionId?: number)
 //   → { pending: [{regionId, slotIndex}], analysing: [slotIndex], changed: boolean }
 //
-// Pumps the bake pipeline (pumpSlotBakes) and reports. `changed` means a baked
-// buffer was swapped in since the previous status call - by this pump or by the
-// transport poll's - so the caller can refetch the waveform and the (now
+// `changed` means the engine's tick swapped a baked buffer in since the previous
+// status call, so the caller can refetch the waveform and the (now
 // baked-length) sample bounds. `analysing` (only with a regionId) lists that
 // region's slots whose XLETH voice-engine analysis is still running: they play
 // classic resample until it lands.
@@ -51,8 +50,6 @@ JsonApi::Value Timeline_GetSlotBakeStatus(const JsonApi::CallbackInfo& info)
                            ? info[0].As<JsonApi::Number>().Int32Value() : -1;
 
     auto& mix = audioEngine->getMixEngine();
-    pumpSlotBakes();
-    // Sticky: the transport poll may have done the publishing since our last call.
     const bool changed = mix.consumeSlotBakeChange();
 
     const auto jobs = mix.getPendingSlotBakes();

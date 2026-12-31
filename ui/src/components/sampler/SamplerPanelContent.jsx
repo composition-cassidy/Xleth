@@ -823,9 +823,8 @@ export default function SamplerPanelContent({ regionId, onClose }) {
   }, [commit, setFields])
 
   // ── PREP bake watch ───────────────────────────────────────────────────────
-  // A PREP commit queues an offline bake in the engine. getSlotBakeStatus is
-  // both the status read AND the engine's main-thread pump for publishing a
-  // finished bake into the live samplers, so we poll it while a bake could be
+  // A PREP commit queues an offline bake in the engine, which publishes it into
+  // the live samplers by itself. We poll the status while a bake could be
   // outstanding. `changed` means a baked buffer was just swapped in — the
   // waveform and the sample length both move, so refetch.
   //

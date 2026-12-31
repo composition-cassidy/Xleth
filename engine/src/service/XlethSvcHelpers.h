@@ -45,5 +45,3 @@ void refreshStaleSamplers();
 bool regionAudioOriginFor(const SampleRegion& region, double sampleRate, xleth::svc::RegionAudioOrigin& out);
 
 SamplerSettings samplerSettingsFromRegion(const SampleRegion& r);
-
-void pumpSlotBakes();

@@ -93,8 +93,9 @@ public:
     // The audio callback bumps a counter; checkDeviceHealth() polls it from a
     // non-audio thread and reopens the device once the counter has been frozen
     // for longer than any legitimate buffer period. Cheap enough (two atomic
-    // loads on the healthy path) to hang off the engine's existing high-rate
-    // poll. Returns true when a recovery reopen actually happened.
+    // loads on the healthy path) for the engine's own tick
+    // (XlethEngineService::tick). Returns true when a recovery reopen actually
+    // happened.
     //
     // MUST be called from the message/RPC thread — reopenAudioDevice() drives
     // juce::AudioDeviceManager, which is not thread-safe, and the resulting
@@ -102,6 +103,12 @@ public:
     // thread that owns the effect-chain graphs.
     bool checkDeviceHealth();
     bool reopenAudioDevice();
+
+    // Contract tests only. Message/RPC thread.
+    void stallDeviceForTest()
+    {
+        if (auto* device = deviceManager_.getCurrentAudioDevice()) device->stop();
+    }
 
     // Pure watchdog policy — the decision half of checkDeviceHealth(), split out
     // so the starvation thresholds and backoff can be tested without a real

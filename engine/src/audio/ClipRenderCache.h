@@ -64,7 +64,7 @@ struct CacheKey {
     //     fx render: the fx lane only ever renders the clip's plain linear
     //     read, so a modulated clip's fx entry is simply never submitted.
     //   - This key's fx fields come from the per-track SourceTransform
-    //     table, which is republished on the ~100 ms UI poll but only
+    //     table, which is republished from the engine's tick but only
     //     rebuilt when its epoch changes — in practice a Clip-mode param
     //     commit can take up to ~1 s to reach a clip's next render.
     //   - Mix, clip_method, and clip_formant have no effect on pattern

@@ -2314,7 +2314,7 @@ bool MixEngine::drainSlotBakes()
     if (!slotBakeCache_ || pendingSlotBakes_.empty()) return false;
 
     // Nothing has completed since the last drain — the common case, and the
-    // reason this is cheap enough to call from a UI poll.
+    // reason this is cheap enough to call from the engine's tick.
     const uint64_t epoch = slotBakeCache_->completionEpoch();
     if (epoch == lastBakeEpoch_) return false;
     lastBakeEpoch_ = epoch;

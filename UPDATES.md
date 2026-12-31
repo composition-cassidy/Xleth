@@ -21,6 +21,13 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+### Changed
+
+- **The engine looks after itself.** Bringing audio back after the PC sleeps, publishing finished PREP
+  bakes, freeing replaced samples and re-rendering clips that lost their cached audio only ran because
+  the window kept polling the engine. The engine now does them on its own timer, so they no longer
+  depend on which UI is attached.
+
 ### Fixed
 
 - **Works without the Visual C++ Redistributable.** The build now ships the runtime DLLs beside the

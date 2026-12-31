@@ -169,9 +169,10 @@ public:
     void unloadSamples(const std::vector<int>& ids);
 
     // Frees retired tables no block still pins (RtPublished::prune). Every
-    // load / unload does this too; a poll calls it so memory comes back
-    // without waiting for the next edit. Main thread.
+    // load / unload does this too; the engine's tick calls it so memory comes
+    // back without waiting for the next edit. Main thread.
     void reclaim() { table_.prune(); }
+    std::size_t retiredCount() const noexcept { return table_.retiredCount(); }
 
     // ── Sandbox composite bake (SB-5) ─────────────────────────────────────────
     // Registers a NEW asset from an in-memory buffer instead of a file — the

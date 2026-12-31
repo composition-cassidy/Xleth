@@ -22,33 +22,37 @@ extern "C" __declspec(dllimport) unsigned int __stdcall SetErrorMode(unsigned in
 
 namespace {
 
-// ── CLAP main-thread tick (P6) ───────────────────────────────────────────────
+// ── Main-thread tick ─────────────────────────────────────────────────────────
+// Every 10 ms, on the thread that runs every dispatch(): the engine's own upkeep
+// (XlethEngineService::tick) and the CLAP host's (P6).
+//
 // CLAP plugins ask for main-thread work (request_callback, request_restart,
 // request_flush, timers) and the CLAP host drains its audio-thread rings on the
 // main thread. JUCE's message queue is never pumped in this worker process, so
 // a libuv timer on the Node main thread (= the JUCE message thread) drives the
 // CLAP host's own tick instead. Only CLAP clients are serviced; JUCE's queue is
 // left alone. unref'd, so it never keeps the process alive.
-uv_timer_t g_clapMainThreadTimer;
-bool       g_clapMainThreadTimerStarted = false;
+uv_timer_t g_mainThreadTimer;
+bool       g_mainThreadTimerStarted = false;
 
-void onClapMainThreadTimer(uv_timer_t*)
+void onMainThreadTimer(uv_timer_t*)
 {
     xleth::clap::pumpMainThread();
+    XlethEngineService::getInstance().tick();
 }
 
-void startClapMainThreadTick(napi_env env)
+void startMainThreadTick(napi_env env)
 {
-    if (g_clapMainThreadTimerStarted)
+    if (g_mainThreadTimerStarted)
         return;
     uv_loop_t* loop = nullptr;
     if (napi_get_uv_event_loop(env, &loop) != napi_ok || loop == nullptr)
         return;
     xleth::clap::useExternalMainThreadPump();
-    uv_timer_init(loop, &g_clapMainThreadTimer);
-    uv_timer_start(&g_clapMainThreadTimer, &onClapMainThreadTimer, 10, 10);
-    uv_unref(reinterpret_cast<uv_handle_t*>(&g_clapMainThreadTimer));
-    g_clapMainThreadTimerStarted = true;
+    uv_timer_init(loop, &g_mainThreadTimer);
+    uv_timer_start(&g_mainThreadTimer, &onMainThreadTimer, 10, 10);
+    uv_unref(reinterpret_cast<uv_handle_t*>(&g_mainThreadTimer));
+    g_mainThreadTimerStarted = true;
 }
 
 constexpr const char* kType = "$xlethType";
@@ -698,6 +702,11 @@ Napi::Value Diag_GetBankStats(const Napi::CallbackInfo& info)
     return dispatchToService(info, "diag_getBankStats");
 }
 
+Napi::Value Diag_StallAudioDevice(const Napi::CallbackInfo& info)
+{
+    return dispatchToService(info, "diag_stallAudioDevice");
+}
+
 Napi::Value HwEnc_Refresh(const Napi::CallbackInfo& info)
 {
     return dispatchToService(info, "hwenc_refresh");
@@ -735,7 +744,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports)
     // e.g. a full-width colon was "not found".
     std::setlocale(LC_CTYPE, ".UTF-8");
 #endif
-    startClapMainThreadTick(env);   // P6, see startClapMainThreadTick
+    startMainThreadTick(env);
 
     // ── Manifest-generated exports (AUDIT.md S1) ─────────────────────────────
     // One export per line of XlethRpcExports.inc, generated from
@@ -941,6 +950,9 @@ Napi::Object Init(Napi::Env env, Napi::Object exports)
     // Contract tests only: SampleBank slots and waveform mipmaps held.
     exports.Set("diag_getBankStats",
                 Napi::Function::New(env, Diag_GetBankStats));
+    // Contract tests only: silence the open audio device, as a sleep does.
+    exports.Set("diag_stallAudioDevice",
+                Napi::Function::New(env, Diag_StallAudioDevice));
 
     // ── Hardware encoder detection ───────────────────────────────────────────
     // hwenc_getAvailableEncoders / hwenc_getDefaultEncoder migrated to the RPC

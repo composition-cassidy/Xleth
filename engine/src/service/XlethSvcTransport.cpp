@@ -13,7 +13,6 @@
 // Must follow the engine and Windows headers above.
 #include "service/XlethSvcGlobals.h"
 #include "service/XlethSvcShared.h"
-#include "service/XlethSvcHelpers.h"
 #include "service/XlethSvcPoster.h"
 #include "service/XlethSvcVideoThread.h"
 #include "service/XlethSvcTransport.h"
@@ -153,15 +152,6 @@ JsonApi::Value GetTransportState(const JsonApi::CallbackInfo& info)
         JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
         return JsonApi::Object::New(env);
     }
-
-    // Device-health watchdog tick. getTransportState is the engine's highest-rate
-    // poll and runs on the RPC (message) thread, which is exactly the thread
-    // checkDeviceHealth() requires. On a healthy device this is two atomic loads.
-    audioEngine->checkDeviceHealth();
-
-    // Same reasoning for the PREP bake pump: publish bakes that finished since
-    // the last Play()/rebuild, whether or not the sampler editor is open.
-    pumpSlotBakes();
 
     Transport& t = audioEngine->getTransport();
     const double sampleRate = t.getSampleRate();

@@ -16,6 +16,12 @@ public:
     nlohmann::json dispatch(const std::string& method,
                             const nlohmann::json& args);
 
+    // The engine's own upkeep: audio-device recovery, finished PREP bakes, freed
+    // samplers and sample tables, lost clip renders. The host calls this about
+    // every 10 ms ON THE THREAD THAT CALLS dispatch(); each job keeps its own
+    // slower rate. Does nothing before initialize and after shutdown.
+    void tick();
+
     // ── Audio-health diagnostic trace sink (read-only instrumentation) ────────
     // Thread-safe. Writes the bracket-tagged line to stderr (so it lands in the
     // host's engine log) and, when the XLETH_AUDIO_TRACE env var is set, also

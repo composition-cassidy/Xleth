@@ -211,9 +211,11 @@ public:
 
     // Main-thread pump: frees samplers a rebuild replaced, and timeline
     // snapshots an edit replaced, while a block was still rendering from them,
-    // now that the block is over. Cheap (usually an empty list); call from any
-    // regular main-thread poll.
+    // now that the block is over. Cheap (usually an empty list); the engine's
+    // tick calls it.
     void reclaimRetiredSamplers();
+    std::size_t retiredSnapshotCount() const noexcept
+    { return samplerSet_.retiredCount() + timelineSnapshot_.retiredCount(); }
 
     // ── Per-slot PREP bake (main thread) ─────────────────────────────────────
     // The sampler's offline time-stretch / pitch-shift stage. buildSamplerForRegion
@@ -243,9 +245,8 @@ public:
     int settleSlotBakes(int timeoutMs);
 
     // True when any drain/settle published a bake since the previous call, then
-    // clears. The drain is pumped from more than one place (the transport poll
-    // AND the editor's status poll), so whichever pump publishes, the editor
-    // still learns a buffer changed and refetches its waveform.
+    // clears. The engine's tick (or a settle) does the publishing, so this is how
+    // the editor learns a buffer changed and refetches its waveform.
     bool consumeSlotBakeChange();
 
     // The XLETH voice engines analyse each slot's buffer on a background thread
@@ -729,9 +730,8 @@ public:
     // tracks, as a voice-spawn transpose (Sampler::setTransposeOffset, written
     // per block in processBlock's pattern loop; Mix/method/formant inert).
     //
-    // Poll-driven, not mutator-driven. XlethEngineService calls
-    // pollSourceTransformTable() from the WORLD-spinner poll
-    // (cache_getWorldActiveJobs, 150 ms while jobs run, 1000 ms idle). A poll
+    // Poll-driven, not mutator-driven. XlethEngineService::tick() calls
+    // pollSourceTransformTable() (150 ms while jobs run, 1000 ms idle). A poll
     // whose chains still match the cached stamp snapshot — same nodes, same
     // order, same bypass, same sourceTransformEpoch() — returns without
     // allocating and without republishing. Anything else rebuilds and
