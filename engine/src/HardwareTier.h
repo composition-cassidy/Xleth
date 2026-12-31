@@ -115,6 +115,14 @@ inline int backgroundWorkers(int base, int cap)
     return std::clamp(base * mult, base, (std::max)(base, (std::min)(cap, quarter)));
 }
 
+// ── Video decode ─────────────────────────────────────────────────────────────
+// XLETH_HW_D3D11VA=0 turns GPU decode off in preview, proxies and export, to
+// exercise the software path on a machine whose GPU can decode everything.
+inline bool d3d11vaEnabled()
+{
+    return envInt("XLETH_HW_D3D11VA", 1, 0, 1) == 1;
+}
+
 // ── Proxy generation ─────────────────────────────────────────────────────────
 // Concurrent proxy/poster generation jobs. One on small machines (the original
 // "tiny integrated GPU" constraint: each AV1 job opens its own D3D11VA device);

@@ -2692,15 +2692,14 @@ ProbedAudioInfo probeAudioInfo(const std::string& filePath)
 // FFmpeg routes every demuxer/decoder diagnostic through one process-wide
 // logger. On hosts whose GPU has no AV1 decode block (typical of integrated
 // GPUs), libavcodec's native AV1 decoder probes for a hardware path, fails, and
-// emits the same benign three-line "software fallback" sequence on every decoder
-// flush — which our seek-heavy preview path triggers constantly:
+// emits the same benign three-line sequence every time a stream is opened:
 //
 //   [av1 @ …] Your platform doesn't support hardware accelerated AV1 decoding.
 //   [av1 @ …] Failed to get pixel format.
 //   [av1 @ …] Get current frame error
 //
-// The fallback is harmless (decode proceeds in software), but it floods the
-// engine log. This callback drops exactly that hwaccel-probe chatter and
+// Preview, export and proxies then switch to libdav1d and log one line of their
+// own saying so. This callback drops exactly that hwaccel-probe chatter and
 // forwards everything else to FFmpeg's default handler unchanged, so genuine
 // decode/mux errors still surface.
 static void xlethFfmpegLogCallback(void* avcl, int level, const char* fmt, va_list args)

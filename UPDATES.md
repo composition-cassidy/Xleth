@@ -21,6 +21,13 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+### Fixed
+
+- **AV1 videos show stills and no longer need a GPU that supports AV1.** Sample thumbnails and
+  other still frames from AV1 files were blank. They now show the picture. Preview, proxies and
+  export still decode AV1 on the GPU, and switch to the bundled dav1d decoder when the GPU can't.
+  Set `XLETH_HW_D3D11VA=0` to turn GPU decoding off for testing.
+
 ---
 
 ## 1.3.4-beta

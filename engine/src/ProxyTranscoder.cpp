@@ -97,16 +97,16 @@ static bool atomicReplace(const std::string& tmpPath, const std::string& dstPath
 #endif
 }
 
-// ╔══════════════════════════════════════════════════════════════════════════╗
-// ║  CLI → in-process migration                                               ║
-// ║                                                                          ║
-// ║  Poster/proxy generation used to spawn the `ffmpeg` CLI. Packaged builds  ║
-// ║  ship only the libav* runtime DLLs (not ffmpeg.exe), so every CLI job     ║
-// ║  exited non-zero and silently produced nothing. Everything below now      ║
-// ║  decodes/encodes with the *linked* libavformat/libavcodec/libswscale —    ║
-// ║  the same libraries RenderVideoDecoder and FFmpegMuxer already use — so    ║
-// ║  generation works with zero external binaries. No subprocess anywhere.    ║
-// ╚══════════════════════════════════════════════════════════════════════════╝
+// ── AV1 decoding ──────────────────────────────────────────────────────────────
+// The linked FFmpeg has two AV1 decoders:
+//   libdav1d  runs on the CPU and is FFmpeg's default for AV1. No D3D11VA.
+//   av1       FFmpeg's native decoder. It only parses the bitstream and hands the
+//             decode to a hardware accelerator, so without one it emits ZERO
+//             frames. It has to be opened by name.
+// Generation uses "av1" with a D3D11VA device of its own (thread-isolated, via
+// av_hwdevice_ctx_create) and downloads each frame to system memory for sws_scale
+// and the encoder. When the GPU cannot decode the file, smokeTestDecode() finds
+// out and the job runs on libdav1d instead. Every other codec decodes in software.
 
 // ── tiny libav helpers ───────────────────────────────────────────────────────
 
@@ -217,10 +217,9 @@ static enum AVPixelFormat genGetHwFormat(AVCodecContext* /*c*/, const enum AVPix
     return fmts[0];
 }
 
-// ── source open (D3D11VA hwaccel where required, software otherwise) ──────────
-// Generation runs on a background worker pool. We open a SOFTWARE decoder for
-// codecs that decode in software, and attach a D3D11VA hardware decoder for AV1
-// (which cannot software-decode in this FFmpeg build — see the box above).
+// ── source open (D3D11VA for AV1, software otherwise) ─────────────────────────
+// Generation runs on a background worker pool. AV1 gets a D3D11VA decoder unless
+// allowHw is false or the device is unavailable; see "AV1 decoding" above.
 struct SrcCtx {
     AVFormatContext* fmt        = nullptr;
     AVCodecContext*  dec        = nullptr;
@@ -242,7 +241,7 @@ struct SrcCtx {
     }
 };
 
-static bool openVideoSource(const std::string& path, SrcCtx& s)
+static bool openVideoSource(const std::string& path, SrcCtx& s, bool allowHw)
 {
     int rc = xleth::openMediaFile(&s.fmt, path.c_str());
     if (rc < 0) { logAvErr("avformat_open_input failed", rc); return false; }
@@ -260,10 +259,21 @@ static bool openVideoSource(const std::string& path, SrcCtx& s)
 
     AVStream* st = s.fmt->streams[s.streamIdx];
 
-    // Decide whether we MUST use a hardware decoder. The native "av1" decoder in
-    // this build needs a hwaccel to emit frames; H.264/HEVC/VP9/etc. all have
-    // working software decoders, so we keep those on the CPU (no GPU contention).
-    const bool needHw = (codec->id == AV_CODEC_ID_AV1);
+    if (allowHw && codec->id == AV_CODEC_ID_AV1 && xleth::hw::d3d11vaEnabled()) {
+        // Create a fresh, thread-isolated D3D11VA device (FFmpeg makes its own
+        // ID3D11Device). Not shared with the render device — avoids cross-thread
+        // D3D11 contention; g_genGate bounds how many are alive at once.
+        const AVCodec* native = avcodec_find_decoder_by_name("av1");
+        rc = native ? av_hwdevice_ctx_create(&s.hwDeviceCtx, AV_HWDEVICE_TYPE_D3D11VA,
+                                             nullptr, nullptr, 0)
+                    : AVERROR_DECODER_NOT_FOUND;
+        if (rc < 0) {
+            logAvErr("D3D11VA unavailable for AV1, decoding in software", rc);
+        } else {
+            codec       = native;
+            s.isHwAccel = true;
+        }
+    }
 
     s.dec = avcodec_alloc_context3(codec);
     if (!s.dec) { s.close(); return false; }
@@ -273,23 +283,9 @@ static bool openVideoSource(const std::string& path, SrcCtx& s)
 
     s.dec->thread_count = proxyThreadCount();   // was 0 (auto/uncapped); now clamp(hw/2-1, 1, 4)
 
-    if (needHw) {
-        // Create a fresh, thread-isolated D3D11VA device (FFmpeg makes its own
-        // ID3D11Device). Not shared with the render device — avoids cross-thread
-        // D3D11 contention; g_genGate bounds how many are alive at once.
-        rc = av_hwdevice_ctx_create(&s.hwDeviceCtx, AV_HWDEVICE_TYPE_D3D11VA,
-                                    nullptr, nullptr, 0);
-        if (rc < 0) {
-            logAvErr("av_hwdevice_ctx_create (D3D11VA) failed", rc);
-            std::cerr << "[ProxyTranscoder] AV1 source but D3D11VA unavailable — "
-                         "cannot software-decode AV1 in this FFmpeg build; will fail "
-                         "non-fatally and preview falls back to live decode.\n";
-            // Continue without hwaccel; decode will produce 0 frames and we bail.
-        } else {
-            s.dec->hw_device_ctx = av_buffer_ref(s.hwDeviceCtx);
-            s.dec->get_format     = genGetHwFormat;
-            s.isHwAccel           = true;
-        }
+    if (s.isHwAccel) {
+        s.dec->hw_device_ctx = av_buffer_ref(s.hwDeviceCtx);
+        s.dec->get_format    = genGetHwFormat;
     }
 
     rc = avcodec_open2(s.dec, codec, nullptr);
@@ -361,8 +357,9 @@ static AVFrame* decodeFrameAt(SrcCtx& s, double seekSec, AVFrame* outFrame)
             av_packet_unref(pkt);
             continue;
         } else {
-            avcodec_send_packet(s.dec, pkt);
+            const int sr = avcodec_send_packet(s.dec, pkt);
             av_packet_unref(pkt);
+            if (s.isHwAccel && sr == AVERROR(ENOSYS)) break;   // GPU can't decode this AV1
         }
 
         int gr = avcodec_receive_frame(s.dec, outFrame);
@@ -375,45 +372,49 @@ static AVFrame* decodeFrameAt(SrcCtx& s, double seekSec, AVFrame* outFrame)
     return result;
 }
 
-// ── decode smoke test (replaces the old name-only AV1 probe) ──────────────────
-// The old probe only checked that an AV1 decoder *exists by name* — which lied,
-// because the native "av1" decoder exists but can't software-decode. This does
-// the honest thing: actually open the source and decode ONE real frame, logging
-// SUCCESS (with the decode path) or FAILURE. Cached per source path so it runs
-// once and gates wasteful regeneration attempts on a source we can't decode.
-static bool smokeTestDecode(const std::string& path)
+// ── decode smoke test ─────────────────────────────────────────────────────────
+// Opens the source and decodes ONE real frame, on the GPU first for AV1 and then
+// in software: a decoder that merely opens proves nothing (see "AV1 decoding").
+// The verdict is cached per source path. It gates generation on sources we can't
+// decode and tells the real open which decoder works.
+enum class SourceDecode { None, Software, Hardware };
+
+static SourceDecode smokeTestDecode(const std::string& path)
 {
-    static std::mutex                            mtx;
-    static std::unordered_map<std::string, bool> cache;
+    static std::mutex                                    mtx;
+    static std::unordered_map<std::string, SourceDecode> cache;
     {
         std::lock_guard<std::mutex> lk(mtx);
         auto it = cache.find(path);
         if (it != cache.end()) return it->second;
     }
 
-    bool ok = false;
-    SrcCtx s;
-    if (openVideoSource(path, s)) {
-        AVFrame* f = av_frame_alloc();
-        if (f) {
-            AVFrame* got = decodeFrameAt(s, 0.0, f);
-            ok = (got != nullptr && got->width > 0 && got->height > 0);
-            if (ok)
-                std::cout << "[ProxyTranscoder] Decode smoke '" << path << "': SUCCESS ("
-                          << (s.isHwAccel ? "D3D11VA" : "software") << ", "
-                          << got->width << "x" << got->height << ")\n";
-            else
-                std::cerr << "[ProxyTranscoder] Decode smoke '" << path << "': FAILED — "
-                             "no decodable frame (AV1 with no D3D11VA and no libdav1d?). "
-                             "Generation will be skipped; preview uses live decode.\n";
-            av_frame_free(&f);
+    SourceDecode verdict = SourceDecode::None;
+    for (const bool allowHw : {true, false}) {
+        SrcCtx s;
+        if (!openVideoSource(path, s, allowHw)) break;
+        const bool usedHw = s.isHwAccel;
+        AVFrame* f   = av_frame_alloc();
+        AVFrame* got = f ? decodeFrameAt(s, 0.0, f) : nullptr;
+        if (got && got->width > 0 && got->height > 0) {
+            verdict = usedHw ? SourceDecode::Hardware : SourceDecode::Software;
+            std::cout << "[ProxyTranscoder] Decode smoke '" << path << "': SUCCESS ("
+                      << (usedHw ? "D3D11VA" : "software") << ", "
+                      << got->width << "x" << got->height << ")\n";
         }
+        av_frame_free(&f);
         s.close();
+        if (verdict != SourceDecode::None || !usedHw) break;
+        std::cerr << "[ProxyTranscoder] D3D11VA cannot decode AV1 '" << path
+                  << "' — using libdav1d\n";
     }
+    if (verdict == SourceDecode::None)
+        std::cerr << "[ProxyTranscoder] Decode smoke '" << path << "': FAILED — no decodable "
+                     "frame. Generation will be skipped; preview uses live decode.\n";
 
     std::lock_guard<std::mutex> lk(mtx);
-    cache[path] = ok;
-    return ok;
+    cache[path] = verdict;
+    return verdict;
 }
 
 // ── ffmpegAvailable (SECONDARY diagnostic only) ───────────────────────────────
@@ -690,7 +691,8 @@ bool ProxyTranscoder::extractPoster(const std::string& inputPath,
 
     // Honest decode capability check (one real frame, cached). If this source
     // can't be decoded for generation, bail now rather than truncating anything.
-    if (!smokeTestDecode(inputPath)) {
+    const SourceDecode decodable = smokeTestDecode(inputPath);
+    if (decodable == SourceDecode::None) {
         std::cerr << "[ProxyTranscoder] Poster skipped: source not decodable for "
                      "generation — preview falls back to live decode.\n";
         return false;
@@ -712,7 +714,7 @@ bool ProxyTranscoder::extractPoster(const std::string& inputPath,
     }
 
     SrcCtx s;
-    if (!openVideoSource(inputPath, s)) {
+    if (!openVideoSource(inputPath, s, decodable == SourceDecode::Hardware)) {
         std::cerr << "[ProxyTranscoder] Poster FAILED: could not open source for decode "
                      "(see above) — preview falls back to live decode.\n";
         return false;
@@ -1127,7 +1129,8 @@ static bool transcodeImplBody(const std::string& inputPath,
 
     // Honest decode capability check (one real frame, cached). If this source
     // can't be decoded for generation, bail before touching the output file.
-    if (!smokeTestDecode(inputPath)) {
+    const SourceDecode decodable = smokeTestDecode(inputPath);
+    if (decodable == SourceDecode::None) {
         std::cerr << "[ProxyTranscoder] Proxy skipped: source not decodable for "
                      "generation — preview falls back to live decode.\n";
         return false;
@@ -1158,7 +1161,7 @@ static bool transcodeImplBody(const std::string& inputPath,
     }
 
     SrcCtx s;
-    if (!openVideoSource(inputPath, s)) {
+    if (!openVideoSource(inputPath, s, decodable == SourceDecode::Hardware)) {
         std::cerr << "[ProxyTranscoder] Proxy FAILED: could not open source for decode "
                      "(see above) — preview falls back to live decode.\n";
         return false;

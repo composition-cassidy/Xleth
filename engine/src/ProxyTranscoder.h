@@ -47,10 +47,9 @@ enum class ProxyCodec : int {
 //   no dependency on ffmpeg.exe being on PATH. The export/offline render path is
 //   unaffected — it always uses the original full-quality source, never a proxy.
 //
-//   Non-fatal everywhere: if the linked build lacks an AV1 decoder (the grid's
-//   heaviest real source is 4K AV1) or a usable all-intra encoder, generation
-//   fails loudly in the log and the caller falls back to live decode. Nothing
-//   here crashes or blocks the audio/video threads — all jobs run on the
+//   Non-fatal everywhere: if a source cannot be decoded or the linked build has
+//   no usable all-intra encoder, generation fails loudly in the log and the
+//   caller falls back to live decode. Nothing here crashes or blocks the audio/video threads — all jobs run on the
 //   ProxyManager worker pool.
 class ProxyTranscoder {
 public:

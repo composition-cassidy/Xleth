@@ -1,4 +1,5 @@
 #include "RenderVideoDecoder.h"
+#include "../HardwareTier.h"
 #include "../util/MediaInput.h"
 
 #include "FrameRateMath.h"
@@ -71,6 +72,20 @@ static void configureSoftwareDecodeThreads(AVCodecContext* codecCtx, int threads
     codecCtx->thread_type  = FF_THREAD_FRAME | FF_THREAD_SLICE;
 }
 
+// Replace the stream's GPU decoder with `codec` on the CPU. Returns the
+// avcodec_open2 result; on failure ctx.codecCtx is unusable (possibly null).
+static int reopenInSoftware(DecoderContext& ctx, const AVCodec* codec)
+{
+    ctx.isHwAccel = false;
+    avcodec_free_context(&ctx.codecCtx);
+    ctx.codecCtx = avcodec_alloc_context3(codec);
+    if (!ctx.codecCtx) return AVERROR(ENOMEM);
+    avcodec_parameters_to_context(ctx.codecCtx,
+                                  ctx.formatCtx->streams[ctx.videoStreamIdx]->codecpar);
+    configureSoftwareDecodeThreads(ctx.codecCtx, RenderVideoDecoder::defaultDecodeThreads());
+    return avcodec_open2(ctx.codecCtx, codec, nullptr);
+}
+
 // ===========================================================================
 // RenderVideoDecoder — lifecycle
 // ===========================================================================
@@ -132,6 +147,10 @@ bool RenderVideoDecoder::initHwDevice(ID3D11Device* device, ID3D11DeviceContext*
 {
     if (!device || !deviceCtx) {
         std::fprintf(stderr, "[RenderDecoder] initHwDevice: null device/context\n");
+        return false;
+    }
+    if (!xleth::hw::d3d11vaEnabled()) {
+        std::fprintf(stderr, "[RenderDecoder] XLETH_HW_D3D11VA=0: decoding on the CPU\n");
         return false;
     }
 
@@ -496,6 +515,17 @@ bool RenderVideoDecoder::openSource(DecoderContext& ctx, const std::string& sour
         ctx.isIntraOnly = true;
     }
 
+    // Alpha sources stay on SW: the D3D11VA path converts through NV12.
+    const bool hasAlpha = pixFmtMayHaveAlpha(stream->codecpar->format);
+    const bool useHw    = hwDeviceCtx_ && !ctx.isIntraOnly && !hasAlpha;
+
+    // FFmpeg's default AV1 decoder is libdav1d, which has no D3D11VA support.
+    // The native "av1" decoder is the reverse: it only works with a GPU.
+    const AVCodec* const swCodec = codec;
+    if (useHw && codec->id == AV_CODEC_ID_AV1) {
+        if (const AVCodec* native = avcodec_find_decoder_by_name("av1")) codec = native;
+    }
+
     // 4. Allocate codec context
     ctx.codecCtx = avcodec_alloc_context3(codec);
     if (!ctx.codecCtx) {
@@ -513,10 +543,7 @@ bool RenderVideoDecoder::openSource(DecoderContext& ctx, const std::string& sour
     // 5. Try D3D11VA hardware acceleration
     //    DNxHR is intra-frame — hw decode gives minimal benefit and many drivers
     //    don't support it.  Skip hw accel for intra-only codecs.
-    // Alpha sources stay on SW: the D3D11VA path converts through NV12.
-    const bool hasAlpha = pixFmtMayHaveAlpha(
-        ctx.formatCtx->streams[ctx.videoStreamIdx]->codecpar->format);
-    if (hwDeviceCtx_ && !ctx.isIntraOnly && !hasAlpha) {
+    if (useHw) {
         ctx.codecCtx->hw_device_ctx = av_buffer_ref(hwDeviceCtx_);
         ctx.codecCtx->get_format    = getHwFormat;
         ctx.isHwAccel = true;
@@ -530,9 +557,8 @@ bool RenderVideoDecoder::openSource(DecoderContext& ctx, const std::string& sour
         }
     }
 
-    const int swThreads = defaultDecodeThreads();
     if (!ctx.isHwAccel)
-        configureSoftwareDecodeThreads(ctx.codecCtx, swThreads);
+        configureSoftwareDecodeThreads(ctx.codecCtx, defaultDecodeThreads());
 
     // 6. Open codec
     {
@@ -545,12 +571,8 @@ bool RenderVideoDecoder::openSource(DecoderContext& ctx, const std::string& sour
                 std::fprintf(stderr,
                              "[RenderDecoder] D3D11VA open failed for '%s' (codec=%s): %s — retrying SW\n",
                              sourcePath.c_str(), codec->name, errBuf);
-                avcodec_free_context(&ctx.codecCtx);
-                ctx.codecCtx = avcodec_alloc_context3(codec);
-                avcodec_parameters_to_context(ctx.codecCtx, stream->codecpar);
-                ctx.isHwAccel = false;
-                configureSoftwareDecodeThreads(ctx.codecCtx, swThreads);
-                int swRet = avcodec_open2(ctx.codecCtx, codec, nullptr);
+                codec = swCodec;
+                int swRet = reopenInSoftware(ctx, codec);
                 if (swRet < 0) {
                     char swErr[AV_ERROR_MAX_STRING_SIZE] = {0};
                     av_strerror(swRet, swErr, sizeof(swErr));
@@ -817,6 +839,12 @@ bool RenderVideoDecoder::decodeFrame(DecoderContext& ctx, int64_t frameIndex, bo
         ret = avcodec_send_packet(ctx.codecCtx, ctx.packet);
         av_packet_unref(ctx.packet);
 
+        // The GPU cannot decode this AV1 stream, so no later packet will work
+        // either. decode() falls back to libdav1d.
+        if (ret == AVERROR(ENOSYS) && ctx.isHwAccel
+            && ctx.codecCtx->codec_id == AV_CODEC_ID_AV1)
+            return false;
+
         if (ret < 0 && ret != AVERROR(EAGAIN)) {
             char errBuf[AV_ERROR_MAX_STRING_SIZE] = {0};
             av_strerror(ret, errBuf, sizeof(errBuf));
@@ -957,6 +985,26 @@ FrameCacheEntry RenderVideoDecoder::decode(const std::string& sourcePath,
         ctx->lastDecodedFrame = -1;
         decoded = seekToFrame(*ctx, frameIndex)
                && decodeFrame(*ctx, frameIndex, /*allowSkip=*/false);
+    }
+    // Whether the GPU can decode an AV1 stream only shows on the first packet,
+    // not when the decoder opens. A stream that never produced a frame moves to
+    // libdav1d for good; one that has been working is left alone.
+    if (!decoded && prevDecoded < 0 && ctx->isHwAccel
+        && ctx->codecCtx->codec_id == AV_CODEC_ID_AV1) {
+        std::fprintf(stderr, "[RenderDecoder] D3D11VA cannot decode AV1 '%s' — using libdav1d\n",
+                     sourcePath.c_str());
+        const AVCodec* sw = avcodec_find_decoder(AV_CODEC_ID_AV1);
+        if (!sw || reopenInSoftware(*ctx, sw) < 0) {
+            closeKey(inFlightPath_);   // ctx has no usable decoder and is gone now
+            return empty;
+        }
+        // Rewind: seekToFrame() does not seek for frame 0 of a fresh stream, but
+        // the failed attempt has already consumed packets.
+        av_seek_frame(ctx->formatCtx, ctx->videoStreamIdx,
+                      targetPtsForFrame(*ctx, 0), AVSEEK_FLAG_BACKWARD);
+        ctx->lastDecodedFrame = -1;
+        ctx->framesDecodedThisCall = 0;
+        decoded = seekToFrame(*ctx, frameIndex) && decodeFrame(*ctx, frameIndex);
     }
     if (!decoded) {
         std::fprintf(stderr, "[RenderDecoder] Failed to decode frame %lld from '%s'\n",

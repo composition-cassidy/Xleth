@@ -1,8 +1,10 @@
 #include "VideoDecoder.h"
 #include "util/MediaInput.h"
 
+#include "HardwareTier.h"
 #include "render/FrameRateMath.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -64,6 +66,15 @@ bool VideoDecoder::open(const std::string& filePath)
         std::cerr << "[VideoDecoder] Failed to copy codec parameters\n";
         close();
         return false;
+    }
+
+    // AV1 decodes on the CPU here (libdav1d). A 4K still can be a long walk from
+    // its keyframe, so give it threads. LOW_DELAY because decodeUntilFrame()
+    // never drains: frames held back in the decoder would be lost.
+    if (codec->id == AV_CODEC_ID_AV1)
+    {
+        codecCtx_->thread_count = std::clamp(xleth::hw::logicalCores() / 2, 1, 8);
+        codecCtx_->flags       |= AV_CODEC_FLAG_LOW_DELAY;
     }
 
     if (avcodec_open2(codecCtx_, codec, nullptr) < 0)

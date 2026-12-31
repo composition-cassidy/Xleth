@@ -22,7 +22,7 @@
     {
       "from": "../build/vcpkg_installed/x64-windows/bin",
       "to": "bridge",
-      "filter": ["avcodec-*.dll", "avformat-*.dll", "avutil-*.dll", "swresample-*.dll", "swscale-*.dll"]
+      "filter": ["avcodec-*.dll", "dav1d.dll", "avformat-*.dll", "avutil-*.dll", "swresample-*.dll", "swscale-*.dll"]
     },
     {
       "from": "../shm_helper/build/Release",

@@ -5,6 +5,8 @@
 #include "render/GpuDeviceManager.h"
 #include "render/FrameCache.h"
 #include "render/Nv12Converter.h"
+#include "ProxyTranscoder.h"
+#include "VideoDecoder.h"
 
 // This suite is only ever built in Release; without this the asserts below
 // compiled to nothing and every test "passed" by construction.
@@ -67,6 +69,17 @@ static bool makeH264Fixture(const std::string& ffmpeg, const std::string& outPat
     cmd += "-pix_fmt yuv420p -c:v libx264 -preset veryfast -crf 16 -g 48 \"" + outPath + "\"\"";
     const int rc = std::system(cmd.c_str());
     return rc == 0 && std::filesystem::exists(outPath);
+}
+
+// 1 s of 30 fps AV1 with a single keyframe. yuv420p10le is what GPUs decode;
+// yuv444p is AV1's High profile, which FFmpeg offers no D3D11VA path for, so it
+// behaves on every machine like a normal file does on a GPU without AV1.
+static bool makeAv1Fixture(const std::string& ffmpeg, const std::string& outPath, const char* pixFmt)
+{
+    const std::string cmd = "\"\"" + ffmpeg + "\" -y -loglevel error -f lavfi "
+        "-i testsrc2=duration=1:size=640x360:rate=30 -pix_fmt " + pixFmt +
+        " -c:v libaom-av1 -cpu-used 8 -crf 20 -g 60 \"" + outPath + "\"\"";
+    return std::system(cmd.c_str()) == 0 && std::filesystem::exists(outPath);
 }
 
 // GPU texture → CPU BGRA bytes (tightly packed, w*4 per row).
@@ -637,6 +650,62 @@ int main()
         }
         decoder.closeSource(h264Path);
         decoder.closeSource(h264Path709);
+        std::filesystem::remove_all(tmpDir, ec);
+    }
+
+    // ── Test 15: AV1 in every decoder that opens video ─────────────────────
+    {
+        const std::string ffmpeg = findFfmpeg();
+        const auto tmpDir = std::filesystem::temp_directory_path() /
+                            ("xleth_test_av1_" + std::to_string(::_getpid()));
+        std::error_code ec;
+        std::filesystem::create_directories(tmpDir, ec);
+        bool ran = false;
+        for (const char* pixFmt : {"yuv420p10le", "yuv444p"}) {
+            const std::string path = (tmpDir / (std::string(pixFmt) + ".mp4")).string();
+            if (ffmpeg.empty() || !makeAv1Fixture(ffmpeg, path, pixFmt)) break;
+            ran = true;
+            std::fprintf(stderr, "\n[TEST:RenderDecoder] --- Test 15: AV1 %s ---\n", pixFmt);
+
+            // Preview/export: from the GPU-enabled decoder, against one that
+            // never had a GPU. Frame 0 first: the fallback has to rewind for it.
+            RenderVideoDecoder gpuDecoder, cpuDecoder;
+            gpuDecoder.initHwDevice(gpu.getDevice(), gpu.getContext());
+            for (int64_t frame : {0, 20, 5, 29}) {
+                auto a = gpuDecoder.decode(path, frame, gpu.getDevice(), gpu.getContext());
+                auto b = cpuDecoder.decode(path, frame, gpu.getDevice(), gpu.getContext());
+                CHECK(a.texture && b.texture, "AV1 frame decoded with and without a GPU");
+                std::vector<uint8_t> pa, pb;
+                int w = 0, h = 0;
+                CHECK(readbackBGRA(gpu.getDevice(), gpu.getContext(), a.texture.Get(), pa, w, h), "readback");
+                CHECK(readbackBGRA(gpu.getDevice(), gpu.getContext(), b.texture.Get(), pb, w, h), "readback");
+                const ImageDiff d = diffBGRA(pa, pb, w, h);
+                std::fprintf(stderr, "[TEST:RenderDecoder] frame %lld via %s: mean=%.3f max=%d\n",
+                             (long long)frame, originName(a.origin), d.meanAbs, d.maxAbs);
+                CHECK(d.meanAbs < 2.0, "both decoders show the same frame");
+            }
+            CHECK(cpuDecoder.decodePathFor(path) == RenderVideoDecoder::DecodePath::Software, "CPU path");
+            if (std::strcmp(pixFmt, "yuv444p") == 0)
+                CHECK(gpuDecoder.decodePathFor(path) == RenderVideoDecoder::DecodePath::Software,
+                      "AV1 the GPU cannot decode moved to libdav1d");
+            gpuDecoder.shutdown();
+
+            // Stills, including the very last frame.
+            VideoDecoder still;
+            CHECK(still.open(path), "stills decoder opens AV1");
+            for (double at : {0.0, 0.5, 29.0 / 30.0}) {
+                VideoDecoder::DecodedFrame f;
+                CHECK(still.seekAndDecode(at, f), "AV1 still decoded");
+                CHECK(std::abs(f.frameNumber - static_cast<int>(at * 30.0)) <= 1, "AV1 still is the asked-for frame");
+            }
+
+            // Proxy generation.
+            const std::string poster = (tmpDir / (std::string(pixFmt) + ".jpg")).string();
+            CHECK(ProxyTranscoder::extractPoster(path, poster), "AV1 poster written");
+            std::fprintf(stderr, "[TEST:RenderDecoder] Test 15 (%s): PASSED\n", pixFmt);
+        }
+        if (!ran)
+            std::fprintf(stderr, "\n[TEST:RenderDecoder] SKIP Test 15: no ffmpeg that can encode AV1\n");
         std::filesystem::remove_all(tmpDir, ec);
     }
 

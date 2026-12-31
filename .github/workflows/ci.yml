@@ -133,7 +133,7 @@ jobs:
       # build/vcpkg_installed/x64-windows/bin. Without them require() fails
       # with Windows' misleading "The specified module could not be found"
       # even though xleth_native.node itself exists. Copy ALL vcpkg runtime
-      # DLLs (not just av*/sw*) so transitive deps like zlib come along.
+      # DLLs (not just av*/sw*) so avcodec's own deps like dav1d come along.
       - name: Stage vcpkg runtime DLLs next to the addon
         shell: pwsh
         run: |

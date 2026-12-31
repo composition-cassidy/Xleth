@@ -87,6 +87,17 @@ taskkill /F /IM XLETH.exe     >nul 2>&1
 taskkill /F /IM XlethEngine.exe >nul 2>&1
 exit /b 0
 
+REM Copy the vcpkg DLLs (FFmpeg, dav1d) next to xleth_native.node, which loads
+REM them from there. Nothing in the CMake builds does it. Same copy as CI's "Stage
+REM vcpkg runtime DLLs" step. On all-clean, build\ is gone and the bridge build
+REM has installed the packages under bridge\build instead.
+:stage_dlls
+set "DLL_DIR=build\vcpkg_installed\x64-windows\bin"
+if not exist "!DLL_DIR!\*.dll" set "DLL_DIR=bridge\build\vcpkg_installed\x64-windows\bin"
+copy /Y "!DLL_DIR!\*.dll" bridge\build\Release\ >nul
+if errorlevel 1 ( echo [build.bat] could not copy the vcpkg DLLs from !DLL_DIR! & exit /b 1 )
+exit /b 0
+
 REM ─── targets ─────────────────────────────────────────────────────────────────
 :t_bridge
 echo [build.bat] rebuilding native addon...
@@ -107,14 +118,8 @@ call npx cmake-js rebuild --CDCMAKE_BUILD_TYPE=Release
 set "BUILD_RC=!ERRORLEVEL!"
 popd
 if not "!BUILD_RC!"=="0" ( echo [build.bat] bridge-clean FAILED ^(!BUILD_RC!^) & exit /b !BUILD_RC! )
-REM The wipe also removed the vcpkg DLLs (FFmpeg) that xleth_native.node loads,
-REM and nothing in the build puts them back. Same copy as CI's "Stage vcpkg
-REM runtime DLLs" step. On all-clean, build\ is gone and the bridge build has
-REM installed the packages under bridge\build instead.
-set "DLL_DIR=build\vcpkg_installed\x64-windows\bin"
-if not exist "!DLL_DIR!\*.dll" set "DLL_DIR=bridge\build\vcpkg_installed\x64-windows\bin"
-copy /Y "!DLL_DIR!\*.dll" bridge\build\Release\ >nul
-if errorlevel 1 ( echo [build.bat] bridge-clean FAILED: no vcpkg DLLs in !DLL_DIR! & exit /b 1 )
+REM The wipe also removed the vcpkg DLLs that xleth_native.node loads.
+call :stage_dlls || exit /b 1
 echo [build.bat] bridge-clean OK
 exit /b 0
 
@@ -139,6 +144,8 @@ call cmake --build . --config Release --parallel
 set "BUILD_RC=!ERRORLEVEL!"
 popd
 if not "!BUILD_RC!"=="0" ( echo [build.bat] engine build FAILED ^(!BUILD_RC!^) & exit /b !BUILD_RC! )
+REM The configure above may have updated the vcpkg packages.
+if exist bridge\build\Release ( call :stage_dlls || exit /b 1 )
 echo [build.bat] engine OK
 exit /b 0
 

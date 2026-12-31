@@ -19,6 +19,7 @@ Source code for XLETH: https://github.com/composition-cassidy/Xleth
 |---|---|---|---|
 | JUCE | 8.0.6 | AGPL-3.0 (dual-licensed with the commercial JUCE 8 licence; used here under the AGPLv3) | Raw Material Software Limited, https://github.com/juce-framework/JUCE |
 | FFmpeg libraries (`avcodec`, `avformat`, `avutil`, `swscale`, `swresample`, `avdevice`, `avfilter`), via vcpkg | FFmpeg 8.x (libavcodec 62), vcpkg baseline `4497409a47f19db373a410a0efb84eca4747adbf` | LGPL-2.1-or-later (built without `--enable-gpl` or `--enable-nonfree`) | FFmpeg developers, https://ffmpeg.org |
+| dav1d AV1 decoder (`dav1d.dll`, loaded by `avcodec`), via vcpkg | 1.5.3 | BSD-2-Clause | Copyright (c) 2018-2025, VideoLAN and dav1d authors, https://code.videolan.org/videolan/dav1d |
 | NVIDIA codec headers (`ffnvcodec`, compiled into `avcodec` for NVENC; the encoder itself is in the user's NVIDIA driver and is not shipped), via vcpkg | 13.0.19.0 | MIT | Copyright (c) 2010-2024 NVIDIA Corporation, https://github.com/FFmpeg/nv-codec-headers |
 | Rubber Band Library | 4.0.0 | GPL-2.0-or-later (used here under the GPL; a commercial licence also exists) | Particular Programs Ltd, https://github.com/breakfastquay/rubberband |
 | WORLD vocoder | 1.0.1 | Modified BSD (3-clause) | Copyright (c) 2010 M. Morise, https://github.com/mmorise/World |
