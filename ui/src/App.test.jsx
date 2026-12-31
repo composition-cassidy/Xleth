@@ -31,6 +31,11 @@ vi.mock('./components/UnsavedChangesDialog.jsx', () => ({
   showUnsavedChangesDialog: vi.fn(async (before) => { unsaved.asked.push(before); return unsaved.choice }),
 }))
 
+const replace = vi.hoisted(() => ({ answer: false, asked: [] }))
+vi.mock('./components/ConfirmDialog.jsx', () => ({
+  showConfirm: vi.fn(async (options) => { replace.asked.push(options.text); return replace.answer }),
+}))
+
 // Motion view persistence hooks: record the order against the project calls.
 const motionCalls = vi.hoisted(() => ({ log: [] }))
 vi.mock('./components/motionView/motionViewSession.js', async (importOriginal) => ({
@@ -60,6 +65,7 @@ describe('XlethRoot Motion view persistence around project switch / save', () =>
         validateMedia: vi.fn().mockResolvedValue([]),
         ...overrides,
       },
+      filePicker: { validatePath: vi.fn(async () => ({ ok: true, exists: false })) },
       audio: { getMissingPlugins: vi.fn().mockResolvedValue(null) },
     }
   }
@@ -168,6 +174,41 @@ describe('XlethRoot unsaved changes', () => {
     expect(await run(label, 'save', { saved: false })).toEqual(['save'])
     expect(await run(label, 'cancel', { dirty: false })).toEqual(['switch'])
     expect(unsaved.asked).toEqual([])
+  })
+})
+
+describe('XlethRoot saving into a folder that holds a project', () => {
+  const HOME = 'C:\\P\\Mine'
+  const run = async (label, { picked, answer = false, current = HOME }) => {
+    const saveAs = vi.fn(async () => true)
+    const xl = {
+      project: { hasProjectDir: async () => !!current, getInfo: async () => ({ projectDir: current }), saveAs },
+      // Every folder but "Empty" holds a project.
+      filePicker: { validatePath: async (p) => ({ ok: true, exists: !p.includes('Empty') }) },
+    }
+    replace.answer = answer
+    replace.asked.length = 0
+    vi.stubGlobal('window', { xleth: xl })
+    try {
+      await handleXlethRootMenuAction(label, {
+        xl, showToast: vi.fn(), setProjectName: vi.fn(), openFilePicker: async () => ({ path: picked }),
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    return saveAs.mock.calls
+  }
+
+  it.each([['Save As...', HOME], ['Save', '']])('%s asks, and only a yes replaces it', async (label, current) => {
+    expect(await run(label, { picked: 'C:\\P\\Theirs', current })).toEqual([])
+    expect(replace.asked).toEqual(['"Theirs" already holds an XLETH project. Saving here replaces it.'])
+    expect(await run(label, { picked: 'C:\\P\\Theirs', current, answer: true })).toEqual([['C:\\P\\Theirs', 'Theirs']])
+  })
+
+  it('does not ask for a folder without a project, or for the project\'s own folder', async () => {
+    expect(await run('Save As...', { picked: 'C:\\P\\Empty' })).toHaveLength(1)
+    expect(await run('Save As...', { picked: 'c:/p/mine/' })).toHaveLength(1)
+    expect(replace.asked).toEqual([])
   })
 })
 

@@ -34,6 +34,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   quitting and opening another project now ask the same Save / Discard / Cancel question. If the
   engine or the window has stopped responding, a plain message box asks instead, so XLETH can still be
   closed. Windows shutdown does not ask yet.
+- **Saving into a folder that already holds a project asks first.** Save As, and
+  the first Save of a new project, used to replace that project without a word.
+  The project's own folder still saves without a question.
 
 ---
 

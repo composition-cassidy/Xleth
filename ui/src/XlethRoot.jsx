@@ -15,6 +15,7 @@ import DevThemeSwitcher from './components/debug/DevThemeSwitcher.jsx'
 import { ToastProvider, useToast } from './components/Toast.jsx'
 import { ExternalEditNotices } from './components/browser/ExternalEditReview.jsx'
 import UpdateBanner from './components/UpdateBanner.jsx'
+import { showConfirm } from './components/ConfirmDialog.jsx'
 import { showUnsavedChangesDialog } from './components/UnsavedChangesDialog.jsx'
 import { showCleanupProjectDialog } from './components/CleanupProjectDialog.jsx'
 import { CLEANUP_PROJECT_LABEL, reportPurgeOnClose, runCleanupProject } from './components/projectCleanup.js'
@@ -77,11 +78,25 @@ async function currentProjectRoot(xl = window.xleth) {
   }
 }
 
+const folderKey = (dir) => dir.replace(/[\\/]+/g, '\\').replace(/\\$/, '').toLowerCase()
+
+// Saving into a folder that holds another project replaces that project: ask first.
+async function maySaveInto(dir, currentDir, xl) {
+  if (currentDir && folderKey(dir) === folderKey(currentDir)) return true
+  const existing = await xl.filePicker.validatePath(`${dir}\\project.json`)
+  if (!existing.exists) return true
+  return showConfirm({
+    title: 'Replace project?',
+    text: `"${dir.split(/[\\/]/).pop() || dir}" already holds an XLETH project. Saving here replaces it.`,
+    confirmLabel: 'Replace',
+  })
+}
+
 /**
  * Save the current project via Save / Save-As flow.
  * Returns:
  *   true         on successful save
- *   'cancelled'  when the user cancels the Save-As folder picker
+ *   'cancelled'  when the user cancels the Save-As folder picker, or keeps the project already there
  *   false        on any other failure (disk / permission / write error)
  *
  * showToast is passed in so this helper can surface failures from outside
@@ -102,7 +117,7 @@ async function saveCurrentProject(showToast, setProjectName, openFilePicker = op
         legacyPicker: () => xl.project.openSaveAsDialog(),
       })
       const dir = getPickerPath(picked)
-      if (!dir) return 'cancelled'
+      if (!dir || !(await maySaveInto(dir, projectDir, xl))) return 'cancelled'
       const name = dir.split(/[\\/]/).pop() || 'Untitled'
       await flushKeptInsertsForSave()
       // A Motion view change still in its push debounce goes into this save.
@@ -329,7 +344,7 @@ export async function handleXlethRootMenuAction(label, {
         legacyPicker: () => xl.project.openSaveAsDialog(),
       })
       const dir = getPickerPath(picked)
-      if (!dir) return
+      if (!dir || !(await maySaveInto(dir, projectDir, xl))) return
       const name = dir.split(/[\\/]/).pop() || 'Untitled'
       await flushKeptInsertsForSave()
       await flushMotionViewState()
