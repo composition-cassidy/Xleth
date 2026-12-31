@@ -86,6 +86,14 @@ add_subdirectory(
     ${CMAKE_CURRENT_BINARY_DIR}/editor-host
 )
 
+# ── Engine host executable ────────────────────────────────────────────────────
+# The engine as its own program, without Node (XLETH_ENGINE_HOST=native).
+# Links the same service library as xleth_native.node and lands beside it.
+add_subdirectory(
+    ${CMAKE_CURRENT_SOURCE_DIR}/../engine-host
+    ${CMAKE_CURRENT_BINARY_DIR}/engine-host
+)
+
 # ── node-addon-api include path ───────────────────────────────────────────────
 # node-addon-api is a peer dep installed via npm install in bridge/.
 # Its CMake-friendly include path is exposed via require('node-addon-api').include.
