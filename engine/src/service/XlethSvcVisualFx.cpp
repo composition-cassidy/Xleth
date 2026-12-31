@@ -113,13 +113,15 @@ JsonApi::Value Timeline_SetMotionBlur(const JsonApi::CallbackInfo& info)
     MotionBlurSettings stored;
     {
         std::lock_guard<std::recursive_mutex> lock(syncEventsMutex);
-        MotionBlurSettings m = g_timeline->getMotionBlur();
+        const MotionBlurSettings before = g_timeline->getMotionBlur();
+        MotionBlurSettings m = before;
         if (o.Has("enabled") && o.Get("enabled").IsBoolean())
             m.enabled = o.Get("enabled").As<JsonApi::Boolean>().Value();
         if (o.Has("shutterAngle") && o.Get("shutterAngle").IsNumber())
             m.shutterAngleDeg = o.Get("shutterAngle").As<JsonApi::Number>().FloatValue();
         g_timeline->setMotionBlur(m);
         stored = g_timeline->getMotionBlur();
+        if (!(stored == before) && g_undoManager) g_undoManager->markDirty();
     }
     g_previewDirty = true;   // a paused preview re-renders with the new shutter
     std::fprintf(stderr, "[MotionBlur] project: %s, shutter %.0f deg\n",

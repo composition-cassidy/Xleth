@@ -431,7 +431,7 @@ void EditorProcessCoordinator::stopApplying()
     life_->alive = false;
 }
 
-void EditorProcessCoordinator::applyStateFromEditor(const juce::MemoryBlock& state)
+void EditorProcessCoordinator::applyStateFromEditor(const juce::MemoryBlock& state, bool byUser)
 {
     std::lock_guard<std::recursive_mutex> lock(applyMutex_);
 
@@ -457,6 +457,8 @@ void EditorProcessCoordinator::applyStateFromEditor(const juce::MemoryBlock& sta
     paramListener_->setBulkUpdate(false);
     if (onWorkerPluginMutated_)
         onWorkerPluginMutated_(publishCountBefore);
+    if (byUser && onUserEdit_)
+        onUserEdit_();
 
     std::fprintf(stderr,
         "[EditorCoord] [ParamSync] STAT: applied\n");
@@ -585,10 +587,11 @@ void EditorProcessCoordinator::handleMessageFromWorker(const juce::MemoryBlock& 
         lines.addTokens(msg, "\n", "");
         const int   paramIdx = lines.size() > 1 ? lines[1].getIntValue()   : -1;
         const float value    = lines.size() > 2 ? lines[2].getFloatValue() : 0.0f;
+        const bool  byUser   = lines.size() > 3 && lines[3].getIntValue() == 1;
 
         std::fprintf(stderr,
-            "[EditorCoord] [ParamSync] editor→worker paramIdx=%d value=%.6f\n",
-            paramIdx, value);
+            "[EditorCoord] [ParamSync] editor→worker paramIdx=%d value=%.6f byUser=%d\n",
+            paramIdx, value, (int)byUser);
 
         std::lock_guard<std::recursive_mutex> lock(applyMutex_);
 
@@ -621,6 +624,9 @@ void EditorProcessCoordinator::handleMessageFromWorker(const juce::MemoryBlock& 
             params[paramIdx]->setValueNotifyingHost(value);
         if (onWorkerPluginMutated_)
             onWorkerPluginMutated_(publishCountBefore);
+        // After the apply: a save that clears the unsaved mark has the change in it.
+        if (byUser && onUserEdit_)
+            onUserEdit_();
     }
     else if (msg.startsWith("STAT"))
     {
@@ -630,12 +636,13 @@ void EditorProcessCoordinator::handleMessageFromWorker(const juce::MemoryBlock& 
         // thread (e.g. plugins that cache wavetables or touch UI state during load).
         // If a plugin crashes or misbehaves on preset load, this is the likely cause —
         // report it and consider a dedicated apply thread for STAT only.
-        const juce::String stateB64 =
-            msg.fromFirstOccurrenceOf("\n", false, false).trim();
+        const juce::String payload  = msg.fromFirstOccurrenceOf("\n", false, false);
+        const juce::String stateB64 = payload.upToFirstOccurrenceOf("\n", false, false).trim();
+        const bool         byUser   = payload.fromFirstOccurrenceOf("\n", false, false).getIntValue() == 1;
 
         std::fprintf(stderr,
-            "[EditorCoord] [ParamSync] STAT from editor stateLen=%d\n",
-            stateB64.length());
+            "[EditorCoord] [ParamSync] STAT from editor stateLen=%d byUser=%d\n",
+            stateB64.length(), (int)byUser);
 
         juce::MemoryOutputStream memOut;
         if (!juce::Base64::convertFromBase64(memOut, stateB64))
@@ -650,10 +657,10 @@ void EditorProcessCoordinator::handleMessageFromWorker(const juce::MemoryBlock& 
         // runs. The thread hung for good, so the close of that editor was never
         // seen and it could not be opened again (Blackhole, Goyo, Auto-Tune Pro
         // and Youlean all send STAT right after opening).
-        xleth::clap::postToMainThread([this, life = life_, block = juce::MemoryBlock(state)]
+        xleth::clap::postToMainThread([this, life = life_, block = juce::MemoryBlock(state), byUser]
         {
             std::lock_guard<std::mutex> lk(life->m);
-            if (life->alive) applyStateFromEditor(block);
+            if (life->alive) applyStateFromEditor(block, byUser);
         });
     }
     else

@@ -1389,7 +1389,7 @@ static nlohmann::json buildEffectChainsJSON(MixEngine& mix, const Timeline& time
 JsonApi::Value Project_Create(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
-    if (!isInitialised() || !g_projectManager) {
+    if (!isInitialised() || !g_projectManager || !g_timeline) {
         JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
         return env.Undefined();
     }
@@ -1421,8 +1421,12 @@ JsonApi::Value Project_Create(const JsonApi::CallbackInfo& info)
 
     restoreAndClearClipControlEdit();
     restoreAndClearColorGradeEdits();
-    bool ok = g_projectManager->createProject(dir, name, width, height, fps, aspectRatio);
+    // Welcome goes on with the empty timeline it has. Start-up may have set the user's
+    // default stretch method on it: with that in the file too, nothing is unsaved.
+    bool ok = g_projectManager->createProject(dir, name, width, height, fps, aspectRatio,
+                                              g_timeline->getGlobalStretchMethod());
     if (ok) syncSlotBakeCacheDir();
+    if (ok && g_undoManager) g_undoManager->markSavepoint();
     log.done(ok ? "true" : "false");
     return JsonApi::Boolean::New(env, ok);
 }
@@ -1497,6 +1501,14 @@ JsonApi::Value Project_SetMotionViewState(const JsonApi::CallbackInfo& info)
     return JsonApi::Boolean::New(env, true);
 }
 
+// Tweaks made in plugin windows. Read before a save collects the plugin states: one
+// that arrives while it saves stays unsaved.
+static void notePluginWindowEdits()
+{
+    if (audioEngine && audioEngine->getMixEngine().takePluginWindowEdit() && g_undoManager)
+        g_undoManager->markDirty();
+}
+
 JsonApi::Value Project_Save(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
@@ -1505,6 +1517,7 @@ JsonApi::Value Project_Save(const JsonApi::CallbackInfo& info)
         return env.Undefined();
     }
     BridgeCallLog log("project.save");
+    notePluginWindowEdits();
     // A transient preview is intentionally not serializable. Autosave retries
     // on its next interval after the pointer gesture commits or cancels.
     if (!g_clipControlEdits.empty()) {
@@ -1549,6 +1562,7 @@ JsonApi::Value Project_SaveAs(const JsonApi::CallbackInfo& info)
     std::string dir  = info[0].As<JsonApi::String>().Utf8Value();
     std::string name = info[1].As<JsonApi::String>().Utf8Value();
     BridgeCallLog log("project.saveAs");
+    notePluginWindowEdits();
     if (!g_clipControlEdits.empty()) {
         log.done("deferred: clip control edit active");
         return JsonApi::Boolean::New(env, false);
@@ -1609,6 +1623,7 @@ JsonApi::Value Project_IsDirty(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
     if (!g_undoManager) return JsonApi::Boolean::New(env, false);
+    notePluginWindowEdits();
     return JsonApi::Boolean::New(env, g_undoManager->isDirty());
 }
 
@@ -1694,6 +1709,7 @@ JsonApi::Value Project_NewBlank(const JsonApi::CallbackInfo& info)
 
     // 5. Clear undo/redo history. markSavepoint at the end so the empty
     //    project starts out "clean".
+    notePluginWindowEdits();   // the closed project's, dropped with its history
     if (g_undoManager) g_undoManager->clear();
 
     // 5b. Clear the Sample Sandbox workspace. It is per-project state (SB-6
@@ -1886,6 +1902,7 @@ JsonApi::Value Project_Load(const JsonApi::CallbackInfo& info)
     publishLensRoamSnapshot("project load");
     resetColorGradeState();
     publishColorGradeSnapshot();
+    notePluginWindowEdits();   // the closed project's, dropped with its history
     if (g_undoManager) g_undoManager->clear();
 
     // Re-wire MixEngine and sync transport BPM
@@ -2388,6 +2405,7 @@ JsonApi::Value Project_ImportSource(const JsonApi::CallbackInfo& info)
             .ThrowAsJavaScriptException();
         return env.Undefined();
     }
+    if (g_undoManager) g_undoManager->markDirty();
 
     if (id >= 0) {
         const SourceMedia* src = g_timeline->getSource(id);
@@ -2587,6 +2605,7 @@ JsonApi::Value Project_RelinkRegionAudio(const JsonApi::CallbackInfo& info)
     BridgeCallLog log("project.relinkRegionAudio");
 
     const bool ok = g_projectManager->relinkRegionAudio(*g_timeline, regionId, newPath);
+    if (ok && g_undoManager) g_undoManager->markDirty();
     if (ok && audioEngine && sampleBank) {
         SampleRegion* region = g_timeline->getRegionMutable(regionId);
         if (region) {

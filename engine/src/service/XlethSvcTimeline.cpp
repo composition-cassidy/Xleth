@@ -161,8 +161,10 @@ void Timeline_SetGlobalStretchMethod(const JsonApi::CallbackInfo& info)
     }
 
     const int method = info[0].As<JsonApi::Number>().Int32Value();
+    const int before = g_timeline->getGlobalStretchMethod();
     g_timeline->setGlobalStretchMethod(method);
     const int sanitized = g_timeline->getGlobalStretchMethod();
+    if (sanitized != before && g_undoManager) g_undoManager->markDirty();
     if (audioEngine) {
         auto& mix = audioEngine->getMixEngine();
         mix.setGlobalStretchMethod(sanitized);

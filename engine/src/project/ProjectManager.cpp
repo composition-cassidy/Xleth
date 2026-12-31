@@ -420,7 +420,8 @@ std::string ProjectManager::getAudioCacheDir() const {
 bool ProjectManager::createProject(const std::string& projectDir,
                                    const std::string& projectName,
                                    int videoWidth, int videoHeight,
-                                   double videoFps, const std::string& aspectRatio) {
+                                   double videoFps, const std::string& aspectRatio,
+                                   int globalStretchMethod) {
     std::cout << "[Project] Creating project '" << projectName
               << "' at: " << projectDir << "\n";
 
@@ -440,6 +441,7 @@ bool ProjectManager::createProject(const std::string& projectDir,
     }
 
     Timeline emptyTimeline;
+    emptyTimeline.setGlobalStretchMethod(globalStretchMethod);
     if (!saveProject(emptyTimeline)) {
         std::cerr << "[Project] ERROR writing initial project.json\n";
         return false;

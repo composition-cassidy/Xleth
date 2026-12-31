@@ -917,6 +917,11 @@ public:
     // Close every open editor window (project load / app quit).
     void closeAllPluginEditors();
 
+    // True once after the user changed something in a plugin's own window. The change
+    // arrives on the editor's IPC thread, so the project's unsaved mark (main thread
+    // only) is set by whoever reads this.
+    bool takePluginWindowEdit() { return pluginWindowEdited_.exchange(false); }
+
     // Returns true if an editor is currently open (or still opening) for {trackId, nodeId}.
     bool isPluginEditorOpen(int trackId, int nodeId) const;
 
@@ -983,7 +988,7 @@ public:
     bool tryResolvePlugin(int trackId, int nodeId);
 
     // Remove every placeholder node from every chain.
-    void removeAllMissingPlugins();
+    int removeAllMissingPlugins();   // how many were removed
 
     // ── Crash recovery ────────────────────────────────────────────────────────
     // Attempt to recover a VST node that crashed inside processBlock.
@@ -1798,6 +1803,7 @@ private:
     // Why an editor host died before its window came up, until the next open/close.
     std::map<std::pair<int,int>, std::string>                           editorOpenFailures_;
     mutable std::mutex                                                  vstEditorCoordinatorsMutex_;   // guards both maps
+    std::atomic<bool>                                                   pluginWindowEdited_ {false};
 
     // ── Coordinator reaper thread ─────────────────────────────────────────────
     // Dying coordinators are pushed here from the IPC poll thread (onClosed_)

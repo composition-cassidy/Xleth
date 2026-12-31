@@ -45,7 +45,7 @@ static constexpr const char* kEditorHostUID = "XlethEditorHost";
 
 // INIT protocol version (P2). MUST match kEditorProtocolVersion in
 // EditorHostMain.cpp. Bump on any INIT payload change.
-static constexpr int kEditorProtocolVersion = 3;   // 3: HIDN / SHOW (window is hidden, not destroyed)
+static constexpr int kEditorProtocolVersion = 4;   // 4: PARM / STAT say whether the user made the change
 
 // ─── Close-path profiling ─────────────────────────────────────────────────────
 // g_closeProfile_t0 is set the instant CLSD/ERR_ arrives from the editor-host.
@@ -85,7 +85,8 @@ extern bool                                            g_closeProfileActive;
 //   REDY\n<W>x<H>
 //   CLSD      (editor closed by user)
 //   ERR_\n<message>          ("protocol-mismatch": INIT version missing/different)
-//   PARM\n<paramIndex>\n<normalizedValue>
+//   PARM\n<paramIndex>\n<normalizedValue>\n<1 = made by the user, 0 = by the plugin>
+//   STAT\n<stateBase64>\n<1 | 0, as above>
 //
 // Version guard: an ERR_ before any VERS, or ERR_ "protocol-mismatch", means the
 // exe and the engine disagree on INIT — a stale xleth-editor-host.exe next to a
@@ -175,6 +176,9 @@ public:
     std::function<void()>             onClosed_;
     std::function<void()>             onHidden_;
     std::function<void(std::uint64_t latencyPublishCountBefore)> onWorkerPluginMutated_;
+    // The user changed something in the plugin's window. Called after the change is
+    // applied, on the IPC poll thread (a parameter) or the main thread (a state).
+    std::function<void()>             onUserEdit_;
 
 private:
     // ── IPC overrides ─────────────────────────────────────────────────────────
@@ -213,7 +217,7 @@ private:
     // outlives nothing: it checks this flag under the lock first.
     struct Life { std::mutex m; bool alive = true; };
     std::shared_ptr<Life> life_ = std::make_shared<Life>();
-    void applyStateFromEditor(const juce::MemoryBlock& state);
+    void applyStateFromEditor(const juce::MemoryBlock& state, bool byUser);
 
     // ── Worker → editor PARM sender (P7) ─────────────────────────────────────
     // The worker plugin's listener fires on whatever thread changed the value

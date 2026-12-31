@@ -292,6 +292,7 @@ JsonApi::Value Audio_SwapRegionAudio(const JsonApi::CallbackInfo& info)
     region->swappedAudioPath        = destPath;
     region->hasSwappedAudio         = true;
     region->swappedAudioDurationSec = probed.duration > 0.0 ? probed.duration : 0.0;
+    if (g_undoManager) g_undoManager->markDirty();
 
     log.done(destFile.getFileName().toStdString());
 
@@ -340,6 +341,7 @@ JsonApi::Value Audio_RevertRegionAudio(const JsonApi::CallbackInfo& info)
     region->swappedAudioPath        = "";
     region->hasSwappedAudio         = false;
     region->swappedAudioDurationSec = 0.0;
+    if (g_undoManager) g_undoManager->markDirty();
 
     log.done(region->name);
 

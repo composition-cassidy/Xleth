@@ -28,7 +28,8 @@
 //                          CLSD
 //                          ERR_\n<message>   ("protocol-mismatch" = INIT version
 //                                              missing or different → stale exe)
-//                          PARM\n<paramIndex>\n<normalizedValue>
+//                          PARM\n<paramIndex>\n<normalizedValue>\n<1 = made by the user | 0>
+//                          STAT\n<stateBase64>\n<1 | 0>
 //
 // UID token MUST match kEditorHostUID in EditorProcessCoordinator.h.
 
@@ -71,6 +72,7 @@ static const std::chrono::high_resolution_clock::time_point g_t0 =
 
 #include "AudioPumpThread.h"
 #include "audio/NamedAudioRing.h"
+#include "audio/PluginWindowEdits.h"
 #include "audio/clap/ClapMainThread.h"
 #include "audio/clap/ClapPluginFormat.h"
 
@@ -79,7 +81,7 @@ static constexpr const char* kEditorHostUID = "XlethEditorHost";
 
 // INIT protocol version — must match kEditorProtocolVersion in
 // EditorProcessCoordinator.h (P2).
-static constexpr int kEditorProtocolVersion = 3;   // 3: HIDN / SHOW (window is hidden, not destroyed)
+static constexpr int kEditorProtocolVersion = 4;   // 4: PARM / STAT say whether the user made the change
 
 // One parsed INIT v2 request.
 struct InitRequest
@@ -186,23 +188,24 @@ public:
         sendMessageToCoordinator(mb);
     }
 
-    void sendParamChange(int paramIndex, float normalizedValue)
+    void sendParamChange(int paramIndex, float normalizedValue, bool byUser)
     {
         const juce::String msg =
-            "PARM\n" + juce::String(paramIndex) + "\n" + juce::String(normalizedValue, 6);
+            "PARM\n" + juce::String(paramIndex) + "\n" + juce::String(normalizedValue, 6)
+            + (byUser ? "\n1" : "\n0");
         const juce::MemoryBlock mb(msg.toRawUTF8(), (size_t)msg.getNumBytesAsUTF8());
         ELOG("[ParamSync] [EditorHost IPC] Sending PARM editor→worker idx=%d value=%.6f (%d bytes)",
              paramIndex, normalizedValue, (int)mb.getSize());
         sendMessageToCoordinator(mb);
     }
 
-    void sendStateChange(const juce::MemoryBlock& stateBlock)
+    void sendStateChange(const juce::MemoryBlock& stateBlock, bool byUser)
     {
         juce::MemoryOutputStream mos;
         juce::Base64::convertToBase64(mos, stateBlock.getData(), stateBlock.getSize());
         juce::String b64 = mos.toString();
 
-        const juce::String msg = "STAT\n" + b64;
+        const juce::String msg = "STAT\n" + b64 + (byUser ? "\n1" : "\n0");
         const juce::MemoryBlock mb(msg.toRawUTF8(), (size_t)msg.getNumBytesAsUTF8());
         ELOG("[ParamSync] [EditorHost IPC] Sending STAT (%d state bytes → %d bytes IPC)",
              (int)stateBlock.getSize(), (int)mb.getSize());
@@ -400,6 +403,30 @@ private:
     }
 };
 
+// ─── User input ──────────────────────────────────────────────────────────────
+
+static PluginWindowEdits g_windowEdits;
+
+// Clicks, wheel and keys on any window of the UI thread, the plugin's own child
+// windows and menus included (JUCE sees none of those).
+static LRESULT CALLBACK watchUserInput(int code, WPARAM wp, LPARAM lp)
+{
+    if (code == HC_ACTION && wp == PM_REMOVE)
+    {
+        switch (reinterpret_cast<const MSG*>(lp)->message)
+        {
+            case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_LBUTTONDBLCLK:
+            case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_MBUTTONDOWN:
+            case WM_MOUSEWHEEL:  case WM_MOUSEHWHEEL:
+            case WM_KEYDOWN:     case WM_POINTERDOWN: case WM_POINTERUP: case WM_POINTERWHEEL:
+                g_windowEdits.userInput(::GetTickCount());
+                break;
+            default: break;
+        }
+    }
+    return ::CallNextHookEx(nullptr, code, wp, lp);
+}
+
 // ─── ParamSyncListener ───────────────────────────────────────────────────────
 // Attached to the editor-host's plugin instance. Forwards outgoing param
 // changes back to the coordinator process and suppresses echoes of changes we
@@ -445,13 +472,25 @@ public:
         }
 
         // Genuine local change (user turned knob in the editor UI) → send to worker.
-        ELOG("[ParamSync] editor→worker paramIdx=%d value=%.6f", parameterIndex, newValue);
+        const bool byUser = g_windowEdits.isUserParamChange(
+            parameterIndex, juce::MessageManager::existsAndIsCurrentThread(), ::GetTickCount());
+        ELOG("[ParamSync] editor→worker paramIdx=%d value=%.6f byUser=%d", parameterIndex, newValue, (int)byUser);
 
         auto* w = worker_;
-        juce::MessageManager::callAsync([w, parameterIndex, newValue]
+        juce::MessageManager::callAsync([w, parameterIndex, newValue, byUser]
         {
-            w->sendParamChange(parameterIndex, newValue);
+            w->sendParamChange(parameterIndex, newValue, byUser);
         });
+    }
+
+    void audioProcessorParameterChangeGestureBegin(juce::AudioProcessor*, int parameterIndex) override
+    {
+        g_windowEdits.gestureBegin(parameterIndex);
+    }
+
+    void audioProcessorParameterChangeGestureEnd(juce::AudioProcessor*, int parameterIndex) override
+    {
+        g_windowEdits.gestureEnd(parameterIndex);
     }
 
     void audioProcessorChanged(juce::AudioProcessor* processor,
@@ -461,15 +500,16 @@ public:
 
         if (!details.programChanged && !details.nonParameterStateChanged) return;
 
-        ELOG("[ParamSync] editor program changed — sending STAT");
+        const bool byUser = g_windowEdits.isUserStateChange(::GetTickCount());
+        ELOG("[ParamSync] editor program changed — sending STAT byUser=%d", (int)byUser);
 
         juce::MemoryBlock state;
         processor->getStateInformation(state);
 
         auto* w = worker_;
-        juce::MessageManager::callAsync([w, state]
+        juce::MessageManager::callAsync([w, state, byUser]
         {
-            w->sendStateChange(state);
+            w->sendStateChange(state, byUser);
         });
     }
 
@@ -597,6 +637,7 @@ public:
         if (ipcOk)
         {
             ipcMode_ = true;
+            ::SetWindowsHookExW(WH_GETMESSAGE, watchUserInput, nullptr, ::GetCurrentThreadId());
             ELOG("IPC mode — waiting for INIT message");
             ELOG("entering message loop");
             return; // Wait for INIT to arrive via handleMessageFromCoordinator.

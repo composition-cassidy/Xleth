@@ -40,6 +40,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 - **The loop region and Tempo lock are saved in the project.** Reopening a project
   used to reset both. Changing Tempo lock now counts as an unsaved change, and the
   padlock follows the project you open. Older projects open with the defaults.
+- **Every saved change now counts as unsaved work.** Importing media, swapping, reverting or relinking
+  sample audio, motion blur, the global stretch method, "Remove all missing" and tweaks made in a
+  plugin's own window did not, so autosave skipped them and closing threw them away without asking.
+  Playback, automation and just opening a plugin's window still leave the project saved.
 
 ---
 

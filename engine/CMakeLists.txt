@@ -2989,6 +2989,15 @@ if(EXISTS "${_VCPKG_INSTALLED}/bin")
     )
 endif()
 
+# -- test_plugin_window_edits ------------------------------------------------------
+# A tweak in a plugin's own window marks the project unsaved; playback, automation
+# and a plugin that changes itself do not.
+add_executable(test_plugin_window_edits
+    test/test_plugin_window_edits.cpp
+)
+xleth_juce_test(test_plugin_window_edits)
+add_test(NAME test_plugin_window_edits COMMAND test_plugin_window_edits)
+
 # Live-vs-export timing repro for Pitch-Shifter tracks under PDC. Tool-only:
 # loads a machine-local project copy, so it is not registered with ctest.
 add_executable(xleth_pitch_pdc_timing_repro

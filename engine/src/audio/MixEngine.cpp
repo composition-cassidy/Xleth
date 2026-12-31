@@ -1602,6 +1602,7 @@ bool MixEngine::openPluginEditor(int trackId, int nodeId)
         {
             refreshGuardedPluginLatency(key.first, key.second, latencyPublishCountBefore);
         };
+        coord->onUserEdit_ = [this] { pluginWindowEdited_.store(true); };
 
         // Audio stream to the editor host: "Xleth_AudioStream_T{trackId}_N{nodeId}".
         char shmBuf[96];
@@ -4066,7 +4067,7 @@ bool MixEngine::tryResolvePlugin(int trackId, int nodeId)
     return ok;
 }
 
-void MixEngine::removeAllMissingPlugins()
+int MixEngine::removeAllMissingPlugins()
 {
     // Nodes may be created or destroyed here — the automation plan's resolved
     // parameter handles have to be rebuilt. See addEffect's note on why this
@@ -4075,6 +4076,7 @@ void MixEngine::removeAllMissingPlugins()
     std::lock_guard<std::mutex> lock(chainsMutex_);
     ChainSnapshotPublisher chainSnapshotPublisher{this};
 
+    int removed = 0;
     auto removeFromChain = [&](EffectChainManager* chain)
     {
         if (!chain) return;
@@ -4082,13 +4084,14 @@ void MixEngine::removeAllMissingPlugins()
         for (const auto& node : missingJson)
         {
             const int nid = node.value("nodeId", -1);
-            if (nid >= 0) chain->removeEffect(nid);
+            if (nid >= 0 && chain->removeEffect(nid)) ++removed;
         }
     };
 
     for (auto& [tid, chain] : effectChains_)
         removeFromChain(chain.get());
     removeFromChain(masterEffectChain_.get());
+    return removed;
 }
 
 bool MixEngine::resetCrashedPlugin(int trackId, int nodeId)

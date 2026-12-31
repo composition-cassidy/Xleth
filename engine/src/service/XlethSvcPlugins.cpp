@@ -506,7 +506,8 @@ JsonApi::Value Audio_RemoveAllMissing(const JsonApi::CallbackInfo& info)
         return env.Undefined();
     }
     BridgeCallLog log("audio.removeAllMissing");
-    audioEngine->getMixEngine().removeAllMissingPlugins();
+    const int removed = audioEngine->getMixEngine().removeAllMissingPlugins();
+    if (removed > 0 && g_undoManager) g_undoManager->markDirty();
     log.done();
     return env.Undefined();
 }

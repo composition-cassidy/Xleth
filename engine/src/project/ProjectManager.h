@@ -155,7 +155,8 @@ public:
     // are unaffected.
     bool createProject(const std::string& projectDir, const std::string& projectName,
                        int videoWidth = 1920, int videoHeight = 1080,
-                       double videoFps = 30.0, const std::string& aspectRatio = "16:9");
+                       double videoFps = 30.0, const std::string& aspectRatio = "16:9",
+                       int globalStretchMethod = static_cast<int>(StretchMethod::PSOLA));
 
     // Serialize the given timeline to project.json in the active project dir.
     // A save that fails leaves the old project.json as it was.
