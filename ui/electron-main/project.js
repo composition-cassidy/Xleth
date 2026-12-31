@@ -12,6 +12,7 @@ const { callWorker } = require('./worker');
 const { restartAutosaveTimer } = require('./autosave');
 const { getNewProjectGlobalStretchMethodDefault, loadSettings, saveSettings } = require('./settings');
 const { confirmNetworkPaths } = require('./security');
+const { offerBackup } = require('./projectBackup');
 
 // Pure engine pass-throughs (create / save / saveAs / hasProjectDir /
 // importSource / removeSource / validateMedia / relinkSource /
@@ -33,10 +34,13 @@ let shouldBroadcastTo = () => true;
 let onLoadStart = null;
 let onLoadEnd = null;
 let askNetworkHosts = async () => false;
+let askBackup = async () => false;
 
 // Call before a load, and before any splash covers the question.
-const confirmProjectPaths = (dir) =>
-  confirmNetworkPaths(dir, { ask: (hosts) => askNetworkHosts(hosts), loadSettings, saveSettings });
+async function confirmProjectPaths(dir) {
+  await offerBackup(dir, askBackup);
+  return confirmNetworkPaths(dir, { ask: (hosts) => askNetworkHosts(hosts), loadSettings, saveSettings });
+}
 
 function broadcastProjectLoaded() {
   for (const wc of webContents.getAllWebContents()) {
@@ -71,6 +75,7 @@ function init(deps) {
   if (typeof deps.onLoadStart === 'function') onLoadStart = deps.onLoadStart;
   if (typeof deps.onLoadEnd === 'function') onLoadEnd = deps.onLoadEnd;
   if (typeof deps.askNetworkHosts === 'function') askNetworkHosts = deps.askNetworkHosts;
+  if (typeof deps.askBackup === 'function') askBackup = deps.askBackup;
 
   // onLoadStart / onLoadEnd bracket a load requested over IPC, so main.js can
   // start booting the workspace window while the engine is still loading (the

@@ -11,7 +11,9 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <stdexcept>
 #include <system_error>
+#include <thread>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <random>
@@ -28,7 +30,6 @@
 #include "VideoDecoder.h"
 #include "ProxyTranscoder.h"
 #include "audio/SourcePlayer.h"
-#include <thread>
 #endif
 
 namespace fs = std::filesystem;
@@ -151,6 +152,56 @@ std::string newUnsavedDir()
     for (int i = 0; i < 4; ++i) name << std::setw(8) << rng();
     claimUnsavedDir(base / name.str());
     return utf8FromPath(base / name.str());
+}
+
+// Windows writes file data later than the rename that puts it in place, so a power
+// cut could leave a complete-looking project.json full of zeros.
+void flushToDisk([[maybe_unused]] const fs::path& file)
+{
+#ifdef _WIN32
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const bool ok = h != INVALID_HANDLE_VALUE && FlushFileBuffers(h);
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    if (!ok) throw std::runtime_error("cannot flush " + utf8FromPath(file));
+#endif
+}
+
+// Writes the new project.json beside the old one and then swaps it in, so a save
+// that fails or is cut off leaves the old file whole. The old file is kept as
+// project.json.bak. Throws when the save did not happen.
+void replaceProjectFile(const fs::path& target, const std::string& text)
+{
+    fs::path temp = target, backup = target;
+    temp   += ".tmp";
+    backup += ".bak";
+    std::error_code ec;
+    try {
+        std::ofstream f(temp);
+        f << text;
+        f.close();
+        if (!f) throw std::runtime_error("cannot write " + utf8FromPath(temp) + " (folder not writable or disk full?)");
+        flushToDisk(temp);
+
+        if (fs::exists(target)) {
+            fs::copy_file(target, backup, fs::copy_options::overwrite_existing, ec);
+            if (ec) {   // half a backup is worse than none, and no reason to refuse the save
+                std::cerr << "[Project] could not keep a backup: " << ec.message() << "\n";
+                fs::remove(backup, ec);
+            }
+        }
+
+        // A virus scanner or sync tool can hold a file it has just seen change.
+        for (int attempt = 0; ; ++attempt) {
+            fs::rename(temp, target, ec);
+            if (!ec) return;
+            if (attempt == 4) throw std::runtime_error("cannot replace " + utf8FromPath(target) + ": " + ec.message());
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+    } catch (...) {
+        fs::remove(temp, ec);
+        throw;
+    }
 }
 
 // "<region id>.v2.h264.mov" or "<region id>.v2.mxf" (ProxyTranscoder::getRegionProxyPath),
@@ -511,18 +562,7 @@ bool ProjectManager::saveProject(const Timeline& timeline,
 
     const std::string path = projectFilePath();
     try {
-        std::ofstream f(path);
-        if (!f.is_open()) {
-            std::cerr << "[Project] ERROR saveProject: cannot open for writing: "
-                      << path << "\n";
-            return false;
-        }
-        f << j.dump(4);
-        f.close();
-        if (!f) {
-            std::cerr << "[Project] ERROR saveProject: write failed (disk full?): " << path << "\n";
-            return false;
-        }
+        replaceProjectFile(path, j.dump(4));
     } catch (const std::exception& e) {
         std::cerr << "[Project] ERROR saveProject: " << e.what() << "\n";
         return false;

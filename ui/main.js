@@ -154,6 +154,7 @@ projectHandlers.init({
   onLoadStart: (event) => onIpcProjectLoadStart(event),
   onLoadEnd: (event, _dir, ok) => onIpcProjectLoadEnd(event, ok),
   askNetworkHosts,
+  askBackup,
 });
 require('./electron-main/still-media').init({ safeHandler });
 timelineHandlers.init({ safeHandler });
@@ -924,16 +925,32 @@ ipcMain.handle('xleth:project:switchToNew', safeHandler(() =>
   switchProjectWindow('Starting new project…', () => projectHandlers.newBlankProject())));
 
 // The visible window owns the question: the splash is always on top and would cover it.
-async function askNetworkHosts(hosts) {
+async function askInVisibleWindow(opts) {
   const parent = [splashWin, ...BrowserWindow.getAllWindows()].find((w) => w && !w.isDestroyed() && w.isVisible());
-  const opts = {
+  const { response } = await (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts));
+  return response;
+}
+
+async function askNetworkHosts(hosts) {
+  const response = await askInVisibleWindow({
     type: 'warning', title: 'XLETH', noLink: true, defaultId: 1, cancelId: 1,
     message: `This project uses files on another computer: ${hosts.join(', ')}`,
     detail: 'Opening it makes Windows sign in there with your account. Continue only if you know this computer.',
     buttons: ['Open project', 'Cancel'],
-  };
-  const { response } = await (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts));
+  });
   log(`[Security] project uses ${hosts.join(', ')}: ${response === 0 ? 'allowed' : 'declined'}`);
+  return response === 0;
+}
+
+async function askBackup({ name, savedAt }) {
+  const response = await askInVisibleWindow({
+    type: 'warning', title: 'XLETH', noLink: true, defaultId: 0, cancelId: 1,
+    message: `The project file of "${name}" is damaged and cannot be read.`,
+    detail: `A backup from ${savedAt.toLocaleString()} is available. Changes saved after that are not in it. `
+      + 'The damaged file is kept as project.json.damaged.',
+    buttons: ['Open backup', 'Cancel'],
+  });
+  log(`[Project] project.json of ${name} is unreadable; backup ${response === 0 ? 'restored' : 'declined'}`);
   return response === 0;
 }
 

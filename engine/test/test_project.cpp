@@ -17,6 +17,13 @@
 #include <iostream>
 #include <nlohmann/json.hpp>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace fs = std::filesystem;
 using json   = nlohmann::json;
 
@@ -924,6 +931,57 @@ int main() {
 
         // A later successful load still works (the rollback is not sticky).
         CHECK(pmFail.loadProject(tempDir).has_value(), "the real project still loads afterwards");
+    }
+
+    // Test 5.9b: a save that fails, at any step, leaves the saved project as it was.
+    std::cout << "\n[5.9b] a failed save keeps the old project.json\n";
+    {
+        const fs::path dir = fs::temp_directory_path() / "xleth_test_project_atomic_save";
+        fs::remove_all(dir);
+        const fs::path file = dir / "project.json", temp = dir / "project.json.tmp", backup = dir / "project.json.bak";
+        const auto bytes = [](const fs::path& p) {
+            std::ifstream f(p, std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(f), {});
+        };
+
+        ProjectManager pm;
+        Timeline tl;
+        REQUIRE(pm.createProject(dir.string(), "Atomic"), "createProject for the save test");
+        CHECK(!fs::exists(backup), "a new project has no backup");
+        const std::string first = bytes(file);
+        tl.setBPM(99.0);
+        CHECK(pm.saveProject(tl), "a normal save works");
+        CHECK(bytes(backup) == first, "...and keeps the previous file as project.json.bak");
+        CHECK(!fs::exists(temp), "...and leaves no temp file");
+        const std::string good = bytes(file);
+        const auto untouched = [&] { return bytes(file) == good && pm.loadProject(dir.string()).has_value(); };
+
+        // The JSON cannot be built (a name that is not UTF-8).
+        Timeline bad;
+        TrackInfo track;
+        track.name = "\xff\xfe";
+        bad.addTrack(track);
+        CHECK(!pm.saveProject(bad), "a save whose JSON cannot be built fails");
+        CHECK(untouched(), "...and the old project is intact");
+
+        // The new file cannot be written.
+        fs::create_directories(temp / "in the way");
+        CHECK(!pm.saveProject(tl), "a save that cannot write its temp file fails");
+        CHECK(untouched(), "...and the old project is intact");
+        fs::remove_all(temp);
+
+#ifdef _WIN32
+        // The new file is written but cannot take the old one's place.
+        HANDLE held = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        REQUIRE(held != INVALID_HANDLE_VALUE, "hold project.json open");
+        tl.setBPM(150.0);
+        CHECK(!pm.saveProject(tl), "a save that cannot replace project.json fails");
+        CloseHandle(held);
+        CHECK(untouched(), "...and the old project is intact");
+        CHECK(!fs::exists(temp), "...and the temp file is gone");
+#endif
+        CHECK(pm.saveProject(tl) && bytes(backup) == good, "the next save works again");
+        fs::remove_all(dir);
     }
 
     // Test 5.10: every unsaved project has a folder of its own, and its first save

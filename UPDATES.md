@@ -25,6 +25,11 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 - **Works without the Visual C++ Redistributable.** The build now ships the runtime DLLs beside the
   engine, the preview helper and stem separation, so they no longer depend on the PC already having them.
+- **A failed save no longer destroys the project.** Saving (and autosave) emptied `project.json` first
+  and then wrote it, so a crash or a full disk at that moment lost the project. The new file is now
+  written beside the old one and swapped in, and the previous save stays as `project.json.bak`. If
+  `project.json` cannot be read when you open a project, XLETH offers that backup and keeps the damaged
+  file as `project.json.damaged`.
 
 ---
 

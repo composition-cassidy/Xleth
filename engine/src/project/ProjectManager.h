@@ -12,6 +12,7 @@
 // A project is a directory with the layout:
 //   MyRemix/
 //   ├── project.json      (Timeline serialized to JSON)
+//   ├── project.json.bak  (project.json as it was before the last save)
 //   ├── proxies/          (preview proxies — H.264 or all-intra — and posters)
 //   ├── exports/          (Exported sample audio files)
 //   └── swapped/          (Swapped/processed audio files)
@@ -155,6 +156,7 @@ public:
                        double videoFps = 30.0, const std::string& aspectRatio = "16:9");
 
     // Serialize the given timeline to project.json in the active project dir.
+    // A save that fails leaves the old project.json as it was.
     // Pass non-empty effectChains / masterEffectChain JSON to persist effect chains
     // inside project.json (under "effectChains" and "masterEffectChain" keys).
     // masterVolume is a MixEngine-only value (no Timeline field backs it), so it
