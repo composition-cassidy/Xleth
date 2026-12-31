@@ -206,6 +206,6 @@ exit /b 0
 :t_run
 echo [build.bat] launching electron against ui/dist...
 pushd ui
-call npx electron .
+call npx electron . --xleth-use-dist
 popd
 exit /b 0

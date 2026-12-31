@@ -30,6 +30,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **`build.bat run` and `npm start` open the app again.** Both showed a black window unless a Vite dev
+  server happened to be running. They now load the built UI in `ui/dist`.
 - **Works without the Visual C++ Redistributable.** The build now ships the runtime DLLs beside the
   engine, the preview helper and stem separation, so they no longer depend on the PC already having them.
 - **A failed save no longer destroys the project.** Saving (and autosave) emptied `project.json` first
