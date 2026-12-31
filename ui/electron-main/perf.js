@@ -122,7 +122,7 @@ const PAGE_PROBE = `(() => {
 })()`;
 
 function pipeBytes() {
-  const handle = engine[Object.getOwnPropertySymbols(engine).find((s) => String(s).includes('kChannelHandle'))];
+  const handle = engine.pipe ?? engine[Object.getOwnPropertySymbols(engine).find((s) => String(s).includes('kChannelHandle'))];
   return { read: handle?.bytesRead ?? 0, written: handle?.bytesWritten ?? 0 };
 }
 

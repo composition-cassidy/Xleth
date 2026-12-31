@@ -18,6 +18,11 @@ const os = require('os');
 const { fork } = require('child_process');
 const { runtimeResource } = require('../runtimePaths');
 const { isLoadCrash, loadAgeMs } = require('./engineRecovery');
+const nativeEngine = require('./nativeEngine');
+
+// XLETH_ENGINE_HOST=native runs the engine in xleth-engine.exe instead of under
+// Node (docs/ENGINE_HOST_PLAN.md, Stage 2). Anything else is the Node host.
+const NATIVE_HOST = process.env.XLETH_ENGINE_HOST === 'native';
 
 // Injected by main.js (init) — the shared startup.log logger.
 let log = (msg) => { process.stdout.write(String(msg) + '\n'); };
@@ -194,14 +199,15 @@ async function startWorker() {
   const ffmpegDir = runtimeResource('ffmpeg');
 
   const workerPath = runtimeResource('worker', 'addon-worker.js');
-  const nodeExe = resolveSystemNodeExe();
-  log(`[Engine] fork mode — ${nodeExe} ${workerPath}`);
+  const nativeExe = path.join(bridgeDir, 'xleth-engine.exe');
+  const nodeExe = NATIVE_HOST ? null : resolveSystemNodeExe();
+  log(NATIVE_HOST ? `[Engine] native host — ${nativeExe}` : `[Engine] fork mode — ${nodeExe} ${workerPath}`);
   log(`[Runtime] app.isPackaged=${app.isPackaged}`);
   log(`[Runtime] process.resourcesPath=${process.resourcesPath}`);
   log(`[Runtime] bridgeDir=${bridgeDir}`);
   log(`[Runtime] ffmpegDir=${ffmpegDir}`);
 
-  if (!fs.existsSync(nodeExe)) {
+  if (!NATIVE_HOST && !fs.existsSync(nodeExe)) {
     addonError = `Node.js executable not found: ${nodeExe}. Set XLETH_NODE_EXE or install Node to a standard location.`;
     log(`[startWorker] ${addonError}`);
     workerReady = false;
@@ -213,16 +219,28 @@ async function startWorker() {
     workerReady = false;
     throw new Error(addonError);
   }
-  const addonPath = path.join(bridgeDir, 'xleth_native.node');
-  if (!fs.existsSync(addonPath)) {
-    addonError = `Bridge addon binary missing: ${addonPath}. Run: build bridge-clean`;
+  const engineFile = NATIVE_HOST ? nativeExe : path.join(bridgeDir, 'xleth_native.node');
+  if (!fs.existsSync(engineFile)) {
+    addonError = NATIVE_HOST
+      ? `XLETH_ENGINE_HOST=native is set, but ${engineFile} is missing. Run: build bridge`
+      : `Bridge addon binary missing: ${engineFile}. Run: build bridge-clean`;
     log(`[startWorker] ${addonError}`);
     workerReady = false;
     throw new Error(addonError);
   }
 
   return new Promise((resolve, reject) => {
-    worker = fork(workerPath, [], {
+    worker = NATIVE_HOST ? nativeEngine.startNativeEngine(nativeExe, {
+      cwd: bridgeDir,
+      env: {
+        ...process.env,
+        XLETH_BRIDGE_DIR: bridgeDir,
+        XLETH_FFMPEG_DIR: ffmpegDir,
+        // Dev builds keep the FFmpeg DLLs in the vcpkg tree, see addon-worker.js.
+        PATH: workerPathEnv([bridgeDir, ffmpegDir,
+          !app.isPackaged && path.join(bridgeDir, '..', '..', '..', 'build', 'vcpkg_installed', 'x64-windows', 'bin')]),
+      },
+    }) : fork(workerPath, [], {
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       execPath: nodeExe,
       cwd: bridgeDir,
@@ -386,6 +404,9 @@ function isWorkerReady() { return workerReady; }
 function getAddonError() { return addonError; }
 function setAddonError(msg) { addonError = msg; }
 function killWorker() { stopping = true; worker?.kill(); }
+// The Windows file mapping the preview frames go through. The Node host keeps the
+// fixed name it always had, which two open copies of XLETH share.
+function getFrameShmName() { return NATIVE_HOST ? `XlethFrameBuffer-${worker.pid}` : 'XlethFrameBuffer'; }
 // Engine calls sent and not yet answered. main.js reads this to tell when a
 // freshly mounted workspace has finished its start-up burst of queries.
 function getPendingCount() { return pending.size; }
@@ -401,6 +422,7 @@ module.exports = {
   getAddonError,
   setAddonError,
   killWorker,
+  getFrameShmName,
   getPendingCount,
   getLastExitPlugin,
 };

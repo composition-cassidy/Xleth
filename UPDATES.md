@@ -21,6 +21,12 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+### Added
+
+- **The engine can run without Node (off by default).** `XLETH_ENGINE_HOST=native` starts the engine as
+  its own `xleth-engine.exe`, reached over a private named pipe only your Windows user can open. Needs a
+  build from source for now; without the setting XLETH runs exactly as before.
+
 ### Changed
 
 - **The engine looks after itself.** Bringing audio back after the PC sleeps, publishing finished PREP

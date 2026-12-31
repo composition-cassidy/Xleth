@@ -7,10 +7,9 @@ const os = require('os');
 const { spawn, execFile } = require('child_process');
 const { runtimeResource, userDataPath } = require('./runtimePaths');
 
-// Fixed name for the Windows file mapping that backs the FrameOutput double
-// buffer. The engine worker creates it via FrameOutput::initSharedMemory;
-// the Electron main process / preload opens the same name via shm_helper.node.
-const FRAME_SHM_NAME = 'XlethFrameBuffer';
+// Size of the Windows file mapping that backs the FrameOutput double buffer
+// (named by workerBridge.getFrameShmName). The engine worker creates it via
+// FrameOutput::initSharedMemory; preload opens it via shm_helper.node.
 // The section is created once at 100% preview scale and never resized, because
 // a Windows named section's size is fixed at creation: once preload has opened
 // it, our own close/re-create hands back the SAME (old-sized) object and a
@@ -1038,7 +1037,7 @@ function ensureFrameShm(width, height) {
     // inside it. Math.max guards a caller asking for more than base scale.
     const capW = Math.max(width, FRAME_SHM_BASE_W);
     const capH = Math.max(height, FRAME_SHM_BASE_H);
-    const res = await callWorker('initVideoSharedMemory', [FRAME_SHM_NAME, width, height, capW, capH]);
+    const res = await callWorker('initVideoSharedMemory', [workerBridge.getFrameShmName(), width, height, capW, capH]);
     frameShmMeta = {
       name:        res.name,
       width:       res.width,
