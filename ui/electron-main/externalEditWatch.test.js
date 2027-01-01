@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import watch from './externalEditWatch.js'
 
-const { createStableDetector, parseFfmpegAudioInfo, safeFileStem } = watch
+const { createStableDetector, safeFileStem } = watch
 const f = (name, size, mtimeMs) => ({ name, size, mtimeMs })
 
 describe('a file an editor is writing', () => {
@@ -34,18 +34,8 @@ describe('a file an editor is writing', () => {
   })
 })
 
-describe('reading it', () => {
-  it('takes length, rate and channels from the ffmpeg banner', () => {
-    const banner = 'Duration: 00:00:01.12, bitrate: 705 kb/s\n  Stream #0:0: Audio: pcm_s16le ([1][0][0][0] / 0x0001), 44100 Hz, 1 channels, s16, 705 kb/s'
-    expect(parseFfmpegAudioInfo(banner)).toMatchObject({ sampleRate: 44100, channels: 1 })
-    expect(parseFfmpegAudioInfo(banner).duration).toBeCloseTo(1.12)
-  })
-
-  it('is null for something that is not audio', () => {
-    expect(parseFfmpegAudioInfo('a.wav: Invalid data found when processing input')).toBeNull()
-  })
-
-  it('names the file after the sample, without characters Windows refuses', () => {
+describe('the working file', () => {
+  it('is named after the sample, without characters Windows refuses', () => {
     expect(safeFileStem('Pitch 83 - C4: "no"?')).toBe('Pitch 83 - C4_ _no__')
     expect(safeFileStem('...')).toBe('sample')
   })

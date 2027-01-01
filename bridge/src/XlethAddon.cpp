@@ -552,6 +552,16 @@ Napi::Value Audio_ProbeAudioDuration(const Napi::CallbackInfo& info)
     return dispatchToService(info, "audio_probeAudioDuration");
 }
 
+Napi::Value Media_Start(const Napi::CallbackInfo& info)
+{
+    return dispatchToService(info, "media_start");
+}
+
+Napi::Value Media_TakeFinished(const Napi::CallbackInfo& info)
+{
+    return dispatchToService(info, "media_takeFinished");
+}
+
 Napi::Value Audio_RevertRegionAudio(const Napi::CallbackInfo& info)
 {
     return dispatchToService(info, "audio_revertRegionAudio");
@@ -877,6 +887,8 @@ Napi::Object Init(Napi::Env env, Napi::Object exports)
     exports.Set("audio_swapRegionAudio",    Napi::Function::New(env, Audio_SwapRegionAudio));
     exports.Set("audio_loadRegionAudio",    Napi::Function::New(env, Audio_LoadRegionAudio));
     exports.Set("audio_probeAudioDuration", Napi::Function::New(env, Audio_ProbeAudioDuration));
+    exports.Set("media_start", Napi::Function::New(env, Media_Start));
+    exports.Set("media_takeFinished", Napi::Function::New(env, Media_TakeFinished));
     exports.Set("audio_revertRegionAudio", Napi::Function::New(env, Audio_RevertRegionAudio));
     exports.Set("video_exportRegion",       Napi::Function::New(env, Video_ExportRegion));
     exports.Set("video_swapRegionVideo",    Napi::Function::New(env, Video_SwapRegionVideo));

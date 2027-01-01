@@ -30,11 +30,6 @@ if not exist "ui\package.json" (
     exit /b 1
 )
 
-if not exist "vendor\ffmpeg\bin\ffmpeg.exe" (
-    echo [build-portable] Missing vendor\ffmpeg\bin\ffmpeg.exe
-    exit /b 1
-)
-
 if not exist "bridge\build\Release\xleth-engine.exe" (
     echo [build-portable] Missing bridge\build\Release\xleth-engine.exe. Run: build.bat bridge
     exit /b 1

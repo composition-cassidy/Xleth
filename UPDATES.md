@@ -46,6 +46,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   Snapped, or free with Alt; not while playing.
 - **Reel and Clone rows moved to Motion view.** The Edit view now has only the rows you edit sound on.
   Right-click a track in Motion view for its track menu, including the clone actions.
+- **XLETH no longer ships `ffmpeg.exe`.** The engine now reads file lengths, makes source thumbnails and writes
+  the audio for external editing itself, on background threads and with the same time limits. That takes about
+  100 MB off the installed app. Thumbnails of HD video also get the right colours now. A damaged file or a drive
+  that stops answering fails on its own and does not hold up the engine.
 - **The engine is now its own program, and XLETH no longer ships Node.** It runs as `xleth-engine.exe`,
   reached over a private named pipe only your Windows user can open. That takes about 90 MB off the
   installed app. `XLETH_ENGINE_HOST=node` still runs it under Node in a source build. Windows may reset

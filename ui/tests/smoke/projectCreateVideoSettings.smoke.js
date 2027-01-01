@@ -21,7 +21,6 @@ const { fork } = require('child_process');
 const UI_DIR = path.resolve(__dirname, '..', '..');
 const REPO_ROOT = path.resolve(UI_DIR, '..');
 const bridgeDir = path.join(REPO_ROOT, 'bridge', 'build', 'Release');
-const ffmpegDir = path.join(REPO_ROOT, 'vendor', 'ffmpeg', 'bin');
 const workerPath = path.join(UI_DIR, 'addon-worker.js');
 
 let failures = 0;
@@ -66,7 +65,6 @@ async function main() {
     env: {
       ...process.env,
       XLETH_BRIDGE_DIR: bridgeDir,
-      XLETH_FFMPEG_DIR: ffmpegDir,
     },
     serialization: 'advanced',
   });

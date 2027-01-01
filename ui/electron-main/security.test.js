@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { isOwnPage, isWebLink, permissionCheck, ffmpegInput, isBundledMedia, networkHosts, confirmNetworkPaths } = require('./security.js');
+const { isOwnPage, isWebLink, permissionCheck, isBundledMedia, networkHosts, confirmNetworkPaths } = require('./security.js');
 
 const appDir = path.resolve('some app');
 const own = (url, devOrigin = null) => isOwnPage(url, { appDir, devOrigin });
@@ -44,10 +44,6 @@ describe('window lock', () => {
 });
 
 describe('project paths', () => {
-  it('limits FFmpeg to files', () => {
-    expect(ffmpegInput('http://x/a.mp4')).toEqual(['-protocol_whitelist', 'file', '-i', 'http://x/a.mp4']);
-  });
-
   it('bundles media only', () => {
     for (const f of ['C:\\v\\a.MP4', 'b.wav', 'c.png', 'd.m2ts']) expect(isBundledMedia(f)).toBe(true);
     for (const f of ['C:\\Users\\me\\.ssh\\id_rsa', 'Login Data', 'x.json', 'a.mp4.txt', '']) expect(isBundledMedia(f)).toBe(false);

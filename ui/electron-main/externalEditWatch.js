@@ -2,9 +2,7 @@
 
 // Pure half of "Edit in External Editor" (external-edit.js owns the files, the
 // timers and the IPC): deciding when a file an editor is writing has finished,
-// reading what ffmpeg's banner says about it, and naming the working file.
-
-const { parseFfmpegDuration } = require('./ffmpegDuration');
+// and naming the working file.
 
 // A file is reported once its size and mtime have held still for this many
 // polls in a row after a change (polls are ~500 ms apart, so ~1 s): never a
@@ -44,26 +42,10 @@ function createStableDetector(baseline = [], stablePolls = STABLE_POLLS) {
   };
 }
 
-/**
- * { duration, sampleRate, channels, layout } from the banner `ffmpeg -i` prints,
- * or null when it shows no audio stream with a duration (not audio, or cut short).
- * `channels` is null for a layout ffmpeg names without a count ("5.1"); `layout`
- * is always the text as printed.
- */
-function parseFfmpegAudioInfo(stderr) {
-  const duration = parseFfmpegDuration(stderr);
-  const m = /Stream #[^\n]*?Audio:[^\n]*?(\d+) Hz, ([^,\r\n]+)/.exec(String(stderr || ''));
-  if (!m || !(duration > 0)) return null;
-  const layout = m[2].trim();
-  const count = /^(\d+) channels?$/.exec(layout);
-  const channels = layout === 'mono' ? 1 : layout === 'stereo' ? 2 : count ? Number(count[1]) : null;
-  return { duration, sampleRate: Number(m[1]), channels, layout };
-}
-
 /** A sample name as a Windows-safe file stem (never empty, no trailing dot or space). */
 function safeFileStem(name) {
   const stem = String(name ?? '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '').trim().slice(0, 80);
   return stem || 'sample';
 }
 
-module.exports = { STABLE_POLLS, createStableDetector, parseFfmpegAudioInfo, safeFileStem };
+module.exports = { STABLE_POLLS, createStableDetector, safeFileStem };

@@ -52,7 +52,6 @@ Source code for XLETH: https://github.com/composition-cassidy/Xleth
 
 | Component | Version | License | Notes |
 |---|---|---|---|
-| FFmpeg command-line tool `ffmpeg.exe` (gyan.dev "essentials" static build) | 2026-04-26, git `4867d251ad` | **GPL-3.0** (`--enable-gpl --enable-version3`; includes libx264, libx265 and other libraries) | Run as separate processes. License text and build configuration ship in `resources/ffmpeg/` (`LICENSE`, `README.txt`). Corresponding source: https://github.com/FFmpeg/FFmpeg/commit/4867d251ad and the component sources listed on https://www.gyan.dev/ffmpeg/builds/. |
 | Electron (application shell, Chromium, V8) | 41.x | MIT; Chromium and bundled libraries under BSD, MIT, LGPL and others | The full list ships with the app as `LICENSES.chromium.html` and `LICENSE.electron.txt`. |
 | Python (python-build-standalone) | 3.12.14, build 20260901 | PSF-2.0, plus bundled OpenSSL 3 (Apache-2.0), libffi (MIT), SQLite (public domain), expat (MIT) and others | Shipped as the separation sidecar runtime; its `LICENSE.txt` ships beside it. |
 
@@ -160,4 +159,6 @@ accepts the notice shown in the app. Each one remains under its own license.
 
 Nothing: the FST headers that used to be listed here are compiled in since VST2 hosting landed (section 1).
 
-`vendor/ffmpeg/` (presets, `LICENSE`, `README.txt`) is the shipped tool already listed in section 2.
+`vendor/ffmpeg/` holds the GPLv3 text that ships as `resources/ffmpeg/LICENSE` for the FFmpeg libraries and
+x264 (section 1), with the presets and readme of the gyan.dev `ffmpeg.exe` build that the tests and CI run. That
+program is not in the repository; 1.4.0-dev.4 was the last build that shipped it.

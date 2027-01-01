@@ -31,7 +31,6 @@ const uiRoot = path.resolve(__dirname, '..')
 const repoRoot = path.resolve(uiRoot, '..')
 const workerPath = path.join(uiRoot, 'addon-worker.js')
 const bridgeDir = path.join(repoRoot, 'bridge', 'build', 'Release')
-const ffmpegDir = path.join(repoRoot, 'vendor', 'ffmpeg', 'bin')
 
 function startWorker() {
   return new Promise((resolve, reject) => {
@@ -43,8 +42,7 @@ function startWorker() {
       env: {
         ...process.env,
         XLETH_BRIDGE_DIR: bridgeDir,
-        XLETH_FFMPEG_DIR: ffmpegDir,
-        PATH: [bridgeDir, ffmpegDir, process.env.PATH].filter(Boolean).join(path.delimiter),
+        PATH: [bridgeDir, process.env.PATH].filter(Boolean).join(path.delimiter),
       },
       execArgv: [],
       serialization: 'advanced',

@@ -53,14 +53,8 @@
       ]
     },
     {
-      "from": "../vendor/ffmpeg/bin",
-      "to": "ffmpeg",
-      "filter": ["ffmpeg.exe"]
-    },
-    {
-      "from": "../vendor/ffmpeg",
-      "to": "ffmpeg",
-      "filter": ["LICENSE", "README.txt"]
+      "from": "../vendor/ffmpeg/LICENSE",
+      "to": "ffmpeg/LICENSE"
     },
     {
       "from": "../tools/separation_sidecar",

@@ -4,7 +4,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, protocol, session, nativeIma
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { spawn, execFile } = require('child_process');
+const { spawn } = require('child_process');
 const { runtimeResource, userDataPath } = require('./runtimePaths');
 
 // Size of the Windows file mapping that backs the FrameOutput double buffer
@@ -213,10 +213,10 @@ diagnosticsHandlers.init({ safeHandler, getWin: () => win, log });
 // whenever the panel is opened during startup. See separation.js's `handler`.
 separationHandlers.init({ getWin: () => win, log });
 // Edit in External Editor: working WAV, editor launch and the stable-file watch.
-require('./electron-main/external-edit').init({ safeHandler, ffmpegExecutable, log });
+require('./electron-main/external-edit').init({ safeHandler, log });
 // Machine-local add-ons in ui/local/ (git-excluded, not packaged); absent in other checkouts and builds.
 const localAddons = path.join(__dirname, 'local', 'index.js');
-if (fs.existsSync(localAddons)) require(localAddons).init({ getWin: () => win, log, ffmpegPath: ffmpegExecutable });
+if (fs.existsSync(localAddons)) require(localAddons).init({ getWin: () => win, log, ffmpegPath: () => runtimeResource('ffmpeg', 'ffmpeg.exe') });
 
 // ── Manifest-driven RPC handlers (AUDIT.md S1) ─────────────────────────────────
 // Pure pass-through channels declared once in ui/rpc-manifest.js; hand-written
@@ -232,17 +232,9 @@ if (process.env.XLETH_PERF && process.env.XLETH_PERF !== '0') {
   require('./electron-main/perf').init({ getWin: () => win, log, workerBridge });
 }
 
-const _crypto = require('crypto');
-
-const { parseFfmpegDuration } = require('./electron-main/ffmpegDuration');
-const { ffmpegInput, isBundledMedia, lockWindows } = require('./electron-main/security');
+const { mediaJob } = require('./electron-main/media-jobs');
+const { isBundledMedia, lockWindows } = require('./electron-main/security');
 lockWindows({ appDir: runtimeResource('app'), devOrigin: app.isPackaged ? null : 'http://localhost:5173', log });
-
-function ffmpegExecutable() {
-  const exe = runtimeResource('ffmpeg', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
-  if (app.isPackaged || fs.existsSync(exe)) return exe;
-  return 'ffmpeg';
-}
 
 // Same id as electron-builder's appId, so the taskbar groups XLETH windows (and
 // pins/jump lists) under the XLETH icon instead of electron.exe's identity.
@@ -1285,22 +1277,10 @@ ipcMain.handle('xleth:filePicker:setFavorites', (_, favorites) => {
   return sanitized
 })
 
-function probeMediaDuration(filePath) {
-  return new Promise((resolve) => {
-    if (!filePath || typeof filePath !== 'string') {
-      resolve(null)
-      return
-    }
-    const ext = path.extname(filePath).toLowerCase()
-    if (!FILE_PICKER_MEDIA_EXTENSIONS.has(ext)) {
-      resolve(null)
-      return
-    }
-    // `ffmpeg -i` with no output always exits 1, so the error is expected; the
-    // banner on stderr is the answer. Saves shipping ffprobe.exe (224 MB).
-    execFile(ffmpegExecutable(), ['-hide_banner', '-nostdin', ...ffmpegInput(filePath)],
-      { timeout: 6000 }, (_err, _stdout, stderr) => resolve(parseFfmpegDuration(stderr)))
-  })
+async function probeMediaDuration(filePath) {
+  if (!filePath || typeof filePath !== 'string') return null
+  if (!FILE_PICKER_MEDIA_EXTENSIONS.has(path.extname(filePath).toLowerCase())) return null
+  return (await mediaJob('probe', filePath, 6000)).duration ?? null
 }
 
 ipcMain.handle('xleth:filePicker:probeDurations', async (_, filePaths) => {
@@ -1669,46 +1649,12 @@ ipcMain.handle('xleth:video:closeSource',
 ipcMain.handle('xleth:video:requestPreviewFrameAtTimelinePosition',
   safeHandler((_, position) => callWorker('video_requestPreviewFrameAtTimelinePosition', [position])));
 
-// Legacy FFmpeg subprocess fallback (for callers still passing filePath strings)
-function legacyGetFrameAtTime(filePath, timeSeconds) {
-  const { execFile } = require('child_process');
-  const os = require('os');
-  const t  = Math.max(0, timeSeconds || 0);
-  const outFile = path.join(os.tmpdir(), `xleth_frame_${_crypto.randomUUID()}.jpg`);
-  log(`[FrameServer] Legacy FFmpeg frame @ ${t.toFixed(3)}s: ${path.basename(filePath)}`);
-  return new Promise(resolve => {
-    execFile(ffmpegExecutable(), [
-      '-y',
-      '-ss', String(t),
-      ...ffmpegInput(filePath),
-      '-frames:v', '1',
-      '-update',   '1',
-      '-q:v',      '4',
-      outFile,
-    ], { timeout: 15000 }, (err) => {
-      if (err) { resolve(null); return; }
-      try {
-        const data = fs.readFileSync(outFile);
-        try { fs.unlinkSync(outFile); } catch {}
-        resolve(data.length > 100
-          ? 'data:image/jpeg;base64,' + data.toString('base64')
-          : null);
-      } catch { resolve(null); }
-    });
-  });
-}
-
-ipcMain.handle('xleth:video:getFrameAtTime', async (_, sourceIdOrPath, timeSeconds, maxWidth, maxHeight) => {
-  // New path: sourceId (number) → native FrameServer
-  if (typeof sourceIdOrPath === 'number') {
-    const buf = await callWorker('video_getFrame', [
-      sourceIdOrPath, timeSeconds, maxWidth || 480, maxHeight || 270, 75
-    ]);
-    if (!buf || buf.length < 100) return null;
-    return 'data:image/jpeg;base64,' + Buffer.from(buf).toString('base64');
-  }
-  // Legacy path: filePath (string) → FFmpeg subprocess
-  return legacyGetFrameAtTime(sourceIdOrPath, timeSeconds);
+ipcMain.handle('xleth:video:getFrameAtTime', async (_, sourceId, timeSeconds, maxWidth, maxHeight) => {
+  const buf = await callWorker('video_getFrame', [
+    sourceId, timeSeconds, maxWidth || 480, maxHeight || 270, 75
+  ]);
+  if (!buf || buf.length < 100) return null;
+  return 'data:image/jpeg;base64,' + Buffer.from(buf).toString('base64');
 });
 
 ipcMain.handle('xleth:audio:detectRootNote', async (_, filePath) => {
@@ -1906,47 +1852,27 @@ ipcMain.handle('xleth:project:exportZip', async (event, opts) => {
 });
 
 ipcMain.handle('xleth:project:getSourceThumbnail', async (_, filePath, duration) => {
-  const { execFile } = require('child_process');
-  const os = require('os');
-  const base = path.join(os.tmpdir(), `xleth_${_crypto.randomUUID()}`);
   const name = path.basename(filePath);
 
-  // Run ffmpeg with given args, return Buffer if output > 1KB, else null
-  function tryFfmpeg(args, outFile, minBytes = 1024) {
-    return new Promise(resolve => {
-      execFile(ffmpegExecutable(), args, { timeout: 20000 }, err => {
-        if (err) return resolve(null);
-        try {
-          const data = fs.readFileSync(outFile);
-          try { fs.unlinkSync(outFile); } catch {}
-          resolve(data.length > minBytes ? data : null);
-        } catch { resolve(null); }
-      });
-    });
+  // A JPEG data URL, or null. A picture under 1 KB is a blank one.
+  async function picture(kind, options, minBytes = 1024) {
+    let { jpeg, png } = await mediaJob(kind, filePath, 20000, options);
+    if (png) jpeg = nativeImage.createFromBuffer(Buffer.from(png, 'base64')).toJPEG(85).toString('base64');
+    return jpeg && jpeg.length * 0.75 > minBytes ? 'data:image/jpeg;base64,' + jpeg : null;
   }
 
   // Still images (incl. generated solids/gradients) are one frame, shorter than
   // the seek below, and a flat colour encodes under the 1 KB bar: take frame 0.
   if (/\.(jpe?g|bmp|webp)$/i.test(filePath)) {
-    const stillOut = base + '_still.jpg';
-    const stillData = await tryFfmpeg(['-y', ...ffmpegInput(filePath), '-vframes', '1', '-vf', 'scale=320:-2', '-q:v', '4', stillOut], stillOut, 0);
-    if (stillData) return 'data:image/jpeg;base64,' + stillData.toString('base64');
+    const still = await picture('still', {}, 0);
+    if (still) return still;
   }
 
   // ── Strategy 1: Embedded cover art (MP4 attached_pic / tagged thumbnail) ──
-  // NOTE: do NOT use -vcodec copy — cover art may be PNG inside the MP4,
-  // copying raw bytes then labeling as image/jpeg breaks the browser decoder.
-  // Let FFmpeg re-encode to JPEG (output extension drives the codec choice).
-  const coverOut = base + '_cover.jpg';
-  const coverData = await tryFfmpeg([
-    '-y', ...ffmpegInput(filePath),
-    '-map', '0:v', '-map', '-0:v:0',   // all video streams except the main one
-    '-vframes', '1', '-update', '1', '-q:v', '4',
-    coverOut,
-  ], coverOut);
-  if (coverData) {
-    log(`[ProjectMedia] Embedded cover art: ${name} (${coverData.length} bytes)`);
-    return 'data:image/jpeg;base64,' + coverData.toString('base64');
+  const cover = await picture('cover');
+  if (cover) {
+    log(`[ProjectMedia] Embedded cover art: ${name}`);
+    return cover;
   }
 
   // ── Strategy 2: Windows Shell thumbnail — same as File Explorer ───────────
@@ -1959,18 +1885,11 @@ ipcMain.handle('xleth:project:getSourceThumbnail', async (_, filePath, duration)
   }
 
   // ── Strategy 3: Single seeked frame at 10% of duration (fast keyframe seek) ─
-  const thumbOut = base + '_thumb.jpg';
-  const seekSecs = (typeof duration === 'number' && duration > 1) ? duration * 0.1 : 3;
-  const thumbData = await tryFfmpeg([
-    '-y', '-ss', seekSecs.toFixed(3),
-    ...ffmpegInput(filePath),
-    '-vf', 'scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2',
-    '-frames:v', '1', '-update', '1', '-q:v', '4',
-    thumbOut,
-  ], thumbOut);
-  if (thumbData) {
-    log(`[ProjectMedia] Seeked-frame thumbnail: ${name} seek=${seekSecs.toFixed(1)}s (${thumbData.length} bytes)`);
-    return 'data:image/jpeg;base64,' + thumbData.toString('base64');
+  const seek = (typeof duration === 'number' && duration > 1) ? duration * 0.1 : 3;
+  const frame = await picture('frame', { seek });
+  if (frame) {
+    log(`[ProjectMedia] Seeked-frame thumbnail: ${name} seek=${seek.toFixed(1)}s`);
+    return frame;
   }
 
   log(`[ProjectMedia] All thumbnail strategies failed for ${name}`);

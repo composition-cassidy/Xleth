@@ -36,11 +36,6 @@ function permissionCheck(permission, pageUrl, own) {
   return permission !== 'local-fonts' || isOwnPage(pageUrl, own);
 }
 
-// `ffmpeg -i` also opens URLs, and a source path can come from a shared project.
-function ffmpegInput(filePath) {
-  return ['-protocol_whitelist', 'file', '-i', String(filePath)];
-}
-
 const BUNDLED_MEDIA_EXT = new Set(('wav mp3 flac ogg oga opus aac m4a wma aif aiff aifc caf ac3 eac3 dts amr ape wv mka au '
   + 'mp4 m4v mov avi mkv webm wmv flv f4v mpg mpeg mpe m2v ts mts m2ts vob ogv 3gp 3g2 mxf asf divx dv y4m rm rmvb '
   + 'png jpg jpeg jfif bmp webp gif tif tiff tga avif heic jxl').split(' ').map((e) => `.${e}`));
@@ -115,7 +110,6 @@ module.exports = {
   isOwnPage,
   isWebLink,
   permissionCheck,
-  ffmpegInput,
   isBundledMedia,
   networkHosts,
   confirmNetworkPaths,

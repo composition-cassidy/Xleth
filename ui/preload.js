@@ -350,8 +350,8 @@ window.xleth = ({
     requestPreviewFrameAtTimelinePosition: (position) =>
         invoke('xleth:video:requestPreviewFrameAtTimelinePosition', position),
     // Get JPEG frame — pass sourceId (number) for native path, filePath (string) for legacy
-    getFrameAtTime: (idOrPath, t, maxW, maxH) =>
-        invoke('xleth:video:getFrameAtTime', idOrPath, t, maxW, maxH),
+    getFrameAtTime: (sourceId, t, maxW, maxH) =>
+        invoke('xleth:video:getFrameAtTime', sourceId, t, maxW, maxH),
     // ── Sample Video Export / Swap (mirrors window.xleth.audio above) ───────
     exportRegion:        (regionId)                  => invoke('xleth:video:exportRegion', regionId),
     openSwapVideoDialog: ()                           => invoke('xleth:dialog:swapVideo'),

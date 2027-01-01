@@ -393,6 +393,7 @@ add_library(XlethEngineCore STATIC
     src/FrameCache.cpp
     src/VideoDecoder.cpp
     src/ProxyTranscoder.cpp
+    src/MediaJobs.cpp
     src/SyncManager.cpp
     src/project/ProjectManager.cpp
     src/project/ProxyManager.cpp
@@ -650,6 +651,7 @@ add_library(XlethEngineService STATIC
     src/service/XlethSvcSource.cpp
     src/service/XlethSvcProxy.cpp
     src/service/XlethSvcPoster.cpp
+    src/service/XlethSvcMediaJobs.cpp
     src/service/XlethSvcVideoThread.cpp
     src/service/XlethSvcPreview.cpp
     src/service/XlethSvcTransport.cpp

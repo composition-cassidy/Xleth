@@ -166,6 +166,7 @@ extern "C" {
 #include "service/XlethSvcSource.h"
 #include "service/XlethSvcProxy.h"
 #include "service/XlethSvcPoster.h"
+#include "service/XlethSvcMediaJobs.h"
 #include "service/XlethSvcVideoThread.h"
 #include "service/XlethSvcPreview.h"
 #include "service/XlethSvcTransport.h"
@@ -1002,6 +1003,7 @@ static void purgeClosingProject(const std::string& closingDir, const char* why)
 void Shutdown(const JsonApi::CallbackInfo& info)
 {
     BridgeCallLog log("shutdown");
+    stopMediaJobs();   // these run without an initialised engine too
     if (!isInitialised()) { log.done("noop"); return; }
 
     // The open project's Motion view UI state goes with it.
@@ -2909,6 +2911,8 @@ nlohmann::json XlethEngineService::dispatch(const std::string& method,
     if (method == "audio_swapRegionAudio") return Audio_SwapRegionAudio(info).raw();
     if (method == "audio_loadRegionAudio") return Audio_LoadRegionAudio(info).raw();
     if (method == "audio_probeAudioDuration") return Audio_ProbeAudioDuration(info).raw();
+    if (method == "media_start") return Media_Start(info).raw();
+    if (method == "media_takeFinished") return Media_TakeFinished(info).raw();
     if (method == "audio_revertRegionAudio") return Audio_RevertRegionAudio(info).raw();
     if (method == "video_exportRegion") return Video_ExportRegion(info).raw();
     if (method == "video_swapRegionVideo") return Video_SwapRegionVideo(info).raw();

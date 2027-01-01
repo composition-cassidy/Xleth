@@ -6,41 +6,34 @@
 // audio editor: the executable in settings `externalAudioEditorPath`, or the OS
 // default app for .wav when that is empty. This module then watches that one folder and tells the renderer
 // when the working file was saved over, or a new .wav was exported beside it,
-// once the file has stopped changing and ffmpeg can read it.
+// once the file has stopped changing and the engine can read it.
 //
 // Applying the result is the renderer calling the existing
 // audio.swapRegionAudio. Nothing here changes the project; the engine is only
-// asked for the region, source and project lists. Not on the RPC manifest for
-// the same reason as separation.js: no engine handler is involved.
+// asked for the region, source and project lists, and to read and write these files
+// (media-jobs.js).
 
 const { ipcMain, shell, app } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { execFile, spawn } = require('child_process');
+const { spawn } = require('child_process');
 const { callWorker } = require('./worker');
 const { loadSettings } = require('./settings');
-const { ffmpegInput } = require('./security');
-const { createStableDetector, parseFfmpegAudioInfo, safeFileStem } = require('./externalEditWatch');
+const { mediaJob } = require('./media-jobs');
+const { createStableDetector, safeFileStem } = require('./externalEditWatch');
 
 const POLL_MS = 500;
 const EDITOR_SETTING = 'externalAudioEditorPath';
 
-let ffmpegExecutable = () => 'ffmpeg';
 let log = () => {};
 
 // regionId -> { timer, workingPath, original }. One session per sample.
 const sessions = new Map();
 
-function runFfmpeg(args, timeout) {
-  return new Promise((resolve) => {
-    execFile(ffmpegExecutable(), ['-hide_banner', '-nostdin', ...args], { timeout, windowsHide: true },
-      (err, _stdout, stderr) => resolve({ err, stderr }));
-  });
-}
-
-// `ffmpeg -i` with no output exits 1 by design: the banner on stderr is the answer.
+// { duration, sampleRate, channels, layout }, or null when it is not audio or was cut short.
 async function probe(filePath) {
-  return parseFfmpegAudioInfo((await runFfmpeg(ffmpegInput(filePath), 6000)).stderr);
+  const { audio, duration } = await mediaJob('probe', filePath, 6000);
+  return audio && duration > 0 ? { duration, ...audio } : null;
 }
 
 async function listWavs(dir) {
@@ -124,10 +117,9 @@ async function renderWorkingFile(region, sources, workingPath) {
   if (!input) return 'This sample has no source file.';
   const start = Math.min(region.startTime, region.endTime);
   const length = Math.abs(region.endTime - region.startTime);
-  const range = swapped ? [] : ['-ss', String(start), '-t', String(length)];
   // 16-bit PCM at the source's own rate, as Export Audio writes it.
-  const { err } = await runFfmpeg(['-y', ...range, ...ffmpegInput(input), '-vn', '-c:a', 'pcm_s16le', workingPath], 60000);
-  return err ? 'Could not write the sample audio for editing.' : '';
+  const { ok } = await mediaJob('audio', input, 60000, { output: workingPath, ...(swapped ? {} : { start, length }) });
+  return ok ? '' : 'Could not write the sample audio for editing.';
 }
 
 async function start(event, regionId) {
@@ -179,7 +171,6 @@ async function start(event, regionId) {
 
 function init(deps) {
   const { safeHandler } = deps;
-  if (typeof deps.ffmpegExecutable === 'function') ffmpegExecutable = deps.ffmpegExecutable;
   if (typeof deps.log === 'function') log = deps.log;
 
   ipcMain.handle('xleth:externalEdit:start',

@@ -57,9 +57,7 @@ const dllDir = process.env.XLETH_BRIDGE_DIR;
 if (!dllDir) {
   throw new Error('XLETH_BRIDGE_DIR is required; launch addon-worker.js through ui/main.js');
 }
-const ffmpegDir = process.env.XLETH_FFMPEG_DIR;
 const pathEntries = [dllDir];
-if (ffmpegDir && fs.existsSync(ffmpegDir)) pathEntries.push(ffmpegDir);
 // Dev builds: the addon's FFmpeg/GLEW/GLFW runtime DLLs live in the vcpkg install
 // tree, not next to the .node — a bridge rebuild wipes any copies out of Release.
 // Add that dir so the addon loads without a manual DLL copy. No-op when packaged

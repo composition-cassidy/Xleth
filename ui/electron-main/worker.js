@@ -129,6 +129,8 @@ const SILENT_METHODS = new Set([
   'proxy_getStatus',
   // Polled while the plugin loading screen waits for an editor window.
   'audio_getPluginEditorStatus',
+  // Asked for by the folderful, and polled while any runs (media-jobs.js).
+  'media_start', 'media_takeFinished',
 ]);
 
 // Summarizes an IPC value for logging WITHOUT serializing a large payload —
@@ -176,7 +178,6 @@ function isNoisyEngineLine(line) {
 
 async function startWorker() {
   const bridgeDir = runtimeResource('bridge');
-  const ffmpegDir = runtimeResource('ffmpeg');
 
   const workerPath = runtimeResource('app', 'addon-worker.js');
   const nativeExe = path.join(bridgeDir, 'xleth-engine.exe');
@@ -185,7 +186,6 @@ async function startWorker() {
   log(`[Runtime] app.isPackaged=${app.isPackaged}`);
   log(`[Runtime] process.resourcesPath=${process.resourcesPath}`);
   log(`[Runtime] bridgeDir=${bridgeDir}`);
-  log(`[Runtime] ffmpegDir=${ffmpegDir}`);
 
   if (!NATIVE_HOST && !fs.existsSync(nodeExe)) {
     addonError = `Node.js executable not found: ${nodeExe}. Set XLETH_NODE_EXE or install Node to a standard location.`;
@@ -208,9 +208,8 @@ async function startWorker() {
       env: {
         ...process.env,
         XLETH_BRIDGE_DIR: bridgeDir,
-        XLETH_FFMPEG_DIR: ffmpegDir,
         // Dev builds keep the FFmpeg DLLs in the vcpkg tree, see addon-worker.js.
-        PATH: workerPathEnv([bridgeDir, ffmpegDir,
+        PATH: workerPathEnv([bridgeDir,
           !app.isPackaged && path.join(bridgeDir, '..', '..', '..', 'build', 'vcpkg_installed', 'x64-windows', 'bin')]),
       },
     }) : fork(workerPath, [], {
@@ -221,8 +220,7 @@ async function startWorker() {
         ...process.env,
         ELECTRON_RUN_AS_NODE: undefined,
         XLETH_BRIDGE_DIR: bridgeDir,
-        XLETH_FFMPEG_DIR: ffmpegDir,
-        PATH: workerPathEnv([bridgeDir, ffmpegDir]),
+        PATH: workerPathEnv([bridgeDir]),
       },
       serialization: 'advanced',
     });
