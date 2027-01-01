@@ -21,14 +21,12 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
-### Added
-
-- **The engine can run without Node (off by default).** `XLETH_ENGINE_HOST=native` starts the engine as
-  its own `xleth-engine.exe`, reached over a private named pipe only your Windows user can open. Needs a
-  build from source for now; without the setting XLETH runs exactly as before.
-
 ### Changed
 
+- **The engine is now its own program, and XLETH no longer ships Node.** It runs as `xleth-engine.exe`,
+  reached over a private named pipe only your Windows user can open. That takes about 90 MB off the
+  installed app. `XLETH_ENGINE_HOST=node` still runs it under Node in a source build. Windows may reset
+  a volume you set for XLETH in Volume Mixer, once.
 - **The engine looks after itself.** Bringing audio back after the PC sleeps, publishing finished PREP
   bakes, freeing replaced samples and re-rendering clips that lost their cached audio only ran because
   the window kept polling the engine. The engine now does them on its own timer, so they no longer

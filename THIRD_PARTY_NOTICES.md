@@ -4,7 +4,7 @@ XLETH is licensed under **AGPL-3.0-or-later** (see [LICENSE](LICENSE)). It inclu
 alongside the third-party components below, each under its own license. Nothing here changes the license of
 those components. The full audit behind this file is `docs/LICENSE_AUDIT.md`.
 
-**JUCE and the "or later" wording.** The XLETH binaries (`xleth_native.node`,
+**JUCE and the "or later" wording.** The XLETH binaries (`xleth-engine.exe`,
 `xleth-editor-host.exe`, `xleth-plugin-scanner.exe`) include JUCE 8.0.6 under **AGPL-3.0**. JUCE's source
 headers offer the AGPLv3 without an "or later" option, so those combined binaries are distributed under
 AGPL-3.0. XLETH's own source code remains available under AGPL-3.0-or-later.
@@ -52,7 +52,6 @@ Source code for XLETH: https://github.com/composition-cassidy/Xleth
 | Component | Version | License | Notes |
 |---|---|---|---|
 | FFmpeg command-line tool `ffmpeg.exe` (gyan.dev "essentials" static build) | 2026-04-26, git `4867d251ad` | **GPL-3.0** (`--enable-gpl --enable-version3`; includes libx264, libx265 and other libraries) | Run as separate processes. License text and build configuration ship in `resources/ffmpeg/` (`LICENSE`, `README.txt`). Corresponding source: https://github.com/FFmpeg/FFmpeg/commit/4867d251ad and the component sources listed on https://www.gyan.dev/ffmpeg/builds/. |
-| Node.js (`node.exe`) | 24.11.1 | MIT, plus its bundled third-party licenses | https://nodejs.org |
 | Electron (application shell, Chromium, V8) | 41.x | MIT; Chromium and bundled libraries under BSD, MIT, LGPL and others | The full list ships with the app as `LICENSES.chromium.html` and `LICENSE.electron.txt`. |
 | Python (python-build-standalone) | 3.12.14, build 20260901 | PSF-2.0, plus bundled OpenSSL 3 (Apache-2.0), libffi (MIT), SQLite (public domain), expat (MIT) and others | Shipped as the separation sidecar runtime; its `LICENSE.txt` ships beside it. |
 
@@ -160,4 +159,4 @@ accepts the notice shown in the app. Each one remains under its own license.
 
 Nothing: the FST headers that used to be listed here are compiled in since VST2 hosting landed (section 1).
 
-`vendor/ffmpeg/` (presets, `LICENSE`, `README.txt`) and `vendor/node/node.exe` are the shipped tools already listed in section 2.
+`vendor/ffmpeg/` (presets, `LICENSE`, `README.txt`) is the shipped tool already listed in section 2.

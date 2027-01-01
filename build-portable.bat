@@ -35,8 +35,8 @@ if not exist "vendor\ffmpeg\bin\ffmpeg.exe" (
     exit /b 1
 )
 
-if not exist "vendor\node\node.exe" (
-    echo [build-portable] Missing vendor\node\node.exe
+if not exist "bridge\build\Release\xleth-engine.exe" (
+    echo [build-portable] Missing bridge\build\Release\xleth-engine.exe. Run: build.bat bridge
     exit /b 1
 )
 
@@ -46,14 +46,6 @@ echo [build-portable] Output: dist\Xleth-%XLETH_VERSION%-portable.exe
 echo.
 
 pushd ui
-call node scripts/brand-engine-host.cjs --strict
-set "RC=!ERRORLEVEL!"
-if not "!RC!"=="0" (
-    popd
-    echo [build-portable] Engine host branding failed ^(!RC!^)
-    exit /b !RC!
-)
-
 call npm run build
 set "RC=!ERRORLEVEL!"
 if not "!RC!"=="0" (

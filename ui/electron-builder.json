@@ -15,7 +15,6 @@
       "from": "../bridge/build/Release",
       "to": "bridge",
       "filter": [
-        "xleth_native.node",
         "xleth-engine.exe",
         "xleth-editor-host.exe",
         "xleth-plugin-scanner.exe"
@@ -64,11 +63,6 @@
       "filter": ["LICENSE", "README.txt"]
     },
     {
-      "from": "../vendor/node",
-      "to": "node",
-      "filter": ["xleth-host/node.exe"]
-    },
-    {
       "from": "../tools/separation_sidecar",
       "to": "separation_sidecar",
       "filter": [
@@ -100,14 +94,6 @@
         "!Lib/site-packages/numpy/**/tests/**/*",
         "!Lib/site-packages/onnxruntime/{transformers,quantization,tools}/**/*"
       ]
-    },
-    {
-      "from": "addon-worker.js",
-      "to": "worker/addon-worker.js"
-    },
-    {
-      "from": "worker-dispatch-priority.js",
-      "to": "worker/worker-dispatch-priority.js"
     }
   ],
   "win": {
