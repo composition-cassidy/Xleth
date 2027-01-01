@@ -33,6 +33,17 @@
 #include <unordered_map>
 #include <vector>
 
+#ifdef _WIN32
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#  include <avrt.h>
+#endif
+
 // ─── Test harness ────────────────────────────────────────────────────────────
 
 static int g_passed = 0;
@@ -2861,6 +2872,15 @@ static void testRealtimeDiagnosticsAndResonanceSuppressorSafety()
 {
     std::cout << "[RT 1] Realtime diagnostics and RS High Quality stability\n";
 
+#ifdef _WIN32
+    // Mix at the priority JUCE gives the real audio thread. A normal thread is easily
+    // pushed off its core by the helpers, which overran the deadline below.
+    DWORD mmcssTask = 0;
+    const HANDLE mmcss = AvSetMmThreadCharacteristicsW(L"Pro Audio", &mmcssTask);
+    if (mmcss != nullptr)
+        AvSetMmThreadPriority(mmcss, AVRT_PRIORITY_NORMAL);
+#endif
+
     const double bpm = 120.0;
     const double sampleRate = 48000.0;
     constexpr int blockSize = 512;
@@ -2994,6 +3014,10 @@ static void testRealtimeDiagnosticsAndResonanceSuppressorSafety()
           "bypassed output should contain no NaN/Inf");
 
     engine.setRealtimeDiagnosticsEnabled(false);
+#ifdef _WIN32
+    if (mmcss != nullptr)
+        AvRevertMmThreadCharacteristics(mmcss);
+#endif
     tempDir.deleteRecursively();
 }
 
