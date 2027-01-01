@@ -57,6 +57,31 @@ struct VoiceAnalysisService {
 };
 // Deliberately leaked: a job may still be running when statics are destroyed at exit.
 VoiceAnalysisService& voiceAnalysisService() { static auto* s = new VoiceAnalysisService; return *s; }
+// No note may start, stop or be replaced in one step: that is a click.
+constexpr double kAntiClickMs = 6.0;
+constexpr double kMinRampMs   = xleth::dsp::DeclickEnvelope::kDefaultMs;   // shortest release, and decay from a held level
+
+// True when a sample played from `start` opens in the middle of a sounding wave
+// instead of on a hit, so it needs a longer fade-in than its edge declick.
+bool cutsIntoWave(const juce::AudioBuffer<float>& b, int64_t start, double sampleRate)
+{
+    const auto rms = [&](int64_t from, int64_t to) {
+        from = std::clamp<int64_t>(from, 0, b.getNumSamples());
+        to   = std::clamp<int64_t>(to, from, b.getNumSamples());
+        double sum = 0.0;
+        for (int ch = 0; ch < b.getNumChannels(); ++ch)
+            for (int64_t i = from; i < to; ++i) { const double x = b.getSample(ch, static_cast<int>(i)); sum += x * x; }
+        return std::sqrt(sum / std::max<int64_t>(1, (to - from) * b.getNumChannels()));
+    };
+    const int64_t ms = std::max<int64_t>(1, static_cast<int64_t>(sampleRate * 0.001));
+    const double head = rms(start, start + 10 * ms);
+    if (head < 1.0e-3) return false;
+    // Something is before the cut: a wave that is already going, or quiet before a hit?
+    if (start >= 5 * ms) return rms(start - 5 * ms, start) > 0.5 * head;
+    // Cut outside XLETH: it opens away from zero, and is not a hit that dies down.
+    return rms(start, start + ms / 10) > 0.1 * head && head < 1.5 * rms(start + 10 * ms, start + 60 * ms);
+}
+
 } // namespace
 
 // ─── Slot configuration (main thread) ────────────────────────────────────────
@@ -87,6 +112,7 @@ void Sampler::loadSlotSample(int slotIndex,
     s.raw = owned;
     s.publish(owned);
     s.sourceSampleRate = (sourceSampleRate > 0.0) ? sourceSampleRate : 48000.0;
+    s.startsMidWave    = cutsIntoWave(*owned, s.smpStart, s.sourceSampleRate);
     s.rootNote         = rootNote;
     if (slotIndex >= slotCount_) slotCount_ = slotIndex + 1;
     refreshVoiceTicket(slotIndex);
@@ -99,6 +125,8 @@ void Sampler::setSlotPreparedBuffer(int slotIndex,
     auto& s = slots_[static_cast<size_t>(slotIndex)];
     // nullptr = PREP cleared / bypassed → fall back to the raw sample.
     s.publish(prepared ? prepared : s.raw);
+    if (const auto d = s.data.load(std::memory_order_acquire))
+        s.startsMidWave = cutsIntoWave(*d, s.smpStart, s.sourceSampleRate);
     refreshVoiceTicket(slotIndex);
 }
 
@@ -187,6 +215,8 @@ void Sampler::setSlotTrim(int slotIndex, int64_t smpStart, int64_t smpLength,
     auto& s = slots_[static_cast<size_t>(slotIndex)];
     s.smpStart  = std::max<int64_t>(0, smpStart);
     s.smpLength = std::max<int64_t>(0, smpLength);
+    if (const auto d = s.data.load(std::memory_order_acquire))
+        s.startsMidWave = cutsIntoWave(*d, s.smpStart, s.sourceSampleRate);
     s.declickMs = std::max(0.0f, declickMs);
     s.fadeInMs  = std::max(0.0f, fadeInMs);
     s.fadeOutMs = std::max(0.0f, fadeOutMs);
@@ -412,7 +442,7 @@ void Sampler::beginPortamento(Voice& v, int target)
 // excluded from the count because they are a draining tail rather than a
 // sustaining cost. Running both means whichever cap binds first does the
 // stealing, and they can never disagree about the victim.
-void Sampler::enforceVoiceBudget()
+void Sampler::enforceVoiceBudget(int sampleOffset)
 {
     auto heldNotes = [this]() {
         int n = 0;
@@ -439,7 +469,8 @@ void Sampler::enforceVoiceBudget()
         // Everything left is already releasing: let the new note through
         // rather than dropping it, exactly as the stream budget does.
         if (oldest == nullptr) return;
-        releaseVoice(*oldest);
+        oldest->noteHeld      = false;
+        oldest->releaseSample = sampleOffset;
     }
 }
 
@@ -690,6 +721,7 @@ void Sampler::allNotesOff()
     }
     // Control-plane state reset (unchanged).
     arp_.reset();
+    noteEventCount_ = 0;
     lastNotePitch_ = -1;
     monoHeldNotes_.clear();
 }
@@ -913,7 +945,7 @@ void Sampler::armStreams(Voice& v)
         v.streams[static_cast<size_t>(i)] = Voice::Stream{};
 }
 
-void Sampler::enforceStreamBudget(int needed)
+void Sampler::enforceStreamBudget(int needed, int sampleOffset)
 {
     // Release whole notes, oldest first (lowest spawnCounter), until `needed`
     // more streams fit under MAX_STREAMS. Note granularity is deliberate: a
@@ -963,7 +995,8 @@ void Sampler::enforceStreamBudget(int needed)
         for (int i = 0; i < oldest->numStreams; ++i)
             if (oldest->streams[static_cast<size_t>(i)].active) ++freed;
 
-        releaseVoice(*oldest);
+        oldest->noteHeld      = false;
+        oldest->releaseSample = sampleOffset;
         budget -= freed;
         // Defensive: a note with zero active streams would not shrink the
         // budget and would spin here. Cannot happen (armStreams guarantees
@@ -972,16 +1005,33 @@ void Sampler::enforceStreamBudget(int needed)
     }
 }
 
-Sampler::Voice* Sampler::findFreeVoice()
+Sampler::Voice* Sampler::findFreeVoice(int sampleOffset)
 {
+    // Voice stealing: fade out the quietest note that is already ringing out.
+    int    sounding = 0;
+    Voice* victim   = nullptr;
+    for (auto& v : voices_) {
+        if (!v.active || v.choked()) continue;
+        ++sounding;
+        if (!v.noteHeld && (victim == nullptr || v.envLevel < victim->envLevel)) victim = &v;
+    }
+    if (sounding >= MAX_VOICES && victim != nullptr) chokeVoice(*victim, sampleOffset);
+
     for (auto& v : voices_)
         if (!v.active) return &v;
 
-    // Voice stealing: pick the one with lowest envelope level.
-    Voice* victim = &voices_[0];
+    // shortcut: more than 8 steals inside one fade cut the quietest note, raise VOICE_POOL if that is ever heard
+    victim = &voices_[0];
     for (auto& v : voices_)
         if (v.envLevel < victim->envLevel) victim = &v;
     return victim;
+}
+
+// Fade this note out from sampleOffset, whatever its envelope is doing.
+void Sampler::chokeVoice(Voice& v, int sampleOffset)
+{
+    v.noteHeld = false;
+    if (!v.choked()) v.chokeSample = sampleOffset;
 }
 
 Sampler::Voice* Sampler::findVoiceForNote(int midiNote)
@@ -994,9 +1044,11 @@ Sampler::Voice* Sampler::findVoiceForNote(int midiNote)
 
 Sampler::Voice* Sampler::findActiveMonoVoice()
 {
+    // The newest: the ones it replaced may still be fading out.
+    Voice* newest = nullptr;
     for (auto& v : voices_)
-        if (v.active) return &v;
-    return nullptr;
+        if (v.active && !v.choked() && (newest == nullptr || v.spawnCounter > newest->spawnCounter)) newest = &v;
+    return newest;
 }
 
 // ─── noteOn / noteOff (public — routing layer) ─────────────────────────────
@@ -1005,6 +1057,7 @@ void Sampler::noteOn(int midiNote, float velocity, int sampleOffset,
                      double noteLengthSamples)
 {
     if (!hasSample()) return;
+    if (deferNoteEvent({ NoteEvent::Kind::On, sampleOffset, midiNote, noteLengthSamples, velocity })) return;
     spawnNoteLen_ = noteLengthSamples;
 
     // ── MONO modulation sources ──────────────────────────────────────────────
@@ -1052,8 +1105,13 @@ void Sampler::noteOn(int midiNote, float velocity, int sampleOffset,
         // clears it immediately while the envelope release itself is deferred
         // to a sample offset inside the buffer, so a voice can still be in
         // Sustain at this instant and yet already be a released tail.
+        //
+        // A voice that is already ending (a one-shot that ran out) has nothing
+        // left to carry on, so it is replaced.
         const bool retune = (active != nullptr) && active->noteHeld && overlapping
-                            && (portamentoEnabled_ || legatoEnabled_);
+                            && (portamentoEnabled_ || legatoEnabled_)
+                            && active->envStage != Voice::EnvStage::Release
+                            && active->envStage != Voice::EnvStage::Off;
         if (retune) {
             active->midiNote = midiNote;
             active->velocity = vel;
@@ -1072,77 +1130,21 @@ void Sampler::noteOn(int midiNote, float velocity, int sampleOffset,
             // No-op glide when portamento is off, which lands the pitch
             // immediately — exactly what a non-gliding legato retune is.
             beginPortamento(*active, midiNote);
-            // A voice already heading for silence must still restart its
-            // envelopes: retuning one that is on its way to zero would produce
-            // nothing. A still-sounding voice keeps them, and THAT is legato.
-            if (active->envStage == Voice::EnvStage::Release
-                || active->envStage == Voice::EnvStage::Off) {
-                // Re-arm the streams too. A held one-shot that has run out is
-                // put into Release by the "every layer has run out" path in
-                // processVoice, and its read heads sit past the end of the trim
-                // region — restarting only the envelope would modulate silence.
-                armStreams(*active);
-                active->envStage     = Voice::EnvStage::Delay;
-                active->envLevel     = 0.0f;
-                active->envPosition  = 0.0;
-                active->ageSamples     = 0.0;
-                active->noteLenSamples = spawnNoteLen_;
-            }
-        } else if (active) {
-            // Hard retrigger: restart the voice at new pitch
-            active->midiNote     = midiNote;
-            active->velocity     = vel;
-            // Re-arm every layer from its own trim start.
-            armStreams(*active);
-            active->ageSamples     = 0.0;
-            active->noteLenSamples = spawnNoteLen_;
-            // Portamento survives a re-attack: the pitch starts where the last
-            // note left off and glides, while the envelope and every stream
-            // restart from the top. Only the PITCH is continuous — that is
-            // exactly what separates portamento from legato, which keeps the
-            // envelope running too.
-            if (portamentoEnabled_ && lastNotePitch_ >= 0) {
-                active->currentPitchF = static_cast<double>(lastNotePitch_);
-                beginPortamento(*active, midiNote);
-            } else {
-                active->currentPitchF = static_cast<double>(midiNote);
-                active->targetPitch   = midiNote;
-                active->portamentoRemaining = 0.0;
-                active->portamentoTotal     = 0.0;
-            }
-            active->pitchRatio   = std::pow(2.0, (active->currentPitchF - slots_[0].rootNote) / 12.0);
-            active->envStage     = Voice::EnvStage::Delay;
-            active->envLevel     = 0.0f;
-            active->envPosition  = 0.0;
-            active->noteHeld     = true;
-            active->onsetSample      = sampleOffset;
-            // The previous note's note-off is DEFERRED: fireNoteOff only stamps
-            // a sample index and processVoice performs the transition later in
-            // the buffer. Reusing that voice without clearing the stamp would
-            // release this note on the very sample it starts — which is the
-            // whole reason a note butted against its predecessor went silent.
-            active->releaseSample    = -1;
-            // Hard retrigger cancels any in-flight slide on this voice.
-            active->slideActive          = false;
-            active->slideElapsedSamples  = 0.0;
-            active->slideDurationSamples = 0.0;
-            active->slideOnsetSample     = 0;
-            // Semantic re-spawn: envelope restarts from Delay, every stream's
-            // read head reset to its slot's trim start. Issue fresh identity so
-            // findVoiceForNote's
-            // oldest-held-first ranking treats this as a new voice.
-            active->spawnCounter   = nextSpawnCounter_++;
-            active->spawnAbsSample = (currentAbsSample_ > 0)
-                                     ? currentAbsSample_ + sampleOffset
-                                     : -1;
-            // A hard retrigger is a respawn, so it takes the CURRENT Clip-mode
-            // transpose. The legato/portamento retune above is not, and keeps
-            // the offset the voice spawned with.
-            active->transposeSemis      = transposeSemis_ + blockTransposeSemis_;
-            active->blockTransposeSemis = blockTransposeSemis_;
         } else {
-            // No active voice: start fresh
+            // A new attack. The old note fades out under it: restarting its
+            // voice in place is a step in the wave, and that is a click.
+            for (auto& v : voices_)
+                if (v.active) chokeVoice(v, sampleOffset);
             fireNoteOn(midiNote, vel, sampleOffset);
+            // Portamento survives a re-attack: the pitch starts where the last
+            // note left off and glides, while envelope and streams start over.
+            if (active != nullptr && portamentoEnabled_ && lastNotePitch_ >= 0) {
+                if (Voice* v = findActiveMonoVoice()) {
+                    v->currentPitchF = static_cast<double>(lastNotePitch_);
+                    beginPortamento(*v, midiNote);
+                    v->pitchRatio = std::pow(2.0, (v->currentPitchF - slots_[0].rootNote) / 12.0);
+                }
+            }
         }
         lastNotePitch_ = midiNote;
         return;
@@ -1170,16 +1172,40 @@ void Sampler::noteOn(int midiNote, float velocity, int sampleOffset,
     lastNotePitch_ = midiNote;
 }
 
+bool Sampler::deferNoteEvent(const NoteEvent& e)
+{
+    if (applyingNoteEvent_ || !(arp_.enabled || monoEnabled_)) return false;
+    if (e.offset <= 0 && noteEventCount_ == 0) return false;
+    if (noteEventCount_ == static_cast<int>(noteEvents_.size())) {   // full: play these early, never lose a note-off
+        for (const auto& q : noteEvents_) applyNoteEvent(q);
+        noteEventCount_ = 0;
+    }
+    noteEvents_[static_cast<size_t>(noteEventCount_++)] = e;
+    return true;
+}
+
+// processBlock has rendered up to this event, so it happens at sample 0 of what is left.
+void Sampler::applyNoteEvent(const NoteEvent& e)
+{
+    applyingNoteEvent_ = true;
+    switch (e.kind) {
+        case NoteEvent::Kind::On:    noteOn(e.pitch, e.a, 0, e.length); break;
+        case NoteEvent::Kind::Off:   noteOff(e.pitch, 0, e.force); break;
+        case NoteEvent::Kind::Slide: beginGroupSlide(e.pitch, e.length, e.a, e.b, 0); break;
+    }
+    applyingNoteEvent_ = false;
+}
+
 void Sampler::noteOff(int midiNote, int sampleOffset, bool force)
 {
-    // Arpeggiator intercept — arp schedules releases per-sample in processSample;
-    // sampleOffset is not forwarded here (arp uses its own timing).
+    if (deferNoteEvent({ NoteEvent::Kind::Off, sampleOffset, midiNote, -1.0, 0.0f, 0.0f, force })) return;
+
+    // Arpeggiator intercept: release what it is playing once its last note is up
     if (arp_.enabled) {
         const int activePitch = arp_.getActivePitch();
         arp_.noteOff(midiNote);
-        // If all notes released and arp had an active note, release it
         if (!arp_.hasHeldNotes() && activePitch >= 0)
-            fireNoteOff(activePitch, 0, force);
+            fireNoteOff(activePitch, sampleOffset, force);
         return;
     }
 
@@ -1224,13 +1250,13 @@ void Sampler::fireNoteOn(int midiNote, float velocity, int sampleOffset)
     // have had to steal.
     const int needed = soundingSlotCount();
     if (needed <= 0) return;            // every slot muted / not solo'd
-    enforceStreamBudget(needed);
+    enforceStreamBudget(needed, sampleOffset);
     // The NOTE cap is independent of the stream cap — an 8-layer sampler is
     // bound by streams long before voiceCount_, a 1-layer sampler the other way
     // round — so both run and whichever binds first steals.
-    enforceVoiceBudget();
+    enforceVoiceBudget(sampleOffset);
 
-    Voice* v = findFreeVoice();
+    Voice* v = findFreeVoice(sampleOffset);
     if (v == nullptr) return;
 
     v->active       = true;
@@ -1247,6 +1273,9 @@ void Sampler::fireNoteOn(int midiNote, float velocity, int sampleOffset)
     v->envLevel     = 0.0f;
     v->envPosition  = 0.0;
     v->noteHeld     = true;
+    v->startAge     = 0;
+    v->chokeSample  = -1;
+    v->chokeAge     = -1;
     v->onsetSample   = sampleOffset;
     v->releaseSample = -1;
     v->ageSamples     = 0.0;
@@ -1344,6 +1373,7 @@ void Sampler::beginGroupSlide(int targetPitch,
     // is owned by the arp's own scheduler and slide semantics on arp'd voices
     // are undefined. Silent no-op.
     if (arp_.enabled) return;
+    if (deferNoteEvent({ NoteEvent::Kind::Slide, sampleOffset, targetPitch, durationSamples, cx, cy })) return;
 
     // First pass: find the highest current pitch among active held voices.
     // "Active held" excludes voices in Release / Off — the user has stopped
@@ -1406,8 +1436,10 @@ float Sampler::advanceEnvelope(Voice& v, double engineSampleRate)
     const double delaySamples   = delayMs_   * msToSamples;
     const double attackSamples  = attackMs_  * msToSamples;
     const double holdSamples    = holdMs_    * msToSamples;
-    const double decaySamples   = decayMs_   * msToSamples;
-    const double releaseSamples = releaseMs_ * msToSamples;
+    // A release is never instant, and neither is the drop from a level that was heard.
+    const bool   decayAudible   = holdMs_ > 0.0f || attackMs_ > 0.0f;
+    const double decaySamples   = std::max<double>(decayMs_, decayAudible ? kMinRampMs : 0.0) * msToSamples;
+    const double releaseSamples = std::max<double>(releaseMs_, kMinRampMs) * msToSamples;
 
     switch (v.envStage)
     {
@@ -1551,6 +1583,8 @@ struct StreamGeometry
     // long-note stretch for this block (1 = the sample's own speed).
     const xleth::dsp::VoiceAnalysis* va = nullptr;
     double   stretch    = 1.0;
+
+    int      startFadeN = 0;        // anti-click fade-in, in engine samples
 };
 } // namespace
 
@@ -1648,6 +1682,10 @@ void Sampler::processVoice(Voice& v,
             sl.declickMs, sl.sourceSampleRate);
         g.effDeclick = std::min(declickN,
             static_cast<int>((g.clampedEnd - g.smpStart) / 2));
+
+        // A delayed start drops into the sample wherever its head has got to.
+        g.startFadeN = (sl.declickMs > 0.0f && attackMs_ < kAntiClickMs && (sl.startsMidWave || delayMs_ > 0.0f))
+                     ? xleth::dsp::DeclickEnvelope::msToSamples(kAntiClickMs, engineSampleRate) : 0;
 
         g.fadeInN  = static_cast<int64_t>(sl.fadeInMs  * 0.001 * sl.sourceSampleRate);
         g.fadeOutN = static_cast<int64_t>(sl.fadeOutMs * 0.001 * sl.sourceSampleRate);
@@ -1806,6 +1844,8 @@ void Sampler::processVoice(Voice& v,
         return ((c3 * f + c2) * f + c1) * f + c0;
     };
 
+    const int chokeN = xleth::dsp::DeclickEnvelope::msToSamples(kAntiClickMs, engineSampleRate);
+
     auto* const spectralPool = spectralPool_.load(std::memory_order_acquire);
     for (int s = v.onsetSample; s < numSamples; ++s)
     {
@@ -1816,6 +1856,12 @@ void Sampler::processVoice(Voice& v,
             v.envPosition    = 0.0;
             v.releaseSample  = -1;
             xleth::sampmod::modReleaseVoice(v.modBank);
+        }
+        if (v.chokeSample >= 0 && s >= v.chokeSample) { v.chokeSample = -1; v.chokeAge = 0; }
+        if (v.chokeAge >= chokeN) {
+            v.active = false;
+            for (auto& st : v.streams) st.active = false;
+            return;
         }
 
         // ── MODULATION CONTROL BLOCK ─────────────────────────────────────────
@@ -1890,7 +1936,9 @@ void Sampler::processVoice(Voice& v,
         }
 
         // ── NOTE-LEVEL MODULATION (shared by every layer of this note) ───────
-        const float envGain = advanceEnvelope(v, engineSampleRate);
+        float envGain = advanceEnvelope(v, engineSampleRate);
+        if (v.chokeAge >= 0) envGain *= xleth::dsp::DeclickEnvelope::tail(v.chokeAge++, chokeN);
+        if (v.envStage != Voice::EnvStage::Delay) ++v.startAge;
         v.ageSamples += 1.0;
 
         // ── FL-STYLE GROUP SLIDE (overrides portamento; updates currentPitchF) ─
@@ -2126,7 +2174,8 @@ void Sampler::processVoice(Voice& v,
             const float slotGain = std::clamp(
                 g.volume + v.modOffsets.volume[static_cast<size_t>(st.slotIndex)],
                 0.0f, 2.0f);
-            const float common = envGain * v.velocity * declickGain * fadeGain
+            const float startGain = xleth::dsp::DeclickEnvelope::fadeIn(v.startAge, g.startFadeN);
+            const float common = envGain * startGain * v.velocity * declickGain * fadeGain
                                * volLfoGain * slotGain * v.modMasterGain;
 
             // ── MANGLE chain (per-note, per-slot warp FX) ───────────────────
@@ -2361,6 +2410,27 @@ void Sampler::processBlock(juce::AudioBuffer<float>& outputBuffer,
     if (numSamples <= 0) return;
     if (engineSampleRate <= 0.0) return;
 
+    // Render up to each waiting note event, then let it happen.
+    const int64_t blockStart = currentAbsSample_;
+    int pos = 0;
+    for (int i = 0; i <= noteEventCount_; ++i) {
+        const bool last = i == noteEventCount_;
+        const int  end  = last ? numSamples : std::clamp(noteEvents_[static_cast<size_t>(i)].offset, pos, numSamples);
+        if (end > pos) {
+            juce::AudioBuffer<float> span(outputBuffer.getArrayOfWritePointers(), outputBuffer.getNumChannels(), pos, end - pos);
+            renderSpan(span, end - pos, engineSampleRate);
+            pos = end;
+            if (blockStart > 0) currentAbsSample_ = blockStart + pos;   // 0 = preview, no transport position
+        }
+        if (!last) applyNoteEvent(noteEvents_[static_cast<size_t>(i)]);
+    }
+    noteEventCount_   = 0;
+    currentAbsSample_ = blockStart;
+}
+
+void Sampler::renderSpan(juce::AudioBuffer<float>& outputBuffer,
+                         int numSamples, double engineSampleRate)
+{
     // ── Modulation graph: ONE atomic load for the whole block ────────────────
     // Held in a member for the duration so processVoice reads a stable
     // topology; a main-thread setModulation() during this call publishes a new
@@ -2371,12 +2441,12 @@ void Sampler::processBlock(juce::AudioBuffer<float>& outputBuffer,
     if (modActive_ != nullptr)
         advanceGlobalModulation(*modActive_, numSamples, engineSampleRate);
 
-    // Arpeggiator: generate note events for this block before rendering voices.
-    // Block-granular (same accuracy as pattern note triggering).
+    // Arpeggiator: generate note events for this span before rendering voices,
+    // each at its own sample.
     if (arp_.enabled) {
         for (int s = 0; s < numSamples; ++s) {
             auto ev = arp_.processSample(engineSampleRate, bpm_);
-            if (ev.noteOff) fireNoteOff(ev.noteOffPitch, 0, /*force=*/true);
+            if (ev.noteOff) fireNoteOff(ev.noteOffPitch, s, /*force=*/true);
             if (ev.noteOn)  { spawnNoteLen_ = -1.0; fireNoteOn(ev.pitch, ev.velocity, s); }   // arp notes have no drawn length
         }
     }

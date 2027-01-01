@@ -34,6 +34,12 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **Sampler notes no longer click.** A mono note used to chop off the one before it, a stolen note stopped
+  dead, and 0 ms attacks and releases cut straight into the wave. Old notes now fade out under the new
+  one, and a sample cut mid-wave gets a 6 ms fade-in. A sample trimmed onto a real hit keeps its punch.
+  Declick 0 turns the extra fade-in off.
+- **Arpeggiated notes play on time.** They started at the edge of an audio block: up to 10 ms early while
+  playing and about 84 ms early in an export, where they were also cut short and quieter.
 - **A clear message when the engine cannot start.** If the engine is missing, fails to start, or stops
   while Welcome is open, XLETH says why and offers to restart. It used to leave a Welcome screen where
   nothing worked. The offer to reopen your project after a crash is unchanged.

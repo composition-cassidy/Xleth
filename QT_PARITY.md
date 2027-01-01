@@ -9317,7 +9317,7 @@ Slot menu (click the button; opens under it):
 | Start | 0..len−1, 0 | `smpStart` |
 | Length | 0..len, full | `smpLength` (>= len stored 0) |
 | Fade in / Fade out | 0..5000 ms, 0 | `fadeInMs` / `fadeOutMs` |
-| Declick | 0..10 ms step 0.1, 1.5 | `declickMs` |
+| Declick | 0..10 ms step 0.1, 1.5 | `declickMs`. 0 also turns off the engine's own 6 ms fade-in on a sample cut mid-wave |
 | Crossfade | 0..5000 samples; new slot 0 (the panel shows 5000 only when the field is missing), Ctrl+click reset 0 | `crossfadeSamples` |
 | Loop Start | 0..len−1, 0 | `loopStart` |
 | Loop End | 0..len, end | `loopEnd` (>= len stored 0) |
@@ -9386,6 +9386,7 @@ Slot menu (click the button; opens under it):
 
 - Every control: `timeline.updateSamplerSettings`, one undo step per gesture or click.
 - Glide shape/mode dimmed when glide time is 0; all arp controls dimmed when arp is off.
+- Engine behaviour behind these controls (`Sampler.cpp`): no note starts, stops or is replaced in one step. In Mono, or when "Voices" is full, the old note fades out under the new one (6 ms). A release is never under 3 ms. Arpeggiator steps start and stop on their own sample, in playback and in exports.
 
 **Tests:** `MangleSection.render.test.jsx` ("Playback strips"), `SamplerMainView.render.test.jsx`, `samplerModes.test.js`.
 

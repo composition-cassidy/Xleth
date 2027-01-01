@@ -4,6 +4,7 @@
 // Pass:  prints "ALL TESTS PASSED" and exits 0
 // Fail:  prints "FAILED: ..." and exits 1
 
+#include "dsp/DeclickEnvelope.h"
 #include "audio/Sampler.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -433,10 +434,11 @@ static void testVoiceStealing()
     s.setCrossfadeMode(false);
 
     for (int i = 0; i < 33; ++i) s.noteOn(60 + (i % 12), 0.3f);
-    CHECK(s.activeVoiceCount() <= 32, "voice count capped at MAX_VOICES");
+    CHECK(s.countHeldVoices() <= 32, "held notes capped at MAX_VOICES");   // the stolen one is fading out
     // Should render without crashing.
     auto out = render(s, 1024);
     CHECK(peakAbs(out, 0, 1024) > 0.0f, "voice-steal: audio rendered");
+    CHECK(s.activeVoiceCount() <= 32, "voice count back to MAX_VOICES once the fade is over");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -841,10 +843,194 @@ static void testMonoButtedNotesAllSound()
     }
 }
 
+static void testArpStartsOnTheNote()
+{
+    std::cout << "[22] Arpeggiator: steps land on the note, whatever the block size\n";
+
+    auto src = makeSine(kEngineSR, 440.0, static_cast<int>(kEngineSR));
+    for (int i = 0; i < src.getNumSamples(); ++i)        // cosine: audible from its first sample
+        for (int ch = 0; ch < 2; ++ch)
+            src.setSample(ch, i, 0.5f * std::cos(2.0f * juce::MathConstants<float>::pi * 440.0f * i / 48000.0f));
+
+    // Two butted chords; the arp steps every 1000 samples and holds 300 of them.
+    struct Ev { int at; bool on; int pitch; };
+    const std::vector<Ev> events = {
+        { 1234, true, 69 }, { 1234, true, 73 },
+        { 5200, false, 69 }, { 5200, false, 73 }, { 5200, true, 71 }, { 5200, true, 74 },
+        { 9000, false, 71 }, { 9000, false, 74 } };
+    constexpr int kTotal = 12288;
+
+    auto play = [&](int block) {
+        Sampler s;
+        s.loadSample(src, kEngineSR, 69);
+        s.setADSR(0.0f, 0.0f, 1.0f, 0.0f);
+        s.setCrossfadeMode(true);
+        s.setArpeggiator(true, /*tempoSync=*/false, 8, 1000.0f * 1000.0f / 48000.0f, 0.3f, 1, 0);
+        juce::AudioBuffer<float> out(2, kTotal);
+        out.clear();
+        for (int pos = 0; pos < kTotal; pos += block) {
+            const int n = std::min(block, kTotal - pos);
+            for (const auto& e : events) {
+                if (e.at < pos || e.at >= pos + n) continue;
+                if (e.on) s.noteOn(e.pitch, 1.0f, e.at - pos);
+                else      s.noteOff(e.pitch, e.at - pos, /*force=*/true);
+            }
+            juce::AudioBuffer<float> slice(out.getArrayOfWritePointers(), 2, pos, n);
+            s.processBlock(slice, n, kEngineSR);
+        }
+        return out;
+    };
+
+    for (const int block : { 64, 441, 4096 }) {
+        const auto out = play(block);
+        const std::string at = " (block " + std::to_string(block) + ")";
+        CHECK(peakAbs(out, 0, 1234) == 0.0f, "nothing sounds before the first note" + at);
+        for (const int step : { 1234, 2234, 3234, 4234, 5200, 6200, 7200, 8200 }) {
+            CHECK(peakAbs(out, step - 200, 190) == 0.0f, "silent before step " + std::to_string(step) + at);
+            CHECK(peakAbs(out, step + 2, 290) > 0.1f, "step " + std::to_string(step) + " sounds for its gate" + at);
+            CHECK(peakAbs(out, step + 300 + 150, 200) == 0.0f, "step " + std::to_string(step) + " ends with its gate" + at);
+        }
+        CHECK(peakAbs(out, 9000, kTotal - 9000) == 0.0f, "nothing sounds after the last note" + at);
+    }
+}
+
+// --- Anti-click ---
+
+// Plays (sample, on/off, pitch) events through a sampler at a given block size.
+struct NoteAt { int at; bool on; int pitch; };
+static juce::AudioBuffer<float> playNotes(Sampler& s, const std::vector<NoteAt>& events, int total, int block)
+{
+    juce::AudioBuffer<float> out(2, total);
+    out.clear();
+    for (int pos = 0; pos < total; pos += block) {
+        const int n = std::min(block, total - pos);
+        for (const auto& e : events) {
+            if (e.at < pos || e.at >= pos + n) continue;
+            if (e.on) s.noteOn(e.pitch, 1.0f, e.at - pos);
+            else      s.noteOff(e.pitch, e.at - pos, /*force=*/true);
+        }
+        juce::AudioBuffer<float> slice(out.getArrayOfWritePointers(), 2, pos, n);
+        s.processBlock(slice, n, kEngineSR);
+    }
+    return out;
+}
+
+// Largest step between neighbouring samples: a click is a step the wave itself never makes.
+static float maxStep(const juce::AudioBuffer<float>& b, int from, int to)
+{
+    float m = 0.0f;
+    for (int i = std::max(1, from); i < to; ++i) m = std::max(m, std::abs(b.getSample(0, i) - b.getSample(0, i - 1)));
+    return m;
+}
+
+// A held 220 Hz tone that starts at the top of its wave: every abrupt start or stop is a full-size step.
+static juce::AudioBuffer<float> midWaveTone()
+{
+    juce::AudioBuffer<float> src(2, static_cast<int>(kEngineSR) * 2);
+    for (int i = 0; i < src.getNumSamples(); ++i)
+        for (int ch = 0; ch < 2; ++ch)
+            src.setSample(ch, i, 0.5f * std::cos(2.0f * juce::MathConstants<float>::pi * 220.0f * i / 48000.0f));
+    return src;
+}
+static constexpr float kToneStep = 0.03f;   // the tone steps 0.0144 per sample at most
+
+static void testMonoNotesNeverClick()
+{
+    std::cout << "[23] Mono: a new note never chops the one before it\n";
+
+    const auto src = midWaveTone();
+    constexpr int kTotal = 20000;
+    // butted, a short gap inside the release, overlapping, and a note returning to a held one
+    const std::vector<NoteAt> events = {
+        { 1000, true, 57 }, { 4700, false, 57 }, { 4700, true, 57 }, { 7500, false, 57 },
+        { 7900, true, 57 }, { 10900, true, 59 }, { 11900, false, 57 }, { 13900, true, 57 },
+        { 14900, false, 57 }, { 16500, false, 59 } };
+
+    for (int mode = 0; mode < 4; ++mode) {
+        const bool legato = (mode & 1) != 0, porta = (mode & 2) != 0;
+        auto play = [&](int block) {
+            Sampler s;
+            s.loadSample(src, kEngineSR, 57);
+            s.setADSR(0.0f, 0.0f, 1.0f, 11.0f);
+            s.setCrossfadeMode(true);
+            s.setMonoMode(true);
+            s.setLegato(legato);
+            s.setPortamento(porta, 20.0f);
+            return playNotes(s, events, kTotal, block);
+        };
+        const auto ref = play(64);
+        for (const int block : { 64, 441, 4096 }) {
+            const auto out = play(block);
+            const std::string at = " (legato " + std::to_string(legato) + ", glide " + std::to_string(porta)
+                                 + ", block " + std::to_string(block) + ")";
+            const float step = maxStep(out, 0, kTotal);
+            CHECK(step < 2.0f * kToneStep, "no click, biggest step " + std::to_string(step) + at);
+            for (const int start : { 4700, 7500, 10900, 13900 })
+                CHECK(peakAbs(out, start - 300, 290) > 0.4f, "the old note sounds until " + std::to_string(start) + at);
+            float diff = 0.0f;
+            for (int i = 0; i < kTotal; ++i) diff = std::max(diff, std::abs(out.getSample(0, i) - ref.getSample(0, i)));
+            CHECK(diff < 1.0e-3f, "same sound at every block size, differs by " + std::to_string(diff) + at);
+        }
+    }
+}
+
+static void testAbruptStartsAndStopsAreSmoothed()
+{
+    std::cout << "[24] Starts and stops the settings leave abrupt are smoothed\n";
+
+    const auto src = midWaveTone();
+    auto make = [&](Sampler& s) {
+        s.loadSample(src, kEngineSR, 57);
+        s.setADSR(0.0f, 0.0f, 1.0f, 0.0f);
+        s.setCrossfadeMode(true);
+    };
+    for (const int block : { 441, 4096 }) {
+        const std::string at = " (block " + std::to_string(block) + ")";
+        {   // 0 ms attack and release on a sample cut mid-wave
+            Sampler s; make(s);
+            const auto out = playNotes(s, { { 1000, true, 57 }, { 5000, false, 57 } }, 8000, block);
+            CHECK(maxStep(out, 0, 8000) < kToneStep, "0 ms attack and release: no click" + at);
+            CHECK(peakAbs(out, 1000, 60) < 0.25f * 0.5f, "a sample cut mid-wave eases in" + at);
+            CHECK(peakAbs(out, 1400, 400) > 0.49f, "and is at full level within 8 ms" + at);
+            CHECK(peakAbs(out, 5300, 2000) == 0.0f, "the note still ends promptly" + at);
+        }
+        {   // start delay with no attack, and a hold that drops straight to the sustain level
+            Sampler s; make(s);
+            s.setEnvelope(20.0f, 0.0f, 20.0f, 0.0f, 0.3f, 0.0f, 0.0f, 0.0f, 0.0f);
+            const auto out = playNotes(s, { { 1000, true, 57 }, { 6000, false, 57 } }, 8000, block);
+            CHECK(maxStep(out, 0, 8000) < kToneStep, "delay and hold: no click" + at);
+        }
+        {   // more notes than voices, all still ringing out
+            Sampler s; make(s);
+            s.setADSR(0.0f, 0.0f, 1.0f, 2000.0f);
+            std::vector<NoteAt> many;
+            for (int i = 0; i < 40; ++i) { many.push_back({ 500 + i * 300, true, 33 }); many.push_back({ 700 + i * 300, false, 33 }); }
+            const auto out = playNotes(s, many, 14000, block);
+            const float step = maxStep(out, 0, 14000);   // 32 quiet 55 Hz tones at once
+            CHECK(step < 0.12f, "stealing a ringing voice: no click, step " + std::to_string(step) + at);
+        }
+    }
+
+    // A sample trimmed right onto a hit keeps its punch.
+    juce::AudioBuffer<float> hit(2, 24000);
+    hit.clear();
+    for (int i = 2000; i < 24000; ++i)
+        for (int ch = 0; ch < 2; ++ch)
+            hit.setSample(ch, i, 0.8f * std::exp(-(i - 2000) / 4000.0f)
+                                 * std::cos(2.0f * juce::MathConstants<float>::pi * 1000.0f * (i - 2000) / 48000.0f));
+    Sampler s;
+    s.loadSample(hit, kEngineSR, 60);
+    s.setSlotTrim(0, 2000, 0, 1.5f, 0.0f, 0.0f);
+    s.setADSR(0.0f, 0.0f, 1.0f, 50.0f);
+    const auto out = playNotes(s, { { 0, true, 60 } }, 4096, 441);
+    CHECK(peakAbs(out, 72, 50) > 0.7f, "a drum hit is at full level 1.5 ms in");
+}
+
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 int main()
 {
+    xleth::dsp::DeclickEnvelope::initialize();
     // JUCE MessageManager required for some AudioFormatManager use, not strictly
     // needed here but kept for safety parity with test_mix.
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -876,6 +1062,13 @@ int main()
 
     // Mono voice mode
     testMonoButtedNotesAllSound();
+
+    // Arpeggiator
+    testArpStartsOnTheNote();
+
+    // Anti-click
+    testMonoNotesNeverClick();
+    testAbruptStartsAndStopsAreSmoothed();
 
     std::cout << "\n";
     if (g_failed == 0)

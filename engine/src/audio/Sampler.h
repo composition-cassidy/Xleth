@@ -169,7 +169,9 @@ public:
     // Per-slot state now lives on the slots; these forward to slot 0 so
     // existing single-sample call sites keep compiling and behaving identically.
     void setLoopPoints(bool enabled, int64_t loopStart, int64_t loopEnd);
-    void setDeclickMs(float ms);              // Hann fade width at trim edges (ms, default 1.5)
+    // Hann fade width at trim edges (ms, default 1.5). 0 also turns off the
+    // longer fade-in a sample cut mid-wave gets.
+    void setDeclickMs(float ms);
 
     // ── Playback modes ──────────────────────────────────────────────────────
     void setMonoMode(bool enabled);
@@ -393,6 +395,7 @@ private:
         int64_t smpStart  = 0;
         int64_t smpLength = 0;
         float   declickMs = 1.5f;
+        bool    startsMidWave = false;   // the trim start cuts into a sounding wave
         float   fadeInMs  = 0.0f;
         float   fadeOutMs = 0.0f;
 
@@ -471,6 +474,7 @@ private:
             smpStart          = 0;
             smpLength         = 0;
             declickMs         = 1.5f;
+            startsMidWave     = false;
             fadeInMs          = 0.0f;
             fadeOutMs         = 0.0f;
             loopEnabled       = false;
@@ -527,6 +531,25 @@ private:
     int     lastNotePitch_      = -1;      // for poly+porta (start from last note)
     double  bpm_                = 140.0;
     Arpeggiator arp_;
+
+    // Arp and mono notes act on what is sounding when they arrive, so they wait
+    // here until processBlock has rendered up to their sample.
+    struct NoteEvent
+    {
+        enum class Kind { On, Off, Slide };
+        Kind   kind;
+        int    offset;
+        int    pitch;
+        double length = -1.0;      // On: note length, Slide: glide length (samples)
+        float  a = 0.0f, b = 0.0f; // On: velocity, Slide: curve cx / cy
+        bool   force = false;
+    };
+    std::array<NoteEvent, 256> noteEvents_{};
+    int                        noteEventCount_ = 0;
+    bool                       applyingNoteEvent_ = false;
+    bool deferNoteEvent(const NoteEvent& e);   // false = handle it right now
+    void applyNoteEvent(const NoteEvent& e);
+    void renderSpan(juce::AudioBuffer<float>& out, int numSamples, double engineSampleRate);
 
     std::atomic<bool> visualOnly_ { false };
 
@@ -632,6 +655,13 @@ private:
         double noteLenSamples = -1.0;
         double ageSamples     = 0.0;
 
+        // Anti-click. startAge counts samples since the envelope began to open.
+        // A choked voice fades out from chokeSample; chokeAge < 0 = not fading.
+        int startAge    = 0;
+        int chokeSample = -1;
+        int chokeAge    = -1;
+        bool choked() const { return chokeSample >= 0 || chokeAge >= 0; }
+
         int onsetSample   = 0;  // sub-buffer onset: processVoice skips output for [0, onsetSample), reset to 0 after first block
         int releaseSample = -1; // sub-buffer sample at which to enter Release; -1 = none queued
 
@@ -674,7 +704,9 @@ private:
 
     static constexpr int MAX_VOICES  = 32;
     static constexpr int MAX_STREAMS = 32;
-    std::array<Voice, MAX_VOICES> voices_{};
+    // The extra voices let a stolen note fade out while the new one already plays.
+    static constexpr int VOICE_POOL  = MAX_VOICES + 8;
+    std::array<Voice, VOICE_POOL> voices_{};
 
     uint64_t nextSpawnCounter_ = 1;   // 0 reserved as "never spawned" sentinel
     int64_t  currentAbsSample_ = 0;   // buffer-start absolute sample; 0 = preview/pre-transport
@@ -735,7 +767,8 @@ private:
     std::array<float, xleth::sampmod::kNumSources> modLatestVoiceAmount_{};
     uint64_t modLatestVoiceSpawn_ = 0;
 
-    Voice* findFreeVoice();                // returns first inactive, else steals
+    Voice* findFreeVoice(int sampleOffset);   // returns first inactive, else steals
+    static void chokeVoice(Voice& v, int sampleOffset);
     Voice* findVoiceForNote(int midiNote); // first active voice matching note
     Voice* findActiveMonoVoice();          // first active voice (for mono mode)
     void   fireNoteOn(int midiNote, float velocity, int sampleOffset = 0);  // actual voice allocation
@@ -748,11 +781,11 @@ private:
     void armStreams(Voice& v);
     // Release whole notes, oldest first, until `needed` more streams fit inside
     // MAX_STREAMS. Release (not hard-kill) so stealing stays click-free.
-    void enforceStreamBudget(int needed);
+    void enforceStreamBudget(int needed, int sampleOffset);
     // Same rule, applied to the NOTE cap: release oldest-first until one more
     // note fits inside voiceCount_. Runs alongside enforceStreamBudget, so
     // whichever limit binds first is the one that steals.
-    void enforceVoiceBudget();
+    void enforceVoiceBudget(int sampleOffset);
 
     // Glide length in samples for a move of `semitones`, honouring
     // ALWAYS vs SCALED. Returns 0 when portamento is off or the interval is
