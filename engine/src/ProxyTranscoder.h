@@ -13,9 +13,9 @@
 //           ~330 MB). Random access decodes at most 47 frames past a keyframe;
 //           RenderVideoDecoder's BACKWARD-seek + decode-to-target-PTS loop
 //           handles that, and the proxy gets D3D11VA decode (intra codecs are
-//           forced to software). Encoder ladder: libx264 (CRF 23, veryfast) if
-//           the linked FFmpeg has it, else Media Foundation h264_mf (always
-//           present on Windows 10/11 with the Media Feature Pack).
+//           forced to software). Encoder ladder: Media Foundation h264_mf
+//           (present on Windows 10/11 with the Media Feature Pack), else
+//           libx264 (CRF 23, veryfast).
 //   Intra — the legacy all-intra ladder (DNxHR LB / MJPEG): every frame a
 //           keyframe, exact zero-walk seeks, 10-20x larger files. Opt-in
 //           "high-quality proxy" mode.
@@ -70,7 +70,7 @@ public:
     // on this machine (logged once). Callers name output files with THIS value
     // so a file called *.h264.mov is always really H.264.
     static ProxyCodec preferredCodec();
-    // True if libx264 or h264_mf can be opened (probed once, cached).
+    // True if h264_mf or libx264 can be opened (probed once, cached).
     static bool       h264EncoderAvailable();
     // preferredCodec() for a proxy of targetW × targetH: Intra below 128×72,
     // because the Media Foundation H.264 encoder rejects very small frames

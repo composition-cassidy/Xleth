@@ -5,7 +5,7 @@
   "dependencies": [
     {
       "name": "ffmpeg",
-      "features": ["avcodec", "avformat", "swscale", "nvcodec", "dav1d"]
+      "features": ["avcodec", "avformat", "swscale", "nvcodec", "dav1d", "x264", "gpl"]
     },
     "nlohmann-json"
   ]

@@ -866,8 +866,9 @@ struct ProxyEnc {
 // ── H.264 proxy tuning ────────────────────────────────────────────────────────
 // GOP length is the seek-cost knob: a random seek decodes up to kH264Gop-1
 // frames past the preceding keyframe. 48 frames = 2 s at 24 fps, 0.8 s at 60.
-// No B-frames on the MF path (it never emits them in Baseline anyway), so decode
-// order == display order and no reorder delay is added to a seek.
+// No B-frames, so decode order == display order and no reorder delay is added to
+// a seek. With them the MOV would also lose its last frame: our packets carry no
+// duration, so the edit list B-frames need ends one frame early.
 static constexpr int  kH264Gop        = 48;
 static constexpr int  kX264Crf        = 23;           // libx264 constant-quality
 static constexpr char kX264Preset[]   = "veryfast";
@@ -877,7 +878,7 @@ static constexpr char kX264Preset[]   = "veryfast";
 //     MJPEG q4 (legacy proxy)  111.8 MB  0.9908
 //     h264_mf quality 55        10.6 MB  0.9892   ← chosen: 10.6x smaller
 //     h264_mf quality 60        12.8 MB  0.9920
-//     libx264 CRF 23 veryfast    7.4 MB  0.9941
+//     libx264 CRF 23 veryfast    7.4 MB  0.9941   (measured with B-frames)
 // 55 lands the ~10x size target at a visually indistinguishable SSIM for a
 // preview proxy.
 static constexpr int  kMfQuality      = 55;
@@ -886,12 +887,12 @@ static constexpr int  kMfQuality      = 55;
 // Options live in the encoder's priv_data, hence AV_OPT_SEARCH_CHILDREN.
 static void tuneH264Encoder(AVCodecContext* enc, EncTuning tuning)
 {
-    enc->gop_size = kH264Gop;
+    enc->gop_size     = kH264Gop;
+    enc->max_b_frames = 0;
     if (tuning == EncTuning::X264) {
         av_opt_set    (enc, "preset", kX264Preset, AV_OPT_SEARCH_CHILDREN);
         av_opt_set_int(enc, "crf",    kX264Crf,    AV_OPT_SEARCH_CHILDREN);
     } else if (tuning == EncTuning::MediaFoundation) {
-        enc->max_b_frames = 0;
         av_opt_set    (enc, "rate_control", "quality",  AV_OPT_SEARCH_CHILDREN);
         av_opt_set_int(enc, "quality",      kMfQuality, AV_OPT_SEARCH_CHILDREN);
         // Software MFT: identical output on every machine. The hardware MFTs are
@@ -902,23 +903,20 @@ static void tuneH264Encoder(AVCodecContext* enc, EncTuning tuning)
 }
 
 // Ordered H.264 candidates compiled into the linked FFmpeg.
-//   1. libx264 — best size/quality; only present if FFmpeg was built with it
-//      (the vcpkg build this project ships is --disable-libx264, see
-//      vcpkg.json: enabling it means adding the port's "x264" feature, which
-//      makes the FFmpeg DLLs GPL).
-//   2. h264_mf — Windows Media Foundation encoder, part of every Windows 10/11
+//   1. h264_mf — Windows Media Foundation encoder, part of every Windows 10/11
 //      install that has the Media Feature Pack (absent on "N" editions until
-//      the pack is installed).
+//      the pack is installed, and often under Wine).
+//   2. libx264 — only when h264_mf does not open.
 static std::vector<ProxyEnc> buildH264Encoders()
 {
     std::vector<ProxyEnc> out;
-    if (const AVCodec* c = avcodec_find_encoder_by_name("libx264"))
-        out.push_back({c, AV_PIX_FMT_YUV420P, nullptr, false,
-                       "H.264 (libx264, CRF 23, veryfast, GOP 48)", EncTuning::X264});
     if (const AVCodec* c = avcodec_find_encoder_by_name("h264_mf"))
         out.push_back({c, AV_PIX_FMT_NV12, nullptr, false,
                        "H.264 (Media Foundation, quality 55, GOP 48)",
                        EncTuning::MediaFoundation});
+    if (const AVCodec* c = avcodec_find_encoder_by_name("libx264"))
+        out.push_back({c, AV_PIX_FMT_YUV420P, nullptr, false,
+                       "H.264 (libx264, CRF 23, veryfast, GOP 48)", EncTuning::X264});
     return out;
 }
 
@@ -1016,10 +1014,9 @@ bool ProxyTranscoder::h264EncoderAvailable()
             }
             logAvErr("H.264 proxy encoder probe failed to open", rc);
         }
-        std::cerr << "[ProxyTranscoder] WARNING: no usable H.264 encoder (libx264 not "
-                     "compiled in; Media Foundation h264_mf unavailable — Windows N "
-                     "without the Media Feature Pack?). New proxies fall back to the "
-                     "all-intra codec.\n";
+        std::cerr << "[ProxyTranscoder] WARNING: no usable H.264 encoder (neither Media "
+                     "Foundation h264_mf nor libx264 opens). New proxies fall back to "
+                     "the all-intra codec.\n";
         return false;
     });
     return available;

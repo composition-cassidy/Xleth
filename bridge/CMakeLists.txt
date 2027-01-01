@@ -31,6 +31,9 @@ else()
             set(CMAKE_TOOLCHAIN_FILE
                 "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
                 CACHE STRING "vcpkg toolchain file")
+        elseif(EXISTS "C:/vcpkg/scripts/buildsystems/vcpkg.cmake")
+            set(CMAKE_TOOLCHAIN_FILE "C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
+                CACHE STRING "vcpkg toolchain file (C:/vcpkg clone)")
         elseif(EXISTS "C:/Program Files/Microsoft Visual Studio/2022/Community/VC/vcpkg/scripts/buildsystems/vcpkg.cmake")
             set(CMAKE_TOOLCHAIN_FILE
                 "C:/Program Files/Microsoft Visual Studio/2022/Community/VC/vcpkg/scripts/buildsystems/vcpkg.cmake"

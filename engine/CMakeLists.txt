@@ -2410,6 +2410,39 @@ target_compile_definitions(bench_proxy_seek PRIVATE
     JUCE_STANDALONE_APPLICATION=1
 )
 
+# ── test_x264_fallback ───────────────────────────────────────────────────────
+# libx264 is used only when NVENC and Media Foundation fail to open, and then an
+# export and a proxy are H.264 files that play.
+add_executable(test_x264_fallback
+    test/test_x264_fallback.cpp
+)
+
+target_link_libraries(test_x264_fallback PRIVATE
+    XlethEngineCore
+    XlethEngineModel
+    d3d11
+    dxgi
+    ${FFMPEG_LIBRARIES}
+)
+
+target_include_directories(test_x264_fallback PRIVATE
+    ${FFMPEG_INCLUDE_DIRS}
+)
+
+target_link_directories(test_x264_fallback PRIVATE
+    ${FFMPEG_LIBRARY_DIRS}
+)
+
+target_compile_definitions(test_x264_fallback PRIVATE
+    JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_DIRECTSOUND=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_STANDALONE_APPLICATION=1
+)
+
 # ── test_animation_manager ───────────────────────────────────────────────────
 # Verifies the slide visual return system: latch-at-target, captured baseline,
 # Instant / SmoothReverse return, NextSlideNote toggle/consume, TV ramp-UP.
@@ -2907,6 +2940,7 @@ set(XLETH_ENGINE_TESTS
     test_visual_echo
     test_master_fx
     test_muxer
+    test_x264_fallback
     test_hw_detect
     test_offline_render
     test_real_render

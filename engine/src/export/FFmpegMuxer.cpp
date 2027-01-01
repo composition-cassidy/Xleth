@@ -165,6 +165,9 @@ static bool isHardwareEncoderName(const char* name) {
 // Build an ordered list of compiled-in encoder candidates for a codec family.
 // The explicit hwName (if non-empty) is inserted first. Duplicates are dropped.
 // VideoMode::Software skips all hardware entries; Hardware skips software entries.
+// libx264 is only Auto's fallback, after every other H.264 encoder has failed to
+// open. Naming it is ignored: the export dialog saves whatever encoder was the
+// default once, which must not pin x264 after a better encoder starts working.
 static std::vector<const AVCodec*> buildVideoEncoderCandidates(
     ExportSettings::VideoCodec codec, const std::string& hwName,
     ExportSettings::VideoMode mode)
@@ -190,12 +193,13 @@ static std::vector<const AVCodec*> buildVideoEncoderCandidates(
         result.push_back(c);
     };
 
-    if (!hwName.empty()) push(hwName.c_str());
+    if (!hwName.empty() && hwName != "libx264") push(hwName.c_str());
 
     switch (codec) {
         case VC::H264:
-            for (const char* n : {"h264_nvenc", "h264_amf", "h264_qsv", "h264_mf", "libx264"})
+            for (const char* n : {"h264_nvenc", "h264_amf", "h264_qsv", "h264_mf"})
                 push(n);
+            if (mode == VM::Auto) push("libx264");
             pushId(AV_CODEC_ID_MPEG4);   // absolute last-resort
             break;
         case VC::H265:

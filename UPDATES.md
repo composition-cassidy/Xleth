@@ -23,6 +23,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Added
 
+- **H.264 export and proxies on PCs with no working encoder.** When neither the graphics card nor Windows
+  can encode H.264 (Windows N without the Media Feature Pack, some Wine setups), XLETH now uses its own
+  libx264. Exports there used to come out as MPEG-4 and proxies as the large all-intra kind. PCs where an
+  encoder works keep the one they had. The bundled FFmpeg libraries are now under the GPL.
 - **Set a picture's opacity by hand.** PanCrop has an Opacity value for a clip, a sample on a track or one
   note, and you can key it. By default the picture still follows velocity and fades; a value you set
   replaces them just there, and Ctrl+click goes back to following. Versions before this one drop these
