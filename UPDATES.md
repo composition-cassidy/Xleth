@@ -42,6 +42,13 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   playing and about 84 ms early in an export, where they were also cut short and quieter.
 - **Zoom/pan/rot shows its first keyframe on a note's first frame.** That frame could flash the plain
   picture before the movement began. Slide notes that bend the movement now follow the keyframes you drew.
+- **An export says when its file cannot be created.** If Windows refuses the output file, the message gives
+  the reason and asks for another folder. It used to blame the video encoder, or only say "Export failed".
+- **A file name typed without a folder goes in the project folder.** It used to be looked up in XLETH's own
+  install folder. If the file is already there, XLETH asks you to press Export again before replacing it.
+  "Browse…" opens in the project folder, and the picker keeps the name you typed while you change folders.
+- **Exported MP3s store the right length.** Players could show the wrong time for an MP3 made with
+  Windows' own encoder.
 - **A clear message when the engine cannot start.** If the engine is missing, fails to start, or stops
   while Welcome is open, XLETH says why and offers to restart. It used to leave a Welcome screen where
   nothing worked. The offer to reopen your project after a crash is unchanged.

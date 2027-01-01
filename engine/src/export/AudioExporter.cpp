@@ -463,6 +463,9 @@ bool AudioExporter::encodeWithFFmpeg(const juce::AudioBuffer<float>& buf,
     SwrContext*      swr           = nullptr;
     AVFrame*         frame         = nullptr;
     AVPacket*        pkt           = nullptr;
+    AVPacket*        mp3Pkt        = nullptr;
+    AVCodecContext*  mp3ParseCtx   = nullptr;
+    AVCodecParserContext* mp3Parser = nullptr;
     bool             fileOpened    = false;
     bool             headerWritten = false;
     bool             trailerWritten = false;
@@ -474,6 +477,9 @@ bool AudioExporter::encodeWithFFmpeg(const juce::AudioBuffer<float>& buf,
         }
         if (frame)    av_frame_free(&frame);
         if (pkt)      av_packet_free(&pkt);
+        if (mp3Pkt)   av_packet_free(&mp3Pkt);
+        if (mp3Parser) av_parser_close(mp3Parser);
+        if (mp3ParseCtx) avcodec_free_context(&mp3ParseCtx);
         if (swr)      swr_free(&swr);
         if (codecCtx) avcodec_free_context(&codecCtx);
         if (fmtCtx) {
@@ -539,7 +545,12 @@ bool AudioExporter::encodeWithFFmpeg(const juce::AudioBuffer<float>& buf,
 
     // 5. Open file + write header
     if (!(fmtCtx->oformat->flags & AVFMT_NOFILE)) {
-        if (avio_open(&fmtCtx->pb, cfg.outputPath.c_str(), AVIO_FLAG_WRITE) < 0) {
+        const int openRet = avio_open(&fmtCtx->pb, cfg.outputPath.c_str(), AVIO_FLAG_WRITE);
+        if (openRet < 0) {
+            char errBuf[AV_ERROR_MAX_STRING_SIZE];
+            av_strerror(openRet, errBuf, sizeof(errBuf));
+            openError_ = std::string("Could not create the output file (") + errBuf
+                       + "). Choose another folder.";
             std::cout << "[AudioExporter] avio_open failed: "
                       << cfg.outputPath << "\n" << std::flush;
             cleanup();
@@ -594,11 +605,51 @@ bool AudioExporter::encodeWithFFmpeg(const juce::AudioBuffer<float>& buf,
     int     samplePos = 0;
     int     lastPct   = -1;
 
+    // Windows' MP3 encoder puts several MP3 frames in one packet, and the muxer
+    // counts packets for the length it stores in the file. Write one frame each.
+    if (cfg.format == Format::MP3) {
+        mp3Pkt      = av_packet_alloc();
+        mp3ParseCtx = avcodec_alloc_context3(nullptr);
+        mp3Parser   = av_parser_init(AV_CODEC_ID_MP3);
+        if (!mp3Pkt || !mp3ParseCtx || !mp3Parser) { cleanup(); return false; }
+    }
+    int64_t mp3Pts = 0;
+    auto writeMp3Frames = [&]() -> bool {
+        const uint8_t* data = pkt->data;
+        int            size = pkt->size;
+        while (size > 0) {
+            uint8_t* out     = nullptr;
+            int      outSize = 0;
+            const int used = av_parser_parse2(mp3Parser, mp3ParseCtx, &out, &outSize, data, size,
+                                              AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0);
+            data += used;
+            size -= used;
+            if (outSize == 0) continue;
+            if (av_new_packet(mp3Pkt, outSize) < 0) return false;
+            std::memcpy(mp3Pkt->data, out, static_cast<size_t>(outSize));
+            mp3Pkt->stream_index = stream->index;
+            mp3Pkt->pts = mp3Pkt->dts = mp3Pts;
+            mp3Pkt->duration = mp3Parser->duration;
+            mp3Pts += mp3Parser->duration;
+            av_packet_rescale_ts(mp3Pkt, AVRational{ 1, codecCtx->sample_rate }, stream->time_base);
+            const int r = av_interleaved_write_frame(fmtCtx, mp3Pkt);
+            av_packet_unref(mp3Pkt);
+            if (r < 0) return false;
+        }
+        return true;
+    };
+
     auto drainPackets = [&]() -> bool {
         while (true) {
             int r = avcodec_receive_packet(codecCtx, pkt);
             if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return true;
             if (r < 0) return false;
+            if (mp3Parser) {
+                const bool ok = writeMp3Frames();
+                av_packet_unref(pkt);
+                if (!ok) return false;
+                continue;
+            }
             pkt->stream_index = stream->index;
             av_packet_rescale_ts(pkt, codecCtx->time_base, stream->time_base);
             if (av_interleaved_write_frame(fmtCtx, pkt) < 0) {
@@ -728,6 +779,8 @@ bool AudioExporter::exportAudio(const Timeline& timeline,
                                  std::atomic<bool>& cancelFlag,
                                  NormalizationReport* outNormalizationReport)
 {
+    openError_.clear();
+
     // 1. Compute beat range
     double startBeat = std::max(0.0, config.startBeat);
     double endBeat   = config.endBeat;

@@ -227,6 +227,47 @@ describe('XlethFilePickerModal', () => {
     expect(accepted).toHaveBeenCalledWith({ canceled: false, path: EXPORT_WAVE, paths: [EXPORT_WAVE] })
   })
 
+  it('keeps the file name when the save folder changes', async () => {
+    const accepted = vi.fn()
+    await act(async () => {
+      root.render(
+        <XlethFilePickerModal
+          options={{
+            mode: 'saveFile',
+            defaultPath: EXPORT_WAVE,
+            defaultExtension: 'wav',
+            filters: [{ name: 'WAV Audio', extensions: ['wav'] }],
+          }}
+          onCancel={() => {}}
+          onAccept={accepted}
+        />,
+      )
+    })
+    const input = () => document.body.querySelector('[data-picker-path]')
+    const type = async (value) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input(), value)
+      input().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const enter = async () => {
+      await act(async () => { input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+      await flushEffects()
+    }
+    const button = (text) => Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent.trim() === text)
+    await waitFor(() => expect(input().value).toBe(EXPORT_WAVE))
+
+    await type(`${DESKTOP}\\my remix.wav`)
+    await act(async () => { button('C:').dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    await flushEffects()
+    expect(input().value).toBe('C:\\my remix.wav')
+
+    // A typed folder is opened, and is not mistaken for the name.
+    await type(FOLDER)
+    await enter()
+    expect(input().value).toBe(`${FOLDER}\\my remix.wav`)
+    await enter()
+    expect(accepted).toHaveBeenCalledWith({ canceled: false, path: `${FOLDER}\\my remix.wav`, paths: [`${FOLDER}\\my remix.wav`] })
+  })
+
   it('folder mode with folderFile lists project.json only, and picking it picks its folder', async () => {
     const PROJECT_JSON = `${DESKTOP}\\project.json`
     const fp = window.xleth.filePicker

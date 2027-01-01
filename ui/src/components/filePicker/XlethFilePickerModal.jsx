@@ -88,7 +88,7 @@ export default function XlethFilePickerModal({ options, onCancel, onAccept }) {
   const [error, setError] = useState('')
   const [newFolderOpen, setNewFolderOpen] = useState(false)
   const [newFolderName, setNewFolderName] = useState('New Folder')
-  const firstLoadRef = useRef(true)
+  const saveNameRef = useRef('')
 
   const mode = options.mode || 'openFile'
   const filters = useMemo(() => options.filters || [], [options.filters])
@@ -122,7 +122,16 @@ export default function XlethFilePickerModal({ options, onCancel, onAccept }) {
   const isFavorite = roots.favorites.some(path => samePath(path, currentDir))
   const canGoUp = !!currentDir && dirname(currentDir) && !samePath(dirname(currentDir), currentDir)
 
-  const navigateTo = useCallback((dirPath, { pushHistory = true } = {}) => {
+  // Save mode: the path for this folder with the current file name kept on it.
+  const pathInFolder = useCallback((dirPath, inputIsFolder = false) => {
+    if (mode !== 'saveFile') return dirPath
+    if (!inputIsFolder && !/[\\/]$/.test(pathInput) && !samePath(pathInput, currentDir)) {
+      saveNameRef.current = basename(pathInput)
+    }
+    return joinPath(dirPath, saveNameRef.current)
+  }, [mode, pathInput, currentDir])
+
+  const navigateTo = useCallback((dirPath, { pushHistory = true, inputIsFolder = false } = {}) => {
     if (!dirPath) return
     setError('')
     setSelectedPaths(new Set())
@@ -132,8 +141,8 @@ export default function XlethFilePickerModal({ options, onCancel, onAccept }) {
       }
       return dirPath
     })
-    setPathInput(dirPath)
-  }, [])
+    setPathInput(pathInFolder(dirPath, inputIsFolder))
+  }, [pathInFolder])
 
   useEffect(() => {
     let cancelled = false
@@ -181,6 +190,7 @@ export default function XlethFilePickerModal({ options, onCancel, onAccept }) {
         if (!initialDir) throw new Error('No accessible starting folder was found.')
         setCurrentDir(initialDir)
         setPathInput(initialInput || initialDir)
+        saveNameRef.current = samePath(initialInput, initialDir) ? '' : basename(initialInput)
       } catch (err) {
         setError(err?.message || 'Could not open file picker.')
       } finally {
@@ -201,8 +211,7 @@ export default function XlethFilePickerModal({ options, onCancel, onAccept }) {
         const result = await api?.listDirectory?.(currentDir)
         if (cancelled) return
         setEntries(Array.isArray(result?.entries) ? result.entries : [])
-        if (!firstLoadRef.current || mode !== 'saveFile') setPathInput(result?.path || currentDir)
-        firstLoadRef.current = false
+        if (mode !== 'saveFile') setPathInput(result?.path || currentDir)
       } catch (err) {
         if (!cancelled) setError(err?.message || 'Could not read folder.')
       } finally {
@@ -264,7 +273,7 @@ export default function XlethFilePickerModal({ options, onCancel, onAccept }) {
 
   const handleRowClick = (entry, event) => {
     setError('')
-    setPathInput(entry.path)
+    setPathInput(entry.isDirectory ? pathInFolder(entry.path) : entry.path)
     if (entry.isDirectory && mode !== 'openDirectory') {
       setSelectedPaths(new Set())
       return
@@ -295,7 +304,7 @@ export default function XlethFilePickerModal({ options, onCancel, onAccept }) {
       if (mode === 'openDirectory') {
         onAccept({ canceled: false, path: checked.path, paths: [checked.path] })
       } else {
-        navigateTo(checked.path)
+        navigateTo(checked.path, { inputIsFolder: true })
       }
       return
     }

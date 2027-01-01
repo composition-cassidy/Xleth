@@ -279,6 +279,10 @@ public:
      *  requested video codec could be opened. */
     bool noVideoEncoder() const { return noVideoEncoder_; }
 
+    /** After a failed init(): why the output file could not be created, ready to
+     *  show to the user. Empty when init() failed for another reason. */
+    const std::string& openError() const { return openError_; }
+
     /** Name of the audio encoder actually selected. */
     const char* audioEncoderName() const;
 
@@ -368,6 +372,7 @@ private:
     const char* videoEncoderName_     = "none";
     bool        videoEncoderFallback_ = false;
     bool        noVideoEncoder_       = false;
+    std::string openError_;
     const char* audioEncoderName_     = "none";
 
     // ── Internal helpers ───────────────────────────────────────────────────

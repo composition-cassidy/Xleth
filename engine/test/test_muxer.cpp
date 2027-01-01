@@ -936,6 +936,22 @@ int main()
         std::fprintf(stderr, "[TEST:Muxer] Test 11: done\n");
     }
 
+    // ── Test 12: an output file that cannot be created is not an encoder error ──
+    {
+        ExportSettings s;
+        s.outputPath = "no_such_folder_xleth/out.mp4";
+        s.width = 320; s.height = 180;
+        s.videoMode = ExportSettings::VideoMode::Software;
+        FFmpegMuxer muxer;
+        assert(!muxer.init(s));
+        assert(!muxer.noVideoEncoder());
+        assert(!muxer.openError().empty());
+        s.outputPath = outPath;
+        assert(muxer.init(s));
+        assert(muxer.openError().empty());
+        std::fprintf(stderr, "[TEST:Muxer] Test 12: PASSED\n");
+    }
+
     // ── Cleanup ─────────────────────────────────────────────────────────────
     std::filesystem::remove(outPath);
     std::filesystem::remove(fragPath);

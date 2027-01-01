@@ -29,6 +29,7 @@
 #include "export/AudioExporter.h"
 #include "model/Timeline.h"
 #include "SampleBank.h"
+#include "util/RunInMta.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -852,6 +853,78 @@ static void testExportMixRateDiffersFromFileRate()
           "peak changed: " << maxAbs(native) << " -> " << maxAbs(resampled));
 }
 
+// The length players show comes from the frame count in the MP3's Info header.
+static void testMp3HeaderCountsEveryFrame()
+{
+    ExportFixture fx("xleth_export_mp3_length");
+    for (int rate : { 44100, 48000 })
+    for (int kbps : { 128, 320 })
+    {
+        AudioExporter::Config cfg = fx.baseConfig("length.mp3");
+        cfg.format     = AudioExporter::Format::MP3;
+        cfg.sampleRate = rate;
+        cfg.mp3Bitrate = kbps;
+        AudioExporter exporter;
+        std::atomic<bool> cancel {false};
+        // Windows' MP3 encoder refuses this STA thread; the app exports on its own thread.
+        CHECK(runInMta([&] { return exporter.exportAudio(fx.timeline, fx.bank, *fx.engine, cfg, nullptr, cancel); }),
+              "mp3 " << rate << "/" << kbps << ": export should complete");
+
+        juce::MemoryBlock file;
+        juce::File(cfg.outputPath).loadFileAsData(file);
+        const auto* d = static_cast<const uint8_t*>(file.getData());
+        const size_t size = file.getSize();
+        // Skip the ID3 tag (7 bits per size byte), then walk the constant-bitrate frames.
+        size_t pos = size > 10 && d[0] == 'I' && d[1] == 'D' && d[2] == '3'
+            ? 10 + ((size_t) d[6] << 21 | (size_t) d[7] << 14 | (size_t) d[8] << 7 | d[9]) : 0;
+        const uint32_t reported = pos + 48 < size && std::string((const char*) d + pos + 36, 4) == "Info"
+            ? juce::ByteOrder::bigEndianInt(d + pos + 44) : 0;
+        uint32_t frames = 0;
+        while (pos + 4 <= size && d[pos] == 0xFF && (d[pos + 1] & 0xE0) == 0xE0)
+        {
+            pos += 144u * kbps * 1000u / rate + ((d[pos + 2] >> 1) & 1);
+            ++frames;
+        }
+        std::cout << "    mp3 " << rate << "/" << kbps << ": header " << reported
+                  << ", in file " << frames << "\n";
+        CHECK(reported > 0 && reported + 1 == frames,   // the header's own frame is not counted
+              "mp3 length header says " << reported << " frames, file has " << frames);
+    }
+}
+
+// The export dialog shows openError() as is, so a file that cannot be created must
+// say so, and a cancelled or good export must not.
+static void testOutputFileThatCannotBeCreated()
+{
+    ExportFixture fx("xleth_export_open_error");
+    for (const char* name : { "no_such_folder/out.wav", "no_such_folder/out.flac" })
+    {
+        AudioExporter::Config cfg = fx.baseConfig(name);
+        if (std::string(name).find(".flac") != std::string::npos) cfg.format = AudioExporter::Format::FLAC;
+        AudioExporter exporter;
+        std::atomic<bool> cancel {false};
+        CHECK(!exporter.exportAudio(fx.timeline, fx.bank, *fx.engine, cfg, nullptr, cancel),
+              name << ": export should fail");
+        CHECK(exporter.openError().find("Could not create the output file") == 0
+                  && exporter.openError().find("Choose another folder.") != std::string::npos,
+              name << ": unexpected message '" << exporter.openError() << "'");
+        CHECK(!juce::File(cfg.outputPath).exists(), name << ": no file should be left behind");
+
+        // The next export with the same exporter starts clean.
+        CHECK(exporter.exportAudio(fx.timeline, fx.bank, *fx.engine, fx.baseConfig("fine.wav"), nullptr, cancel)
+                  && exporter.openError().empty(),
+              name << ": an old file error outlived the next export");
+    }
+    for (const bool cancelled : { false, true })
+    {
+        AudioExporter exporter;
+        std::atomic<bool> cancel {cancelled};
+        const bool ok = exporter.exportAudio(fx.timeline, fx.bank, *fx.engine, fx.baseConfig("fine.wav"), nullptr, cancel);
+        CHECK(ok == !cancelled && exporter.openError().empty(),
+              (cancelled ? "cancelled" : "good") << " export should report no file error");
+    }
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -875,6 +948,8 @@ int main()
     testExportEndToEnd();
     testResampleBufferIsTimeAligned();
     testExportMixRateDiffersFromFileRate();
+    testMp3HeaderCountsEveryFrame();
+    testOutputFileThatCannotBeCreated();
 
     std::cout << "\n" << g_passed << " passed, " << g_failed << " failed\n";
     if (g_failed > 0)

@@ -10,6 +10,7 @@ import { Row, exportStyles as styles } from './exportPresets/exportKit.jsx'
 import RenderRangeSection from './RenderRangeSection.jsx'
 import { BEATS_PER_BAR } from '../constants/timeline.js'
 import { getPickerPath, openFilePicker } from './filePicker/filePickerService.js'
+import { basename, ensureSaveExtension, joinPath } from './filePicker/filePickerHelpers.js'
 import { PLATFORM_TARGETS, DEFAULT_PLATFORM_TARGET } from '../constants/loudnessTargets.js'
 import {
   computeDiscordVideoBitrate,
@@ -43,6 +44,8 @@ const DESTINATIONS = [
   { id: 'discord', label: 'Discord', glyph: <IcDiscordLogo size={14} />, hint: 'Fits the upload limit' },
   { id: 'custom',  label: 'Custom',  glyph: <IcSlidersHorizontal size={14} />, hint: 'Full control' },
 ]
+
+const hasFolder = (p) => /^([a-z]:[\\/]|[\\/]{2})/i.test(p)
 
 function formatLufs(v) { return v <= NO_MEASUREMENT_SENTINEL ? '—' : formatValue(v, 'LUFS') }
 function formatDb(v)   { return v <= NO_MEASUREMENT_SENTINEL ? '—' : formatValue(v, 'dB') }
@@ -338,36 +341,35 @@ export default function RenderDialog({ isOpen, onClose, destinationHint, request
   const finished = phase === 'done' || phase === 'error' || phase === 'cancelled'
 
   // ── Handlers ───────────────────────────────────────────────────────────────
+  // A name typed without a folder goes in the project's folder, as does Browse's default.
+  const inProjectFolder = useCallback(async (name) => {
+    let dir = ''
+    try { dir = (await window.xleth?.project?.getInfo?.())?.projectDir || '' } catch {}
+    return dir ? joinPath(dir, name) : ''
+  }, [])
+
+  const audio = destination === 'audio'
+  const extension = audio ? audioSettings.format : 'mp4'
+
   const browse = useCallback(async () => {
-    if (destination === 'audio') {
-      const defName = `export.${audioSettings.format}`
-      const picked = await openFilePicker({
-        mode: 'saveFile',
-        title: 'Export Audio As',
-        subtitle: 'Choose the audio render destination.',
-        actionLabel: 'Export',
-        defaultName: defName,
-        defaultExtension: audioSettings.format,
-        filters: [{ name: `${audioSettings.format.toUpperCase()} Audio`, extensions: [audioSettings.format] }],
-        legacyPicker: () => window.xleth.audio.exportSaveAsDialog(defName, audioSettings.format),
-      })
-      const p = getPickerPath(picked)
-      if (p) setOutputPath(p)
-      return
-    }
+    const defName = outputPath && !hasFolder(outputPath) ? outputPath : `export.${extension}`
+    const defPath = await inProjectFolder(defName)
     const picked = await openFilePicker({
       mode: 'saveFile',
-      title: 'Export Video As',
-      subtitle: 'Choose the video render destination.',
+      title: audio ? 'Export Audio As' : 'Export Video As',
+      subtitle: `Choose the ${audio ? 'audio' : 'video'} render destination.`,
       actionLabel: 'Export',
-      defaultName: 'export.mp4',
-      defaultExtension: 'mp4',
-      filters: [{ name: 'MP4 Video', extensions: ['mp4'] }],
-      legacyPicker: () => window.xleth?.videoExport?.exportSaveAsDialog('export.mp4'),
+      defaultName: defName,
+      defaultPath: defPath || undefined,
+      defaultExtension: extension,
+      filters: [{ name: audio ? `${extension.toUpperCase()} Audio` : 'MP4 Video', extensions: [extension] }],
+      legacyPicker: () => (audio
+        ? window.xleth.audio.exportSaveAsDialog(defPath || defName, extension)
+        : window.xleth?.videoExport?.exportSaveAsDialog(defPath || defName)),
     })
     const p = getPickerPath(picked)
     if (p) setOutputPath(p)
-  }, [destination, audioSettings.format])
+  }, [audio, extension, outputPath, inProjectFolder])
 
   const mergeAudio   = useCallback((patch) => setAudioSettings((s) => ({ ...s, ...patch })), [])
   const mergeYoutube = useCallback((patch) => setYoutubeSettings((s) => ({ ...s, ...patch })), [])
@@ -421,6 +423,20 @@ export default function RenderDialog({ isOpen, onClose, destinationHint, request
       showToast('Choose an output file first.', 'error')
       return
     }
+    // The engine would resolve a bare name against the app's own install folder.
+    let target = outputPath
+    if (!hasFolder(outputPath)) {
+      target = await inProjectFolder(ensureSaveExtension(outputPath, [{ extensions: [extension] }]))
+      if (!target) {
+        showToast('No folder is set for the output file. Click Browse… to choose one.', 'error')
+        return
+      }
+      setOutputPath(target)
+      if ((await window.xleth?.filePicker?.validatePath?.(target))?.exists) {
+        showToast(`${basename(target)} is already in the project folder. Export again to replace it.`, 'info')
+        return
+      }
+    }
     if (discordBelowMin) {
       showToast('Clip too long for this Discord tier. Trim the range or pick a higher tier.', 'error')
       return
@@ -436,7 +452,7 @@ export default function RenderDialog({ isOpen, onClose, destinationHint, request
 
     if (destination === 'audio') {
       const cfg = {
-        outputPath,
+        outputPath: target,
         format: audioSettings.format,
         sampleRate: Number(audioSettings.sampleRate),
         bitDepth: Number(audioSettings.bitDepth),
@@ -465,10 +481,10 @@ export default function RenderDialog({ isOpen, onClose, destinationHint, request
     }
 
     setRenderFps(Number(activeFps) || 60)
-    const cfg = buildVideoCfg()
+    const cfg = { ...buildVideoCfg(), outputPath: target }
     const ok = await window.xleth?.videoExport?.exportStart(cfg)
     if (!ok) { setPhase('error'); setErrorMsg('Failed to start render (already running?)') }
-  }, [outputPath, discordBelowMin, customFitRequired, destination, audioSettings, startBar, endBar, activeFps, buildVideoCfg, showToast])
+  }, [outputPath, inProjectFolder, extension, discordBelowMin, customFitRequired, destination, audioSettings, startBar, endBar, activeFps, buildVideoCfg, showToast])
 
   const cancel = useCallback(async () => {
     if (destination === 'audio') await window.xleth.audio.exportCancel()

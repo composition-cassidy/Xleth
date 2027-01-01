@@ -182,7 +182,13 @@ public:
                      std::atomic<bool>& cancelFlag,
                      NormalizationReport* outNormalizationReport = nullptr);
 
+    // After a failed exportAudio(): why the output file could not be created,
+    // ready to show to the user. Empty when it failed for another reason.
+    const std::string& openError() const { return openError_; }
+
 private:
+    std::string openError_;
+
     // Offline render pass: drives MixEngine::processBlock() in 4096-sample
     // chunks from a local Transport, filling output with the stereo mix.
     // `output` is sized to (totalSamples + tail.maxTailSamples). The main

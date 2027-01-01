@@ -7,8 +7,10 @@ import useLoopRegionStore, { DEFAULT_LOOP_REGION } from '../stores/loopRegionSto
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
+const showToast = vi.hoisted(() => vi.fn())
+
 vi.mock('./Toast.jsx', () => ({
-  useToast: () => ({ showToast: () => {}, dismiss: () => {} }),
+  useToast: () => ({ showToast, dismiss: () => {} }),
 }))
 
 vi.mock('./exportPresets/ProgressPanel.jsx', () => ({ default: () => null }))
@@ -139,6 +141,56 @@ describe('RenderDialog', () => {
     const cfg = audioExportStart.mock.calls[0][0]
     expect(cfg.format).toBe('wav')
     expect(cfg.outputPath).toBe('C:\\exports\\clip.wav')
+  })
+
+  async function typeOutput(value) {
+    const field = rowControl('Output file')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  it.each([
+    ['audio', 'Export audio', 'C:\\Proj\\my remix.wav'],
+    ['video', 'Export video', 'C:\\Proj\\my remix.mp4'],
+  ])('exports %s to the project folder when the name has none', async (hint, label, expected) => {
+    window.xleth.project = { getInfo: vi.fn().mockResolvedValue({ projectDir: 'C:\\Proj' }) }
+    await renderDialog({ destinationHint: hint, requestNonce: 1 })
+    await typeOutput('my remix')
+    await click(buttonByText(label))
+    await flush()
+    const start = hint === 'audio' ? audioExportStart : exportStart
+    expect(start.mock.calls[0][0].outputPath).toBe(expected)
+  })
+
+  it('refuses a name without a folder when the project has no folder', async () => {
+    await renderDialog({ destinationHint: 'audio', requestNonce: 1 })
+    await typeOutput('my remix')
+    await click(buttonByText('Export audio'))
+    await flush()
+    expect(audioExportStart).not.toHaveBeenCalled()
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('No folder is set'), 'error')
+  })
+
+  it('does not replace a file in the project folder until asked twice', async () => {
+    window.xleth.project = { getInfo: vi.fn().mockResolvedValue({ projectDir: 'C:\\Proj' }) }
+    window.xleth.filePicker = { validatePath: vi.fn().mockResolvedValue({ exists: true }) }
+    await renderDialog({ destinationHint: 'audio', requestNonce: 1 })
+    await typeOutput('my remix.wav')
+    await click(buttonByText('Export audio'))
+    await flush()
+    expect(audioExportStart).not.toHaveBeenCalled()
+    await click(buttonByText('Export audio'))
+    await flush()
+    expect(audioExportStart.mock.calls[0][0].outputPath).toBe('C:\\Proj\\my remix.wav')
+  })
+
+  it('opens Browse in the project folder', async () => {
+    window.xleth.project = { getInfo: vi.fn().mockResolvedValue({ projectDir: 'C:\\Proj' }) }
+    await renderDialog()
+    await click(buttonByText('Browse…'))
+    expect(window.xleth.videoExport.exportSaveAsDialog).toHaveBeenCalledWith('C:\\Proj\\export.mp4')
   })
 
   it('renders cleaned shared render-range copy without debug range fields, collapsed by default', async () => {

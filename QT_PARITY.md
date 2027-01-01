@@ -2,7 +2,7 @@
 
 This lists what today's Electron and React UI does, so the Qt version can be checked against it.
 
-- **Code state:** commit `0fd2b9e` on `main`, plus the uncommitted export dialog and file picker changes of 2026-12-31. Four data-loss fixes of the same day are included: safe saving with a backup, unsaved-changes questions, the Save As overwrite question, and the loop region and Tempo lock in the project file. Two later fixes are included too: every saved edit marks the project unsaved, and "Create project" asks before replacing a project. The lines they changed were updated by hand; line numbers elsewhere in the touched files are from before them.
+- **Code state:** commit `0fd2b9e` on `main`, plus the export dialog and file picker changes of 2026-12-31. Four data-loss fixes of the same day are included: safe saving with a backup, unsaved-changes questions, the Save As overwrite question, and the loop region and Tempo lock in the project file. Two later fixes are included too: every saved edit marks the project unsaved, and "Create project" asks before replacing a project. The lines they changed were updated by hand; line numbers elsewhere in the touched files are from before them.
 - **Scope:** `ui/src` with its tests, `ui/main.js`, `ui/electron-main/`, `ui/addon-worker.js`, and the preload scripts and HTML pages they load. 1275 source files (221,189 lines) and 481 test files (about 6,181 cases).
 - **Method:** the code was read, not run. Anything called broken below was found by reading, so try it in the app before acting on it.
 - **Accuracy:** 240 facts picked at random from Part 3 were checked against the code. 221 were right in every detail and 19 had one detail wrong, since fixed. Expect a similar rate in the rest: about one entry in twelve may have a small error. Check the source line when an exact number matters.
@@ -1327,9 +1327,9 @@ Rule: the page calls `openFilePicker` (the in-app XLETH picker). The native Wind
 | Preview diagnostic | save | `xleth-visual-preview-diagnostic.txt` | main has a native path when no `destPath` is given |
 | Session log export | | `userData/logs/xleth-session-<stamp>.txt\|md` | **always native** |
 
-Save mode of the picker adds the filter's extension when the typed one is not allowed, and refuses a missing parent folder (`XlethFilePickerModal.jsx` `acceptPath`). It keeps the typed file name while you browse folders (uncommitted change). Do not assume it confirms overwrite; none was found in `acceptPath`. Picker favourites: setting `filePickerFavorites`.
+Save mode of the picker adds the filter's extension when the typed one is not allowed, and refuses a missing parent folder (`XlethFilePickerModal.jsx` `acceptPath`). It keeps the typed file name while you browse folders. Do not assume it confirms overwrite; none was found in `acceptPath`. Picker favourites: setting `filePickerFavorites`.
 
-Render: a bare file name is put in the project folder; if that file exists the first press only warns (uncommitted, `RenderDialog.jsx`). A full path is used as typed with no overwrite question.
+Render: a bare file name is put in the project folder; if that file exists the first press only warns (`RenderDialog.jsx`). A full path is used as typed with no overwrite question.
 
 ### Drag and drop: from Explorer
 
@@ -1535,7 +1535,7 @@ Text fields use normal Windows copy and paste.
 | Autosave fails | Nothing; log line, retry next tick | Memory | Nothing on disk, as above | `autosave.js:34` |
 | Settings, layout, recents write fails | Nothing (settings and recents swallow errors) | Session values | Change at next start. Corrupt settings read as `{}` | `settings.js:18-22` |
 | Plugin library file corrupt | Nothing; renamed `.corrupt-<ms>`, starts empty | Old file aside | Favourites etc. | `pluginLibrary.js:157` |
-| Export fails or is cancelled | Error text or "Export cancelled." (video keeps a partial file) | Project | The export | preview-export |
+| Export fails or is cancelled | Error text or "Export cancelled." (video keeps a partial file). A file that cannot be created: "Could not create the output file (<reason>). Choose another folder." | Project | The export | preview-export |
 | Engine dies during export | Progress poll errors are swallowed, so the export dialog likely never finishes; crash dialog appears over it (read from code) | Disk | Export, unsaved edits | `export.js:18-45` |
 | Separation sidecar dies | Each running job gets an `error` event | Finished stems | Running job | main-files |
 
@@ -11144,6 +11144,7 @@ Id `preview-export`. Group: Video. **Porting difficulty 4 of 5.** Live shared-me
 3. Discord below 300 kbps (button already disabled): toast "Clip too long for this Discord tier. Trim the range or pick a higher tier."
 4. Custom mismatch without fit (button already disabled): toast "Choose a fit mode — the custom output aspect differs from the project canvas."
 5. Engine returns false: error "Failed to start export (already running?)" (video: "Failed to start render (already running?)").
+6. The output file cannot be created (audio and video): error "Could not create the output file (<reason>). Choose another folder." Audio finds this out only when encoding starts, after the mix is rendered.
 
 **Saves**
 - Export presets in `xleth-settings.json` key `exportPresets` via `videoExport.getExportPresets` / `videoExport.saveExportPresets`: `{version:1, lastTab, youtube{resolution,fps,quality,hwEncoder}, discord{tier,fps,hwEncoder}, custom[{name,settings}], audio{format,sampleRate,bitDepth,mp3Bitrate,flacLevel,platformTarget,customTargetLufs,customMaxDbtp}}`. Saved 500 ms after any change.
@@ -11252,7 +11253,7 @@ Id `preview-export`. Group: Video. **Porting difficulty 4 of 5.** Live shared-me
 - One toast per dialog open when the encoder is software (`mpeg4` or `lib*`): "No hardware video encoder available — using X software encode. Export will be slower." or "Using X software encode. Export will be slower."
 
 **Audio**
-- Bar "Export progress" with floor percent ("N %", thin space). "Rendering…" below 70 %, "Encoding…" after; "Export complete.", "Export cancelled.", error or "Export failed".
+- Bar "Export progress" with floor percent ("N %", thin space). "Rendering…" below 70 %, "Encoding…" after; "Export complete.", "Export cancelled.", error or "Export failed". The engine sends an error text only when the file cannot be created or on an exception.
 - "Cancel export" (`audio.exportCancel`). Done/cancelled: path, "Open folder", "Close" (no "Open file").
 - "Loudness report" (when normalized): "Measured", "Loudness gain", "Peak safety gain" (only if not 0), "Final integrated", "Final true peak" with "Pass" (at or under ceiling) or "Over". -200 shows "—".
 - "Clipping report" when samples hit 0 dBFS: "Clipped: N sample(s) at 0 dBFS Over", hint: "The mix went over 0 dBFS and the output cut these samples flat, so the file has them clipped. Nothing was limited: turn the master or the loudest tracks down to remove them."
@@ -14358,7 +14359,7 @@ Id `project-media`. Group: Files. **Porting difficulty 3 of 5.** Mostly lists an
 **Tests:** `externalEditStore.test.js` (flow, apply, undo, discard, errors, project switch); `externalEditWatch.test.js` (main area); `sampleMenu.test.js` (compare and usage text).
 
 ### XLETH file picker (the app's open/save/folder dialog)
-**Files:** `filePicker/XlethFilePickerModal.jsx`, `XlethFilePickerProvider.jsx`, `filePickerService.js`, `filePickerHelpers.js`, `FilePicker.module.css`. Main handlers in `main.js` (1050 to 1290). Used by import, save/open project, relink, ZIP export, sample swaps, and by Render, MIDI import, Settings and Plugin Manager. **Note:** the working tree has uncommitted changes here (save mode keeps the file name across folders); this describes the working tree.
+**Files:** `filePicker/XlethFilePickerModal.jsx`, `XlethFilePickerProvider.jsx`, `filePickerService.js`, `filePickerHelpers.js`, `FilePicker.module.css`. Main handlers in `main.js` (1050 to 1290). Used by import, save/open project, relink, ZIP export, sample swaps, and by Render, MIDI import, Settings and Plugin Manager. Save mode keeps the file name across folders.
 
 **Modes and defaults**
 | mode | title | button |

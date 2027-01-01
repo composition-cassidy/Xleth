@@ -334,7 +334,10 @@ JsonApi::Value Audio_ExportStart(const JsonApi::CallbackInfo& info)
             g_exportProgress.clippedSamples = clippedInExport;
             if (g_exportCancel.load())      g_exportProgress.phase = "cancelled";
             else if (ok)                    { g_exportProgress.phase = "done"; g_exportProgress.percent = 1.0f; }
-            else if (g_exportProgress.phase != "cancelled") g_exportProgress.phase = "error";
+            else if (g_exportProgress.phase != "cancelled") {
+                g_exportProgress.phase = "error";
+                if (!exporter.openError().empty()) g_exportProgress.error = exporter.openError();
+            }
             g_exportProgress.running = false;
 
             if (ok && !g_exportCancel.load() && cfg.normalizationEnabled) {

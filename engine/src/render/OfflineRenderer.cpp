@@ -1196,7 +1196,8 @@ void OfflineRenderer::renderImpl(int64_t startSample, int64_t endSample,
             modeStr, wouldBeDec, reason);
 
         progress_.setError(
-            muxer.noVideoEncoder() && settings.videoCodec == ExportSettings::VideoCodec::H265
+            !muxer.openError().empty() ? muxer.openError()
+            : muxer.noVideoEncoder() && settings.videoCodec == ExportSettings::VideoCodec::H265
             ? kNoH265Encoder
             : settings.videoMode == VM::Hardware
             ? "Hardware video mode selected, but no compatible hardware encoder could be "
@@ -1624,7 +1625,8 @@ void OfflineRenderer::renderImplWrap(int64_t startSample, int64_t endSample,
     FFmpegMuxer muxer;
     if (!muxer.init(muxSettings)) {
         progress_.setError(
-            muxer.noVideoEncoder() && settings.videoCodec == ExportSettings::VideoCodec::H265
+            !muxer.openError().empty() ? muxer.openError()
+            : muxer.noVideoEncoder() && settings.videoCodec == ExportSettings::VideoCodec::H265
             ? kNoH265Encoder : "Failed to initialize video encoder");
         progress_.failed.store(true);
         return;

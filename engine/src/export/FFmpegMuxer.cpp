@@ -344,6 +344,7 @@ bool FFmpegMuxer::init(const ExportSettings& settings)
     cleanup();
     settings_ = settings;
     noVideoEncoder_ = false;
+    openError_.clear();
 
     // 1. Allocate output format context
     int ret = avformat_alloc_output_context2(&fmtCtx_, nullptr, "mp4",
@@ -369,6 +370,10 @@ bool FFmpegMuxer::init(const ExportSettings& settings)
         ret = avio_open(&fmtCtx_->pb, settings.outputPath.c_str(), AVIO_FLAG_WRITE);
         if (ret < 0) {
             logAvError("avio_open", ret);
+            char errBuf[AV_ERROR_MAX_STRING_SIZE];
+            av_strerror(ret, errBuf, sizeof(errBuf));
+            openError_ = std::string("Could not create the output file (") + errBuf
+                       + "). Choose another folder.";
             cleanup();
             return false;
         }
