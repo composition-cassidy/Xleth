@@ -5,15 +5,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 // worker.js with a stand-in for Electron and for the engine process.
 const require = createRequire(import.meta.url);
 const fs = require('fs');
-const childProcess = require('child_process');
-const realFork = childProcess.fork;
+const nativeEngine = require('./nativeEngine.js');
+const realStart = nativeEngine.startNativeEngine;
 let engine, worker, onUnexpectedExit, onReply;
 
 beforeEach(async () => {
   engine = Object.assign(new EventEmitter(), {
     stdout: new EventEmitter(), stderr: new EventEmitter(), send: vi.fn(), kill: vi.fn(),
   });
-  childProcess.fork = () => engine;
+  nativeEngine.startNativeEngine = () => engine;
   vi.spyOn(fs, 'existsSync').mockReturnValue(true);
   require.cache[require.resolve('electron')] = {
     exports: { app: { isPackaged: false, getPath: () => 'C:\\no such folder', getAppPath: () => 'C:\\app' } },
@@ -27,7 +27,7 @@ beforeEach(async () => {
   engine.emit('message', { ready: true });
   await started;
 });
-afterEach(() => { childProcess.fork = realFork; vi.restoreAllMocks(); });
+afterEach(() => { nativeEngine.startNativeEngine = realStart; vi.restoreAllMocks(); });
 
 it('reports a crash also when a call was being sent to the dying engine', () => {
   engine.emit('error', new Error('Channel closed'));

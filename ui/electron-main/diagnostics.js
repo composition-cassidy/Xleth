@@ -689,14 +689,14 @@ function init(deps) {
         engineWarning =
           'WARNING: engine diag returned "notImplemented" — sections 3 and 4 are empty.\n' +
           '\n' +
-          'ROOT CAUSE: The packaged xleth_native.node was compiled BEFORE the\n' +
+          'ROOT CAUSE: The packaged xleth-engine.exe was compiled BEFORE the\n' +
           'diag_getVisualPreviewDiagnostic function was added. The source code is\n' +
           'correct; the binary is stale.\n' +
           '\n' +
-          'FIX (developer): Rebuild xleth_native.node:\n' +
-          '  cmake --build build --target xleth_native   (or npm run build:addon)\n' +
+          'FIX (developer): Rebuild xleth-engine.exe:\n' +
+          '  build.bat bridge\n' +
           'Then repackage the portable EXE. Do NOT send this build to further\n' +
-          'testers until the native addon binary is current.\n' +
+          'testers until the engine binary is current.\n' +
           '\n' +
           'Sections 1, 2, 5, and 6 below were assembled from renderer-side data\n' +
           'only and are valid regardless of this error.\n';

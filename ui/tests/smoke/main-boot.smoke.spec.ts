@@ -1,7 +1,7 @@
 // Electron main-process smoke test — end-to-end against the REAL app.
 //
-// ui/main.js is Electron's main process: it forks the engine worker
-// (addon-worker.js under system Node), owns 323 `ipcMain.handle('xleth:…')`
+// ui/main.js is Electron's main process: it starts the engine
+// (xleth-engine.exe), owns 323 `ipcMain.handle('xleth:…')`
 // channels, a local media server, and settings/autosave persistence. It had
 // ZERO test coverage. This suite is the baseline the ui/main.js decomposition
 // (AUDIT.md S5) is graded against: if a refactor breaks boot, worker startup,

@@ -10,7 +10,7 @@ const childProcess = require('child_process');
 const nativeEngine = require('./nativeEngine.js');
 const { toWorkerMessage } = nativeEngine;
 const real = { fork: childProcess.fork, start: nativeEngine.startNativeEngine };
-let engine, missing;
+let engine, missing, isPackaged;
 
 beforeEach(() => {
   engine = Object.assign(new EventEmitter(), {
@@ -19,9 +19,10 @@ beforeEach(() => {
   childProcess.fork = vi.fn(() => engine);
   nativeEngine.startNativeEngine = vi.fn(() => engine);
   missing = null;
+  isPackaged = false;
   vi.spyOn(fs, 'existsSync').mockImplementation((p) => !missing || !String(p).endsWith(missing));
   require.cache[require.resolve('electron')] = {
-    exports: { app: { isPackaged: false, getPath: () => 'C:\\no such folder', getAppPath: () => 'C:\\app' } },
+    exports: { app: { get isPackaged() { return isPackaged; }, getPath: () => 'C:\\no such folder', getAppPath: () => 'C:\\app' } },
   };
 });
 afterEach(() => {
@@ -29,6 +30,7 @@ afterEach(() => {
   nativeEngine.startNativeEngine = real.start;
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 async function start(host) {
@@ -42,24 +44,31 @@ async function start(host) {
   return worker;
 }
 
-it.each([undefined, '', 'node', 'Native'])('XLETH_ENGINE_HOST=%s is the Node host, unchanged', async (host) => {
-  const worker = await start(host);
+it('XLETH_ENGINE_HOST=node runs a source build under Node', async () => {
+  const worker = await start('node');
   expect(nativeEngine.startNativeEngine).not.toHaveBeenCalled();
   expect(childProcess.fork).toHaveBeenCalledTimes(1);
   expect(childProcess.fork.mock.calls[0][0]).toMatch(/addon-worker\.js$/);
   expect(worker.getFrameShmName()).toBe('XlethFrameBuffer');
 });
 
-it('XLETH_ENGINE_HOST=native starts xleth-engine.exe and gives the preview its own name', async () => {
-  const worker = await start('native');
+it.each([undefined, '', 'native'])('XLETH_ENGINE_HOST=%s starts xleth-engine.exe and gives the preview its own name', async (host) => {
+  const worker = await start(host);
   expect(childProcess.fork).not.toHaveBeenCalled();
   expect(nativeEngine.startNativeEngine.mock.calls[0][0]).toMatch(/bridge\\build\\Release\\xleth-engine\.exe$/);
   expect(worker.getFrameShmName()).toBe('XlethFrameBuffer-4242');
 });
 
+it('a packaged build has no Node host', async () => {
+  isPackaged = true;
+  vi.stubGlobal('process', Object.assign(Object.create(process), { resourcesPath: 'C:\\res' }));
+  await start('node');
+  expect(childProcess.fork).not.toHaveBeenCalled();
+});
+
 it('says what is missing instead of falling back to the Node host', async () => {
   missing = 'xleth-engine.exe';
-  await expect(start('native')).rejects.toThrow(/XLETH_ENGINE_HOST=native is set, but .*xleth-engine\.exe is missing/);
+  await expect(start(undefined)).rejects.toThrow(/xleth-engine\.exe is missing/);
   expect(childProcess.fork).not.toHaveBeenCalled();
 });
 

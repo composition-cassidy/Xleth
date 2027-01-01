@@ -63,8 +63,8 @@ echo.
 echo [build.bat] target = %TARGET%
 echo.
 
-REM Always kill Electron first — it holds xleth_native.node open on disk
-REM which causes cmake-js link errors ("cannot open output file").
+REM Always kill Electron and the engine first — they hold the files the bridge
+REM build writes, which causes link errors ("cannot open output file").
 call :kill_electron
 
 if /i "%TARGET%"=="bridge"       goto :t_bridge
@@ -85,6 +85,7 @@ REM ─── helpers ───────────────────�
 taskkill /F /IM electron.exe  >nul 2>&1
 taskkill /F /IM XLETH.exe     >nul 2>&1
 taskkill /F /IM XlethEngine.exe >nul 2>&1
+taskkill /F /IM xleth-engine.exe >nul 2>&1
 exit /b 0
 
 REM Copy the vcpkg DLLs (FFmpeg, dav1d) next to xleth_native.node, which loads

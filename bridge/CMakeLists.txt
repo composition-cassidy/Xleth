@@ -87,7 +87,8 @@ add_subdirectory(
 )
 
 # ── Engine host executable ────────────────────────────────────────────────────
-# The engine as its own program, without Node (XLETH_ENGINE_HOST=native).
+# The engine as its own program, without Node. This is the one XLETH ships;
+# xleth_native.node serves the bridge tests and XLETH_ENGINE_HOST=node.
 # Links the same service library as xleth_native.node and lands beside it.
 add_subdirectory(
     ${CMAKE_CURRENT_SOURCE_DIR}/../engine-host

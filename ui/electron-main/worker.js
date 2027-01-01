@@ -1,28 +1,27 @@
 'use strict';
 
-// ── Engine backend — fork addon-worker.js under system Node ──────────────────
-// The addon links JUCE + FFmpeg + GLEW/GLFW and must run under system Node to
-// avoid 0xFFFD0003 / 0xC0000005 crashes inside Electron's runtime. Zero-copy
-// video via Windows named file mapping (shm_helper).
+// ── Engine backend ───────────────────────────────────────────────────────────
+// The engine runs in its own process, xleth-engine.exe (nativeEngine.js). Source
+// builds can still run it under Node with XLETH_ENGINE_HOST=node, which forks
+// addon-worker.js. Zero-copy video goes through a Windows named file mapping
+// (shm_helper) either way.
 //
-// Extracted verbatim from ui/main.js (S5 Stage 1 decomposition). This module
-// owns the engine-worker lifecycle: forking addon-worker.js, the workerReady /
-// addonError state, resolveSystemNodeExe, callWorker dispatch (with its 30s
-// timeout), and the SILENT_METHODS log-suppression set. main.js wires it in
-// via init({ log }) so all logging still lands in the shared startup.log.
+// This module owns that process: starting it, the workerReady / addonError state,
+// callWorker dispatch (with its 30s timeout), and the SILENT_METHODS
+// log-suppression set. main.js wires it in via init({ log }) so all logging still
+// lands in the shared startup.log.
 
 const { app } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { fork } = require('child_process');
-const { runtimeResource } = require('../runtimePaths');
+const { runtimeResource, isPackagedRuntime } = require('../runtimePaths');
 const { isLoadCrash, loadAgeMs } = require('./engineRecovery');
 const nativeEngine = require('./nativeEngine');
 
-// XLETH_ENGINE_HOST=native runs the engine in xleth-engine.exe instead of under
-// Node (docs/ENGINE_HOST_PLAN.md, Stage 2). Anything else is the Node host.
-const NATIVE_HOST = process.env.XLETH_ENGINE_HOST === 'native';
+// Packaged builds ship no Node, so the setting only counts in a source build.
+const NATIVE_HOST = process.env.XLETH_ENGINE_HOST !== 'node' || isPackagedRuntime();
 
 // Injected by main.js (init) — the shared startup.log logger.
 let log = (msg) => { process.stdout.write(String(msg) + '\n'); };
@@ -85,27 +84,8 @@ function readPluginLoadInflight(workerPid) {
   }
 }
 
-// node/xleth-host/node.exe is node.exe re-stamped with the XLETH icon and name
-// (ui/scripts/brand-engine-host.cjs). The worker owns the audio device, so the
-// exe it runs under is what Volume Mixer / Task Manager show. Prefer it over a
-// plain node.exe in both packaged and dev runs. It must keep the node.exe
-// filename: the addon's N-API imports name "node.exe", and a renamed host
-// binds them to a second Node loaded from disk and crashes on require().
-function brandedEngineHost() {
-  if (process.platform !== 'win32') return null;
-  const p = runtimeResource('node', 'xleth-host', 'node.exe');
-  return fs.existsSync(p) ? p : null;
-}
-
 function resolveSystemNodeExe() {
   if (process.env.XLETH_NODE_EXE) return process.env.XLETH_NODE_EXE;
-  const branded = brandedEngineHost();
-  if (branded) return branded;
-  if (app.isPackaged) {
-    // The branded copy is the only Node that ships; return its path even when
-    // missing so the fork error names the real file.
-    return runtimeResource('node', 'xleth-host', 'node.exe');
-  }
   try {
     const { execFileSync } = require('child_process');
     const lookup = process.platform === 'win32' ? 'where' : 'which';
@@ -198,7 +178,7 @@ async function startWorker() {
   const bridgeDir = runtimeResource('bridge');
   const ffmpegDir = runtimeResource('ffmpeg');
 
-  const workerPath = runtimeResource('worker', 'addon-worker.js');
+  const workerPath = runtimeResource('app', 'addon-worker.js');
   const nativeExe = path.join(bridgeDir, 'xleth-engine.exe');
   const nodeExe = NATIVE_HOST ? null : resolveSystemNodeExe();
   log(NATIVE_HOST ? `[Engine] native host — ${nativeExe}` : `[Engine] fork mode — ${nodeExe} ${workerPath}`);
@@ -213,17 +193,10 @@ async function startWorker() {
     workerReady = false;
     throw new Error(addonError);
   }
-  if (!fs.existsSync(bridgeDir)) {
-    addonError = `Bridge addon not built — ${bridgeDir} is missing. Run: build bridge-clean`;
-    log(`[startWorker] ${addonError}`);
-    workerReady = false;
-    throw new Error(addonError);
-  }
   const engineFile = NATIVE_HOST ? nativeExe : path.join(bridgeDir, 'xleth_native.node');
   if (!fs.existsSync(engineFile)) {
-    addonError = NATIVE_HOST
-      ? `XLETH_ENGINE_HOST=native is set, but ${engineFile} is missing. Run: build bridge`
-      : `Bridge addon binary missing: ${engineFile}. Run: build bridge-clean`;
+    addonError = `${engineFile} is missing. ` + (app.isPackaged
+      ? 'Security software may have removed it.' : 'Run: build.bat bridge');
     log(`[startWorker] ${addonError}`);
     workerReady = false;
     throw new Error(addonError);
@@ -279,8 +252,7 @@ async function startWorker() {
       resolved = true;
       workerReady = false;
       addonError =
-        `Engine worker did not signal ready within ${Math.round(READY_TIMEOUT_MS / 1000)}s ` +
-        `— see startup.log for the worker's own [engine:err] output.`;
+        `The engine did not answer within ${Math.round(READY_TIMEOUT_MS / 1000)} seconds.`;
       log(`[Worker] ${addonError}`);
       try { worker?.kill(); } catch { /* already gone */ }
       reject(new Error(addonError));
@@ -324,7 +296,7 @@ async function startWorker() {
         log(`[PluginHost] ${addonError}`);
       } else {
         lastExitPlugin = null;
-        addonError = `worker exited (code ${code})`;
+        addonError = `XLETH's engine stopped (exit code ${code}).`;
       }
       const makeExitError = () => {
         const err = new Error(addonError);

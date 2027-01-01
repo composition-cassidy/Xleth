@@ -1,18 +1,19 @@
 # Contributing to Xleth
 
-Xleth is a **Windows-only** application with three build layers:
+Xleth is a **Windows-only** application with four build layers:
 
 | Layer | Tech | Build tool |
 |-------|------|-----------|
 | Engine | C++20, JUCE, FFmpeg, D3D11/OpenGL | CMake + MSVC (VS 2022) |
-| Bridge | Node-API addon (`xleth_native.node`) statically linking the engine | cmake-js |
+| Engine host | `xleth-engine.exe`, the engine process XLETH starts and ships | cmake-js, with the bridge |
+| Bridge | Node-API addon (`xleth_native.node`) with the same engine, for the bridge tests and `XLETH_ENGINE_HOST=node` in a source build; not shipped | cmake-js |
 | UI | Electron + React 18 + Vite | npm |
 
 ## What CI checks
 
 CI does not run on pull requests or on pushes to `main`. It runs when a `v*` release tag is pushed, or when you start it by hand: **Actions > CI > Run workflow** on GitHub, or `gh workflow run ci.yml --ref <branch>`. Run the suites below locally before you merge. [.github/workflows/ci.yml](.github/workflows/ci.yml) has three jobs (all pinned to `windows-2022` — the VS 2022 generator and its bundled CMake 3.x are load-bearing):
 
-1. **Engine + bridge (MSVC x64)** — *gating.* Configures and builds the full CMake project (engine libraries, scanner, editor-host, and the engine test executables), then builds the bridge addon with cmake-js and verifies `xleth_native.node` was produced. If this job is red, the PR broke the native build. It then runs `ctest`, which fails the job on any red that is not listed (with a reason and a date) in [engine/known-ctest-failures.json](engine/known-ctest-failures.json); listed tests are excluded, so delete the entry when you fix the test.
+1. **Engine + bridge (MSVC x64)** — *gating.* Configures and builds the full CMake project (engine libraries, scanner, editor-host, and the engine test executables), then builds the bridge addon and engine host with cmake-js and verifies `xleth_native.node` and `xleth-engine.exe` were produced. If this job is red, the PR broke the native build. It then runs `ctest`, which fails the job on any red that is not listed (with a reason and a date) in [engine/known-ctest-failures.json](engine/known-ctest-failures.json); listed tests are excluded, so delete the entry when you fix the test.
 2. **Bridge contract tests** — runs `bridge/run_contract_tests.js` against the addon the first job built. It fails on any red that is not listed in [bridge/known-failures.json](bridge/known-failures.json) (a listed test that now passes is reported so its entry can go; `flaky` entries get one retry). GitHub's Windows runners have no audio device, so most scripts cannot run there: the runner reports them as **skipped**, never as passed, and the log and job summary say how many ("N of M bridge tests SKIPPED: no audio device").
 3. **UI (lint + Vite build + vitest)** — *gating.* Runs `npm run lint` (ESLint), `npm run lint:css` (stylelint), the Vite production build and the vitest suite. A failure in any of them fails the workflow.
 
@@ -51,7 +52,7 @@ npm test
 
 Notes:
 
-- Close any running Xleth/Electron instance before rebuilding the bridge — the loaded `xleth_native.node` locks the output file (`build.bat` does this for you).
+- Close any running Xleth/Electron instance before rebuilding the bridge — a running `xleth-engine.exe` locks the output file (`build.bat` does this for you).
 - The Playwright baseline screenshots (`ui/tests/baseline`) are not part of CI; they require a built app and local snapshots.
 
 ## Running the tests
@@ -68,7 +69,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 **UI unit tests (vitest):** `npm test` in `ui/` runs the vitest suite (`vitest run`, jsdom/node components). This is the suite CI runs, and a failure fails the workflow.
 
-**UI Electron main-process smoke (`ui/tests/smoke`):** a Playwright suite that launches the *real* Electron app (`ui/main.js`) — forking the engine worker and driving the actual preload/IPC/worker stack, nothing stubbed — and asserts three things: the app boots without throwing, the forked engine worker reaches "ready", and a real read-only IPC round-trip (`timeline.getBPM`) completes. It exists so the planned `ui/main.js` decomposition (AUDIT.md S5) has a baseline that fails loudly if boot, worker startup, or the IPC round-trip regresses. Because it drives the built UI, run a UI build first:
+**UI Electron main-process smoke (`ui/tests/smoke`):** a Playwright suite that launches the *real* Electron app (`ui/main.js`) — starting the engine and driving the actual preload/IPC/worker stack, nothing stubbed — and asserts three things: the app boots without throwing, the engine reaches "ready", and a real read-only IPC round-trip (`timeline.getBPM`) completes. It exists so the planned `ui/main.js` decomposition (AUDIT.md S5) has a baseline that fails loudly if boot, worker startup, or the IPC round-trip regresses. Because it drives the built UI, run a UI build first:
 
 ```bat
 cd ui
@@ -76,7 +77,7 @@ npm run build        :: produces dist/index.html (main.js loads it under XLETH_P
 npm run test:smoke   :: playwright test --config playwright.smoke.config.ts
 ```
 
-This suite is separate from the vitest suite (different runner + command) and from the screenshot baseline (`playwright.config.ts` / `ui/tests/baseline`). Like the baseline, it needs a built app and is **not** part of CI — it requires the native `xleth_native.node` addon (built via the Engine + Bridge steps above) and Windows audio/GPU, so it runs locally, not on the `windows-2022` runners.
+This suite is separate from the vitest suite (different runner + command) and from the screenshot baseline (`playwright.config.ts` / `ui/tests/baseline`). Like the baseline, it needs a built app and is **not** part of CI — it requires `xleth-engine.exe` (built via the Engine + Bridge steps above) and Windows audio/GPU, so it runs locally, not on the `windows-2022` runners.
 
 ### Known failures
 

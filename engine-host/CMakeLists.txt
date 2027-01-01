@@ -1,7 +1,6 @@
 # ── xleth-engine ──────────────────────────────────────────────────────────────
 # The engine as its own program, without Node. The UI talks to it over a named
-# pipe (src/EngineHostMain.cpp). Off by default: Electron starts it only with
-# XLETH_ENGINE_HOST=native.
+# pipe (src/EngineHostMain.cpp). This is the engine XLETH ships and starts.
 #
 # Included from bridge/CMakeLists.txt after engine/, so it links the very same
 # service library as xleth_native.node and lands beside it, the scanner and the

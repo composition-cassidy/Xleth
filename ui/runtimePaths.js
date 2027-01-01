@@ -29,8 +29,6 @@ function devRepoRoot() {
 function devResourceRoot(bucket) {
   const repoRoot = devRepoRoot();
   switch (bucket) {
-    case 'worker':
-      return appPath();
     case 'bridge':
       return path.join(repoRoot, 'bridge', 'build', 'Release');
     case 'shm_helper':
@@ -41,8 +39,6 @@ function devResourceRoot(bucket) {
       return path.join(repoRoot, 'build', 'engine', 'XlethEngine_artefacts', 'Release');
     case 'ffmpeg':
       return path.join(repoRoot, 'vendor', 'ffmpeg', 'bin');
-    case 'node':
-      return path.join(repoRoot, 'vendor', 'node');
     default:
       return path.join(repoRoot, bucket);
   }
