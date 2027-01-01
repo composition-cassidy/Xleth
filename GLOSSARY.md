@@ -5,7 +5,7 @@ lines from `ui/src/glossary.js`; change both together.
 
 | Term | Meaning |
 |---|---|
-| **PanCrop** | How the source picture is framed inside its layer: fit, zoom, centre, rotation. Moves the picture, not the layer. |
+| **PanCrop** | How the source picture is framed inside its layer (fit, zoom, centre, rotation) and how solid it is. Moves the picture, not the layer. |
 | **Track Motion** | Where the layer itself sits and moves on the canvas. Moves the layer, not the picture inside it. |
 | **Reel** | The row under a pattern track that shows the video events its notes play. Read only: change the notes to change it. |
 | **Speaker and eye** | A track's two switches in its header. The speaker is whether you hear it, the eye is whether its picture shows. Right-click the speaker to solo. (In code: the Pearl.) |

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_ZONES, anchorOffset, anchorReached, applyKeyOp, clampChannelValue, keyEquals, keyPlaceAt, poseKeysOp,
+  DEFAULT_ZONES, anchorOffset, anchorReached, applyKeyOp, clampChannelValue, clipFollowOpacity, keyEquals, keyPlaceAt, poseKeysOp,
   laneRange, matchPreset, noteSpan, positionAtNoteTime, reanchorKey, resolveClipLens, resolveNoteLens,
   scalePresetKeys, sortNoteKeys, unitToValue, valueAtEvent, valueAtNote, valueToUnit, zoneAt,
 } from './lensKeyModel.js'
@@ -182,7 +182,28 @@ describe('resolveNoteLens: the layer stack (LensRoamSnapshot::lensForEventAt)', 
   it('Still (no hit keys) holds the base', () => {
     const r = resolveNoteLens({ ...common, hitKeys: [], mode: 'Follow' })
     expect(r.hit).toBeNull()
-    expect(r.resolved).toEqual(base)
+    expect(r.resolved).toEqual({ ...base, opacity: null })   // null = nothing here sets it: it follows
+  })
+
+  it('opacity follows until something sets it: a base, a hit-curve key or a key on the note', () => {
+    const at = (over) => resolveNoteLens({ ...common, hitKeys: [], mode: 'Follow', follow: 0.4, ...over }).resolved.opacity
+    expect(at({})).toBe(0.4)
+    expect(at({ base: { ...base, opacity: 1 } })).toBe(1)                            // 100 % by hand counts
+    expect(at({ hitKeys: [key('opacity', 'Head', 0, 0.8)] })).toBe(0.8)
+    expect(at({ mode: 'Nudge', noteKeys: [key('opacity', 'Head', 0, 0.6)] })).toBe(0.6)
+    expect(at({ hitKeys: [key('zoom', 'Head', 0, 2)] })).toBe(0.4)                   // other channels do not take it over
+    // An Own note plays none of the hit curve, so the curve's opacity does not reach it.
+    expect(at({ mode: 'Own', hitKeys: [key('opacity', 'Head', 0, 0.8)] })).toBe(0.4)
+  })
+
+  it('clipFollowOpacity: velocity times the clip fades, each as the track follows it', () => {
+    const clip = { velocity: 0.5, durationTicks: 1000, fadeInPercent: 40, fadeOutPercent: 0 }
+    expect(clipFollowOpacity(clip, 500)).toBeCloseTo(0.5)
+    expect(clipFollowOpacity(clip, 0)).toBe(0)
+    expect(clipFollowOpacity(clip, 200)).toBeGreaterThan(0)
+    expect(clipFollowOpacity(clip, 200)).toBeLessThan(0.5)
+    expect(clipFollowOpacity(clip, 0, { followFades: false })).toBeCloseTo(0.5)
+    expect(clipFollowOpacity(clip, 500, { followVelocity: false })).toBe(1)
   })
 
   it('resolveClipLens: a keyed channel follows its keys, an unkeyed one holds the base', () => {
@@ -190,6 +211,16 @@ describe('resolveNoteLens: the layer stack (LensRoamSnapshot::lensForEventAt)', 
     expect(r.resolved.zoom).toBe(1.5)
     expect(r.resolved.centerY).toBe(0.3)
     expect(r.resolved.centerX).toBe(0.4)
+  })
+
+  it('opacity: a clip fades by its keys; a hit\'s keys scale the base; both stay 0..1', () => {
+    const fade = [key('opacity', 'Origin', 0, 0), key('opacity', 'Origin', 960, 1)]
+    expect(resolveClipLens({ base, keys: fade, t: 480 }).resolved.opacity).toBe(0.5)
+    expect(resolveClipLens({ base: { ...base, opacity: 0.4 }, keys: [], t: 480 }).resolved.opacity).toBe(0.4)
+    const half = [key('opacity', 'Origin', 0, 0.5)]
+    const hit = (b, hitKeys) => resolveNoteLens({ ...common, base: { ...base, opacity: b }, hitKeys, mode: 'Follow' }).resolved.opacity
+    expect(hit(0.5, half)).toBe(0.25)
+    expect(hit(1, [key('opacity', 'Origin', 0, 4)])).toBe(1)
   })
 })
 

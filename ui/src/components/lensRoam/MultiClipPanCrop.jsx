@@ -6,9 +6,11 @@ import {
   applyPanCropPresetToClips, pasteClipPanCrop, resetClipsPanCrop, setClipsPanCropFields, usePanCropClipboard,
 } from '../../lensRoam/panCropClipboard.js'
 import { getLensRoam } from '../../lensRoam/lensRoamApi.js'
+import { normalizeLens } from '../../lensRoam/lensRoamModel.js'
 import { REFRESH_EVENTS, useRefreshOn } from '../../lensRoam/useLensRoam.js'
 import { ZOOM_SCALE, pctFmt, zoomFmt } from '../../lensRoam/lensFormats.js'
 import { FIT_OPTIONS } from './LensPanel.jsx'
+import { followProps } from './LensFraming.jsx'
 import styles from '../inspector/Inspector.module.css'
 import lens from './lensRoam.module.css'
 
@@ -58,7 +60,7 @@ function useClipLenses(ids) {
   const load = useCallback(async () => {
     if (!ids?.length) { setLenses([]); return }
     const res = await getLensRoam({ clipIds: ids })
-    setLenses((res?.clips ?? []).map((c) => c.lens).filter(Boolean))
+    setLenses((res?.clips ?? []).filter((c) => c.lens).map((c) => normalizeLens(c.lens)))
   }, [key]) // key is ids by value
   useEffect(() => { load() }, [load])
   useRefreshOn(REFRESH_EVENTS, load)
@@ -72,11 +74,12 @@ function useClipLenses(ids) {
 function SharedNumber({ label, field, lenses, fmt, onSet, disabled, hint, ...box }) {
   const { value, mixed } = sharedField(lenses, field)
   const shown = value ?? box.defaultValue
+  const follow = field === 'opacity' ? followProps(!mixed && value == null, () => onSet({ opacity: null }), fmt.format) : null
   return (
     <NumberBox
-      {...box} label={label} hideLabel width={88} disabled={disabled}
-      value={shown}
-      format={(v) => (mixed && v === shown ? MIXED : fmt.format(v))}
+      {...box} {...follow} label={label} hideLabel width={88} disabled={disabled}
+      value={shown} inherited={mixed || follow?.inherited}
+      format={(v) => (mixed && v === shown ? MIXED : (follow ?? fmt).format(v))}
       parse={fmt.parse}
       onCommit={(v) => onSet({ [field]: v })}
       hint={mixed ? `${hint} The selected clips differ: a value here sets it on all of them.` : hint}
@@ -173,6 +176,16 @@ export default function MultiClipPanCrop({ clipIds }) {
                 label="Center Y for the selected clips" field="centerY" lenses={lenses} fmt={pctFmt} onSet={setFields}
                 min={0} max={1} defaultValue={0.5} disabled={off || !lenses}
                 hint="The point of the source at the middle of the layer, down, on every selected clip."
+              />
+            </div>
+          </div>
+          <div className={styles.row}>
+            <span className={styles.rowLabel}>Opacity</span>
+            <div className={styles.rowControl}>
+              <SharedNumber
+                label="Opacity for the selected clips" field="opacity" lenses={lenses} fmt={pctFmt} onSet={setFields}
+                min={0} max={1} defaultValue={1} disabled={off || !lenses}
+                hint="How solid the picture is, on every selected clip."
               />
             </div>
           </div>

@@ -84,6 +84,7 @@ const char* channelToString(LensChannel c) {
         case LensChannel::CenterX:     return "centerX";
         case LensChannel::CenterY:     return "centerY";
         case LensChannel::Zoom:        return "zoom";
+        case LensChannel::Opacity:     return "opacity";
         default:                       return "rotationDeg";
     }
 }
@@ -108,6 +109,7 @@ bool channelFromString(const std::string& s, LensChannel& out) {
     if (s == "centerY")     { out = LensChannel::CenterY;     return true; }
     if (s == "zoom")        { out = LensChannel::Zoom;        return true; }
     if (s == "rotationDeg") { out = LensChannel::RotationDeg; return true; }
+    if (s == "opacity")     { out = LensChannel::Opacity;     return true; }
     return false;
 }
 
@@ -249,7 +251,7 @@ const char* roamLayerToString(RoamLayer l) {
 }
 
 json lensParamsToJson(const LensParams& p) {
-    return json{
+    json j{
         {"fit",         lensFitToString(p.fit)},
         {"centerX",     p.centerX},
         {"centerY",     p.centerY},
@@ -257,6 +259,8 @@ json lensParamsToJson(const LensParams& p) {
         {"rotationDeg", p.rotationDeg},
         {"flip",        lensFlipToString(p.flip)},
     };
+    if (p.ownOpacity) j["opacity"] = p.opacity;   // absent = follows velocity and fades
+    return j;
 }
 
 LensParams lensParamsFromJson(const json& j) {
@@ -269,6 +273,8 @@ LensParams lensParamsFromJson(const json& j) {
     p.zoom        = positiveOr(j, "zoom", d.zoom);
     p.rotationDeg = finiteOr(j, "rotationDeg", d.rotationDeg);
     p.flip        = lensFlipFromString(stringOr(j, "flip"));
+    p.ownOpacity  = j.contains("opacity") && j["opacity"].is_number();
+    p.opacity     = std::clamp(finiteOr(j, "opacity", d.opacity), 0.0f, 1.0f);
     return p;
 }
 
@@ -294,6 +300,8 @@ json roamParamsToJson(const RoamParams& p) {
         j["cropBottom"] = p.cropBottom;
     }
     if (p.opacity != 1.0f) j["opacity"] = p.opacity;
+    if (!p.followVelocity) j["followVelocity"] = false;
+    if (!p.followFades)    j["followFades"]    = false;
     return j;
 }
 
@@ -317,6 +325,10 @@ RoamParams roamParamsFromJson(const json& j) {
     p.cropTop     = std::clamp(finiteOr(j, "cropTop",    0.0f), 0.0f, kMaxCropEdge);
     p.cropBottom  = std::clamp(finiteOr(j, "cropBottom", 0.0f), 0.0f, kMaxCropEdge);
     p.opacity     = std::clamp(finiteOr(j, "opacity", 1.0f), 0.0f, 1.0f);
+    // Missing = on: how every project saved before the switches renders.
+    auto off = [&j](const char* k) { return j.contains(k) && j.at(k).is_boolean() && !j.at(k).get<bool>(); };
+    p.followVelocity = !off("followVelocity");
+    p.followFades    = !off("followFades");
     return p;
 }
 
@@ -1272,6 +1284,8 @@ LensParams LensRoamSnapshot::lensBeforeSweep(int trackId, int clipId, int region
         p.zoom        = static_cast<float>(floorMultiplier(
                             absoluteAt(keys, r[static_cast<int>(LensChannel::Zoom)], t, p.zoom)));
         p.rotationDeg = absoluteAt(keys, r[static_cast<int>(LensChannel::RotationDeg)], t, p.rotationDeg);
+        p.opacity     = std::clamp(absoluteAt(keys, r[static_cast<int>(LensChannel::Opacity)], t, p.opacity),
+                                   0.0f, 1.0f);
         return p;
     }
 
@@ -1284,8 +1298,8 @@ LensParams LensRoamSnapshot::lensBeforeSweep(int trackId, int clipId, int region
     LensParams p = e ? e->lens : lensForSource(trackId, regionId);
     if (!useHit && !useNote) return p;   // Follow/Nudge with no hit curve, Own with no keys
 
-    // Layers on the base (spec "Blend": zoom multiplies; centre and rotation
-    // add): Follow = hit curve, Nudge = hit curve then note keys, Own = note
+    // Layers on the base (spec "Blend": zoom and opacity multiply; centre and
+    // rotation add): Follow = hit curve, Nudge = hit curve then note keys, Own = note
     // keys. An unused layer is its identity (x1, +0), which leaves the
     // double unchanged, so Follow is bit-identical to P7. Computed in double,
     // one rounding. Zones belong to the hit curve: Follow and Nudge play on
@@ -1311,6 +1325,8 @@ LensParams LensRoamSnapshot::lensBeforeSweep(int trackId, int clipId, int region
                   + layer(LensChannel::CenterY, 0.0, false));
     p.rotationDeg = static_cast<float>(static_cast<double>(p.rotationDeg)
                   + layer(LensChannel::RotationDeg, 0.0, false));
+    p.opacity     = static_cast<float>(std::clamp(static_cast<double>(p.opacity)
+                  * layer(LensChannel::Opacity, 1.0, true), 0.0, 1.0));
     return p;
 }
 
@@ -1571,6 +1587,7 @@ LensRoamSnapshot::Counts LensRoamSnapshot::counts() const {
 // ─── Key compilation (message thread) ─────────────────────────────────────────
 namespace {
 
+// Multipliers that must stay above 0 (opacity multiplies too, but 0 is a fade's end).
 bool isMultiplierChannel(LensChannel c) { return c == LensChannel::Zoom; }
 bool isMultiplierChannel(RoamChannel c) { return c == RoamChannel::Scale || c == RoamChannel::ScaleY; }
 bool isMultiplierChannel(MaskChannel)   { return false; }   // feather / expansion / opacity

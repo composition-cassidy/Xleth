@@ -19,6 +19,8 @@ import styles from './MotionView.module.css'
 //   shape       kit Select of the mask kind (a static Rectangle / Ellipse / Path).
 //   ticks       (a Trail's Delay) DelayPicker: the musical values + exact ticks.
 //   color       (a Trail's Tint) TintField: swatch + hex.
+// An opacity nobody set (`follows` true) shows the velocity and fades it follows, dimmed;
+// any edit sets it, and Ctrl+click goes back to following.
 // A cell that cannot act now (no clip under the playhead, a static Sweep row...) is
 // disabled and says why in its hint.
 
@@ -41,7 +43,7 @@ export function motionBlurPatch(choice, current) {
 }
 
 export default function MotionValueCell({
-  row, value, blocker = null, animated = false, onPlan, onMotionBlur, hint, width = VALUE_CELL_WIDTH,
+  row, value, blocker = null, animated = false, onPlan, onMotionBlur, hint, width = VALUE_CELL_WIDTH, follows = null,
 }) {
   const p = row.prop
   const [pending, setPending] = useState(null)   // the committed value until the engine's answer lands
@@ -100,6 +102,9 @@ export default function MotionValueCell({
           width={width}
           wheel={false}
           value={shown}
+          defaultValue={follows === null ? nbProps.defaultValue : follows ? shown : undefined}
+          inherited={follows === true}
+          onReset={follows === null ? undefined : () => { if (!follows) Promise.resolve(onPlan?.(row, null)).catch(() => {}) }}
           disabled={disabled}
           hint={cellHint}
           hintMods={disabled ? undefined : `${animated ? 'Keys the playhead · ' : ''}${VALUE_HINT_MODS_NO_WHEEL}`}
@@ -112,7 +117,7 @@ export default function MotionValueCell({
           }}
           onCommit={(v) => {
             clearDraft()
-            if (!Number.isFinite(v) || v === value) { setPending(null); return }
+            if (!Number.isFinite(v) || (v === value && !follows)) { setPending(null); return }
             setPending(v)
             // Nothing changed (refused, or the same value): drop the pending value at once.
             Promise.resolve(onPlan?.(row, v)).then((res) => { if (!res?.changed) setPending(null) }, () => setPending(null))

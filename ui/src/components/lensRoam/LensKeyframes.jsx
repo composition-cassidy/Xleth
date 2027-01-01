@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, NumberBox, SectionHeader, SegmentedControl, logScale } from '../../ui-kit'
 import { playheadClock } from '../../services/PlayheadClock.js'
 import { seekTo } from '../../services/seekTo.js'
-import { applyKeyOp, keysOfChannel, normalizeZones, resolveClipLens } from '../../lensRoam/lensKeyModel.js'
+import { LENS_CHANNELS, applyKeyOp, keysOfChannel, normalizeZones, resolveClipLens } from '../../lensRoam/lensKeyModel.js'
 import { noteValueLabel, ticksFmt } from '../../lensRoam/lensFormats.js'
 import { useClipKeys, useSweepKeys } from '../../lensRoam/useLensKeys.js'
 import { applySweepLayer, sweepLayerAt } from '../../lensRoam/roamKeyModel.js'
@@ -195,7 +195,7 @@ export function ClipKeyframes({ clipId, trackId = null, base, clipTiming }) {
     // Sweep: timeline-absolute, so the event's own tick (start + t) reads it.
     const sweepLayer = sweepLayerAt(sweep.keys, start + r.t)
     const keyed = {}
-    for (const ch of ['zoom', 'centerX', 'centerY', 'rotationDeg']) {
+    for (const ch of LENS_CHANNELS) {
       keyed[ch] = keysOfChannel(keys ?? [], ch).length ? res.resolved[ch] : null
     }
     return {

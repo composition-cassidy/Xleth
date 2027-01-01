@@ -1651,6 +1651,150 @@ static void test_p7_hit_curve() {
     CHECK(feq(lensAt(3840 + 60).zoom, zoomWant(sq, 960, 60)), "A (long) is the same under either rule");
 }
 
+static void test_manual_opacity() {
+    std::cout << "[17b] the picture's opacity and fades by hand: PanCrop Opacity, Follow velocity / fades\n";
+    Fixture f;
+    buildFixture(f);
+    TrackInfo* ct = f.tl.getTrackMutable(f.clipTrack);
+    Clip* c1 = f.tl.getClipMutable(f.clip1);
+    Clip* c2 = f.tl.getClipMutable(f.clip2);       // [3840, 7680)
+    c2->lens = LensTrack{};
+    c2->velocity      = 0.5f;
+    c2->fadeInPercent = 50.0f;
+
+    FrameCollector col;
+    std::vector<VideoEvent> events;
+    auto rebuild = [&] {
+        events = xleth::videoevents::build(f.tl, 140.0, 48000.0).events;
+        col.setLensRoamSnapshot(buildLensRoamSnapshot(f.tl));
+    };
+    auto opacityAt = [&](int trackId, int64_t tick) {
+        const CellFrameRequest* r = reqFor(col.collectRequests(tick, f.tl, 48000, kTickFps, events), trackId);
+        return r ? r->opacity : 0.0f;
+    };
+
+    rebuild();
+    CHECK(feq(opacityAt(f.clipTrack, 3840 + 960), 0.25f), "default: velocity 0.5 x the clip's fade at half way");
+    ct->roam.base.followFades = false;
+    rebuild();
+    CHECK(feq(opacityAt(f.clipTrack, 3840 + 960), 0.5f), "Follow fades off: the audio fade leaves the picture alone");
+    ct->roam.base.followVelocity = false;
+    rebuild();
+    CHECK(feq(opacityAt(f.clipTrack, 3840 + 960), 1.0f), "Follow velocity off: full, whatever the velocity");
+
+    // The clip's own keys: in over 480 ticks, out over the last 480.
+    c2->lens.keys = {
+        lensKey(LensChannel::Opacity, KeyAnchor::Origin, 0,    0.0),
+        lensKey(LensChannel::Opacity, KeyAnchor::Origin, 480,  1.0),
+        lensKey(LensChannel::Opacity, KeyAnchor::Origin, 3360, 1.0),
+        lensKey(LensChannel::Opacity, KeyAnchor::Origin, 3840, 0.0),
+    };
+    ct->videoHoldLastFrame = true;
+    ct->videoHoldLastFrameThresholdBeats = -1.0;
+    rebuild();
+    CHECK(feq(opacityAt(f.clipTrack, 3840 + 240), 0.5f) && feq(opacityAt(f.clipTrack, 3840 + 1920), 1.0f)
+          && feq(opacityAt(f.clipTrack, 3840 + 3600), 0.5f), "keyed fade in, level and fade out on the clip's ticks");
+    opacityAt(f.clipTrack, 7680 - 60);             // last drawn frame: still faintly there
+    CHECK(opacityAt(f.clipTrack, 7680 + 60) == 0.0f, "hold last frame keeps what the clip ended on: nothing");
+    ct->videoHoldLastFrame = false;
+
+    // Overlapping clips dissolve only while the picture follows the fades.
+    c1->duration = TickTime{ c2->position.ticks + 480 - c1->position.ticks };
+    auto crossfades = [&] {
+        rebuild();
+        for (const auto& e : events) if (e.clipId == f.clip2) return e.crossfade.inTicks > 0;
+        return false;
+    };
+    CHECK(!crossfades(), "Follow fades off: overlapping clips cut");
+    ct->roam.base.followFades = true;
+    CHECK(crossfades(), "on: they dissolve with the sound");
+
+    // A hit curve's Opacity multiplies the source's base and fades every note's tail.
+    addHitNotes(f);
+    LensTrack src;
+    src.base.opacity = 0.8f;
+    src.base.ownOpacity = true;
+    src.keys = { lensKey(LensChannel::Opacity, KeyAnchor::Tail, 240, 1.0),
+                 lensKey(LensChannel::Opacity, KeyAnchor::Tail, 0,   0.0) };
+    f.tl.getTrackMutable(f.patTrack)->trackLens[f.regB] = src;
+    rebuild();
+    CHECK(feq(opacityAt(f.patTrack, 3840 + 300), 0.8f) && feq(opacityAt(f.patTrack, 3840 + 840), 0.4f),
+          "note of 960: 0.8 until its tail, half of it half way through");
+
+    // Saved only when used; an old project (no fields) loads as it always rendered.
+    CHECK(!lensroam::lensParamsToJson(LensParams{}).contains("opacity")
+          && !lensroam::roamParamsToJson(RoamParams{}).contains("followVelocity")
+          && !lensroam::roamParamsToJson(RoamParams{}).contains("followFades"), "defaults are not written");
+    RoamParams r; r.followVelocity = false; r.followFades = false;
+    CHECK(lensroam::roamParamsFromJson(lensroam::roamParamsToJson(r)) == r
+          && lensroam::roamParamsFromJson(nlohmann::json::object()).followVelocity
+          && lensroam::roamParamsFromJson(nlohmann::json::object()).followFades, "switches round-trip, missing = on");
+    CHECK(lensroam::lensParamsFromJson(lensroam::lensParamsToJson(src.base)) == src.base, "Opacity round-trips");
+}
+
+static void test_hand_set_opacity_takes_over() {
+    std::cout << "[17c] a hand-set opacity replaces velocity and fades, only on what it is set on\n";
+    Fixture f;
+    buildFixture(f);
+    Clip* c1 = f.tl.getClipMutable(f.clip1);
+    Clip* c2 = f.tl.getClipMutable(f.clip2);       // [3840, 7680)
+    c1->lens = c2->lens = LensTrack{};
+    c1->velocity = c2->velocity = 0.5f;
+    c2->fadeInPercent = 50.0f;
+
+    FrameCollector col;
+    std::vector<VideoEvent> events;
+    auto at = [&](int trackId, int64_t tick) {
+        events = xleth::videoevents::build(f.tl, 140.0, 48000.0).events;
+        col.setLensRoamSnapshot(buildLensRoamSnapshot(f.tl));
+        const CellFrameRequest* r = reqFor(col.collectRequests(tick, f.tl, 48000, kTickFps, events), trackId);
+        return r ? r->opacity : 0.0f;
+    };
+    const int64_t c1Tick = c1->position.ticks + c1->duration.ticks / 2;
+    CHECK(feq(at(f.clipTrack, 3840 + 960), 0.25f) && feq(at(f.clipTrack, c1Tick), 0.5f), "untouched: both follow");
+    c2->lens.base.ownOpacity = true;               // set to 100 %: full, not "nothing set"
+    CHECK(feq(at(f.clipTrack, 3840 + 960), 1.0f), "100 % by hand: no velocity, no fade, switches still on");
+    CHECK(feq(at(f.clipTrack, c1Tick), 0.5f), "its neighbour still follows");
+
+    // Overlap: the clip set by hand holds its level, the one that follows dissolves.
+    c2->lens.base.opacity = 0.6f;
+    c1->duration = TickTime{ c2->position.ticks + 480 - c1->position.ticks };
+    at(f.clipTrack, 3840 + 240);
+    for (const auto& e : events) {
+        if (e.clipId == f.clip1) CHECK(e.crossfade.autoOutTicks() == 480, "following side: automatic dissolve");
+        if (e.clipId == f.clip2) CHECK(e.crossfade.inTicks == 480 && e.crossfade.autoInTicks() == 0, "hand-set side: none");
+    }
+    c2->lens = LensTrack{};
+    c2->lens.keys = { lensKey(LensChannel::Opacity, KeyAnchor::Origin, 0, 0.0),
+                      lensKey(LensChannel::Opacity, KeyAnchor::Origin, 1920, 1.0) };
+    CHECK(feq(at(f.clipTrack, 3840 + 960), 0.5f), "keys count as set by hand");
+
+    // One note of a sample, then the whole sample.
+    addHitNotes(f);
+    Pattern* p = f.tl.getPatternMutable(f.patternB);
+    for (PatternNote& n : p->notes) n.velocity = 0.4f;
+    CHECK(feq(at(f.patTrack, 3840 + 480), 0.4f) && feq(at(f.patTrack, 3840 + 1000), 0.4f), "notes follow velocity");
+    auto ov = std::make_shared<LensNoteOverride>();
+    ov->keys = { lensKey(LensChannel::Opacity, KeyAnchor::Head, 0, 0.9) };
+    PatternNote* first = nullptr;
+    for (PatternNote& n : p->notes) if (n.position.ticks == 0) first = &n;
+    first->lensOverride = ov;
+    CHECK(feq(at(f.patTrack, 3840 + 480), 0.9f) && feq(at(f.patTrack, 3840 + 1000), 0.4f), "one note set, the next follows");
+
+    LensTrack src;
+    src.keys = { lensKey(LensChannel::Opacity, KeyAnchor::Head, 0, 0.7) };
+    f.tl.getTrackMutable(f.patTrack)->trackLens[f.regB] = src;
+    auto own = std::make_shared<LensNoteOverride>();
+    own->mode = LensOverrideMode::Own;
+    own->keys = { lensKey(LensChannel::Zoom, KeyAnchor::Head, 0, 2.0) };
+    first->lensOverride = own;
+    CHECK(feq(at(f.patTrack, 3840 + 1000), 0.7f), "hit curve opacity: every note that plays it");
+    CHECK(feq(at(f.patTrack, 3840 + 480), 0.4f), "an Own note does not play it, so it still follows");
+
+    CHECK(lensroam::lensParamsFromJson(nlohmann::json{{"opacity", 1.0}}).ownOpacity
+          && !lensroam::lensParamsFromJson(nlohmann::json::object()).ownOpacity, "saved 100 % stays set by hand");
+}
+
 static void test_p7_seek_and_live_vs_export() {
     std::cout << "[18] P7 seek mid-note and live preview == export, Roam keys + hit curve\n";
     Fixture f;
@@ -2970,12 +3114,15 @@ static void test_mv_schema_matches_enums() {
                   std::string("lens/") + owner + " engineIndex " + std::to_string(c) + " is LensChannel " + std::to_string(c));
         }
         const ms::Property* sw = ms::propertyByEngineIndex("sweep", "track", c);
-        CHECK(sw && lensKeyName(static_cast<LensChannel>(c)) == sw->channel,
-              "sweep engineIndex " + std::to_string(c) + " is LensChannel " + std::to_string(c));
+        if (static_cast<LensChannel>(c) == LensChannel::Opacity)
+            CHECK(sw == nullptr, "a Sweep has no Opacity (Track Motion's is the timeline-long one)");
+        else
+            CHECK(sw && lensKeyName(static_cast<LensChannel>(c)) == sw->channel,
+                  "sweep engineIndex " + std::to_string(c) + " is LensChannel " + std::to_string(c));
     }
     CHECK(ms::propertyByEngineIndex("roam", "track", kLensRoamChannels) == nullptr
           && ms::propertyByEngineIndex("lens", "clip", kLensChannelCount) == nullptr,
-          "exactly four keyed Lens channels, nine Roam channels (Scale Y, four crop edges)");
+          "every keyed Lens and Roam channel is in the schema");
 
     const LensParams L;
     const RoamParams R;
@@ -2984,7 +3131,8 @@ static void test_mv_schema_matches_enums() {
         CHECK(ms::motionProperty((o + ".centerX").c_str())->identity == L.centerX
               && ms::motionProperty((o + ".centerY").c_str())->identity == L.centerY
               && ms::motionProperty((o + ".zoom").c_str())->identity == L.zoom
-              && ms::motionProperty((o + ".rotationDeg").c_str())->identity == L.rotationDeg,
+              && ms::motionProperty((o + ".rotationDeg").c_str())->identity == L.rotationDeg
+              && ms::motionProperty((o + ".opacity").c_str())->identity == L.opacity,
               o + " identities == LensParams{}");
     }
     CHECK(ms::motionProperty("roam.offsetX")->identity == R.offsetX
@@ -4203,6 +4351,8 @@ int main() {
     test_p7_clip_keys();
     test_p7_roam_keys();
     test_p7_hit_curve();
+    test_manual_opacity();
+    test_hand_set_opacity_takes_over();
     test_p7_seek_and_live_vs_export();
     test_p8_blend_modes();
     test_p8_note_commands();

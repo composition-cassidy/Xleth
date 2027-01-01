@@ -72,6 +72,23 @@ describe('LensPanel', () => {
     await flush()
   }
 
+  it('Opacity reads Follows until it is set, and Ctrl+click goes back to following', async () => {
+    await mount()
+    const box = () => container.querySelector('[role="slider"][aria-label="Opacity"]')
+    expect(box().textContent).toContain('Follows')
+    act(() => { box().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })) })
+    await flush()
+    const [, patch] = timeline.setClipLens.mock.calls.at(-1)
+    expect(patch.opacity).toBeLessThan(1)
+    expect(box().textContent).not.toContain('Follows')
+    const ev = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, ctrlKey: true })
+    Object.defineProperty(ev, 'pointerId', { value: 1 })
+    act(() => { box().dispatchEvent(ev) })
+    await flush()
+    expect(timeline.setClipLens).toHaveBeenLastCalledWith(5, { opacity: null })
+    expect(box().textContent).toContain('Follows')
+  })
+
   it('asks the engine for the target', async () => {
     await mount({ kind: 'source', trackId: 7, regionId: 3 }, 'Chorus')
     expect(timeline.getLensRoam).toHaveBeenCalledWith({ sources: [{ trackId: 7, regionId: 3 }] })

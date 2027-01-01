@@ -44,6 +44,10 @@ export interface UseValueDragOptions {
   pxPerRange?: number | (() => number);
   fine?: number;
   defaultValue?: number;
+  /** Ctrl+click calls this instead of committing `defaultValue` (back to an inherited value). */
+  onReset?: () => void;
+  /** `value` is inherited, not set here: Enter in the editor commits it even when unchanged. */
+  inherited?: boolean;
   step?: number;
   stepNorm?: number;
   quantize?: (value: number) => number;
@@ -168,6 +172,7 @@ export function useValueDrag(options: UseValueDragOptions) {
     if ((e.target as HTMLElement).closest?.('input')) return;
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
+      if (o.onReset) { o.onReset(); return; }
       applyAndCommit(o.defaultValue ?? scaleBounds(o.scale).lo);
       return;
     }
@@ -225,7 +230,7 @@ export function useValueDrag(options: UseValueDragOptions) {
     let next = clampToScale(o.scale, parsed);
     if (o.quantize) next = clampToScale(o.scale, o.quantize(next));
     finishEdit(refocus);
-    if (next !== o.value) applyAndCommit(next);
+    if (next !== o.value || (o.inherited && refocus)) applyAndCommit(next);
     return true;
   }, [applyAndCommit, finishEdit]);
 

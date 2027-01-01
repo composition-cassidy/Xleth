@@ -23,6 +23,7 @@ export const ROAM_LAYERS = ['GridOrder', 'AboveNeighbours', 'Top']
 
 export const LENS_IDENTITY = Object.freeze({
   fit: 'Stretch', centerX: 0.5, centerY: 0.5, zoom: 1, rotationDeg: 0, flip: 'FollowTrack',
+  opacity: null,   // not set by hand: the picture follows velocity and fades
 })
 export const ROAM_IDENTITY = Object.freeze({
   offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0, bounds: 'Clip', layer: 'GridOrder',
@@ -30,9 +31,14 @@ export const ROAM_IDENTITY = Object.freeze({
   // crop edges are fractions 0..CROP_MAX of the drawn cell, trimmed off each side.
   scaleY: 1, scaleLinked: true, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0,
   opacity: 1,
+  // Off: note / clip velocity (clip fades and crossfades) stop changing the picture's opacity.
+  followVelocity: true, followFades: true,
 })
 export const CROP_FIELDS = Object.freeze(['cropLeft', 'cropRight', 'cropTop', 'cropBottom'])
 export const CROP_MAX = 0.99
+
+/** The wire form of a Lens omits an opacity nobody set; null here (and null in a patch clears it). */
+export const normalizeLens = (l) => ({ ...LENS_IDENTITY, ...(l ?? {}) })
 
 /** The wire form of a Roam base omits fields at their defaults; fill them in. */
 export const normalizeRoam = (r) => ({ ...ROAM_IDENTITY, ...(r ?? {}) })
@@ -48,21 +54,26 @@ export const OFFSET_RANGE_CELLS = 4
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 const DEG = Math.PI / 180
 
-export const lensEquals = (a, b) => LENS_KEYS.every((k) => a?.[k] === b?.[k])
+export const lensEquals = (a, b) => {
+  const x = normalizeLens(a)
+  const y = normalizeLens(b)
+  return LENS_KEYS.every((k) => x[k] === y[k])
+}
 // scaleY of a LINKED cell is never read (Scale drives both axes), so it does not count.
 export const roamEquals = (a, b) => {
   const x = normalizeRoam(a)
   const y = normalizeRoam(b)
   return ROAM_KEYS.every((k) => (k === 'scaleY' && x.scaleLinked && y.scaleLinked) || x[k] === y[k])
 }
-const LENS_KEYS = ['fit', 'centerX', 'centerY', 'zoom', 'rotationDeg', 'flip']
+const LENS_KEYS = ['fit', 'centerX', 'centerY', 'zoom', 'rotationDeg', 'flip', 'opacity']
 const ROAM_KEYS = ['offsetX', 'offsetY', 'scale', 'rotationDeg', 'bounds', 'layer',
-  'scaleY', 'scaleLinked', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'opacity']
+  'scaleY', 'scaleLinked', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'opacity',
+  'followVelocity', 'followFades']
 
 /** True when nothing but fit differs from neutral: the framing is untouched. */
 export function lensIsNeutral(lens) {
   return !!lens && lens.centerX === 0.5 && lens.centerY === 0.5
-    && lens.zoom === 1 && lens.rotationDeg === 0 && lens.flip === 'FollowTrack'
+    && lens.zoom === 1 && lens.rotationDeg === 0 && lens.flip === 'FollowTrack' && lens.opacity == null
 }
 
 export function roamIsIdentity(roam) {

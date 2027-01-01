@@ -397,6 +397,7 @@ const PropRow = memo(function PropRow({ row, api, data, selected, valueWidth }) 
   const tickSel = useCallback((s) => rowValueKey(row, data, s.tick), [row, data])
   const valueKey = useMotionTick(tickSel)
   const animated = useMotionTick(useCallback((s) => provider.isAnimated(row, data, s.tick), [provider, row, data]))
+  const follows = useMotionTick(useCallback((s) => provider.follows?.(row, data, s.tick) ?? null, [provider, row, data]))
   const valueBlocker = useMotionTick(useCallback((s) => blockerAt(row, data, s.tick, 'value'), [row, data]))
   const swBlocker = useMotionTick(useCallback((s) => (p.animatable ? blockerAt(row, data, s.tick, 'stopwatch') : null), [p, row, data]))
   const keyBlocker = useMotionTick(useCallback((s) => (p.animatable ? blockerAt(row, data, s.tick, 'key') : null), [p, row, data]))
@@ -424,7 +425,7 @@ const PropRow = memo(function PropRow({ row, api, data, selected, valueWidth }) 
           aria-label={`Animate ${p.label}`}
           disabled={!!swBlocker}
           data-hint={swBlocker ?? (animated
-            ? `Key toggle: ${p.label} is animated. Off removes every key and keeps the value at the playhead`
+            ? `Key toggle: ${p.label} is animated. Off removes every key${provider.follows && p.channel === 'opacity' ? '' : ' and keeps the value at the playhead'}`
             : `Key toggle: animate ${p.label}. On writes a key at the playhead`)}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={() => api.stopwatch(row, !animated)}
@@ -442,6 +443,7 @@ const PropRow = memo(function PropRow({ row, api, data, selected, valueWidth }) 
         blocker={valueBlocker}
         animated={animated}
         hint={h.hint}
+        follows={follows}
         width={valueWidth}
         onPlan={api.valuePlan}
         onMotionBlur={api.setMotionBlur}

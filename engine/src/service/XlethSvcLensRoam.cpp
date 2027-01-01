@@ -144,8 +144,14 @@ bool applyLensPatch(const JsonApi::Object& o, LensParams& p, std::string& err)
             p.zoom = std::clamp(v, 1e-3f, 1e3f);   // the evaluator's own bounds
         } else if (k == "rotationDeg") {
             if (!lensRoamReadFinite(o, "rotationDeg", p.rotationDeg, err)) return false;
+        } else if (k == "opacity") {
+            // null = back to following velocity and fades.
+            float v = 1.0f;
+            p.ownOpacity = !o.Get("opacity").IsNull();
+            if (p.ownOpacity && !lensRoamReadFinite(o, "opacity", v, err)) return false;
+            p.opacity = std::clamp(v, 0.0f, 1.0f);
         } else {
-            err = "unknown Lens field '" + k + "' (fit, centerX, centerY, zoom, rotationDeg, flip)";
+            err = "unknown Lens field '" + k + "' (fit, centerX, centerY, zoom, rotationDeg, flip, opacity)";
             return false;
         }
     }
@@ -188,6 +194,10 @@ bool applyRoamPatch(const JsonApi::Object& o, RoamParams& p, std::string& err)
             JsonApi::Value v = o.Get("scaleLinked");
             if (!v.IsBoolean()) { err = "scaleLinked must be a boolean"; return false; }
             p.scaleLinked = v.As<JsonApi::Boolean>().Value();
+        } else if (k == "followVelocity" || k == "followFades") {
+            JsonApi::Value v = o.Get(k.c_str());
+            if (!v.IsBoolean()) { err = k + " must be a boolean"; return false; }
+            (k == "followVelocity" ? p.followVelocity : p.followFades) = v.As<JsonApi::Boolean>().Value();
         } else if (k == "cropLeft" || k == "cropRight" || k == "cropTop" || k == "cropBottom") {
             float v = 0.0f;
             if (!lensRoamReadFinite(o, k.c_str(), v, err)) return false;
@@ -203,7 +213,7 @@ bool applyRoamPatch(const JsonApi::Object& o, RoamParams& p, std::string& err)
             if (!lensRoamReadFinite(o, "opacity", v, err)) return false;
             p.opacity = std::clamp(v, 0.0f, 1.0f);
         } else {
-            err = "unknown Roam field '" + k + "' (offsetX, offsetY, scale, scaleY, scaleLinked, rotationDeg, cropLeft, cropRight, cropTop, cropBottom, opacity, bounds, layer)";
+            err = "unknown Roam field '" + k + "' (offsetX, offsetY, scale, scaleY, scaleLinked, rotationDeg, cropLeft, cropRight, cropTop, cropBottom, opacity, followVelocity, followFades, bounds, layer)";
             return false;
         }
     }
@@ -701,7 +711,8 @@ bool parseNoteKey(const nlohmann::json& e, const std::string& at, LensKey& k, st
     else if (ch == "centerY")     k.channel = LensChannel::CenterY;
     else if (ch == "zoom")        k.channel = LensChannel::Zoom;
     else if (ch == "rotationDeg") k.channel = LensChannel::RotationDeg;
-    else { err = at + ": channel must be centerX | centerY | zoom | rotationDeg"; return false; }
+    else if (ch == "opacity")     k.channel = LensChannel::Opacity;
+    else { err = at + ": channel must be centerX | centerY | zoom | rotationDeg | opacity"; return false; }
     const std::string an = e.contains("anchor") && e["anchor"].is_string() ? e["anchor"].get<std::string>() : "";
     if      (an == "Head") k.anchor = KeyAnchor::Head;
     else if (an == "Body") k.anchor = KeyAnchor::Body;
@@ -718,6 +729,7 @@ bool parseNoteKey(const nlohmann::json& e, const std::string& at, LensKey& k, st
     if (k.pos < 0.0) { err = at + ": pos must be >= 0"; return false; }
     if (k.anchor == KeyAnchor::Body && k.pos > 1.0) { err = at + ": a Body pos is a fraction 0..1"; return false; }
     if (k.channel == LensChannel::Zoom && !(k.value > 0.0)) { err = at + ": a zoom value must be > 0"; return false; }
+    if (k.channel == LensChannel::Opacity && (k.value < 0.0 || k.value > 1.0)) { err = at + ": an opacity value must be within 0..1"; return false; }
     return lensroam::keyInterpFromJsonStrict(e, at, k.interp, k.bez, k.elastic, err);
 }
 
@@ -1224,6 +1236,10 @@ JsonApi::Value Timeline_SetTrackSweepKeys(const JsonApi::CallbackInfo& info)
             throwType(env, std::string(sig) + ": " + at + ": anchor must be 'Origin' (a Sweep key is timeline ticks)");
             return env.Undefined();
         }
+        if (e.contains("channel") && e["channel"] == "opacity") {
+            throwType(env, std::string(sig) + ": " + at + ": channel must be centerX | centerY | zoom | rotationDeg");
+            return env.Undefined();
+        }
         if (!e.contains("pos") || !e["pos"].is_number() || !std::isfinite(e["pos"].get<double>())
             || e["pos"].get<double>() < 0.0) {
             throwType(env, std::string(sig) + ": " + at + ": pos must be a finite number >= 0"); return env.Undefined();
@@ -1616,6 +1632,7 @@ JsonApi::Value Timeline_AddClone(const JsonApi::CallbackInfo& info)
     if (kind == CloneKind::Voice) {
         c.videoFlipConfig   = src->videoFlipConfig;
         c.videoOpacity      = src->videoOpacity;
+        c.roam.base.followVelocity = src->roam.base.followVelocity;
         c.gapScaleOverride  = src->gapScaleOverride;
         c.cornerRadius      = src->cornerRadius;
         c.bounce            = src->bounce;

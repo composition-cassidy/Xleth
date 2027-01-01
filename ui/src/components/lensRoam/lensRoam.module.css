@@ -113,6 +113,7 @@
   /* The layer stack: a dense table of tabular numerals. */
   .stack {
     margin: var(--space-1) var(--space-2);
+    overflow-x: auto;
   }
 
   .stack table {
@@ -124,7 +125,7 @@
 
   .stack th,
   .stack td {
-    padding: 1px 4px;
+    padding: 1px 2px;
     text-align: right;
     font-weight: normal;
     white-space: nowrap;

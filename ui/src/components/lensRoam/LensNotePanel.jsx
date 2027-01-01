@@ -59,6 +59,7 @@ function NotePose({ notes, base, stage, frameAt, span }) {
         onPreview={preview} onCommit={commit}
         onCommitDraft={() => { if (draftRef.current) commit() }}
         onCancel={() => setDraft(null)}
+        onFollowOpacity={() => notes.applyOp({ type: 'clear', channel: 'opacity' })}
       />
     </>
   )

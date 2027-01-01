@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <map>
 #include <utility>
+#include <vector>
 
 namespace xleth::videoevents {
 namespace {
@@ -56,6 +57,32 @@ std::vector<PatternNoteRef> sortedPatternNoteRefs(const Pattern& pattern)
 int sourceOrderFor(const PatternNote& note, int fallbackOrder) noexcept
 {
     return note.id > 0 ? note.id : fallbackOrder;
+}
+
+// The picture's level: the track's, dimmed by the note / clip velocity while the
+// track's picture follows it (Track Motion "Follow velocity") and nobody set this
+// clip's or note's opacity by hand (`own`; PanCrop's Opacity then multiplies in).
+float pictureOpacity(const TrackInfo& track, float velocity, bool own) noexcept
+{
+    return track.roam.base.followVelocity && !own ? track.videoOpacity * velocity : track.videoOpacity;
+}
+
+bool hasOpacityKeys(const std::vector<LensKey>& keys) noexcept
+{
+    return std::any_of(keys.begin(), keys.end(),
+                       [](const LensKey& k) { return k.channel == LensChannel::Opacity; });
+}
+
+// Is a note's opacity set by hand: on its sample (`lensTrack`'s PanCrop), by the hit
+// curve it plays, or by its own keys? `note` null = it plays Follow (an arp step).
+bool noteSetsOpacity(const TrackInfo& lensTrack, int regionId, const PatternNote* note) noexcept
+{
+    const LensNoteOverride* ov = note && note->id > 0 ? note->lensOverride.get() : nullptr;
+    if (ov && hasOpacityKeys(ov->keys)) return true;
+    const auto it = lensTrack.trackLens.find(regionId);
+    if (it == lensTrack.trackLens.end()) return false;
+    return it->second.base.ownOpacity
+        || (!(ov && ov->mode == LensOverrideMode::Own) && hasOpacityKeys(it->second.keys));
 }
 
 // ── Clip tracks: one VideoEvent per video-backed clip ───────────────────────
@@ -143,17 +170,27 @@ void buildClipEvents(const Timeline& timeline, double bpm, double sampleRate,
         ev.y      = track->videoY;
         ev.width  = track->videoW;
         ev.height = track->videoH;
-        ev.opacity = track->videoOpacity * clip->velocity;
+        const bool ownOpacity = clip->lens.base.ownOpacity || hasOpacityKeys(clip->lens.keys);
+        ev.opacity = pictureOpacity(*track, clip->velocity, ownOpacity);
 
-        ev.fadeInPercent  = clip->fadeInPercent;
-        ev.fadeOutPercent = clip->fadeOutPercent;
-        normalizeClipFadePercents(ev.fadeInPercent, ev.fadeOutPercent);
-        ev.fadeInX1  = clip->fadeInX1;   ev.fadeInY1  = clip->fadeInY1;
-        ev.fadeInX2  = clip->fadeInX2;   ev.fadeInY2  = clip->fadeInY2;
-        ev.fadeOutX1 = clip->fadeOutX1;  ev.fadeOutY1 = clip->fadeOutY1;
-        ev.fadeOutX2 = clip->fadeOutX2;  ev.fadeOutY2 = clip->fadeOutY2;
-
-        ev.crossfade = crossfades[clipIndex];
+        // Off: the picture has no fade but the one the user keys, and
+        // overlapping clips cut where the later one starts.
+        if (track->roam.base.followFades) {
+            ev.crossfade = crossfades[clipIndex];
+            if (ownOpacity) {
+                // Its hand-set opacity plays through the overlap; a neighbour
+                // that follows still dissolves over or under it.
+                ev.crossfade.userFadeIn = ev.crossfade.userFadeOut = true;
+            } else {
+                ev.fadeInPercent  = clip->fadeInPercent;
+                ev.fadeOutPercent = clip->fadeOutPercent;
+                normalizeClipFadePercents(ev.fadeInPercent, ev.fadeOutPercent);
+                ev.fadeInX1  = clip->fadeInX1;   ev.fadeInY1  = clip->fadeInY1;
+                ev.fadeInX2  = clip->fadeInX2;   ev.fadeInY2  = clip->fadeInY2;
+                ev.fadeOutX1 = clip->fadeOutX1;  ev.fadeOutY1 = clip->fadeOutY1;
+                ev.fadeOutX2 = clip->fadeOutX2;  ev.fadeOutY2 = clip->fadeOutY2;
+            }
+        }
 
         const int emissionOrder = counter++;
         ev.globalNoteIndex       = emissionOrder;
@@ -298,7 +335,8 @@ void buildPatternEvents(const Timeline& timeline, double bpm, BuildResult& out)
                 ev.y      = track->videoY;
                 ev.width  = track->videoW;
                 ev.height = track->videoH;
-                ev.opacity *= track->videoOpacity;
+                ev.opacity = pictureOpacity(*track, ev.opacity,   // the arp left its velocity here
+                                            noteSetsOpacity(*track, pattern->regionId, nullptr));
             }
             out.stats.noteEvents += static_cast<int>(arpEvents.size());
             out.events.insert(out.events.end(),
@@ -374,7 +412,8 @@ void buildPatternEvents(const Timeline& timeline, double bpm, BuildResult& out)
                 ev.y      = track->videoY;
                 ev.width  = track->videoW;
                 ev.height = track->videoH;
-                ev.opacity = track->videoOpacity * note.velocity;
+                ev.opacity = pictureOpacity(*track, note.velocity,
+                                            noteSetsOpacity(*track, pattern->regionId, &note));
 
                 const int emissionOrder = counter++;
                 ev.globalNoteIndex       = emissionOrder;
@@ -406,7 +445,9 @@ void buildPatternEvents(const Timeline& timeline, double bpm, BuildResult& out)
                         ev.y       = clone.videoY;
                         ev.width   = clone.videoW;
                         ev.height  = clone.videoH;
-                        ev.opacity = clone.videoOpacity * note.velocity;
+                        const TrackInfo& lensTrack = ev.lensTrackId == clone.id ? clone : *track;
+                        ev.opacity = pictureOpacity(clone, note.velocity,
+                                                    noteSetsOpacity(lensTrack, pattern->regionId, &note));
                         ++out.stats.voiceCloneEvents;
                     }
                 }

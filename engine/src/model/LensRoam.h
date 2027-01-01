@@ -103,6 +103,12 @@ struct LensParams {
     float    zoom        = 1.0f;   // multiplier; 1.0 = the chosen fit
     float    rotationDeg = 0.0f;
     LensFlip flip        = LensFlip::FollowTrack;
+    // 0..1, multiplied into the picture's own (FrameCollector's final pass), so
+    // a clip or a hit can be faded by hand. Not part of the framing.
+    float    opacity     = 1.0f;
+    // Set by hand: the picture then ignores velocity and fades (setsOpacity).
+    // False = it follows them, and `opacity` stays 1.
+    bool     ownOpacity  = false;
 
     // Exact compare on purpose: identity must branch to today's bit-exact
     // shader path (P2), so "nearly identity" is not identity.
@@ -110,7 +116,7 @@ struct LensParams {
         return fit == LensFit::Stretch
             && centerX == 0.5f && centerY == 0.5f
             && zoom == 1.0f && rotationDeg == 0.0f
-            && flip == LensFlip::FollowTrack;
+            && flip == LensFlip::FollowTrack && opacity == 1.0f && !ownOpacity;
     }
 
     // What a freshly created clip or Pattern Track source starts with.
@@ -122,7 +128,8 @@ struct LensParams {
 
     bool operator==(const LensParams& o) const {
         return fit == o.fit && centerX == o.centerX && centerY == o.centerY
-            && zoom == o.zoom && rotationDeg == o.rotationDeg && flip == o.flip;
+            && zoom == o.zoom && rotationDeg == o.rotationDeg && flip == o.flip
+            && opacity == o.opacity && ownOpacity == o.ownOpacity;
     }
     bool operator!=(const LensParams& o) const { return !(*this == o); }
 };
@@ -150,6 +157,12 @@ struct RoamParams {
     // The layer's opacity, 0..1, multiplied into the placement's own. Keyable
     // (RoamChannel::Opacity), so a layer can be switched or faded on the timeline.
     float      opacity     = 1.0f;
+    // Whether the picture also takes what belongs to the sound. On: the note /
+    // clip velocity dims it, and a clip's fades (with the automatic crossfade
+    // of two overlapping clips) fade it. Off: only the video's own opacities
+    // count. Read by VideoEventBuilder; not keyable.
+    bool       followVelocity = true;
+    bool       followFades    = true;
     RoamBounds bounds      = RoamBounds::Clip;
     RoamLayer  layer       = RoamLayer::GridOrder;
 
@@ -162,7 +175,7 @@ struct RoamParams {
     bool isIdentity() const {
         return offsetX == 0.0f && offsetY == 0.0f
             && scale == 1.0f && scaleYEff() == 1.0f && rotationDeg == 0.0f
-            && !hasCrop() && opacity == 1.0f
+            && !hasCrop() && opacity == 1.0f && followVelocity && followFades
             && bounds == RoamBounds::Clip && layer == RoamLayer::GridOrder;
     }
 
@@ -175,6 +188,7 @@ struct RoamParams {
             && cropLeft == o.cropLeft && cropRight == o.cropRight
             && cropTop == o.cropTop && cropBottom == o.cropBottom
             && opacity == o.opacity
+            && followVelocity == o.followVelocity && followFades == o.followFades
             && bounds == o.bounds && layer == o.layer;
     }
     bool operator!=(const RoamParams& o) const { return !(*this == o); }
@@ -208,13 +222,15 @@ struct RoamParams {
 //   Clip lens keys and Roam keys are ABSOLUTE: a keyed channel follows its
 //   keys, an unkeyed one holds the base (ParamTrack's constantValue rule).
 //   A hit curve is the note-animation LAYER on top of the source's base, and
-//   blends per the spec: zoom multiplies; centerX/Y and rotation add. So an
-//   unkeyed hit-curve channel is the layer identity (zoom 1, offsets 0), and
+//   blends per the spec: zoom and opacity multiply; centerX/Y and rotation add.
+//   So an unkeyed hit-curve channel is the layer identity (x1, offsets 0), and
 //   the presets' "zoom 1.35 -> 1.00" punch the framing the user set.
 
 enum class KeyAnchor : uint8_t { Origin = 0, Head = 1, Body = 2, Tail = 3 };
 
-enum class LensChannel : uint8_t { CenterX = 0, CenterY = 1, Zoom = 2, RotationDeg = 3 };
+// Opacity (0..1) is a clip / hit channel only: a Sweep has none (Track Motion's
+// own Opacity is the timeline-long one).
+enum class LensChannel : uint8_t { CenterX = 0, CenterY = 1, Zoom = 2, RotationDeg = 3, Opacity = 4 };
 // Scale is the width (and the height while linked); ScaleY only counts unlinked.
 // Crop channels are fractions 0..1 of the drawn cell, kept below 1 together.
 enum class RoamChannel : uint8_t {
@@ -223,9 +239,9 @@ enum class RoamChannel : uint8_t {
     Opacity = 9,   // 0..1
 };
 // Slots in a ChannelRuns: sized for the widest enum (Roam). Lens, Sweep and the
-// Mask scalars use the first four (or three) and leave the rest empty.
+// Mask scalars use the first few and leave the rest empty.
 inline constexpr int kLensRoamChannels = 10;
-inline constexpr int kLensChannelCount = 4;   // LensChannel has exactly four
+inline constexpr int kLensChannelCount = 5;   // LensChannel has exactly five
 
 template <typename Channel>
 struct LensRoamKey {

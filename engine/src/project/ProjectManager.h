@@ -134,6 +134,9 @@
 //     draw order is renumbered 0..n-1. A static project renders as before.
 //     Loop region and Tempo lock (no bump, additive): top-level "loopRegion" and
 //     "tempoLocked", as Timeline::toJSON writes them. Missing = the defaults.
+//     Picture opacity by hand (no bump, additive): a Lens base MAY carry "opacity"
+//     (absent = follows velocity and fades) and Lens keys the "opacity" channel; a Roam base MAY carry
+//     "followVelocity" / "followFades" (written only when false).
 inline constexpr int XLETH_PROJECT_SCHEMA_VERSION = 11;
 
 class ProjectManager {

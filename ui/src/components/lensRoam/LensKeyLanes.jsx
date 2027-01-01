@@ -11,8 +11,8 @@ import ContextMenu from '../ContextMenu.jsx'
 import { lensKeyMenuItems } from './lensKeyMenu.js'
 import styles from './lensRoam.module.css'
 
-// The keyframe lanes of the Advanced Lens editor: Zoom, Center X, Center Y and
-// Rotate over ONE note (Head / Body / Tail bands) or ONE Clip Track event (ticks,
+// The keyframe lanes of the Advanced Lens editor: Zoom, Center X, Center Y,
+// Rotate and Opacity over ONE note (Head / Body / Tail bands) or ONE Clip Track event (ticks,
 // no zones). Everything is drawn on canvas; the playhead lives on a second canvas
 // so it never repaints the lanes.
 //
@@ -46,7 +46,7 @@ const HANDLE_HIT_PX = 9  // a handle wins only when nearer than any key
 const FINE = 0.25
 const CURVE_STEP = 2
 
-const LANE_LABELS = { zoom: 'Zoom', centerX: 'Center X', centerY: 'Center Y', rotationDeg: 'Rotate' }
+const LANE_LABELS = { zoom: 'Zoom', centerX: 'Center X', centerY: 'Center Y', rotationDeg: 'Rotate', opacity: 'Opacity' }
 
 const ink = (name) => tokenValue(name)
 
@@ -54,7 +54,7 @@ function fmtValue(channel, v, absolute) {
   if (channel === 'zoom') return absolute ? `${v.toFixed(2)} ×` : `× ${v.toFixed(2)}`
   if (channel === 'rotationDeg') return `${v >= 0 && !absolute ? '+' : ''}${v.toFixed(1)} °`
   const pct = v * 100
-  return `${pct >= 0 && !absolute ? '+' : ''}${pct.toFixed(1)} %`
+  return `${pct >= 0 && !absolute && channel !== 'opacity' ? '+' : ''}${pct.toFixed(1)} %`
 }
 
 const roundTo = (v, step) => Math.round(v / step) * step

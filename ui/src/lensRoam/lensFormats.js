@@ -48,6 +48,7 @@ export function channelNumberProps(channel, absolute) {
   if (channel === 'zoom') {
     return { format: absolute ? zoomFmt.format : mulFmt.format, parse: zoomFmt.parse, scale: ZOOM_SCALE, defaultValue: 1 }
   }
+  if (channel === 'opacity') return { format: pctFmt.format, parse: pctFmt.parse, min: 0, max: 1, defaultValue: 1 }
   if (channel === 'rotationDeg') {
     return {
       format: absolute ? degFmt.format : signedDegFmt.format, parse: degFmt.parse,

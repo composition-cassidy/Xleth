@@ -6,7 +6,7 @@ import lens from './lensRoam.module.css'
 
 // The layer stack of one note or event: what the framing is made of, with the
 // value of every layer at the playhead and the resolved value they add up to.
-// (Spec "Blend": zoom multiplies; centre and rotation add. Sweep is P11, so its
+// (Spec "Blend": zoom and opacity multiply; centre and rotation add. Sweep is P11, so its
 // row says "none".)
 //
 // The numbers follow the playhead, which is engine time pushed at frame rate:
@@ -15,20 +15,21 @@ import lens from './lensRoam.module.css'
 
 const COLS = [
   { channel: 'zoom', head: 'Zoom' },
-  { channel: 'centerX', head: 'Center X' },
-  { channel: 'centerY', head: 'Center Y' },
+  { channel: 'centerX', head: 'X', name: 'Center X' },   // short: five columns share a narrow Inspector
+  { channel: 'centerY', head: 'Y', name: 'Center Y' },
   { channel: 'rotationDeg', head: 'Rotate' },
+  { channel: 'opacity', head: 'Opacity' },
 ]
 
-const ABS = { zoom: zoomFmt.format, centerX: pctFmt.format, centerY: pctFmt.format, rotationDeg: degFmt.format }
-const LAYER = { zoom: mulFmt.format, centerX: signedPctFmt.format, centerY: signedPctFmt.format, rotationDeg: signedDegFmt.format }
+const ABS = { zoom: zoomFmt.format, centerX: pctFmt.format, centerY: pctFmt.format, rotationDeg: degFmt.format, opacity: pctFmt.format }
+const LAYER = { zoom: mulFmt.format, centerX: signedPctFmt.format, centerY: signedPctFmt.format, rotationDeg: signedDegFmt.format, opacity: pctFmt.format }
 
 /**
  * @param {object} props
  * @param {{id: string, label: string, status?: string, layer: boolean}[]} props.rows
  *        in stack order; `layer` rows print as a multiplier / offset, others as a value
  * @param {() => ({values: Object<string, object|null>, note: string|null})} props.compute
- *        values[rowId] = {zoom, centerX, centerY, rotationDeg} | null (the layer does not apply)
+ *        values[rowId] = {zoom, centerX, centerY, rotationDeg, opacity} | null (the layer does not apply)
  * @param {(cb: () => void) => (() => void)} [props.subscribePlayhead]
  * @param {string} props.label
  */
@@ -68,7 +69,7 @@ export default function LensLayerStack({ rows, compute, subscribePlayhead, label
         <thead>
           <tr>
             <th scope="col"><span className={lens.srOnly}>Layer</span></th>
-            {COLS.map((c) => <th key={c.channel} scope="col">{c.head}</th>)}
+            {COLS.map((c) => <th key={c.channel} scope="col" aria-label={c.name}>{c.head}</th>)}
           </tr>
         </thead>
         <tbody>

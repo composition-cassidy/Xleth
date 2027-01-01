@@ -11664,10 +11664,11 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 
 **Rules to keep**
 - UI name "PanCrop" = engine and code name "Lens": how the source is framed inside its layer. "Track Motion" = "Roam": moves the layer (another area).
-- Lens fields: `fit` ("Stretch", "Cover", "Contain"), `centerX`, `centerY` (0..1, 0.5 = centred), `zoom` (0.1..16, 1 = the fit), `rotationDeg` (box range -360..360, positive clockwise), `flip` ("FollowTrack", "None", "Horizontal", "Vertical").
+- Lens fields: `fit` ("Stretch", "Cover", "Contain"), `centerX`, `centerY` (0..1, 0.5 = centred), `zoom` (0.1..16, 1 = the fit), `rotationDeg` (box range -360..360, positive clockwise), `flip` ("FollowTrack", "None", "Horizontal", "Vertical"), `opacity` (0..1, or null / absent = nobody set it).
+- Opacity rule (engine `VideoEventBuilder.cpp`): with no opacity set, the picture follows note or clip velocity and the clip's fades and crossfades. An opacity set or keyed on a clip, a source or one note replaces velocity and fades for just that clip, source or note, 100 % included; the rest keeps following. A neighbour that still follows dissolves over or under it. Setting `opacity: null` clears it. No project schema bump: an older build drops the values on save. The track-wide switches are "Follow velocity" and "Follow fades" in Track Motion.
 - Two targets: a Clip Track event (`{kind:'clip', clipId}`) or a Pattern Track source (`{kind:'source', trackId, regionId}`, shared by every note that plays that sample on that track).
-- A key is `{channel, anchor, pos, value, interp, bez?, elastic?}`. Channels `zoom`, `centerX`, `centerY`, `rotationDeg`. Anchors: `Head`/`Tail` (ticks, 960 per quarter), `Body` (0..1 fraction), `Origin` (ticks from the clip start).
-- Clip keys are absolute: a keyed channel replaces the static value. Hit-curve, note and Sweep keys are layers: zoom multiplies, centre and rotation add, unkeyed = identity (zoom 1, offset 0).
+- A key is `{channel, anchor, pos, value, interp, bez?, elastic?}`. Channels `zoom`, `centerX`, `centerY`, `rotationDeg`, `opacity` (not on a Sweep). Anchors: `Head`/`Tail` (ticks, 960 per quarter), `Body` (0..1 fraction), `Origin` (ticks from the clip start).
+- Clip keys are absolute: a keyed channel replaces the static value. Hit-curve, note and Sweep keys are layers: zoom and opacity multiply, centre and rotation add, unkeyed = identity (zoom and opacity 1, offset 0).
 - "Hit curve" = per-source note animation. Note modes: "Follow" (hit curve only, default), "Nudge" (hit curve plus own keys), "Own" (own keys only, on default zones 120/240/Squash).
 - Zones: Head default 120 ticks, Tail 240, short-note rule "Squash" (default) or "Cut".
 
@@ -11692,8 +11693,8 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 | Scope "Every note" | Edit the source framing although notes are picked; a new note pick switches back to notes | none | no | `LensPanel.jsx` |
 | "Fit" segment | Set fit | `timeline.setClipLens` / `timeline.setTrackLens` | one step | `LensPanel.jsx` |
 | "Flip" select | Set flip | same | one step | |
-| "Preset" select (placeholder "Apply") | Set all six lens fields to the preset; keys stay | same | one step | |
-| "Reset" | Neutral zoom, centre, rotation, flip; fit stays. Disabled when already neutral | `timeline.resetClipLens` / `timeline.resetTrackLens` | one step | |
+| "Preset" select (placeholder "Apply") | Set the six framing fields to the preset; opacity and keys stay | same | one step | |
+| "Reset" | Neutral zoom, centre, rotation, flip, and opacity back to following; fit stays. Disabled when already neutral | `timeline.resetClipLens` / `timeline.resetTrackLens` | one step | |
 | "Copy" | Clip: copies framing and keys as the engine has them now. Source: framing only | `timeline.getLensRoam` | not an edit | `panCropClipboard.js` |
 | "Paste" | Paste onto this clip (framing + keys) or source (framing only). Disabled until something is copied; hint names what was copied | `setClipLens` + `setClipLensKeys`, or `setTrackLens`; `undo.beginGroup/endGroup` for clips | one step | |
 
@@ -11726,11 +11727,11 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 - "This note" / "N notes" enabled: "Edit only the picked notes".
 - "Copy": clip "Copy this clip's framing and its keys, to paste on other clips (several at once from the clip menu or a multi-selection)"; source "Copy this source's framing, to paste on clips or other sources".
 - "Paste": "Paste: copy a PanCrop first"; else "Paste the PanCrop copied from <label>" (source adds "(framing only; a source has no clip keys)").
-- Glossary (`glossary.js`): `panCrop` "PanCrop: how the source picture is framed inside its layer (fit, zoom, centre, rotation). Moves the picture, not the layer"; `hitCurve` "Hit curve: PanCrop motion that restarts on every note of this sample, such as a punch-in on each hit"; `followNudgeOwn` "Follow plays the hit curve as is, Nudge adds this note's own keys on top, Own uses only its keys".
+- Glossary (`glossary.js`): `panCrop` "PanCrop: how the source picture is framed inside its layer (fit, zoom, centre, rotation) and how solid it is. Moves the picture, not the layer"; `hitCurve` "Hit curve: PanCrop motion that restarts on every note of this sample, such as a punch-in on each hit"; `followNudgeOwn` "Follow plays the hit curve as is, Nudge adds this note's own keys on top, Own uses only its keys".
 - "Fit" (name "PanCrop fit"): "How the source is fitted to the layer before the framing. Zoom 1.00 is this fit." Stretch: "Stretch the source to the layer, ignoring its shape. What projects made before PanCrop do." Cover: "Fill the layer and crop what overflows. Zoom 1.00 is this fit." Contain: "Fit the whole source inside the layer and leave the rest empty."
 - "Flip" (name "PanCrop flip"): "Mirror the framed picture. Follow track keeps the track's own flip cycle." "Follow track": "Use the track's own flip cycle, unchanged." None: "Never flip this picture, whatever the track cycle says." Horizontal: "Always mirror left to right, after the framing." Vertical: "Always mirror top to bottom, after the framing."
 - "Preset": "Ready-made framings. Each sets the whole framing in one undo step; keys stay."
-- "Reset": "Put zoom, centre, rotation and flip back to neutral. The fit stays."
+- "Reset": "Put zoom, centre, rotation and flip back to neutral, and let the opacity follow velocity and fades. The fit stays."
 - Preset hints: Default "Fill the layer, centred, no zoom. Where a new clip starts."; Whole picture "Fit all of the source inside the layer; the rest stays empty."; Stretch "Stretch the source to the layer, ignoring its shape."; Close-up "Zoom in 1.5x on the middle."; Extreme close-up "Zoom in 2.5x on the middle."; Face "Zoom in 1.8x a little above the middle, where a character's face usually is."; Left half "Zoom in 2x on the left half of the source."; Right half "Zoom in 2x on the right half of the source."; Mirrored "Mirror left to right, whatever the track's flip cycle says."; Upside down "Turn the picture 180 degrees."; Tilted "Turn 10 degrees and zoom in 1.3x so the corners stay filled."
 
 ### Framing box and number boxes (the "well")
@@ -11743,7 +11744,7 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 - Snap guide hairlines across the source while the magnet catches.
 - Well height = width / source aspect clamped to 130..230 px (viewer tool: fills the parent).
 - Source still: fit aspect from source width/height, else the layer's aspect, else 16:9. Layer aspect from the grid layout, else canvas size, else 16:9.
-- Boxes: "Zoom" ("1.00 ×", log scale), "Rotate" ("0.0 °"), "Center X", "Center Y" ("50.0 %"). Order: Zoom, Rotate, Center X, Center Y.
+- Boxes: "Zoom" ("1.00 ×", log scale), "Rotate" ("0.0 °"), "Center X", "Center Y" ("50.0 %"), "Opacity" ("Follows" while nobody set it). Order: Zoom, Rotate, Center X, Center Y, Opacity.
 
 **Actions**
 | Input | What happens | Engine call or event | Undo | Source |
@@ -11755,7 +11756,8 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 | Esc (only if the canvas has keyboard focus, see Dead or doubtful) during drag, or pointer cancel | Cancel, nothing sent | none | none | |
 | Hover | Cursor: `--cursor-move` inside, `--cursor-nwse-resize` on any corner, default elsewhere | | | |
 | Number box drag (horizontal, 200 px = range; Rotate 1440 px), Shift = x0.1 | Live local preview, commit on release; Esc cancels | setClipLens / setTrackLens, or note keys | one step | `ui-kit/useValueDrag.ts` |
-| Ctrl/Cmd+click a box | Reset to 1 / 0 / 50 % | same | one step | |
+| Ctrl/Cmd+click a box | Reset to 1 / 0 / 50 %; Opacity goes back to "Follows" | same | one step | |
+| Drag, type or press Enter on "Opacity" while it reads "Follows" | Sets it here, starting from 100 %; Enter with the value unchanged also sets it | same | one step | `followProps` |
 | Double-click, Enter or F2 | Type a value; Enter or blur commits, Esc cancels, bad text on blur is dropped | same | one step | |
 | Wheel (Shift x0.1), arrows (Shift x10), PageUp/Down (x10) on a focused box | Step 1 % of the box's range (log for Zoom) unless the box sets a step; each step is its own commit. Wheel is ignored with Ctrl held and while a panel scroll is passing over the box | same | one step each | |
 
@@ -11775,6 +11777,7 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 - Rotate: "Turn the picture inside the layer. Positive is clockwise."
 - Center X: "Which point of the source sits at the middle of the layer, across the source. 50 % is centred."
 - Center Y: "Which point of the source sits at the middle of the layer, down the source. 50 % is centred."
+- Opacity: "How solid the picture is. Follows velocity and fades until you set it here; what you set then replaces them, here only. Ctrl+click: follow again."
 
 ### Viewer PanCrop tool
 **Files:** `PanCropStage.jsx`, `panCropTarget.js`, `PanCropStage.module.css`; toggle in `PreviewHeader.jsx`. **Opens:** "PanCrop" toggle in the viewer header. It is disabled with no selected layer ("PanCrop: select a layer first") and turning it on reveals the Inspector. **Closes:** toggle again (back to Track Motion). Tool choice is memory only.
@@ -11811,14 +11814,14 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 **Shows**
 - Title "N clips", "Multiple selection"; header "PanCrop for the selected clips" with chip "N clips" (the title counts all selected clips, the chip only those with a picture).
 - "Loading clips…", "Applies to all N clips", or "Applies to the N of M clips that have a picture".
-- "Look" preset select ("Apply a preset"), "Fit" segments (none lit when mixed), "Zoom", "Center X", "Center Y" boxes showing "—" when clips differ (hint adds "The selected clips differ: a value here sets it on all of them.").
+- "Look" preset select ("Apply a preset"), "Fit" segments (none lit when mixed), "Zoom", "Center X", "Center Y", "Opacity" boxes showing "—" when clips differ (hint adds "The selected clips differ: a value here sets it on all of them.").
 - "Paste PanCrop", "Reset", note "Select one clip for its keys, Rotate and Flip, or to copy its PanCrop."
 - All controls disabled while a write runs or with 0 picture clips.
 
 **Actions**
 | Input | What happens | Engine call or event | Undo | Source |
 |---|---|---|---|---|
-| Preset | Whole framing on every clip; keys stay | `setClipLens` per clip | one step "PanCrop: <preset> (N clips)" | `panCropClipboard.js` |
+| Preset | Whole framing on every clip; opacity and keys stay | `setClipLens` per clip | one step "PanCrop: <preset> (N clips)" | `panCropClipboard.js` |
 | Fit or number box | Only that field changes on every clip | `setClipLens` per clip | one step "PanCrop (N clips)" | |
 | "Paste PanCrop" | Framing, plus keys if copied from a clip. Disabled until copied | `setClipLens`, `setClipLensKeys` | one step "Paste PanCrop (N clips)" | |
 | "Reset" | Neutral framing and remove all keys (the single-clip "Reset" keeps keys) | `resetClipLens`, `setClipLensKeys(id, [])` | one step "Reset PanCrop (N clips)" | |
@@ -11922,10 +11925,10 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 - Lane accessible names: "Hit curve keys over a reference note", "PanCrop keys of this clip, in ticks from its start". Layer table (clip): "PanCrop layers: base, this clip's keys, sweep, and the resolved value at the playhead".
 
 ### Key lanes canvas
-**Files:** `LensKeyLanes.jsx`, `lensKeyModel.js`. Used for hit curve, picked notes and clip keys. Fixed height 216 px: 16 px ruler + four 50 px lanes. Name gutter 52 px.
+**Files:** `LensKeyLanes.jsx`, `lensKeyModel.js`. Used for hit curve, picked notes and clip keys. Fixed height 266 px: 16 px ruler + five 50 px lanes. Name gutter 52 px.
 
 **Shows**
-- Lanes "Zoom", "Center X", "Center Y", "Rotate", each with its reference value under the name and a reference line (identity, or the static value for clips). Values: zoom "× 1.00" (layer) or "1.00 ×" (clip), percent and degrees signed for layers.
+- Lanes "Zoom", "Center X", "Center Y", "Rotate", "Opacity", each with its reference value under the name and a reference line (identity, or the static value for clips). Values: zoom "× 1.00" (layer) or "1.00 ×" (clip), percent and degrees signed for layers.
 - Note lanes: ruler and lane shading for "Head", "Body", "Tail" (label only if the band is at least 26 px). Clip lanes: tick ruler, step chosen from 15..30720 so labels are at least 44 px apart.
 - Curves: own keys solid 1.5 px; inherited hit curve dashed grey. Clip lanes draw a curve even with no keys (the static value).
 - Key shapes by interp: Hold square, Linear circle, Ease out diamond, Bezier hexagon, Elastic triangle. Own keys filled; inherited hollow. Keys cut off by "Cut" at this length drawn at 45 %.
@@ -11934,7 +11937,7 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 - While dragging a key: a tag with place and value, "Head 120 ticks · × 1.35" / "Body 50 % · …", flipped below the key near the lane top.
 - Marquee: dashed box with light fill.
 - Playhead line on its own canvas: solid inside the note/clip, dashed and dim outside. Outside, a clip's line sits at the nearer end; a note's line always sits at the note start. The hit curve lanes have no playhead.
-- Lane range: zoom is logarithmic and at least 1/1.5..1.5 with 8 % pad; offsets symmetric, minimum ±0.25 (±30° for Rotate), 1.15 x the largest; clip centres cover 0..1 ± 0.05. Includes Elastic overshoot.
+- Lane range: zoom is logarithmic and at least 1/1.5..1.5 with 8 % pad; offsets symmetric, minimum ±0.25 (±30° for Rotate), 1.15 x the largest; clip centres and every opacity lane cover 0..1 ± 0.05. Includes Elastic overshoot.
 - Accessible name lists key count, inherited count and the gestures.
 - Hint, note lanes: "PanCrop keys over one note. Filled keys are this curve's own; hollow keys are inherited from the hit curve. Click a lane to add a key." Mods: "Ruler: move the playhead · Drag: move · Alt-drag across a band edge: change anchor · Shift: fine · Ctrl/Shift-click or drag: select several · Right-click: interp, Bezier, Elastic, delete · Esc: cancel".
 - Hint, clip (event) lanes: "PanCrop keys over one event, in ticks from its start. A keyed channel follows its keys; an unkeyed one holds the static value." Mods: the same without the Alt-drag part.
@@ -11956,7 +11959,7 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 | Delete / Backspace | Delete the whole multi-selection, else the selected key | one batch | one step | |
 | "[" and "]" | Previous / next own key (lane order, then time), wraps | none | no | |
 | Left / Right (Shift x10) | Nudge selected key: 1 tick, Body 0.01; Right is always later in time (for a Tail key that lowers its position, which counts from the end); clamped | one op per press | one step per press | |
-| Up / Down (Shift x10) | Zoom x(1 ± 0.01), Center ± 0.005, Rotate ± 1° | one op per press | one step per press | |
+| Up / Down (Shift x10) | Zoom x(1 ± 0.01), Center and Opacity ± 0.005, Rotate ± 1° | one op per press | one step per press | |
 | Hover | Cursor: move (handle), grab (own), not-allowed (inherited), crosshair (empty), ew-resize (ruler), default | none | no | |
 
 - Keys hit radius is 12 px. Arrows act on the one selected key only.
@@ -12030,8 +12033,8 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 
 **Rules to keep**
 - A Follow note that receives keys becomes Nudge.
-- A framing edit stores only what the note adds: zoom = wanted / framing-without-own-keys, others = difference. Position rounded as for drags.
-- First key of a channel set later than the start also adds an identity key at Head 0, so the note animates from where it was.
+- A framing edit stores only what the note adds: zoom and opacity = wanted / value-without-own-keys, others = difference. Ctrl+click on "Opacity" removes the note's own opacity keys. Position rounded as for drags.
+- First key of a channel set later than the start also adds an identity key at Head 0, so the note animates from where it was. Not for opacity: its first key sets the whole note.
 - A second edit at the same channel and place changes that key.
 - A canvas move writes both Center X and Center Y keys. Dragging out and back to the start still writes (unlike the clip and source framing), so it can add keys.
 - Off the note, the box and layer table show the note's first frame.
@@ -12052,7 +12055,7 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 **Files:** `LensLayerStack.jsx`; folded by default under "Layer values".
 
 **Shows**
-- Columns "Zoom", "Center X", "Center Y", "Rotate"; "—" where a layer has no value.
+- Columns "Zoom", "X", "Y" (read out as "Center X", "Center Y"), "Rotate", "Opacity"; "—" where a layer has no value. The table scrolls sideways in a narrow Inspector.
 - Note rows: "Every note", "Hit curve" (status "off" for Own, "none" with no keys), "This note" ("no keys" for Follow or no keys), "Sweep" ("none" with no keys), "Resolved". Rows with a status are drawn inert.
 - Clip rows: "Base", "This clip" ("no keys"), "Sweep", "Resolved".
 - "Hit curve", "This note" and "Sweep" rows show "× 1.00" and signed offsets; "Every note"/"Base", "This clip" and "Resolved" show plain values.
@@ -12130,6 +12133,7 @@ Every number box previews on drag (`preview`, local only; the viewer outline fol
 | "Rotate" | -360 to 360 degrees, default 0, positive clockwise, 1440 px per range, 1 decimal | setTrackRoam/keys | one step | |
 | "Opacity" | 0 to 100 % (stored 0..1), default 100 % | same | one step | |
 | "Crop left/right/top/bottom" | 0 to 99 % (stored 0..0.99), default 0. Trims the drawn layer, picture keeps its shape | same | one step each | CROP_EDGES |
+| "Follow velocity" and "Follow fades": "Off" / "On" (default On) | Off: the whole track's picture stops being dimmed by velocity, or faded by clip fades and crossfades (overlapping clips then cut where the later one starts). "Follow fades" is on Clip tracks only | setTrackRoam {followVelocity} / {followFades} | one step | FOLLOW_OPTIONS |
 | "Bounds": "Clip" / "Float" | Clip cuts the layer at its rest box; Float lets it go anywhere | setTrackRoam {bounds} | one step | BOUNDS_OPTIONS |
 | "Layer" select: "Layer order" / "Above neighbours" / "Top" | Draw order (values GridOrder, AboveNeighbours, Top). Disabled unless Bounds is Float | setTrackRoam {layer} | one step | LAYER_OPTIONS |
 | "Percent" / "Pixels" | Display only | none | not undoable | UNIT_OPTIONS |
@@ -12526,7 +12530,7 @@ Id `motion-ui`. Group: Video. **Porting difficulty 5 of 5.** Several heavy canva
 | Click empty tree area | clear row selection | none | no | `MotionTree.jsx` |
 | Pearl click / solo gesture | same mute/solo plan as Edit headers; Clones are excluded from the solo set | `timeline.setTrackMuted`, `timeline.setTrackSolo` | as Edit view | `TimelineView.jsx:2027` |
 | Key toggle ON | one key at the playhead holding the shown value | plan (below) | one step "Animate X" | `stopwatch` |
-| Key toggle OFF | removes all keys AND writes the playhead value to the base | plan | one step "Stop animating X" | `stopwatch` |
+| Key toggle OFF | removes all keys AND writes the playhead value to the base (a PanCrop Opacity whose base nobody set goes back to following instead) | plan | one step "Stop animating X" | `stopwatch` |
 | Diamond button | add key at playhead, or remove the key at the playhead | plan | "Add X key" / "Remove X key" | `toggleKey` |
 | Previous / Next buttons | move the playhead to the adjacent key (keys outside their clip are skipped); disabled if none | seek | no | `jump` |
 | Alt+wheel on tree | track row height x1.15 per notch (at least 1 px), row under pointer stays put | none | no | `zoomRowHeight` |
@@ -12913,9 +12917,9 @@ Id `motion-model`. Group: Video. **Porting difficulty 3 of 5.** No drawing and w
 
 **Shows**
 - `motionSchema.json` is the one definition of every property. The engine generates `MotionSchema.generated.inc` from the same file (`motionSchema.test.js` fails if stale). Qt should load or generate from it too, not retype it.
-- PanCrop, clip (keys relative to the clip): "Fit" (Stretch/Cover/Contain, static), "Zoom" 0.1..16 (engine clamp 0.001..1000, log, identity 1), "Center X/Y" 0..1 (0.5), "Rotation" -360..360 (no clamp), "Flip" (Follow track/None/Horizontal/Vertical, static).
-- PanCrop, source (keys relative to the note): same, plus layer ranges: Zoom 0.05..16 multiplies; Center -2..2 adds; Rotation -720..720 adds.
-- Track Motion: "Position X/Y" -2..2 canvas, shown as signed %; "Size" 0.05..16 (log); "Height" (= scaleY); "Lock aspect" (bool, on); "Rotation" -720..720; "Crop left/right/top/bottom" 0..0.99; "Opacity" 0..1; "Bounds" Clip/Float; "Layer" GridOrder (printed "Layer order")/Above neighbours/Top; "Project blur".
+- PanCrop, clip (keys relative to the clip): "Fit" (Stretch/Cover/Contain, static), "Zoom" 0.1..16 (engine clamp 0.001..1000, log, identity 1), "Center X/Y" 0..1 (0.5), "Rotation" -360..360 (no clamp), "Flip" (Follow track/None/Horizontal/Vertical, static), "Opacity" 0..1 (unset = follows velocity and fades).
+- PanCrop, source (keys relative to the note): same, plus layer ranges: Zoom 0.05..16 multiplies; Center -2..2 adds; Rotation -720..720 adds; Opacity 0..1 multiplies.
+- Track Motion: "Position X/Y" -2..2 canvas, shown as signed %; "Size" 0.05..16 (log); "Height" (= scaleY); "Lock aspect" (bool, on); "Rotation" -720..720; "Crop left/right/top/bottom" 0..0.99; "Opacity" 0..1; "Follow velocity" and "Follow fades" (bool, on, static); "Bounds" Clip/Float; "Layer" GridOrder (printed "Layer order")/Above neighbours/Top; "Project blur".
 - Mask: "Shape" Rectangle/Ellipse/Path, "Feather" 0..1, "Expansion" -1..1, "Opacity" 0..1, "Mode" Add/Subtract/Intersect, "Invert".
 - Sweep: "Zoom" 0.05..16 (x), "Center X/Y" -2..2 (+), "Rotation" -720..720 (+), "Project blur".
 - Trail: "Delay" 1..245760 whole ticks (default 480, static), "Tint" (#FFFFFF), "Opacity" 0..1 (animatable).
@@ -12982,7 +12986,7 @@ Id `motion-model`. Group: Video. **Porting difficulty 3 of 5.** No drawing and w
 **Files:** `providers/roamProvider.js`
 
 **Shows**
-- Row order: Position X, Position Y, Size, [Height], Lock aspect, Rotation, Crop left/right/top/bottom, Opacity, Bounds, Layer, Project blur, then Masks.
+- Row order: Position X, Position Y, Size, [Height], Lock aspect, Rotation, Crop left/right/top/bottom, Opacity, Follow velocity, [Follow fades: Clip tracks], Bounds, Layer, Project blur, then Masks.
 - With "Lock aspect" on, one "Size" row drives both axes and Height is hidden. Off, "Size" is relabelled "Width" and "Height" shows.
 - A track with no cell in the video adds "This track is not in the video right now." to the group hint.
 - Trail clone: group "Track Motion · added" with Position X and Y only (an offset on top of the delayed source position).
@@ -13005,7 +13009,8 @@ Id `motion-model`. Group: Video. **Porting difficulty 3 of 5.** No drawing and w
 **Files:** `providers/lensProvider.js`
 
 **Shows**
-- Clip track: one "PanCrop" group (Fit, Zoom, Center X, Center Y, Rotation, Flip). Rows draw the keys of every clip at clip start + key position; they move with the clip.
+- Clip track: one "PanCrop" group (Fit, Zoom, Center X, Center Y, Rotation, Flip, Opacity).
+- An "Opacity" nobody set shows, dimmed, the live velocity and fades it follows. Any edit or key sets it for that clip, source or note; Ctrl+click, or removing its last key, goes back to following. The automatic dissolve of an overlap is not in the shown value (`clipFollowOpacity`). Rows draw the keys of every clip at clip start + key position; they move with the clip.
 - Pattern track: one group per source played, "PanCrop" if one, "PanCrop · <region>" if several (unnamed region = "Region N").
 - Pattern rows draw the source hit curve as hollow keys under every Follow/Nudge note, and a Nudge/Own note's own keys filled. Slide notes have none.
 - The value on a source row is the resolved value (base x hit x note, no Sweep) of the note sounding at the playhead, else the base.
@@ -13017,7 +13022,7 @@ Id `motion-model`. Group: Video. **Porting difficulty 3 of 5.** No drawing and w
 | Clip row edit / toggle / add / remove | Acts on the clip under the playhead. Disabled with "No clip under the playhead on this track" | `timeline.setClipLens`, `timeline.setClipLensKeys` | one step | `lensProvider.js` |
 | Source toggle ON | Writes a hit key holding the layer identity at the playhead's place in its note (Head 0 if no note) | `timeline.setHitCurve` (keys only, zones kept) | one step | `stopwatchPlan` |
 | Source toggle OFF | Removes that channel's hit keys and folds the hit value at the playhead into the base. No fold when no note sounds, the note is Own, or the hit value is the identity | `timeline.setTrackLens` + `timeline.setHitCurve` | one step | `stopwatchPlan` |
-| Source edit, animated | Writes a hit key so the RESOLVED value becomes what was typed (divide for zoom, subtract otherwise) | `timeline.setHitCurve` | one step | `valuePlan` |
+| Source edit, animated | Writes a hit key so the RESOLVED value becomes what was typed (divide for zoom and opacity, subtract otherwise) | `timeline.setHitCurve` | one step | `valuePlan` |
 | Source edit, static | Changes the source base so the resolved value lands on what was typed | `timeline.setTrackLens` | one step | `valuePlan` |
 | Source Fit / Flip | Base only | `timeline.setTrackLens` | one step | `valuePlan` |
 | Remove key on a source row | Removes the hollow hit key, or the note's own key | `timeline.setHitCurve` or `timeline.setNotesLensKeys` | one step | `removeKeyPlan` |

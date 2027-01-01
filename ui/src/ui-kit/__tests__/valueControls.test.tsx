@@ -364,6 +364,37 @@ describe('FaderMeter', () => {
   });
 });
 
+describe('NumberBox with an inherited value', () => {
+  const ctrlClick = (el: Element) => {
+    const ev = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, ctrlKey: true });
+    Object.defineProperty(ev, 'pointerId', { value: 1 });
+    act(() => { el.dispatchEvent(ev); });
+  };
+
+  it('Ctrl+click calls onReset instead of committing a default', () => {
+    const onReset = vi.fn();
+    const onCommit = vi.fn();
+    render(<NumberBox label="Opacity" value={0.4} min={0} max={1} defaultValue={1} onReset={onReset} onCommit={onCommit} />);
+    ctrlClick(slider('Opacity'));
+    expect(onReset).toHaveBeenCalledOnce();
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('Enter on the unchanged value sets it only when it is inherited', () => {
+    const onCommit = vi.fn();
+    const enter = () => {
+      dblclick(slider('Opacity'));
+      key(container.querySelector('input') as HTMLElement, 'Enter');
+    };
+    render(<NumberBox label="Opacity" value={1} min={0} max={1} onCommit={onCommit} />);
+    enter();
+    expect(onCommit).not.toHaveBeenCalled();
+    render(<NumberBox label="Opacity" value={1} min={0} max={1} inherited onCommit={onCommit} />);
+    enter();
+    expect(onCommit).toHaveBeenCalledWith(1);
+  });
+});
+
 describe('at-default dimming (Knob and NumberBox)', () => {
   const controls = [
     ['Knob', Knob],

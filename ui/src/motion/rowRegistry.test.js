@@ -24,14 +24,14 @@ describe('row registry', () => {
     expect(L.rows.map((r) => `${r.depth}:${r.label}`)).toEqual([
       '0:Lead', '1:PanCrop', '1:Track Motion',
       '2:Position X', '2:Position Y', '2:Size', '2:Lock aspect', '2:Rotation',
-      '2:Crop left', '2:Crop right', '2:Crop top', '2:Crop bottom', '2:Opacity', '2:Bounds', '2:Layer', '2:Project blur',
+      '2:Crop left', '2:Crop right', '2:Crop top', '2:Crop bottom', '2:Opacity', '2:Follow velocity', '2:Bounds', '2:Layer', '2:Project blur',
       '2:Masks', '3:Mask 1', '4:Shape', '4:Feather', '4:Expansion', '4:Opacity', '4:Mode', '4:Invert',
       '1:Sweep',
     ])
     expect(L.rows[0].height).toBe(30)
     expect(L.rows.slice(1).every((r) => r.height === MOTION_ROW_HEIGHT)).toBe(true)
     expect(L.rows[3].y).toBe(30 + 2 * 24)
-    expect(L.totalHeight).toBe(30 + 24 * 24)
+    expect(L.totalHeight).toBe(30 + 25 * 24)
     expect(MOTION_INDENT).toBe(14)
     const feather = L.byKey.get('t:1/mask:1/mask.feather')
     expect(feather).toMatchObject({ kind: 'prop', trackId: 1, target: { kind: 'mask', maskId: 1 } })

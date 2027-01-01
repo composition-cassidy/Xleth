@@ -1,6 +1,8 @@
 // Roam rows (docs/XLETH_MOTION_VIEW_DESIGN.md 5.3, R1, R3, R4): Offset X, Offset Y,
-// Scale, Rotation (timeline-absolute keys; a keyed channel follows its keys, an
-// unkeyed one holds the base), Bounds and Layer (base only, pickers), the
+// Scale, Rotation, Opacity (timeline-absolute keys; a keyed channel follows its keys,
+// an unkeyed one holds the base), Follow velocity and Follow fades (Clip tracks: fades
+// are a clip's) which say what else may change the picture's opacity, Bounds and
+// Layer (base only, pickers), the
 // project's Motion blur read-through row (R1), then the Masks group (maskProvider).
 //
 // Plans (motionPlan.js) a row returns:
@@ -28,11 +30,17 @@ const TRAIL_ROAM_PROPS = ROAM_PROPS.filter((p) => p.channel === 'offsetX' || p.c
 // Row order under Roam: the schema lists the properties by engine channel, the tree reads
 // better with Scale Y beside Scale and the crop edges after Rotation.
 const ROW_ORDER = ['offsetX', 'offsetY', 'scale', 'scaleY', 'scaleLinked', 'rotationDeg',
-  'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'opacity', 'bounds', 'layer', 'motionBlur']
+  'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'opacity',
+  'followVelocity', 'followFades', 'bounds', 'layer', 'motionBlur']
 const ORDERED_ROAM_PROPS = ROW_ORDER.map((c) => ROAM_PROPS.find((p) => p.channel === c)).filter(Boolean)
 const NO_KEYS = Object.freeze([])
 
 export const ROAM_GROUP_HINT = 'Track Motion places the layer on the canvas: position, size, rotation and opacity. Keys sit on the timeline.'
+/** What each Follow switch does (the rows here and the Inspector's Track Motion section). */
+export const FOLLOW_HINTS = {
+  followVelocity: 'Follow velocity: a quieter note or clip also draws a fainter picture. Opacity you set by hand wins where you set it; Off stops following on the whole track',
+  followFades: "Follow fades: a clip's audio fades and crossfades fade the picture too. Opacity you set by hand wins where you set it; Off stops following on the whole track",
+}
 export const TRAIL_ROAM_LABEL = 'Track Motion · added'
 export const trailRoamHint = (sourceName) => `Added Track Motion: an offset on top of where ${sourceName} was, so the Trail can sit beside its path. Only Position X and Y apply. Keys sit on the timeline.`
 
@@ -83,7 +91,7 @@ export const roamProvider = {
     // the rows read "Scale X" and "Scale Y".
     const linked = baseOf(data, track.id).scaleLinked !== false
     const props = ORDERED_ROAM_PROPS
-      .filter((prop) => !(prop.channel === 'scaleY' && linked))
+      .filter((prop) => !(prop.channel === 'scaleY' && linked) && !(prop.channel === 'followFades' && track.type === 'Pattern'))
       .map((prop) => ({
         key: `${t}/roam/${prop.id}`,
         prop: !linked && prop.channel === 'scale' ? { ...prop, label: 'Width' } : prop,
@@ -186,6 +194,7 @@ export const roamProvider = {
     const p = row.prop
     if (p.type === 'motionBlur') return { hint: MOTION_BLUR_HINT, mods: MOTION_BLUR_MODS }
     if (p.channel === 'scaleLinked') return { hint: 'Lock aspect: on, one Size resizes the layer evenly; off, Width and Height change on their own', mods: '' }
+    if (FOLLOW_HINTS[p.channel]) return { hint: FOLLOW_HINTS[p.channel], mods: '' }
     if (p.channel.startsWith('crop')) return { hint: `${p.label}: trim this share of the layer's edge off the picture. The video is not squished, the edge just stops showing`, mods: '' }
     if (p.channel === 'bounds') return { hint: 'Bounds: Clip cuts the layer off at its rest box; Float lets it go anywhere on the canvas', mods: '' }
     if (p.channel === 'layer') return { hint: 'Layer: where a floating layer draws, among the others', mods: '' }

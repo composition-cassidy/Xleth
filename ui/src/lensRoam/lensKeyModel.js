@@ -10,7 +10,7 @@
 // transcription and lensKeyModel.test.js pins the same numbers the engine tests do.
 //
 // Key shape (the wire format of getLensRoam / getPattern / setNoteLensKeys):
-//   { channel: 'zoom'|'centerX'|'centerY'|'rotationDeg',
+//   { channel: 'zoom'|'centerX'|'centerY'|'rotationDeg'|'opacity',
 //     anchor: 'Head'|'Body'|'Tail' (note keys) | 'Origin' (Clip Track event keys),
 //     pos, value, interp: 'Hold'|'Linear'|'EaseOut'|'Bezier'|'Elastic',
 //     bez?: [x1, y1, x2, y2] (Bezier keys only: CSS cubic-bezier handles),
@@ -20,13 +20,17 @@
 //
 // What a value MEANS (spec "Blend"):
 //   Clip event keys are ABSOLUTE: a keyed channel follows its keys, an unkeyed
-//   one holds the base. Hit-curve and note keys are LAYERS on the base: zoom
-//   multiplies, centre and rotation add, and an unkeyed layer channel is the
-//   layer's identity (zoom 1, offsets 0).
+//   one holds the base. Hit-curve and note keys are LAYERS on the base: zoom and
+//   opacity multiply, centre and rotation add, and an unkeyed layer channel is the
+//   layer's identity (zoom and opacity 1, offsets 0).
+
+import { normalizeClipFades } from '../components/timeline/clipControlSpec.js'
 
 export const TICKS_PER_BEAT = 960
 
-export const LENS_CHANNELS = ['zoom', 'centerX', 'centerY', 'rotationDeg']
+export const LENS_CHANNELS = ['zoom', 'centerX', 'centerY', 'rotationDeg', 'opacity']
+/** The channels whose layers multiply; the others add. */
+const isFactor = (channel) => channel === 'zoom' || channel === 'opacity'
 export const NOTE_ANCHORS = ['Head', 'Body', 'Tail']
 export const INTERPS = ['Hold', 'Linear', 'EaseOut', 'Bezier', 'Elastic']
 
@@ -141,7 +145,7 @@ export const curveSamples = (a, base = 16) => (
 export const DEFAULT_ZONES = Object.freeze({ headTicks: 120, tailTicks: 240, shortNote: 'Squash' })
 
 /** The layer identity of a channel: what an unkeyed layer contributes. */
-export const layerIdentity = (channel) => (channel === 'zoom' ? 1 : 0)
+export const layerIdentity = (channel) => (isFactor(channel) ? 1 : 0)
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 const zoneTicks = (v, fallback) => (Number.isFinite(v) && v >= 0 ? v : fallback)
@@ -420,7 +424,7 @@ export const keysOfChannel = (keys, channel) => (keys ?? []).filter((k) => k.cha
 /** The engine's kMinMultiplier: an overshoot never takes a zoom to 0 or below. */
 export const ZOOM_FLOOR = 1e-3
 
-const blank = () => ({ zoom: 1, centerX: 0.5, centerY: 0.5, rotationDeg: 0 })
+const blank = () => ({ zoom: 1, centerX: 0.5, centerY: 0.5, rotationDeg: 0, opacity: null })
 
 /**
  * Per-channel values of one note at note time `t`.
@@ -429,12 +433,16 @@ const blank = () => ({ zoom: 1, centerX: 0.5, centerY: 0.5, rotationDeg: 0 })
  *   zones     the SOURCE's zones. An Own note plays on the spec defaults (a
  *             hit-curve edit, zones included, never reaches it).
  *
+ *   follow    the opacity the note follows (its velocity) while nothing sets one by
+ *             hand: not the source, not a key of a layer it plays. null = not known,
+ *             and the resolved opacity is then null too.
+ *
  * Returns { span, zones, base, hit, note, resolved }:
- *   hit   the hit-curve layer ({zoom, centerX, centerY, rotationDeg}) or null
+ *   hit   the hit-curve layer (one value per LENS_CHANNELS) or null
  *         when it does not reach this note (Own) or the curve has no keys
  *   note  the note's own keys layer, or null (Follow / no keys)
  */
-export function resolveNoteLens({ base, hitKeys = [], zones, mode = 'Follow', noteKeys = [], noteLen, t }) {
+export function resolveNoteLens({ base, hitKeys = [], zones, mode = 'Follow', noteKeys = [], noteLen, t, follow = null }) {
   const own = mode === 'Own'
   const z = own ? { ...DEFAULT_ZONES } : normalizeZones(zones)
   const span = noteSpan(noteLen, z)
@@ -451,25 +459,46 @@ export function resolveNoteLens({ base, hitKeys = [], zones, mode = 'Follow', no
   const hit = useHit ? layer(hitKeys) : null
   const note = useNote ? layer(noteKeys) : null
   const b = { ...blank(), ...base }
+  const keyed = keysOfChannel(useHit ? hitKeys : [], 'opacity').length + keysOfChannel(useNote ? noteKeys : [], 'opacity').length > 0
+  b.opacity ??= keyed ? 1 : follow
   const resolved = {
     zoom: Math.max(ZOOM_FLOOR, b.zoom * (hit?.zoom ?? 1) * (note?.zoom ?? 1)),
     centerX: b.centerX + (hit?.centerX ?? 0) + (note?.centerX ?? 0),
     centerY: b.centerY + (hit?.centerY ?? 0) + (note?.centerY ?? 0),
     rotationDeg: b.rotationDeg + (hit?.rotationDeg ?? 0) + (note?.rotationDeg ?? 0),
+    opacity: b.opacity == null ? null : clamp(b.opacity * (hit?.opacity ?? 1) * (note?.opacity ?? 1), 0, 1),
   }
   return { span, zones: z, base: b, hit, note, resolved }
 }
 
-/** A Clip Track event's lens `t` ticks after its start: keys replace the base per channel. */
-export function resolveClipLens({ base, keys = [], t }) {
+/** A Clip Track event's lens `t` ticks after its start: keys replace the base per channel. `follow` as in resolveNoteLens. */
+export function resolveClipLens({ base, keys = [], t, follow = null }) {
   const b = { ...blank(), ...base }
+  b.opacity ??= follow
   const out = { ...b }
   for (const ch of LENS_CHANNELS) {
     const ck = sortEventKeys(keysOfChannel(keys, ch))
     out[ch] = valueAtEvent(ck, t, b[ch])
   }
   out.zoom = Math.max(ZOOM_FLOOR, out.zoom)
+  if (out.opacity != null) out.opacity = clamp(out.opacity, 0, 1)
   return { base: b, resolved: out }
+}
+
+/**
+ * The opacity a clip's picture follows `t` ticks into it: its velocity and its fades
+ * (`roam` carries the track's Follow switches).
+ * shortcut: leaves out the automatic dissolve of an overlap; add it if the value shown there misleads.
+ */
+export function clipFollowOpacity(clip, t, roam) {
+  let v = roam?.followVelocity === false ? 1 : clip.velocity ?? 1
+  if (roam?.followFades !== false) {
+    const { fadeInPercent, fadeOutPercent } = normalizeClipFades(clip)
+    const p = clamp(t / clip.durationTicks, 0, 1) * 100
+    if (p < fadeInPercent) v *= bezierEase([clip.fadeInX1 ?? 0, clip.fadeInY1 ?? 0, clip.fadeInX2 ?? 1, clip.fadeInY2 ?? 1], p / fadeInPercent)
+    if (100 - p < fadeOutPercent) v *= bezierEase([clip.fadeOutX1 ?? 0, clip.fadeOutY1 ?? 0, clip.fadeOutX2 ?? 1, clip.fadeOutY2 ?? 1], (100 - p) / fadeOutPercent)
+  }
+  return clamp(v, 0, 1)
 }
 
 // ── Key editing (pure; every result is a new array) ──────────────────────────
@@ -508,6 +537,8 @@ export function makeKey(k) {
  *   { type: 'set', key }        the key at that channel and place takes the value (keeping its
  *                               interp), or is added; the first key of a channel, set past the
  *                               start, also pins the start where it was, so the note moves to it
+ *                               (not opacity: the first one sets the whole note)
+ *   { type: 'clear', channel }  every key of the channel goes
  *   { type: 'batch', ops }      several of the above in order, ONE result (one commit,
  *                               one undo step): how a multi-selection changes interp
  * Returns the new list, or null when the edit does not apply to this list
@@ -528,10 +559,14 @@ export function applyKeyOp(keys, op) {
     if (keys.some((k) => keyEquals(k, op.key))) return null
     return [...keys, makeKey(op.key)]
   }
+  if (op.type === 'clear') {
+    const next = keys.filter((k) => k.channel !== op.channel)
+    return next.length < keys.length ? next : null
+  }
   if (op.type === 'set') {
     const at = keys.find((k) => k.channel === op.key.channel && k.anchor === op.key.anchor && k.pos === op.key.pos)
     if (at) return applyKeyOp(keys, { type: 'update', match: at, patch: { value: op.key.value } })
-    const pinStart = !keys.some((k) => k.channel === op.key.channel) && !(op.key.anchor === 'Head' && op.key.pos === 0)
+    const pinStart = op.key.channel !== 'opacity' && !keys.some((k) => k.channel === op.key.channel) && !(op.key.anchor === 'Head' && op.key.pos === 0)
     const from = pinStart
       ? applyKeyOp(keys, { type: 'add', key: makeKey({ channel: op.key.channel, anchor: 'Head', pos: 0, value: layerIdentity(op.key.channel) }) })
       : keys
@@ -551,7 +586,7 @@ export function applyKeyOp(keys, op) {
 /**
  * The op that makes a note's framing `pose` (final values, per channel) `t` ticks into it.
  * `without` is the framing there with the note's own keys taken out, so each key carries
- * only what the note adds: a zoom factor, a centre / rotation offset.
+ * only what the note adds: a zoom or opacity factor, a centre / rotation offset.
  */
 export function poseKeysOp({ pose, without, span, t }) {
   const place = keyPlaceAt(span, t)
@@ -562,7 +597,7 @@ export function poseKeysOp({ pose, without, span, t }) {
       type: 'set',
       key: makeKey({
         channel, anchor: place.anchor, pos,
-        value: clampChannelValue(channel, channel === 'zoom' ? pose.zoom / without.zoom : pose[channel] - without[channel]),
+        value: clampChannelValue(channel, isFactor(channel) ? pose[channel] / (without[channel] ?? 1) : pose[channel] - without[channel]),
       }),
     })),
   }
@@ -649,8 +684,8 @@ export function clampKeyPos(key, zones) {
   return { ...key, pos: Math.max(0, key.pos) }
 }
 
-export const VALUE_MIN = { zoom: 0.05, centerX: -2, centerY: -2, rotationDeg: -720 }
-export const VALUE_MAX = { zoom: 16, centerX: 2, centerY: 2, rotationDeg: 720 }
+export const VALUE_MIN = { zoom: 0.05, centerX: -2, centerY: -2, rotationDeg: -720, opacity: 0 }
+export const VALUE_MAX = { zoom: 16, centerX: 2, centerY: 2, rotationDeg: 720, opacity: 1 }
 
 /** A value the engine will accept for this channel (zoom must be > 0). */
 export function clampChannelValue(channel, value, absolute = false) {
@@ -677,7 +712,7 @@ export function laneRange(channel, values, { absolute = false, base = null } = {
     const pad = Math.exp(Math.log(b / a) * 0.08)
     return { min: a / pad, max: b * pad, log: true }
   }
-  if (absolute && (channel === 'centerX' || channel === 'centerY')) {
+  if (channel === 'opacity' || (absolute && (channel === 'centerX' || channel === 'centerY'))) {
     return { min: Math.min(0, lo) - 0.05, max: Math.max(1, hi) + 0.05, log: false }
   }
   const floor = channel === 'rotationDeg' ? 30 : 0.25

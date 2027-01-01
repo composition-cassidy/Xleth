@@ -107,6 +107,15 @@ async function main() {
     // Leave a non-trivial state for save/load.
     ['setClipLens (2)',    () => addon.timeline_setClipLens(clipId, { fit: 'Cover', zoom: 1.25, flip: 'Vertical' })],
     ['setTrackRoam (2)',   () => addon.timeline_setTrackRoam(clipTrack, { offsetY: 0.2, bounds: 'Float', layer: 'AboveNeighbours' })],
+    // Opacity by hand, and the picture let go of velocity / clip fades.
+    ['setClipLens opacity',    () => addon.timeline_setClipLens(clipId, { opacity: 0.5 })],
+    ['setClipLensKeys opacity',() => addon.timeline_setClipLensKeys(clipId, [
+                              { channel: 'opacity', anchor: 'Origin', pos: 0, value: 0, interp: 'Linear' },
+                              { channel: 'opacity', anchor: 'Origin', pos: 960, value: 1, interp: 'Linear' }])],
+    ['setHitCurve opacity',    () => addon.timeline_setHitCurve(patTrack, regionId, {
+                              keys: [{ channel: 'opacity', anchor: 'Tail', pos: 0, value: 0, interp: 'Linear' }],
+                              zones: { headTicks: 60, tailTicks: 120, shortNote: 'Cut' } })],
+    ['setTrackRoam follow',    () => addon.timeline_setTrackRoam(clipTrack, { followVelocity: false, followFades: false })],
     ['setNoteLensMode (2)',() => addon.timeline_setNoteLensMode([note(1)], 'Nudge')],
   ];
 
@@ -130,7 +139,7 @@ async function main() {
   // PREVIOUS command, setNoteLensMode (2)).
   {
     const s0 = state();
-    addon.timeline_setClipLens(clipId, { fit: 'Cover', zoom: 1.25, flip: 'Vertical' });
+    addon.timeline_setClipLens(clipId, { fit: 'Cover', zoom: 1.25, flip: 'Vertical', opacity: 0.5 });
     assert(state() === s0, 'no-op setClipLens leaves state');
     addon.undo_undo();
     const pat = addon.timeline_getAllPatterns().find((p) => p.id === patternId);
@@ -140,11 +149,26 @@ async function main() {
     assert(state() === s0, 'redo after the no-op check');
   }
 
+  // Opacity: null = back to following velocity and fades (no field); 1 set by hand is kept.
+  {
+    const s0 = state();
+    const lensOf = () => addon.timeline_getLensRoam({ clipIds: [clipId], sources: [], trackIds: [] }).clips[0].lens;
+    addon.timeline_setClipLens(clipId, { opacity: null });
+    assert(!('opacity' in lensOf()), 'opacity null clears the hand-set value');
+    addon.timeline_setClipLens(clipId, { opacity: 1 });
+    assert(lensOf().opacity === 1, 'a hand-set 100 % stays set');
+    addon.undo_undo(); addon.undo_undo();
+    assert(state() === s0, 'undo restores the hand-set value');
+  }
+
   // Strict parsing: a typo must reject, never be swallowed.
   {
     const s0 = state();
     let threw = false, res;
     try { res = addon.timeline_setClipLens(clipId, { zooom: 2 }); } catch (e) { threw = true; }
+    let badFollow = false;
+    try { addon.timeline_setTrackRoam(clipTrack, { followVelocity: 'no' }); } catch (e) { badFollow = true; }
+    assert(badFollow, 'a follow switch that is not true / false is rejected');
     if (res && typeof res.then === 'function') { try { res = await res; } catch (e) { threw = true; } }
     assert(threw || res === false || res === null || res?.ok === false || res?.error, 'unknown field rejected');
     assert(state() === s0, 'rejected call changed nothing');

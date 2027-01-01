@@ -25,9 +25,10 @@ const TAG = '[LensBridge]'
 // (P9 adds setNotesLensKeys, setClipLensKeys, getHitPresets below; P10 adds setTrackRoamKeys;
 // P11 adds setTrackSweepKeys.)
 
-export const LENS_FIELDS = ['fit', 'centerX', 'centerY', 'zoom', 'rotationDeg', 'flip']
+export const LENS_FIELDS = ['fit', 'centerX', 'centerY', 'zoom', 'rotationDeg', 'flip', 'opacity']
 export const ROAM_FIELDS = ['offsetX', 'offsetY', 'scale', 'rotationDeg', 'bounds', 'layer',
-  'scaleY', 'scaleLinked', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'opacity']
+  'scaleY', 'scaleLinked', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'opacity',
+  'followVelocity', 'followFades']
 
 function timelineFn(name) {
   const fn = window.xleth?.timeline?.[name]

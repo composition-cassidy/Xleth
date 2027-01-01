@@ -174,6 +174,7 @@ function Framing({ target, name, value: { lens: value, preview, commit, commitDr
       <LensFraming
         lens={value} stage={stage}
         onPreview={preview} onCommit={commit} onCommitDraft={commitDraft} onCancel={cancel}
+        onFollowOpacity={() => commit({ opacity: null })}
       />
       <Row label="Fit">
         <SegmentedControl
@@ -203,7 +204,7 @@ function Framing({ target, name, value: { lens: value, preview, commit, commitDr
       <div className={lens.actions}>
         <Button
           size="sm" onClick={() => reset()} disabled={lensIsNeutral(value)}
-          hint="Put zoom, centre, rotation and flip back to neutral. The fit stays."
+          hint="Put zoom, centre, rotation and flip back to neutral, and let the opacity follow velocity and fades. The fit stays."
         >
           Reset
         </Button>

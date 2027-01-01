@@ -6,6 +6,7 @@ import { withSharedUndoGroup } from '../components/timeline/undoGroup.js'
 import {
   LENS_FIELDS, getLensRoam, resetClipLens, setClipLens, setClipLensKeys, setTrackLens,
 } from './lensRoamApi.js'
+import { normalizeLens } from './lensRoamModel.js'
 
 const KEY_FIELDS = ['channel', 'anchor', 'pos', 'value', 'interp', 'bez', 'elastic']
 const pick = (o, fields) => Object.fromEntries(fields.filter((f) => o?.[f] !== undefined).map((f) => [f, o[f]]))
@@ -17,7 +18,7 @@ const pick = (o, fields) => Object.fromEntries(fields.filter((f) => o?.[f] !== u
 export const usePanCropClipboard = create(() => ({ copied: null }))
 
 export function copyPanCrop(lens, keys, label) {
-  const copied = { lens: pick(lens, LENS_FIELDS), keys: keys ? keys.map((k) => pick(k, KEY_FIELDS)) : null, label }
+  const copied = { lens: pick(normalizeLens(lens), LENS_FIELDS), keys: keys ? keys.map((k) => pick(k, KEY_FIELDS)) : null, label }
   usePanCropClipboard.setState({ copied })
   return copied
 }

@@ -21,6 +21,15 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ## Unreleased
 
+### Added
+
+- **Set a picture's opacity by hand.** PanCrop has an Opacity value for a clip, a sample on a track or one
+  note, and you can key it. By default the picture still follows velocity and fades; a value you set
+  replaces them just there, and Ctrl+click goes back to following. Versions before this one drop these
+  values when they save the project.
+- **Stop a whole track's picture following the sound.** Track Motion has "Follow velocity" and, on Clip
+  tracks, "Follow fades". Both are on, as before.
+
 ### Changed
 
 - **The engine is now its own program, and XLETH no longer ships Node.** It runs as `xleth-engine.exe`,

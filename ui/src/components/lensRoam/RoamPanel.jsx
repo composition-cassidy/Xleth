@@ -10,7 +10,7 @@ import { runMotionPlan } from '../../motion/motionPlan.js'
 import { MAX_PARENT_DEPTH, indexTracks, lookupTrack } from '../../motion/parentModel.js'
 import { propertyFor } from '../../motion/schema.js'
 import ParentPicker, { PARENT_PICKER_HINT, PARENT_PICKER_MODS } from '../motionView/ParentPicker.jsx'
-import { linkScalePlan } from '../../motion/providers/roamProvider.js'
+import { FOLLOW_HINTS, linkScalePlan } from '../../motion/providers/roamProvider.js'
 import { cellFmt, cropFmt, degFmt, pctFmt, pxFmt } from './roamFormats.js'
 import RoamKeys, { RoamAutoKeyToggle } from './RoamKeys.jsx'
 import { Field, Fields, TrackSection, trackStyles as t } from '../inspector/TrackSection.jsx'
@@ -85,6 +85,7 @@ const LINK_OPTIONS = [
   { value: 'Linked', label: 'Locked', hint: 'Width and Height change together: the layer keeps its shape.' },
   { value: 'Free', label: 'Free', hint: 'Width and Height change on their own.' },
 ]
+const FOLLOW_OPTIONS = [{ value: 'Off', label: 'Off' }, { value: 'On', label: 'On' }]
 // How far a layer's centre can be typed or dragged from the canvas centre, in canvases.
 const POSITION_RANGE = 2
 // A track that is not in the video yet: its Track Motion still reads against the whole canvas.
@@ -348,6 +349,16 @@ export default function RoamPanel({ trackId, context, variant = 'cell', sourceNa
               hint={lockedHint('opacity') ?? 'How solid the layer is. 0 % hides it: key it with Hold to switch a layer on and off.'}
             />
           </Field>
+          {(track?.type === 'Pattern' ? ['followVelocity'] : ['followVelocity', 'followFades']).map((key) => (
+            <Field key={key} label={propertyFor('roam', key).label}>
+              <SegmentedControl
+                size="sm" label={propertyFor('roam', key).label} options={FOLLOW_OPTIONS}
+                value={roam[key] === false ? 'Off' : 'On'}
+                onChange={(v) => set({ [key]: v === 'On' })}
+                hint={FOLLOW_HINTS[key]}
+              />
+            </Field>
+          ))}
           {CROP_EDGES.map(({ key, label, side }) => (
             <Field key={key} label={label} stretch>
               <NumberBox

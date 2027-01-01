@@ -7,7 +7,7 @@ import { roamProvider } from './roamProvider.js'
 import { sweepProvider, SWEEP_STATIC_BLOCKER } from './sweepProvider.js'
 import { maskProvider } from './maskProvider.js'
 import { combineLayer, layerBetween, upsertNoteKey, upsertOriginKey } from './common.js'
-import { fixtureData, fixtureLensRoam, fixtureTracks, LENS_ID } from './__tests__/fixtures.js'
+import { fixtureClips, fixtureData, fixtureLensRoam, fixturePatterns, fixtureTracks, LENS_ID } from './__tests__/fixtures.js'
 
 const tracks = fixtureTracks()
 const T = (id) => tracks.find((t) => t.id === id)
@@ -22,17 +22,25 @@ function rowFor(provider, trackId, propId, target = {}) {
 describe('row building per provider', () => {
   const data = fixtureData()
 
-  it('Track Motion: Position X, Position Y, Size, Lock aspect, Rotation, Crop x4, Opacity, Bounds, Layer, Motion blur, then Masks', () => {
+  it('Track Motion: Position X, Position Y, Size, Lock aspect, Rotation, Crop x4, Opacity, Follow velocity, Bounds, Layer, Motion blur, then Masks', () => {
     const [g] = roamProvider.groups(T(1), data)
     expect(g.key).toBe('t:1/roam')
     const labels = g.children.map((c) => c.prop?.label ?? c.label)
     expect(labels).toEqual(['Position X', 'Position Y', 'Size', 'Lock aspect', 'Rotation',
-      'Crop left', 'Crop right', 'Crop top', 'Crop bottom', 'Opacity', 'Bounds', 'Layer', 'Project blur', 'Masks'])
-    const masks = g.children[13]
+      'Crop left', 'Crop right', 'Crop top', 'Crop bottom', 'Opacity', 'Follow velocity', 'Bounds', 'Layer', 'Project blur', 'Masks'])
+    const masks = g.children[14]
     expect(masks.key).toBe('t:1/roam/masks')
     expect(masks.children.map((m) => m.key)).toEqual(['t:1/mask:1'])
     expect(masks.children[0].children.map((c) => c.prop.label)).toEqual(['Shape', 'Feather', 'Expansion', 'Opacity', 'Mode', 'Invert'])
     expect(masks.children[0].children[1].key).toBe('t:1/mask:1/mask.feather')
+  })
+
+  it('Track Motion: Follow fades is for tracks whose clips have fades; switching it off is one base write', () => {
+    const labels = (id) => roamProvider.groups(T(id), data)[0].children.map((c) => c.prop?.label ?? c.label)
+    expect(labels(1)).not.toContain('Follow fades')                       // Pattern
+    expect(labels(2)).toContain('Follow fades')                           // Clip
+    const row = rowFor(roamProvider, 2, 'roam.followFades', { kind: 'track' })
+    expect(roamProvider.valuePlan(row, data, 0, false)).toEqual([{ kind: 'roamBase', trackId: 2, params: { followFades: false } }])
   })
 
   it('Track Motion: an unlinked size shows Width and Height; linking and unlinking are one plan', () => {
@@ -67,7 +75,7 @@ describe('row building per provider', () => {
     expect(clip.key).toBe('t:2/lens')
     expect(clip.label).toBe('PanCrop')
     expect(clip.children.map((c) => c.prop.id)).toEqual([
-      'clipLens.fit', 'clipLens.zoom', 'clipLens.centerX', 'clipLens.centerY', 'clipLens.rotationDeg', 'clipLens.flip',
+      'clipLens.fit', 'clipLens.zoom', 'clipLens.centerX', 'clipLens.centerY', 'clipLens.rotationDeg', 'clipLens.opacity', 'clipLens.flip',
     ])
     const one = lensProvider.groups(T(1), data)
     expect(one.map((g) => [g.key, g.label])).toEqual([['t:1/lens', 'PanCrop']])
@@ -199,6 +207,47 @@ describe('Clip-track Lens rows (R22)', () => {
     ])
     const on = lensProvider.stopwatchPlan(zoom, data, 4000, true)
     expect(on).toEqual([{ kind: 'clipLensKeys', clipId: 31, keys: [{ channel: 'zoom', anchor: 'Origin', pos: 160, value: 1.25, interp: 'Linear' }] }])
+  })
+})
+
+describe('PanCrop Opacity: follows until it is set by hand', () => {
+  const CLIP = rowFor(lensProvider, 2, 'clipLens.opacity', { kind: 'clip' })
+  const clips = fixtureClips().map((c) => (c.id === 30 ? { ...c, velocity: 0.5 } : c))
+  const withClip = (lens, keys = []) => {
+    const lr = fixtureLensRoam()
+    lr.clips = [{ clipId: 30, lens: { ...LENS_ID, ...lens }, keys }, lr.clips[1]]
+    return fixtureData({ lensRoam: lr, clips })
+  }
+
+  it('a clip shows its velocity until a value is set; then that value, on that clip only', () => {
+    const d = withClip({})
+    expect(lensProvider.valueAt(CLIP, d, 960)).toBe(0.5)
+    expect(lensProvider.follows(CLIP, d, 960)).toBe(true)
+    expect(lensProvider.valuePlan(CLIP, d, 960, 1)).toEqual([{ kind: 'clipLens', clipId: 30, params: { opacity: 1 } }])
+    const set = withClip({ opacity: 1 })
+    expect(lensProvider.valueAt(CLIP, set, 960)).toBe(1)
+    expect(lensProvider.follows(CLIP, set, 960)).toBe(false)
+    expect(lensProvider.follows(CLIP, set, 3840 + 10)).toBe(true)                    // the next clip still follows
+    expect(lensProvider.valuePlan(CLIP, set, 960, null)).toEqual([{ kind: 'clipLens', clipId: 30, params: { opacity: null } }])
+  })
+
+  it('the key toggle starts from the value shown; off goes back to following', () => {
+    const on = lensProvider.stopwatchPlan(CLIP, withClip({}), 960, true)
+    expect(on).toHaveLength(1)
+    expect(on[0].keys).toEqual([expect.objectContaining({ channel: 'opacity', pos: 960, value: 0.5 })])
+    const keyed = withClip({}, on[0].keys)
+    expect(lensProvider.follows(CLIP, keyed, 960)).toBeNull()                        // the keys say it, not a base
+    expect(lensProvider.stopwatchPlan(CLIP, keyed, 960, false)).toEqual([{ kind: 'clipLensKeys', clipId: 30, keys: [] }])
+  })
+
+  it('a sample on a Pattern track follows the sounding note, and a set value replaces it', () => {
+    const row = rowFor(lensProvider, 3, 'sourceLens.opacity', { kind: 'source', regionId: 101 })
+    const patterns = fixturePatterns()
+    patterns[11].notes[0].velocity = 0.25
+    const d = fixtureData({ patterns })
+    expect(lensProvider.valueAt(row, d, 3840 + 100)).toBe(0.25)
+    expect(lensProvider.follows(row, d, 3840 + 100)).toBe(true)
+    expect(lensProvider.valuePlan(row, d, 3840 + 100, 0.9)).toEqual([{ kind: 'trackLens', trackId: 3, regionId: 101, params: { opacity: 0.9 } }])
   })
 })
 

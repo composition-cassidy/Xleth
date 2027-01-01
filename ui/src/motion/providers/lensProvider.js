@@ -19,6 +19,10 @@
 //     An animated row's edit writes a hit key so the RESOLVED value becomes what was
 //     typed: hit = desired / (base x note) for zoom, desired - base - note otherwise.
 //
+// Opacity (R26): a base nobody set is null, and the picture follows velocity and fades
+// (the row shows that live value). Setting it, or a key, takes over for that clip, note
+// or source; Ctrl+click (valuePlan null) or removing the keys goes back to following.
+//
 // Clones (docs/XLETH_CLONE_SPEC.md): a Trail clone has no Lens (no group). A Voice
 // clone with its own Lens (Own) is a Pattern track like any other: one group per
 // region its source plays, on the CLONE's trackId (its own Track Lens and hit
@@ -29,7 +33,7 @@
 import { propertiesOfGroup } from '../schema.js'
 import { isTrailClone, isVoiceClone } from '../../clones/cloneModel.js'
 import {
-  DEFAULT_ZONES, anchorOffset, anchorReached, keyPlaceAt, keysOfChannel, layerIdentity, noteSpan,
+  DEFAULT_ZONES, anchorOffset, anchorReached, clipFollowOpacity, keyPlaceAt, keysOfChannel, layerIdentity, noteSpan,
   resolveClipLens, resolveNoteLens, sortNoteKeys,
 } from '../../lensRoam/lensKeyModel.js'
 import { LENS_IDENTITY } from '../../lensRoam/lensRoamModel.js'
@@ -53,6 +57,9 @@ export const linkedLensLabel = (sourceName) => `PanCrop · linked to ${sourceNam
 export const linkedLensHint = (sourceName) => `This Voice clone plays ${sourceName}'s Track PanCrop and hit curve: edit them on ${sourceName}. Inspector > Clone > PanCrop: Own gives it its own PanCrop, starting from a copy.`
 
 const isSource = (row) => row.target?.kind === 'source'
+const roamOf = (row, data) => data.roamOf?.(row.trackId)?.roam
+/** A source's base value as a number: an opacity nobody set multiplies by 1. */
+const sourceBase = (src, ch) => ({ ...LENS_IDENTITY, ...src.lens })[ch] ?? 1
 const round = (anchor, pos) => (anchor === 'Body' ? pos : Math.round(pos))
 
 // ── Clip variant ──────────────────────────────────────────────────────────────
@@ -95,7 +102,9 @@ function clipValueAt(row, data, tick) {
   const p = row.prop
   const base = { ...LENS_IDENTITY, ...at.lens }
   if (p.type !== 'scalar') return base[p.channel] ?? p.identity
-  return resolveClipLens({ base, keys: at.keys, t: tick - at.clip.positionTicks }).resolved[p.channel]
+  const t = tick - at.clip.positionTicks
+  const follow = p.channel === 'opacity' ? clipFollowOpacity(at.clip, t, roamOf(row, data)) : null
+  return resolveClipLens({ base, keys: at.keys, t, follow }).resolved[p.channel]
 }
 
 // ── Source variant ────────────────────────────────────────────────────────────
@@ -119,6 +128,7 @@ function noteAt(row, data, tick) {
     noteKeys: note?.lensOverride?.keys ?? [],
     noteLen: end - start,
     t: tick - start,
+    follow: roamOf(row, data)?.followVelocity === false ? 1 : Math.min(1, note?.velocity ?? 1),
   })
   return { index: i, note, start, end, mode, src, resolved, patternId: strip.patternIds[i], noteId: strip.noteIds[i] }
 }
@@ -186,10 +196,9 @@ function sourceKeys(row, data) {
 function sourceValueAt(row, data, tick) {
   const p = row.prop
   const src = data.sourceOf(row.trackId, row.target.regionId)
-  const base = { ...LENS_IDENTITY, ...src.lens }
-  if (p.type !== 'scalar') return base[p.channel] ?? p.identity
+  if (p.type !== 'scalar') return { ...LENS_IDENTITY, ...src.lens }[p.channel] ?? p.identity
   const at = noteAt(row, data, tick)
-  return at ? at.resolved.resolved[p.channel] : base[p.channel]
+  return at ? at.resolved.resolved[p.channel] : sourceBase(src, p.channel)
 }
 
 /** Where a hit key at the playhead goes: the playhead's place in its note, else Head 0. */
@@ -274,6 +283,13 @@ export const lensProvider = {
     return !!at && at.keys.some((k) => k.channel === ch)
   },
 
+  /** Opacity only: true while it follows velocity and fades, false once set by hand; null = keyed, or not an opacity. */
+  follows(row, data, tick) {
+    if (row.prop.channel !== 'opacity' || lensProvider.isAnimated(row, data, tick)) return null
+    const at = isSource(row) ? data.sourceOf(row.trackId, row.target.regionId) : clipAt(row, data, tick)
+    return at ? at.lens?.opacity == null : null
+  },
+
   /** intent: 'value' | 'stopwatch' | 'key'. */
   editBlocker(row, data, tick, intent) {
     if (!isSource(row)) return clipAt(row, data, tick) ? null : NO_CLIP_BLOCKER
@@ -297,21 +313,23 @@ export const lensProvider = {
       if (on) {
         return [{ kind: 'clipLensKeys', clipId: at.clip.id, keys: upsertOriginKey(at.keys, { channel: ch, pos: tick - at.clip.positionTicks, value: now }, clampFor(p.id)) }]
       }
-      return [
-        { kind: 'clipLens', clipId: at.clip.id, params: { [ch]: clampFor(p.id)(now) } },
-        { kind: 'clipLensKeys', clipId: at.clip.id, keys: withoutChannel(at.keys, ch) },
-      ]
+      const unkey = { kind: 'clipLensKeys', clipId: at.clip.id, keys: withoutChannel(at.keys, ch) }
+      if (ch === 'opacity' && at.lens?.opacity == null) return [unkey]   // back to following
+      return [{ kind: 'clipLens', clipId: at.clip.id, params: { [ch]: clampFor(p.id)(now) } }, unkey]
     }
     const src = data.sourceOf(row.trackId, row.target.regionId)
     const at = noteAt(row, data, tick)
+    const follows = ch === 'opacity' && src.lens?.opacity == null
     if (on) {
       const place = hitPlace(at, tick)
-      return [hitWrite(row, upsertNoteKey(src.hitCurve, { channel: ch, ...place, value: layerIdentity(ch) }), src)]
+      // A followed opacity starts from what the note at the playhead shows, so it does not jump.
+      const value = follows ? sourceValueAt(row, data, tick) : layerIdentity(ch)
+      return [hitWrite(row, upsertNoteKey(src.hitCurve, { channel: ch, ...place, value }), src)]
     }
     const plan = [hitWrite(row, withoutChannel(src.hitCurve, ch), src)]
     const hit = at && at.mode !== 'Own' ? at.resolved.hit?.[ch] : undefined
-    if (hit !== undefined && hit !== layerIdentity(ch)) {
-      const base = { ...LENS_IDENTITY, ...src.lens }[ch]
+    if (!follows && hit !== undefined && hit !== layerIdentity(ch)) {
+      const base = sourceBase(src, ch)
       plan.unshift({ kind: 'trackLens', trackId: row.trackId, regionId: row.target.regionId, params: { [ch]: clampFor(p.id)(combineLayer(p, base, hit)) } })
     }
     return plan
@@ -323,7 +341,7 @@ export const lensProvider = {
     if (!isSource(row)) {
       const at = clipAt(row, data, tick)
       if (!at) return []
-      if (p.type !== 'scalar') return [{ kind: 'clipLens', clipId: at.clip.id, params: { [ch]: value } }]
+      if (p.type !== 'scalar' || value === null) return [{ kind: 'clipLens', clipId: at.clip.id, params: { [ch]: value } }]
       const v = clampFor(p.id)(value)
       if (at.keys.some((k) => k.channel === ch)) {
         return [{ kind: 'clipLensKeys', clipId: at.clip.id, keys: upsertOriginKey(at.keys, { channel: ch, pos: tick - at.clip.positionTicks, value: v }, clampFor(p.id)) }]
@@ -332,8 +350,8 @@ export const lensProvider = {
     }
     const { regionId } = row.target
     const src = data.sourceOf(row.trackId, regionId)
-    if (p.type !== 'scalar') return [{ kind: 'trackLens', trackId: row.trackId, regionId, params: { [ch]: value } }]
-    const base = { ...LENS_IDENTITY, ...src.lens }[ch]
+    if (p.type !== 'scalar' || value === null) return [{ kind: 'trackLens', trackId: row.trackId, regionId, params: { [ch]: value } }]
+    const base = sourceBase(src, ch)
     const at = noteAt(row, data, tick)
     if (lensProvider.isAnimated(row, data, tick)) {
       if (!at || at.mode === 'Own') return []
@@ -342,7 +360,8 @@ export const lensProvider = {
       const hit = clampLayer(p, layerBetween(p, rest, value))
       return [hitWrite(row, upsertNoteKey(src.hitCurve, { channel: ch, ...hitPlace(at, tick), value: hit }), src)]
     }
-    const current = at ? at.resolved.resolved[ch] : base
+    // What the other layers make of this base (not of a followed velocity: setting it replaces that).
+    const current = combineLayer(p, base, at?.resolved.note?.[ch] ?? layerIdentity(ch))
     const next = clampFor(p.id)(combineLayer(p, base, layerBetween(p, current, value)))
     return [{ kind: 'trackLens', trackId: row.trackId, regionId, params: { [ch]: next } }]
   },
@@ -407,6 +426,13 @@ export const lensProvider = {
 
   hint(row) {
     const p = row.prop
+    if (p.channel === 'opacity') {
+      const what = isSource(row) ? 'every note of this sample' : 'the clip under the playhead'
+      return {
+        hint: `Opacity of ${what}. It follows ${isSource(row) ? 'note velocity' : 'the clip\'s velocity and fades'} until you set or key it; what you set then replaces them here only`,
+        mods: 'Ctrl+click the value: follow again',
+      }
+    }
     if (p.type !== 'scalar') {
       return { hint: `${p.label}: ${p.channel === 'fit' ? 'how the video fills the layer' : 'mirror the framed picture'}`, mods: '' }
     }

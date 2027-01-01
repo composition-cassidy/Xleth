@@ -72,7 +72,8 @@ describe('PanCrop clipboard', () => {
 
   it('every preset is a whole, valid look', () => {
     for (const p of PANCROP_PRESETS) {
-      expect(Object.keys(p.lens).sort(), p.id).toEqual([...LENS_FIELDS].sort())
+      // A framing look: it leaves how solid the picture is alone.
+      expect(Object.keys(p.lens).sort(), p.id).toEqual(LENS_FIELDS.filter((f) => f !== 'opacity').sort())
       expect(['Stretch', 'Cover', 'Contain']).toContain(p.lens.fit)
       expect(p.lens.centerX).toBeGreaterThanOrEqual(0); expect(p.lens.centerX).toBeLessThanOrEqual(1)
       expect(p.lens.zoom).toBeGreaterThan(0)

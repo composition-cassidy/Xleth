@@ -831,6 +831,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         // frozen picture); the Sweep itself runs on the timeline tick, so it is
         // applied per frame, live or held.
         LensParams lensPreSweep = req.lens;
+        float heldLensOpacity = lensPreSweep.opacity;
         if (const LensRoamSnapshot* lr = lensRoam_.get()) {
             LensRoamSnapshot::EventClock clock;
             clock.frameTick      = lensTick;
@@ -849,6 +850,13 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
             lensPreSweep = lr->lensBeforeSweep(lensTrack, ev->clipId, ev->regionId, clock, note);
             req.lens = lr->applySweep(trackId, lensPreSweep, trackTick);
             req.roam = lr->roamAt(trackId, trackTick);
+            // A held gap keeps the opacity this event ENDS on, not the last drawn
+            // frame's: one keyed to fade out must not leave a faint ghost behind.
+            if (trk && trk->videoHoldLastFrame && !trail && !outgoing) {
+                LensRoamSnapshot::EventClock end = clock;
+                end.frameTick   = clock.eventStartTick + clock.eventLenTicks;
+                heldLensOpacity = lr->lensBeforeSweep(lensTrack, ev->clipId, ev->regionId, end, note).opacity;
+            }
             // Motion view: masks + Parent. Before the motion samples, which
             // also run for a still child of a moving parent.
             resolveMotionView(req, *lr, trackId, trackTick);
@@ -896,6 +904,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
             s.lastPath             = req.sourcePath;
             s.lastOrientation      = req.orientation;
             s.lastLens             = lensPreSweep;
+            s.lastLens.opacity     = heldLensOpacity;
             s.lastSourcePixelW     = req.sourcePixelW;
             s.lastSourcePixelH     = req.sourcePixelH;
             s.lastSourceId         = ev->sourceId;
@@ -1308,15 +1317,17 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
         stampBox(fl, firstReq);
     }
 
-    // Track Motion opacity (RoamParams::opacity, keyable): multiplied into the
-    // placement's own, and a layer keyed to 0 is dropped before decode/draw.
-    // Skipped entirely (no pass) for the usual case where nothing sets it.
+    // The opacities the user sets by hand (both keyable): Track Motion's along the
+    // timeline, PanCrop's per clip / hit. Multiplied into the placement's own, and
+    // a layer keyed to 0 is dropped before decode/draw. Skipped entirely (no pass)
+    // for the usual case where nothing sets one.
     {
-        bool anyRoamOpacity = false;
+        bool anyUserOpacity = false;
         for (const CellFrameRequest& r : requests)
-            if (r.roam.opacity != 1.0f) { anyRoamOpacity = true; break; }
-        if (anyRoamOpacity)
-            for (CellFrameRequest& r : requests) r.opacity *= std::clamp(r.roam.opacity, 0.0f, 1.0f);
+            if (r.roam.opacity != 1.0f || r.lens.opacity != 1.0f) { anyUserOpacity = true; break; }
+        if (anyUserOpacity)
+            for (CellFrameRequest& r : requests)
+                r.opacity *= std::clamp(r.roam.opacity, 0.0f, 1.0f) * std::clamp(r.lens.opacity, 0.0f, 1.0f);
 
         // Automatic crossfades, now that every opacity is final. The incoming
         // clip covers `in` of the outgoing one below it, so the outgoing
@@ -1335,7 +1346,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
             }
         }
 
-        if (anyRoamOpacity || !dissolves_.empty()) {
+        if (anyUserOpacity || !dissolves_.empty()) {
             requests.erase(std::remove_if(requests.begin(), requests.end(),
                                [](const CellFrameRequest& r) { return r.opacity <= kOpacityCullEpsilon; }),
                            requests.end());

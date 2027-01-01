@@ -549,10 +549,11 @@ export function planKeyEdits(data, edits, { foldTick = null } = {}) {
           const base = { ...LENS_IDENTITY, ...data.clipLensOf(st.clip)?.lens }
           const params = {}
           for (const c of emptied) {
+            if (c === 'opacity' && base.opacity == null) continue   // no keys left: it follows velocity and fades again
             const ks = sortEventKeys(keysOfChannel(st.list, c))
             params[c] = clampFor(`clipLens.${c}`)(valueAtEvent(ks, foldTick - st.clip.positionTicks, base[c]))
           }
-          plan.push({ kind: 'clipLens', clipId: st.clip.id, params })
+          if (Object.keys(params).length) plan.push({ kind: 'clipLens', clipId: st.clip.id, params })
         }
         plan.push({ kind: 'clipLensKeys', clipId: st.clip.id, keys: sortEventKeys(list) })
         break

@@ -23,6 +23,10 @@ export interface NumberBoxProps extends ValueControlProps, DataAttrs {
    * control already draws the same value as a position (a mixer's volume field above its fader).
    */
   fill?: boolean;
+  /** Ctrl+click calls this instead of committing `defaultValue` (back to an inherited value). */
+  onReset?: () => void;
+  /** `value` is inherited, not set here: Enter commits it even when unchanged. */
+  inherited?: boolean;
   /** Optional modulation range (see modRing.ts): a band along the top edge. Absent = an ordinary box. */
   mod?: ControlMod | null;
 }
@@ -37,7 +41,7 @@ export default function NumberBox(props: NumberBoxProps) {
     label, value, defaultValue, disabled = false, bipolar = false, centre, width = 72, hideLabel = false, caption, size = 'sm',
     pxPerRange = DEFAULT_NUMBERBOX_PX, hint, hintMods, className, onChange, onCommit, onCancel,
     min, max, scale, unit, formatOptions, format, parse, codec, step, stepNorm, quantize, mod = null, fill = true,
-    wheel = true,
+    wheel = true, onReset, inherited,
     ...rest
   } = props;
   const resolved = useMemo(
@@ -50,6 +54,8 @@ export default function NumberBox(props: NumberBoxProps) {
     axis: 'x',
     pxPerRange,
     defaultValue,
+    onReset,
+    inherited,
     step: resolved.step,
     stepNorm,
     quantize: resolved.quantize,

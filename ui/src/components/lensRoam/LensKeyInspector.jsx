@@ -10,7 +10,7 @@ import ElasticShapeBoxes, { ELASTIC_INTERP_OPTION } from './ElasticShapeBoxes.js
 // edit the lane's drag makes, typed. Every field is ONE commit (one undo step);
 // nothing previews through the engine.
 
-const CHANNEL_NAMES = { zoom: 'Zoom', centerX: 'Center X', centerY: 'Center Y', rotationDeg: 'Rotate' }
+const CHANNEL_NAMES = { zoom: 'Zoom', centerX: 'Center X', centerY: 'Center Y', rotationDeg: 'Rotate', opacity: 'Opacity' }
 
 const ANCHOR_OPTIONS = [
   { value: 'Head', label: 'Head', hint: 'Ticks after the note starts. Fixed length: it does not stretch with the note.' },
@@ -86,7 +86,9 @@ export default function LensKeyInspector({ keyObj, kind, zones, lengthTicks, onO
             ? 'The value this key holds. A keyed channel follows its keys; the static value is ignored.'
             : keyObj.channel === 'zoom'
               ? 'The multiplier this key applies on top of the base zoom.'
-              : 'How far this key moves the picture, added to the base.'}
+              : keyObj.channel === 'opacity'
+                ? 'How solid the picture is at this key. Opacity keys replace velocity and fades.'
+                : 'How far this key moves the picture, added to the base.'}
         />
       </Row>
       {kind === 'note' && (

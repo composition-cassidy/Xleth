@@ -79,12 +79,12 @@ describe('schema sanity', () => {
     expect(propertyById('mask.shape').animatable).toBe(true)
   })
 
-  it('engine order: each family numbers its channels 0..3 like the engine enums the UI already uses', () => {
+  it('engine order: each family numbers its channels like the engine enums the UI already uses', () => {
     const order = (prefix) => PROPERTIES.filter((p) => p.id.startsWith(`${prefix}.`) && p.type === 'scalar')
       .sort((a, b) => a.engineIndex - b.engineIndex).map((p) => p.channel)
     expect(order('roam')).toEqual(ROAM_CHANNELS)                                 // RoamChannel
-    expect(order('clipLens')).toEqual(['centerX', 'centerY', 'zoom', 'rotationDeg'])  // LensChannel
-    expect(order('sourceLens')).toEqual(['centerX', 'centerY', 'zoom', 'rotationDeg'])
+    expect(order('clipLens')).toEqual(['centerX', 'centerY', 'zoom', 'rotationDeg', 'opacity'])  // LensChannel
+    expect(order('sourceLens')).toEqual(['centerX', 'centerY', 'zoom', 'rotationDeg', 'opacity'])
     expect(order('sweep')).toEqual(['centerX', 'centerY', 'zoom', 'rotationDeg'])
     expect(order('mask')).toEqual(['feather', 'expansion', 'opacity'])           // MaskChannel
     expect([...order('sweep')].sort()).toEqual([...SWEEP_CHANNELS].sort())
@@ -135,10 +135,11 @@ describe('lookups', () => {
     expect(propertyFor('mask', 'feather').id).toBe('mask.feather')
     expect(propertiesOfGroup('roam').map((p) => p.id)).toEqual([
       'roam.offsetX', 'roam.offsetY', 'roam.scale', 'roam.rotationDeg', 'roam.scaleY', 'roam.scaleLinked',
-      'roam.cropLeft', 'roam.cropRight', 'roam.cropTop', 'roam.cropBottom', 'roam.opacity', 'roam.bounds', 'roam.layer', 'roam.motionBlur',
+      'roam.cropLeft', 'roam.cropRight', 'roam.cropTop', 'roam.cropBottom', 'roam.opacity',
+      'roam.followVelocity', 'roam.followFades', 'roam.bounds', 'roam.layer', 'roam.motionBlur',
     ])
     expect(propertiesOfGroup('mask').map((p) => p.channel)).toEqual(['shape', 'feather', 'expansion', 'opacity', 'mode', 'invert'])
-    expect(propertiesOfGroup('lens', { owner: 'clip' }).map((p) => p.channel)).toEqual(['fit', 'zoom', 'centerX', 'centerY', 'rotationDeg', 'flip'])
+    expect(propertiesOfGroup('lens', { owner: 'clip' }).map((p) => p.channel)).toEqual(['fit', 'zoom', 'centerX', 'centerY', 'rotationDeg', 'opacity', 'flip'])
     expect(propertiesOfGroup('sweep').map((p) => p.channel)).toEqual(['zoom', 'centerX', 'centerY', 'rotationDeg', 'motionBlur'])
   })
 

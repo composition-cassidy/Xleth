@@ -18,7 +18,7 @@ import {
   LENS_FIELDS, changedFields, getLensRoam, resetClipLens, resetTrackLens, resetTrackRoam,
   setClipLens, setTrackLens, setTrackRoam, setTrackRoamKeys,
 } from './lensRoamApi.js'
-import { LENS_IDENTITY, ROAM_IDENTITY, cellGeometry, normalizeRoam, roamQuad } from './lensRoamModel.js'
+import { LENS_IDENTITY, ROAM_IDENTITY, cellGeometry, normalizeLens, normalizeRoam, roamQuad } from './lensRoamModel.js'
 import {
   TICKS_PER_BEAT, compileRoamKeys, keyedChannels, planRoamEdit, resolveRoamAt,
 } from './roamKeyModel.js'
@@ -133,7 +133,7 @@ export function useLensValue(target) {
     return write(patch)
   }, [write, setDraft])
 
-  const lens = base ? { ...base, ...(draft ?? {}) } : null
+  const lens = base ? { ...normalizeLens(base), ...(draft ?? {}) } : null
   return {
     lens,
     base,
