@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import recovery from './engineRecovery.js';
 
-const { isLoadCrash, loadAgeMs, relaunchArgs, reopenDirFromArgv, engineDeathDialog } = recovery;
+const { isLoadCrash, loadAgeMs, relaunchArgs, reopenDirFromArgv, engineDeathDialog, engineStartDialog } = recovery;
 
 describe('isLoadCrash', () => {
   it('blames a fault code whatever the timing', () => {
@@ -44,5 +44,15 @@ describe('reopen after an engine death', () => {
     const notBlamed = engineDeathDialog({ plugin: { plugin: 'Foo' }, blamed: false, project: { name: 'Remix' } });
     expect(notBlamed.detail).not.toContain('quarantined');
     expect(engineDeathDialog({ plugin: null, blamed: false }).message).toContain('unexpectedly');
+  });
+  it('on Welcome, offers only to restart or close, and mentions no project', () => {
+    const text = engineDeathDialog({ plugin: null, blamed: false, project: null, atWelcome: true });
+    expect(text.buttons).toEqual(['Restart XLETH', 'Close XLETH']);
+    expect(text.detail).not.toContain('project');
+  });
+  it('gives the reason and the log when the engine never started', () => {
+    const text = engineStartDialog({ reason: 'xleth-engine.exe is missing.', logPath: 'C:\\startup.log' });
+    expect(text.detail).toContain('xleth-engine.exe is missing.');
+    expect(text.detail).toContain('C:\\startup.log');
   });
 });

@@ -39,8 +39,9 @@ function reopenDirFromArgv(argv) {
 }
 
 // Text for the dialog shown when the engine dies under an open project.
-//   project  { name } of the open project, or null when it was never saved
-function engineDeathDialog({ plugin, blamed, project }) {
+//   project    { name } of the open project, or null when it was never saved
+//   atWelcome  no project is open yet; without an engine none can be
+function engineDeathDialog({ plugin, blamed, project, atWelcome }) {
   const by = plugin && plugin.vendor ? ` by ${plugin.vendor}` : '';
   const message = plugin
     ? `XLETH's audio engine stopped while loading ${plugin.plugin}${by}.`
@@ -48,14 +49,23 @@ function engineDeathDialog({ plugin, blamed, project }) {
   const quarantine = plugin && blamed
     ? `${plugin.plugin} will be quarantined, so ${project ? 'the project opens' : 'projects open'} with a placeholder where it was. `
     : '';
-  const next = project
+  const next = atWelcome ? 'Restart XLETH to keep working.' : project
     ? `Restart XLETH to reopen "${project.name}" from its last save. Changes made after that save are lost.`
     : 'This project was never saved, so it cannot be reopened. Restart XLETH to keep working.';
   return {
     message,
     detail: quarantine + next,
-    buttons: ['Restart XLETH', 'Not now'],
+    buttons: ['Restart XLETH', atWelcome ? 'Close XLETH' : 'Not now'],
   };
 }
 
-module.exports = { HANG_MS, isLoadCrash, loadAgeMs, relaunchArgs, reopenDirFromArgv, engineDeathDialog };
+// Text for the dialog shown when the engine never got going.
+function engineStartDialog({ reason, logPath }) {
+  return {
+    message: "XLETH's audio engine could not start.",
+    detail: `${reason}\n\nRestart XLETH to try again. If this keeps happening, install XLETH again.\n\nLog: ${logPath}`,
+    buttons: ['Restart XLETH', 'Close XLETH'],
+  };
+}
+
+module.exports = { HANG_MS, isLoadCrash, loadAgeMs, relaunchArgs, reopenDirFromArgv, engineDeathDialog, engineStartDialog };

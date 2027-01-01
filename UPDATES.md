@@ -36,6 +36,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **A clear message when the engine cannot start.** If the engine is missing, fails to start, or stops
+  while Welcome is open, XLETH says why and offers to restart. It used to leave a Welcome screen where
+  nothing worked. The offer to reopen your project after a crash is unchanged.
 - **`build.bat run` and `npm start` open the app again.** Both showed a black window unless a Vite dev
   server happened to be running. They now load the built UI in `ui/dist`.
 - **Works without the Visual C++ Redistributable.** The build now ships the runtime DLLs beside the

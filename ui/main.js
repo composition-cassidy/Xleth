@@ -264,8 +264,7 @@ protocol.registerSchemesAsPrivileged([
 // Extracted to electron-main/media-server.js (S5 Stage 1).
 
 // ── Engine backend ────────────────────────────────────────────────────────────
-// Worker lifecycle (fork of addon-worker.js, workerReady/addonError state,
-// resolveSystemNodeExe, callWorker + SILENT_METHODS) extracted to
+// Engine process lifecycle (workerReady/addonError state, callWorker + SILENT_METHODS) extracted to
 // electron-main/worker.js (S5 Stage 1). The engine background tasks and
 // autosave timer below remain here — they belong to later stages.
 
@@ -516,6 +515,7 @@ function showSplashWindow() {
 // queries simply queue behind the load in the engine worker), gets its signal
 // from the fallback timer, and is revealed by it.
 let workspaceBoot = null;   // boot state of the current workspace window, or null
+let engineBootDone = false;             // the engine started and is ready for a project
 let workspaceLaunchRequested = false;   // a project is open(ing) in a workspace window
 let welcomeLoadInFlight = false;
 
@@ -2052,7 +2052,6 @@ app.whenReady().then(async () => {
 
   // Welcome is shown once BOTH its page has painted and the engine is up (its
   // buttons all go through the engine). Whichever finishes last calls this.
-  let engineBootDone = false;
   let welcomePainted = null;   // the Welcome window, once ready-to-show
   let welcomeShown = false;
   const maybeShowWelcome = () => {
@@ -2107,13 +2106,17 @@ app.whenReady().then(async () => {
     } catch (e) {
       log(`shm init FAILED: ${e.message}`);
     }
+    // The steps above carry on without a failed call, so ask once at the end.
+    if (!isWorkerReady()) throw new Error(getAddonError());
     splashStatus('Finalizing startup…', 85);
 
   } catch (e) {
+    if (engineQuitStarted) return;
     setAddonError(e.message);
     log(`Engine init FAILED: ${e.message}`);
-    discardPrewarmedWorkspace('engine init failed');
-    if (splashWin && !splashWin.isDestroyed()) splashWin.close();
+    endWithoutEngine(engineRecovery.engineStartDialog({ reason: e.message, logPath }),
+      engineRecovery.reopenDirFromArgv(process.argv));
+    return;
   }
   engineBootDone = true;
   log(`[Boot] engine ready ${Date.now() - bootStart}ms after app ready`);
@@ -2238,15 +2241,17 @@ app.on('activate', () => {
 
 // The engine died under an open project (a plugin took it down, or it crashed).
 // Nothing works without it and its state is gone, so offer the one thing that
-// does: restart XLETH into the same project. A death at start-up or on the
-// Welcome screen keeps its existing error paths.
+// does: restart XLETH into the same project. Until the engine has booted, the
+// start-up code reports its death.
 let engineDeathHandled = false;
 async function handleEngineDeath({ code, plugin, blamed }) {
-  if (engineQuitStarted || engineDeathHandled || !workspaceLaunchRequested) return;
+  if (engineQuitStarted || engineDeathHandled || !engineBootDone) return;
   engineDeathHandled = true;
   const project = openProject.current();
-  const text = engineRecovery.engineDeathDialog({ plugin, blamed, project });
+  const atWelcome = !workspaceLaunchRequested;
+  const text = engineRecovery.engineDeathDialog({ plugin, blamed, project, atWelcome });
   log(`[EngineDeath] exit code ${code}; ${text.message}`);
+  if (atWelcome) { endWithoutEngine(text, null); return; }
   const parent = win && !win.isDestroyed() ? win : undefined;
   const opts = { type: 'error', title: 'XLETH', noLink: true, defaultId: 0, cancelId: 1, ...text };
   const { response } = await (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts));
@@ -2254,6 +2259,16 @@ async function handleEngineDeath({ code, plugin, blamed }) {
   try { pluginLibrary.flushSync(); } catch (e) { log('[PluginLib] flush before restart failed: ' + e.message); }
   app.relaunch({ args: engineRecovery.relaunchArgs(process.argv, project && project.dir) });
   app.exit(0);
+}
+
+// For an engine that is gone before any project is open: either answer ends this
+// process. Synchronous, so no window opens or closes around the question.
+function endWithoutEngine(text, reopenDir) {
+  if (splashWin && !splashWin.isDestroyed()) splashWin.hide();   // it is always on top
+  const restart = dialog.showMessageBoxSync({ type: 'error', title: 'XLETH', noLink: true, defaultId: 0, cancelId: 1, ...text }) === 0;
+  if (restart) app.relaunch({ args: engineRecovery.relaunchArgs(process.argv, reopenDir) });
+  killWorker();
+  app.exit(restart ? 0 : 1);
 }
 
 // The unsaved-changes question when the page cannot ask it (unsavedGuard.js).
