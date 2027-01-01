@@ -154,6 +154,21 @@ describe('VideoTrackList', () => {
     expect(container.textContent).toMatch(/No tracks yet/)
   })
 
+  it('a drop in the same moment as the last move does not crash, and keeps that move', async () => {
+    await render()
+    const placedRows = rows(container.querySelector('.vtl-list:not(.vtl-list--unplaced)'))
+    await act(async () => { placedRows[0].querySelector('.vtl-row-handle').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    await act(async () => {   // one batch: the drop comes before React has drawn the move
+      placedRows[1].dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
+      placedRows[2].dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    })
+    await flush()
+    expect(rows()).toHaveLength(5)
+    const seen = Object.fromEntries(timeline.setPlacementZOrder.mock.calls.map(([id, z]) => [id, z]))
+    expect(seen).toEqual({ 2: 3, 1: 2, 4: 1, 3: 0 })
+  })
+
   it('drag row 0 down past two rows reorders the DOM and commits new zOrders via setPlacementZOrder (no setTrackOrder)', async () => {
     await render()
     const placedSel = () => container.querySelector('.vtl-list:not(.vtl-list--unplaced)')

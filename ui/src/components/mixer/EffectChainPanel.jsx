@@ -253,11 +253,13 @@ export default function EffectChainPanel({ trackId, master, mode = 'editable' })
     if (toIndex === dragRef.current.currentIndex) return
 
     dragRef.current.currentIndex = toIndex
+    // Read now: React may run the updater after the drop has cleared dragRef.
+    const { nodeId } = dragRef.current
     setDragOrder((previousOrder) => {
       if (!previousOrder) return previousOrder
 
       const nextOrder = [...previousOrder]
-      const sourceIndex = nextOrder.findIndex((effect) => effect.nodeId === dragRef.current.nodeId)
+      const sourceIndex = nextOrder.findIndex((effect) => effect.nodeId === nodeId)
       if (sourceIndex === -1) return previousOrder
 
       const [draggedEffect] = nextOrder.splice(sourceIndex, 1)

@@ -51,6 +51,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   Windows' own encoder.
 - **If the interface breaks, XLETH says so instead of going blank.** The new screen offers "Reload", which
   brings the project back with its unsaved changes, and "Close XLETH". The error is written to `startup.log`.
+- **Dragging a layer or an effect no longer blanks the window.** Letting go at the wrong moment while
+  reordering the Layers list or an effect chain could take the whole interface down while audio kept playing.
 - **A clear message when the engine cannot start.** If the engine is missing, fails to start, or stops
   while Welcome is open, XLETH says why and offers to restart. It used to leave a Welcome screen where
   nothing worked. The offer to reopen your project after a crash is unchanged.

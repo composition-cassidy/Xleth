@@ -4884,7 +4884,7 @@ Id `timeline-tracks`. Group: Timeline. **Porting difficulty 4 of 5.** Header and
 | Double-click, Enter, or sliders "Show <name> in the Inspector" | Select and reveal Inspector | | no | |
 | "+" "Add <name> to the video" | Layer on top, full canvas, bounds Float, hold on | `timeline.setFullscreenLayers`, `setTrackRoam` | group "Add to video" | placeTrack |
 | "−" "Remove <name> from the video" | Layer removed; track, clips, motion kept | `timeline.setFullscreenLayers` | one step | unplaceTrack |
-| Drag grip (2 or more layers) | Live preview reorder as the pointer enters rows; commit on mouse up anywhere; grabbing cursor | `timeline.setPlacementZOrder` per changed track | group "Reorder layers" | commitReorder |
+| Drag grip (2 or more layers) | Live preview reorder as the pointer enters rows; commit on mouse up anywhere, even in the same frame as the last move; grabbing cursor | `timeline.setPlacementZOrder` per changed track | group "Reorder layers" | commitReorder |
 | Right-click row > "Show in Inspector" | | | | menuItems |
 | > "Bring Forward" / "Send Backward" (placed only; disabled at the ends) | One step in the stack | `setPlacementZOrder` | group | moveLayer |
 | > "Hold Last Frame" (check) | | `timeline.setVideoHoldLastFrame` | yes | |

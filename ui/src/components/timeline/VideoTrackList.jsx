@@ -98,19 +98,16 @@ export default function VideoTrackList({ tracks = [], layout, identity: identity
   }, [placed])
 
   const handleDragOver = useCallback((toIdx) => {
-    if (!dragRef.current) return
-    if (toIdx === dragRef.current.currentIdx) return
-    dragRef.current.currentIdx = toIdx
-    setDragOrder(prev => {
-      if (!prev) return prev
-      const srcIdx = prev.findIndex(e => e.track.id === dragRef.current.id)
-      if (srcIdx === -1) return prev
-      const out = [...prev]
-      const [moved] = out.splice(srcIdx, 1)
-      out.splice(toIdx, 0, moved)
-      dragRef.current.order = out
-      return out
-    })
+    const drag = dragRef.current
+    if (!drag || toIdx === drag.currentIdx) return
+    // Worked out here, not in a state updater: React may run that after the drop
+    // has cleared dragRef, and a throw there takes the whole window down.
+    const out = [...drag.order]
+    const [moved] = out.splice(drag.currentIdx, 1)
+    out.splice(toIdx, 0, moved)
+    drag.currentIdx = toIdx
+    drag.order = out
+    setDragOrder(out)
   }, [])
 
   // ── Row context menu ───────────────────────────────────────────────────────
