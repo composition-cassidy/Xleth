@@ -650,6 +650,17 @@ export function createSelectTool(deps) {
     return ticksToBeats(Math.max(clip.positionTicks + 1, Math.min(last, Math.round(exact))))
   }
 
+  // A plain click anywhere but a clip (see clickBeat) or an automation point puts the
+  // playhead there too, so the whole arrangement answers a click the same way.
+  // Shift / Ctrl clicks are about the selection only; Alt = no snap.
+  function seekToClick(e) {
+    if (!e || e.shiftKey || e.ctrlKey || e.metaKey) return
+    const exact = pixelToTickExact(dragOriginX, scrollOffsetRef.current, pixelsPerBeatRef.current)
+    const trackId = tracksRef.current?.[idxAtY(dragOriginY)]?.id ?? null
+    const { tick } = magnetTick(exact, { alt: e.altKey }, { trackId, playheadTick: null })
+    onClickSeek?.(ticksToBeats(Math.max(0, tick)))
+  }
+
   // Track+time extent of a clicked clip/block, or of a bare click point when
   // nothing was hit — the unit selectionAnchor and range-select deal in.
   function clipExtent(clip) {
@@ -1090,10 +1101,12 @@ export function createSelectTool(deps) {
           } else {
             select({ automation: [clip.id] })
           }
+          seekToClick(origE)
           console.log(`[SelectTool] Selected automation clip ${clip.id}`)
         } else if (pendingHit?.emptyAutomation) {
           select()
           selectionAnchor = null
+          seekToClick(pendingHit.e)
         } else if (pendingHit?.block) {
           const hitBlock = pendingHit.block
           const origE = pendingHit.e
@@ -1114,6 +1127,7 @@ export function createSelectTool(deps) {
           } else {
             select({ blocks: [hitBlock.id] })
             selectionAnchor = blockExtent(hitBlock)
+            seekToClick(origE)
           }
           console.log(`[SelectTool] Selected block ${hitBlock.id}`)
         } else if (pendingHit?.clip) {
@@ -1157,6 +1171,7 @@ export function createSelectTool(deps) {
           } else {
             select()
             selectionAnchor = null
+            seekToClick(origE)
             console.log('[SelectTool] Deselected all')
           }
         }

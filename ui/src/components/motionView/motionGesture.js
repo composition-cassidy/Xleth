@@ -13,6 +13,8 @@
 //   click a summary key    select every key behind it at that tick (and drag them)
 //   click a clip or a Reel note   select it (Shift adds, Ctrl toggles); nothing there can
 //                          be moved from this view, so a drag from one is a marquee too
+//   click empty space or a clip   the playhead goes there (snapped; Alt = free). Not on a Reel
+//                          note: its panel keys at the playhead, so a pick must not move it
 //   drag on empty space    marquee across rows and tracks (Shift adds, Ctrl toggles): the
 //                          keys inside it, and the clips and Reel notes it touches
 //   double-click empty space on an animated row   a key there with the curve's value
@@ -341,6 +343,12 @@ function beginMarquee(e, ctx, mode, { onClick } = {}) {
   })
 }
 
+/** A plain click (no Shift / Ctrl) on empty space or a clip: the playhead goes there. */
+function seekToClick(e, ctx) {
+  const v = viewOf(ctx)
+  ctx.clickTick?.(Math.max(0, xToTick(ctx.x, v.scrollOffset, v.ppb)), { alt: !!e.altKey })
+}
+
 /** What a click on a clip, a Reel note or empty strip space picks (null = a property row: keys only). */
 function clickedItems({ hit, reel }) {
   if (reel) return reel.noteId == null ? {} : { notes: { [reel.patternId]: [reel.noteId] } }
@@ -425,7 +433,11 @@ function graphPointerDown(e, ctx) {
   }
   const mode = selectionMode(e)
   beginMarquee(e, ctx, mode, {
-    onClick: () => { if (mode === 'replace') ctx.store.getState().clearKeySel() },
+    onClick: () => {
+      if (mode !== 'replace') return
+      ctx.store.getState().clearKeySel()
+      seekToClick(e, ctx)
+    },
   })
   return true
 }
@@ -463,6 +475,7 @@ export function motionGesturePointerDown(e, ctx) {
     onClick: () => {
       if (mode === 'replace') ctx.store.getState().clearKeySel()
       if (items) ctx.pick?.(items, mode)
+      if (mode === 'replace' && ctx.reel?.noteId == null) seekToClick(e, ctx)
     },
   })
   return true

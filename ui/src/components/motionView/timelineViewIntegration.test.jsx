@@ -71,6 +71,20 @@ const mount = () => act(async () => {
 })
 
 describe('TimelineView with Motion view', () => {
+  it('a plain Select click below the last track moves the playhead; Shift and right clicks do not', async () => {
+    const seek = vi.fn()
+    window.xleth = emptyApi({ transport: { seek } })
+    await mount()
+    const below = container.querySelector('.timeline-canvas-footer-spacer')
+    const press = (init) => act(async () => { below.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 200, ...init })) })
+    await press({ shiftKey: true })
+    await press({ button: 2 })
+    expect(seek).not.toHaveBeenCalled()
+    await press({})
+    expect(seek).toHaveBeenCalledTimes(1)
+    expect(seek.mock.calls[0][0]).toBeGreaterThan(0)
+  })
+
   it('swaps the header column and the canvas; the shared timeline parts stay', async () => {
     await mount()
     expect(container.querySelector('.timeline-header-column')).toBeTruthy()

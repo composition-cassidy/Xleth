@@ -35,6 +35,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **A plain click moves the playhead.** With the Select tool, a click on empty space, a pattern block or an
+  automation clip now does what a click on a clip did. Motion view does the same on empty space and clips.
+  Snapped, or free with Alt; not while playing.
 - **Reel and Clone rows moved to Motion view.** The Edit view now has only the rows you edit sound on.
   Right-click a track in Motion view for its track menu, including the clone actions.
 - **The engine is now its own program, and XLETH no longer ships Node.** It runs as `xleth-engine.exe`,

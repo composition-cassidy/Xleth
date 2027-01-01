@@ -298,6 +298,25 @@ describe('selectTool — magnetic snap', () => {
     expect(deps.onResizeClip).toHaveBeenCalledWith(1, 60)
   })
 
+  it('a plain click on empty space moves the playhead there, snapped; Alt is exact, Shift, Ctrl and a lasso leave it', () => {
+    const { deps } = makeDeps({ clips: [clipAt(1, 1, 0, 2)], snap: '1/4' })
+    deps.onClickSeek = vi.fn()
+    const press = (x, m = {}, to = x) => {
+      const tool = createSelectTool(deps)
+      tool.onMouseDown(x, rowY(0), mods(m))
+      if (to !== x) tool.onMouseMove(to, rowY(0), mods(m))
+      tool.onMouseUp(to, rowY(0), mods(m))
+    }
+    press(5 * PPB + 2)
+    expect(deps.onClickSeek).toHaveBeenLastCalledWith(5)
+    press(5 * PPB + 2, { altKey: true })
+    expect(Math.round(deps.onClickSeek.mock.calls[1][0] * 960)).toBe(5 * 960 + 2 * 24)
+    press(5 * PPB, { shiftKey: true })
+    press(5 * PPB, { ctrlKey: true })
+    press(5 * PPB, {}, 7 * PPB)
+    expect(deps.onClickSeek).toHaveBeenCalledTimes(2)
+  })
+
   it('a click never lands where S has nothing to cut', () => {
     const c = clipAt(1, 1, 0, 2)
     const click = (x, over = {}) => {

@@ -132,8 +132,8 @@ export function keyAreaHint(hit, data) {
 
 const KEY_MODS = 'Click: select · Shift: add · Ctrl: toggle · Drag: move (Alt: no snap) · Right-click: interpolation, copy, delete'
 const HOLLOW_KEY_MODS = 'Drag: edits the hit curve (every note) · Ctrl+Alt+drag: a Nudge key on this note only · Right-click: Nudge this note'
-const CLIP_MODS = 'Click: select · Shift: add · Ctrl: toggle · Drag: box-select clips and notes across tracks'
-const EMPTY_ROW_MODS = 'Drag: box-select (Shift adds, Ctrl toggles) · Double-click: add a key on an animated row · Click: clear the selection'
+const CLIP_MODS = 'Click: select, move the playhead · Shift: add · Ctrl: toggle · Drag: box-select clips and notes across tracks'
+const EMPTY_ROW_MODS = 'Drag: box-select (Shift adds, Ctrl toggles) · Double-click: add a key on an animated row · Click: move the playhead, clear the selection'
 
 /** The hint over the graph (R21): a key, a handle, empty plot, or the empty state. */
 export function graphAreaHint(g, data) {
@@ -182,6 +182,7 @@ const MotionView = forwardRef(function MotionView({
   onTrackMenu,
   onViewportWheel,
   onSeekTick,
+  onClickTick,
   reveal = null,
 }, ref) {
   const expanded = useMotionViewStore((s) => s.expanded)
@@ -205,7 +206,7 @@ const MotionView = forwardRef(function MotionView({
   const treeScrollRef = useRef(null)
   const keyCanvasRef = useRef(null)
   const live = useRef(null)
-  live.current = { layout, data, refresh, adopt, onFocusTrack, onPearl, onTrackMenu, onViewportWheel, onSeekTick, snapGranularity, allTracks, selectedClipIds, onSelectClips }
+  live.current = { layout, data, refresh, adopt, onFocusTrack, onPearl, onTrackMenu, onViewportWheel, onSeekTick, onClickTick, snapGranularity, allTracks, selectedClipIds, onSelectClips }
 
   // The playhead tick the value cells read (display rate).
   useEffect(() => startMotionTick(), [])
@@ -291,6 +292,7 @@ const MotionView = forwardRef(function MotionView({
       hint,
       openMenu,
       pick,
+      clickTick: (tick, modifiers) => l.onClickTick?.(tick, modifiers),
       onFocusTrack: (id) => { if (id !== MASTER_TRACK_ID) l.onFocusTrack?.(id) },
       canvas: {
         view: () => keyCanvasRef.current?.view?.() ?? null,

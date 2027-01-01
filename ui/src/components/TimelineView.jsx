@@ -2569,12 +2569,22 @@ export default function TimelineView({
     return ticksToBeats(tick)
   }, [isMotionView, snapGranularity, editTracks])
 
-  // A plain click on a clip also moves the playhead there, unless it is playing.
+  // A plain click in the arrangement also moves the playhead there, unless it is playing.
   const handleClickSeek = useCallback((beat) => {
     if (isPlayingRef.current) return
     console.log(`[CutFlow] Click → playhead at beat ${beat.toFixed(3)}`)
     handleSeek(beat)
   }, [handleSeek])
+
+  // Below the last track there is no canvas: a plain Select click there acts like one
+  // on any other empty space.
+  const handleBelowTracksMouseDown = useCallback((e) => {
+    if (e.button !== 0 || activeTool !== 'select' || e.shiftKey || e.ctrlKey || e.metaKey) return
+    select()
+    const x = e.clientX - e.currentTarget.getBoundingClientRect().left
+    const beat = pixelToBeat(x, scrollOffsetRef.current, pixelsPerBeatRef.current)
+    handleClickSeek(snapSeek(Math.max(0, beat), { alt: e.altKey }, 'commit'))
+  }, [activeTool, select, snapSeek, handleClickSeek])
 
   // ── Mutation callbacks (passed to tools via canvas) ────────────────────────
 
@@ -4657,6 +4667,7 @@ export default function TimelineView({
                 onTrackMenu={handleRequestTrackContextMenu}
                 onViewportWheel={handleWheel}
                 onSeekTick={(tick) => handleSeek(ticksToBeats(tick))}
+                onClickTick={(tick, modifiers) => handleClickSeek(snapSeek(ticksToBeats(tick), modifiers, 'commit'))}
                 reveal={motionReveal}
               />
             ) : (
@@ -4736,6 +4747,8 @@ export default function TimelineView({
               ) : (
               <div
                 className="timeline-canvas-scroll"
+                // A column, so the spacer under the last track fills what is left.
+                style={{ display: 'flex', flexDirection: 'column' }}
                 ref={scrollContainerRef}
                 onScroll={(e) => {
                   // The Edit view's own scroll, kept per view (R19).
@@ -4863,7 +4876,11 @@ export default function TimelineView({
                     drop zone (6px) — without this the two panels' scrollable
                     content heights diverge and drift out of sync while
                     scrolling to the bottom. */}
-                <div className="timeline-canvas-footer-spacer" style={{ height: ADD_TRACK_ROW_HEIGHT + 6 }} />
+                <div
+                  className="timeline-canvas-footer-spacer"
+                  style={{ flex: `1 0 ${ADD_TRACK_ROW_HEIGHT + 6}px` }}
+                  onMouseDown={handleBelowTracksMouseDown}
+                />
               </div>
               )}
               <TimelineScrollbar

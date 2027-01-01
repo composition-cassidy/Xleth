@@ -36,7 +36,7 @@ export const graphHint = (view) => (view === 'motion'
 // no sample is selected.
 
 const TOOLS = [
-  { id: 'select', label: 'Select', shortcut: 'S', icon: SelectToolIcon, mods: 'Drag empty: lasso · Shift+click: add or remove · Drag a clip: move · Alt+drag: slip contents · Alt while dragging: no snap' },
+  { id: 'select', label: 'Select', shortcut: 'S', icon: SelectToolIcon, mods: 'Click: select, move the playhead · Drag empty: lasso · Shift+click: add or remove · Drag a clip: move · Alt+drag: slip contents · Alt while dragging: no snap' },
   { id: 'pencil', label: 'Pencil', shortcut: 'P', icon: DrawToolIcon, mods: 'Click or drag: paint the selected sample · Alt: no snap' },
   { id: 'split',  label: 'Split',  shortcut: 'C', icon: SliceToolIcon, mods: 'Click a clip: split it at the pointer' },
   { id: 'delete', label: 'Delete', shortcut: 'D', icon: DeleteToolIcon, mods: 'Click or drag over clips to delete them' },

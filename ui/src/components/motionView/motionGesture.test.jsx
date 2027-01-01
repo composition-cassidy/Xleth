@@ -47,7 +47,7 @@ let sizeDesc
 
 const answer = (extra) => async (...args) => ({ changed: true, ...extra(...args) })
 
-function mount({ data = fixtureData(), reel = null, onFocusTrack = vi.fn(), selectedClipIds, onSelectClips } = {}) {
+function mount({ data = fixtureData(), reel = null, onFocusTrack = vi.fn(), selectedClipIds, onSelectClips, onClickTick } = {}) {
   ref = { current: null }
   act(() => {
     root.render(
@@ -59,6 +59,7 @@ function mount({ data = fixtureData(), reel = null, onFocusTrack = vi.fn(), sele
         reel={reel}
         selectedClipIds={selectedClipIds}
         onSelectClips={onSelectClips}
+        onClickTick={onClickTick}
         refresh={vi.fn()}
         adopt={vi.fn()}
         keyHost={host}
@@ -693,6 +694,24 @@ describe('the Reel row', () => {
     await up(170, midY('t:1/roam/roam.offsetY'))
     expect(useMotionViewStore.getState().keySel.size).toBe(1)
     expect(onSelectClips).not.toHaveBeenCalled()
+  })
+
+  it('a plain click on empty space or a clip moves the playhead; a note, a modifier or a box does not', async () => {
+    const onClickTick = vi.fn()
+    mount({ reel: fixtureReel(), onClickTick })
+    const reelY = rowOf('t:1/reel').y + 4
+    const click = async (x, y, init) => { await down(x, y, init); await up(x, y, init) }
+    await click(60, reelY)                              // empty Reel space at beat 1.5
+    expect(onClickTick).toHaveBeenLastCalledWith(1440, { alt: false })
+    await click(80, rowOf('t:2').y + 8, { altKey: true })   // on clip 30
+    expect(onClickTick).toHaveBeenLastCalledWith(1920, { alt: true })
+    await click(300, 380)                               // below every row
+    expect(onClickTick).toHaveBeenCalledTimes(3)
+    await click(20, reelY)                              // on note 1
+    await click(60, reelY, { shiftKey: true })
+    await click(60, reelY, { ctrlKey: true })
+    await down(60, reelY); await move(120, reelY + 30); await up(120, reelY + 30)
+    expect(onClickTick).toHaveBeenCalledTimes(3)
   })
 
   it('Escape lets go of the keys first, then of the clips and notes', async () => {

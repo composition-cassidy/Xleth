@@ -2,7 +2,7 @@
 
 This lists what today's Electron and React UI does, so the Qt version can be checked against it.
 
-- **Code state:** commit `0fd2b9e` on `main`, plus the export dialog and file picker changes of 2026-12-31. Four data-loss fixes of the same day are included: safe saving with a backup, unsaved-changes questions, the Save As overwrite question, and the loop region and Tempo lock in the project file. Two later fixes are included too: every saved edit marks the project unsaved, and "Create project" asks before replacing a project. The lines they changed were updated by hand; line numbers elsewhere in the touched files are from before them.
+- **Code state:** commit `0fd2b9e` on `main`, plus the export dialog and file picker changes of 2026-12-31. Four data-loss fixes of the same day are included: safe saving with a backup, unsaved-changes questions, the Save As overwrite question, and the loop region and Tempo lock in the project file. Two later fixes are included too: every saved edit marks the project unsaved, and "Create project" asks before replacing a project. The lines they changed were updated by hand; line numbers elsewhere in the touched files are from before them. The ten changes of 2027-01-01 are included as well: picture opacity by hand, Reel and Clone rows in Motion view, picking clips and notes together, click to move the playhead, sampler clicks and arp timing, the first Zoom/pan/rot keyframe, export file errors, the crash screen, the layer and effect drag fix, and clip edges over a whole neighbour.
 - **Scope:** `ui/src` with its tests, `ui/main.js`, `ui/electron-main/`, `ui/addon-worker.js`, and the preload scripts and HTML pages they load. 1275 source files (221,189 lines) and 481 test files (about 6,181 cases).
 - **Method:** the code was read, not run. Anything called broken below was found by reading, so try it in the app before acting on it.
 - **Accuracy:** 240 facts picked at random from Part 3 were checked against the code. 221 were right in every detail and 19 had one detail wrong, since fixed. Expect a similar rate in the rest: about one entry in twelve may have a small error. Check the source line when an exact number matters.
@@ -3817,7 +3817,8 @@ Id `timeline-view`. Group: Timeline. **Porting difficulty 5 of 5.** 5,200 lines 
 | Input | What happens | Engine call or event | Undo | Source |
 |---|---|---|---|---|
 | Ruler click / drag | Moves edit cursor and playhead. While dragging and stopped, the preview follows through a throttled seek scheduler; transport seeks on release | `transport.seek(beat)` | no | `handleSeek` |
-| Plain click on a clip | Also moves the playhead there (snapped). Ignored while playing | `transport.seek` | no | `handleClickSeek` |
+| Plain Select-tool click in the arrangement: a clip, a pattern block, an automation clip, an empty lane, or the space below the last track | Also moves the playhead there (snapped; Alt = free). Ignored while playing. Shift, Ctrl, a box select and automation points do not move it | `transport.seek` | no | `handleClickSeek`, `handleBelowTracksMouseDown` |
+| Plain click in the Motion key area: empty space or a clip | Same. Not on a key or a Reel note (the note's panel keys at the playhead, so picking one must not move it) | `transport.seek` | no | `onClickTick` |
 | Paste / Duplicate | Seeks edit cursor, playhead and transport to the end of what was placed, so playback jumps there if playing. Paste does it before the engine work, Duplicate after | `transport.seek` | no | |
 | Seek from the Motion key area | Same as a ruler click | `transport.seek` | no | `onSeekTick` |
 
@@ -3825,7 +3826,7 @@ Id `timeline-view`. Group: Timeline. **Porting difficulty 5 of 5.** 5,200 lines 
 - During playback the edit cursor follows the playhead; when stopped the edit cursor is authoritative and is not overwritten.
 - Beat is clamped to >= 0.
 
-**Tests:** `TimelineView.cutFlow.test.jsx` (click moves the playhead snapped, Alt free, Ctrl+click does not, off-clip grid line keeps exact spot, no seek while playing).
+**Tests:** `TimelineView.cutFlow.test.jsx` (click moves the playhead snapped, Alt free, Ctrl+click does not, off-clip grid line keeps exact spot, no seek while playing); `selectTool.groupMove.test.js` (empty space, Alt, Shift, Ctrl, box select); `motionGesture.test.jsx`; `timelineViewIntegration.test.jsx` (below the last track).
 
 ### Timeline keyboard shortcuts
 **Files:** `TimelineView.jsx`, `timelineKeymap.js`. Registered with the keyboard router at scope `panel:timeline`; undo/redo also `global`. Meta works as Ctrl. Alt is never used. Letters work with Caps Lock and non-Latin layouts (physical key).
@@ -4211,7 +4212,8 @@ Modifiers for these drags, limits, pill geometry and alphas come from `clipContr
 | Ctrl/Meta+click clip or block | Toggles it in the selection (mixes kinds). No seek | none | no | `:1122` |
 | Shift+click clip or block (with anchor) | Selects all clips and blocks on the tracks between anchor and target that overlap the combined time span (half-open: butted items excluded) | none | no | `:674` |
 | Shift+click empty lane (with anchor) | Same range, ending at the clicked point | none | no | `:1146` |
-| Click empty lane | Deselect all, clear anchor | none | no | `:1158` |
+| Click pattern block | Selects only it, sets it as range anchor, moves the playhead to the clicked spot (snapped; Alt = free). No seek while playing | seek via `onClickSeek` | no | `seekToClick` |
+| Click empty lane, or the space below the last track | Deselect all, clear anchor (below the last track the anchor stays), and move the playhead there the same way | seek via `onClickSeek` | no | `seekToClick` |
 | Drag from empty lane | Box select: everything whose painted rectangle the box touches (clips, blocks, automation clips). Replaces the selection; Ctrl and Shift do not add | none | no | `:1370` |
 | Drag clip body | Move; multi-selection (clips + blocks) moves rigidly, can change track. Selected automation clips are left behind. Grabbing an unselected clip selects only it (Ctrl adds it) | `timeline.moveClipsBatch`, `timeline.removeClipsBatch` for covered clips | one step for the clips; a mixed clip + block move is two | `:1215` |
 | Drag block body | Same for pattern blocks. Any other block the drop overlaps is deleted whole | `timeline.movePatternBlock` per block, `timeline.removePatternBlock` | one step for the blocks | `:1233` |
@@ -4227,6 +4229,7 @@ Modifiers for these drags, limits, pill geometry and alphas come from `clipContr
 | Drag an automation point (8 px search slack) | Moves it; time snaps (Alt free), value continuous; preview only until release | `automation.movePoint` | one step | `:1049` |
 | Click an automation point | Selects it (Ctrl/Shift keeps other selections) | none | no | `:754` |
 | Double-click empty spot in an automation clip | Adds a point (snapped); on an existing point does nothing | `automation.addPoint` | yes | `:1412` |
+| Click an automation clip, or an empty automation lane | Selects only it, or deselects all; moves the playhead there (snapped; Alt = free). Not on a point | seek via `onClickSeek` | no | `seekToClick` |
 | Ctrl/Meta+click or Shift+click an automation clip | Ctrl toggles it; Shift selects only it (no range). No seek | none | no | `selectTool.js` mouseup |
 | Right-click an automation point | Deletes it | `automation.removePoint` | yes | `:1452` |
 | Right-click automation clip / pattern block / clip | Selects it if not selected, opens that item's menu (menus owned by TimelineView) | none | | `:1445` |
@@ -4402,7 +4405,7 @@ Modifiers for these drags, limits, pill geometry and alphas come from `clipContr
 - "Create empty track folder" / "Create folder with N selected track(s)" (hints "New empty track folder" / "New folder with the N selected track(s)"), and "Add track".
 
 - Accessible group name "Arrangement tools". View switch hints: "Edit view: clips, patterns and automation (` switches)" and "Motion view: PanCrop, Track Motion, Masks and Sweep as rows of keys (` switches)". Syllable "Whole" hint "Paint the whole quote". Snap hint "Snap for placing, moving and resizing clips". Display button hint "Timeline display: clip bodies, names, waveforms and pitch chips". Add track hint "Add a track".
-- Tool hover text: Select "Drag empty: lasso · Shift+click: add or remove · Drag a clip: move · Alt+drag: slip contents · Alt while dragging: no snap"; Pencil "Click or drag: paint the selected sample · Alt: no snap"; Split "Click a clip: split it at the pointer"; Delete "Click or drag over clips to delete them".
+- Tool hover text: Select "Click: select, move the playhead · Drag empty: lasso · Shift+click: add or remove · Drag a clip: move · Alt+drag: slip contents · Alt while dragging: no snap"; Pencil "Click or drag: paint the selected sample · Alt: no snap"; Split "Click a clip: split it at the pointer"; Delete "Click or drag over clips to delete them".
 
 **Actions**
 | Input | What happens | Engine call or event | Undo | Source |
@@ -4580,7 +4583,7 @@ Id `timeline-tracks`. Group: Timeline. **Porting difficulty 4 of 5.** Header and
 **Rules to keep**
 - `N` for new tracks is one past the highest number in existing track names, then counts up.
 - Only names that are exactly "Track <number>" count; the counter is reseeded when the number of tracks changes.
-- Vertical scroll syncs both ways (header list and canvas). The canvas ends with a 43 px spacer (Add track row plus drop zone) so both scroll the same distance.
+- Vertical scroll syncs both ways (header list and canvas). The canvas ends with a spacer of at least 43 px (Add track row plus drop zone) so both scroll the same distance; in a taller panel it fills the space left, and takes the clicks below the last track.
 - One kind of selection at a time: selecting a track drops the clip, block, automation clip and point selection; selecting clips or blocks drops the track selection. Tracks that become hidden (folder collapsed) leave the selection.
 - A track selection requested from outside (Layers list, Inspector) also focuses the track.
 - Without an engine the UI adds or edits tracks locally (dev fallback). Not needed in Qt.
@@ -12622,9 +12625,9 @@ Id `motion-ui`. Group: Video. **Porting difficulty 5 of 5.** Several heavy canva
 | Click / drag a summary diamond | select all keys behind it (and drag them) | plan on release | same | |
 | Ctrl+Alt+click or drag a hollow key | writes a "Nudge" key on THAT note only (chord notes share the hit key id; the key lands in the clicked note); Alt is held, so this drag always snaps | plan | "Nudge this note" | `beginMove` nudge |
 | Plain drag a hollow key | edits the shared hit curve (every note follows) | `timeline.setHitCurve` via plan | one step | |
-| Click a clip in a Clip track's strip, or a note in a Reel row (Shift add, Ctrl toggle) | selects it. Clips are the arrangement's selection, notes the Piano Roll's; both can be picked together. Nothing can be moved from here. The lowest 11 px of a closed track row belong to its summary diamonds | none | no | `clickedItems`, `motionPick.js` |
+| Click a clip in a Clip track's strip, or a note in a Reel row (Shift add, Ctrl toggle) | selects it. Clips are the arrangement's selection, notes the Piano Roll's; both can be picked together. Nothing can be moved from here. A plain click on a clip also moves the playhead; on a note it does not. The lowest 11 px of a closed track row belong to its summary diamonds | none | no | `clickedItems`, `motionPick.js` |
 | Drag on empty space, a clip or a Reel note (Shift add, Ctrl toggle) | marquee across rows and tracks: the keys inside it, and every clip and Reel note it touches. A box over property rows only leaves the picked clips and notes alone | none | no | `beginMarquee`, `pickedInRect` |
-| Click empty space | clear key selection (Shift/Ctrl keep it); on a track or Reel row, or below the rows, the picked clips and notes too | none | no | |
+| Click empty space | clear key selection (Shift/Ctrl keep it); on a track or Reel row, or below the rows, the picked clips and notes too. A plain click also moves the playhead there (snapped; Alt = free; not while playing), in the graph too | seek | no | `seekToClick` |
 | Double-click empty space of an animated property row (400 ms, 4 px) | key at the snapped tick (Alt free) with the curve's value. Static row: hint "Double-click adds a key on an animated row: turn its key toggle on first". Otherwise refused: the blocker text or "No key can go there". Only without Shift / Ctrl, and not in the graph | plan | "Add X key" | `addKeyAt` |
 | Right-click key, summary or empty | selects what is under the pointer if not selected, opens "Keys" menu; browser menu never shows | none | no | `motionGestureContextMenu` |
 | Escape during a drag | cancel, nothing sent, selection kept | none | no | `track` |
@@ -12640,7 +12643,7 @@ Id `motion-ui`. Group: Video. **Porting difficulty 5 of 5.** Several heavy canva
 - The dropped draft stays on screen until the engine answers plus one frame.
 - A move that would merge two selected keys stops before merging ("Two selected keys would land on the same place: the move stops before they merge"); held at zone edges.
 - Snap ties go note-on, note-off, clip edge, key. Keys that move with the drag and keys that do not play are never snap targets. Note-relative keys snap to steps inside their note: from the note-on (Head), back from the note end (Tail), and 0 / 0.25 / 0.5 / 0.75 / 1 of the Body.
-- Canvas default hint "Motion keys: each row's keys on the timeline". Hover mods: on a key "Click: select · Shift: add · Ctrl: toggle · Drag: move (Alt: no snap) · Right-click: interpolation, copy, delete"; on a hollow key "Drag: edits the hit curve (every note) · Ctrl+Alt+drag: a Nudge key on this note only · Right-click: Nudge this note"; on a clip "Click: select · Shift: add · Ctrl: toggle · Drag: box-select clips and notes across tracks"; on empty row "Drag: box-select (Shift adds, Ctrl toggles) · Double-click: add a key on an animated row · Click: clear the selection". Hints do not update while a button is down.
+- Canvas default hint "Motion keys: each row's keys on the timeline". Hover mods: on a key "Click: select · Shift: add · Ctrl: toggle · Drag: move (Alt: no snap) · Right-click: interpolation, copy, delete"; on a hollow key "Drag: edits the hit curve (every note) · Ctrl+Alt+drag: a Nudge key on this note only · Right-click: Nudge this note"; on a clip "Click: select, move the playhead · Shift: add · Ctrl: toggle · Drag: box-select clips and notes across tracks"; on empty row "Drag: box-select (Shift adds, Ctrl toggles) · Double-click: add a key on an animated row · Click: move the playhead, clear the selection". Hints do not update while a button is down.
 - A new gesture cancels the previous one; `pointercancel` cancels; unmount cancels.
 - Failures: hint "<label>: the engine did not take every change" or "<label> failed: ..."; a refused write does not throw.
 
