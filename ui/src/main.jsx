@@ -4,6 +4,7 @@ import './styles/layers.css'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import XlethRoot from './XlethRoot.jsx'
+import CrashScreen from './components/CrashScreen.jsx'
 import { ThemeProvider } from './theming/runtime/ThemeProvider'
 import { installWheelToHorizontalScroll } from './hooks/wheelToHorizontalScroll'
 import { installUndoGestures } from './utils/historyStep.js'
@@ -81,7 +82,7 @@ function mount() {
         <BootSignal />
         {Gallery && view === 'ui-kit'
           ? <React.Suspense fallback={null}><Gallery /></React.Suspense>
-          : <XlethRoot />}
+          : <CrashScreen><XlethRoot /></CrashScreen>}
       </ThemeProvider>
     </React.StrictMode>
   )

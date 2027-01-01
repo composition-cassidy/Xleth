@@ -1481,7 +1481,7 @@ Text fields use normal Windows copy and paste.
 - A project never saved gets no autosave. Its files sit in a temp folder that is deleted on New, Open and clean quit. `ProjectManager.cpp:174-197`
 - Undo history never survives a restart, crash or project switch.
 - A third-party plugin fault is caught in the engine where possible. A fault that is not caught kills the engine, and XLETH offers a restart.
-- There is no React error boundary anywhere (grep of `ui/src` for `componentDidCatch`, `getDerivedStateFromError`, `ErrorBoundary`: none). `main.jsx:78`
+- One React error boundary wraps the whole UI: `CrashScreen.jsx`, mounted in `main.jsx`. It replaces everything, title bar included, and the engine keeps the project open. Detail: [Plugin crash and engine-stop notices](#plugin-crash-and-engine-stop-notices).
 
 ### Exit paths and the unsaved-changes guard
 
@@ -1512,7 +1512,7 @@ Text fields use normal Windows copy and paste.
 | Scanner missing or will not start | "The plugin scanner is missing from this install. ..." | Old list | New results | plugins |
 | Renderer (UI) process dies | Nothing: blank window. Only noted in the session log | Engine and project state keep living; autosave still runs | UI-only state. Closing asks in a native box and can still save | `console-log.js:86` |
 | Renderer hang | Nothing (no `unresponsive` handler) | Engine keeps running | As above if killed | grep of `main.js`, `electron-main` |
-| React render error | Whole UI goes blank (no boundary) | Engine state; autosave | UI-only state | `main.jsx:78` |
+| React render error | Screen "The interface stopped working" with "Reload" and "Close XLETH" | Engine state; autosave | UI-only state | `CrashScreen.jsx` |
 | Main process uncaught exception | App exits. A `-CRASH` session report is written first | Disk; log | Edits since save | `console-log.js:271` |
 | Main unhandled rejection, child process gone | Nothing. Session marked crashed, forces a `-CRASH` report at quit | Everything | Nothing | `console-log.js:264`, `:277` |
 | Preview WebGL context lost | Preview may stay black or frozen. No message; loss is counted, nothing is rebuilt | Project, audio | Preview until remount or restart | `VideoPreview.jsx:676` |
@@ -1573,7 +1573,7 @@ No crash dumps: no `crashReporter`, `MiniDumpWriteDump` or unhandled exception f
 4. Never-saved projects have no autosave. After a crash their temp folder stays on disk at least 7 days (`ProjectManager.cpp:199-224`) with no UI to find it.
 5. A CLAP preset change made in the plugin's window that is not a parameter never reaches the engine (see the table above).
 6. Newer-version project opens with no warning and is stripped on save.
-7. Renderer death or render error leaves a blank window. No reload, no message.
+7. Renderer process death leaves a blank window. No reload, no message. (A render error shows the crash screen.)
 8. Engine hang is not detected.
 9. After "Not now" the app is a shell that cannot save and does not offer restart again.
 10. No notice for audio device loss or recovery. The watchdog only ticks when the UI polls `getTransportState` (`XlethSvcTransport.cpp:160`): a Qt UI or engine host must keep that tick.
@@ -1957,10 +1957,10 @@ Id `app-shell`. Group: Shell. **Porting difficulty 3 of 5.** Menus, dialogs and 
 - A hung but alive engine has no handling: each call rejects after 30 s ("Engine command timed out: <method>"), with no dialog, kill or restart (`electron-main/worker.js`).
 - If the engine dies during an export, the 100 ms progress poll swallows its errors and keeps running, so the export dialog likely never finishes (`export.js:18`, from code).
 - If the plugin editor host process dies after opening, the window just closes with no message (`EditorProcessCoordinator::handleConnectionLost`).
-- A React render error blanks the whole UI: there is no error boundary anywhere in `ui/src` (`main.jsx`).
+- A React render error replaces the whole UI, title bar included, with a crash screen (`CrashScreen.jsx`): "The interface stopped working" / "Your project is still open, unsaved changes included. Reload to carry on, then save." Buttons "Reload" (focused; reloads the page, the engine is not restarted) and "Close XLETH" (the normal close, so it still asks about unsaved work), then the error message in small type. The error goes to `startup.log` as a `[UI crash]` line. A Qt app needs this only if its UI can fail apart from the process.
 - Windows shutdown or logoff has no handler (no `session-end`; Electron does not emit `before-quit` then), so there is no unsaved prompt, engine shutdown or session log (`main.js:2221`).
 
-**Tests:** `engineRecovery.test.js`, `pluginCrashNotice.test.js`, `engineStopNotice.test.js` (one plain sentence, one toast).
+**Tests:** `engineRecovery.test.js`, `pluginCrashNotice.test.js`, `engineStopNotice.test.js` (one plain sentence, one toast), `CrashScreen.test.jsx`.
 
 ### Toasts
 **Files:** `Toast.jsx`, `Toast.module.css`.

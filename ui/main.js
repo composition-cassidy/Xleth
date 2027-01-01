@@ -762,6 +762,11 @@ function createWindow(bootState) {
   // that pipe does not apply here.
   consoleLog.attachToWebContents(win.webContents, 'renderer');
 
+  // The error behind a crash screen (CrashScreen.jsx) always reaches startup.log.
+  win.webContents.on('console-message', (_e, _level, message) => {
+    if (message.startsWith('[UI crash]')) log(message);
+  });
+
   // Pipe renderer console output to startup.log so we can read it externally.
   // Gated behind a debug flag — chatty timeline components (selectTool logs on
   // drag start, every commit, every rubber-band) fire a log line, and hence a

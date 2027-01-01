@@ -49,6 +49,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   "Browse…" opens in the project folder, and the picker keeps the name you typed while you change folders.
 - **Exported MP3s store the right length.** Players could show the wrong time for an MP3 made with
   Windows' own encoder.
+- **If the interface breaks, XLETH says so instead of going blank.** The new screen offers "Reload", which
+  brings the project back with its unsaved changes, and "Close XLETH". The error is written to `startup.log`.
 - **A clear message when the engine cannot start.** If the engine is missing, fails to start, or stops
   while Welcome is open, XLETH says why and offers to restart. It used to leave a Welcome screen where
   nothing worked. The offer to reopen your project after a crash is unchanged.
