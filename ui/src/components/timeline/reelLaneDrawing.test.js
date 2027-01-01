@@ -9,7 +9,7 @@ vi.mock('./reelStills.js', () => ({
 
 import { drawReelLanes, hitTestReel } from './reelLaneDrawing.js'
 import { buildReelModel, REEL_THUMB_MIN_W } from './reelLaneModel.js'
-import { buildTrackLayout } from './timelineRowLayout.js'
+import { reelRowsLayout } from './__tests__/reelRows.js'
 import { beatsToTicks } from '../../constants/timeline.js'
 const T = (beats) => beatsToTicks(beats)
 
@@ -18,12 +18,11 @@ const tracks = [{ id: 1, type: 'Pattern' }]
 const sources = { 10: { id: 10, hasVideo: true, filePath: 'a.mp4', duration: 4 } }
 const regions = { 100: { id: 100, sourceId: 10, startTime: 0 } }
 
-function setup(notes, { subRowsOverride, collapsed = false } = {}) {
+function setup(notes, { collapsed = false } = {}) {
   const patterns = { 1: { id: 1, regionId: 100, lengthTicks: T(64), notes } }
   const patternBlocks = [{ id: 1, trackId: 1, patternId: 1, positionTicks: 0, durationTicks: T(64), offsetTicks: 0, loopEnabled: false }]
   const reel = buildReelModel({ tracks, patternBlocks, patterns, regions, sources })
-  const subRows = subRowsOverride ?? reel.byTrack.get(1).subRows
-  const trackLayout = buildTrackLayout({ tracks, reelLanes: { 1: { collapsed, subRows } } })
+  const trackLayout = reelRowsLayout({ tracks, reel, collapsed: new Set(collapsed ? [1] : []) })
   return { reel, trackLayout }
 }
 
@@ -126,7 +125,7 @@ describe('drawReelLanes: what is drawn', () => {
     const notes = []
     for (let i = 0; i < 8; i++) notes.push(note(i + 1, 0, T(4)))
     const env = setup(notes)
-    const row = env.trackLayout.getReelRows()[0]
+    const row = env.trackLayout.getReelLaneRows()[0]
     for (const [, y, , h] of paint(env).calls.fillRect) {
       expect(y).toBeGreaterThanOrEqual(row.y)
       expect(y + h).toBeLessThanOrEqual(row.y + row.height)
@@ -136,7 +135,7 @@ describe('drawReelLanes: what is drawn', () => {
 
 describe('hitTestReel', () => {
   const env = () => setup([note(1, 0, T(2)), note(2, T(1), T(2)), note(3, T(8), T(1))])
-  const rowOf = (e) => e.trackLayout.getReelRows()[0]
+  const rowOf = (e) => e.trackLayout.getReelLaneRows()[0]
 
   it('returns null outside any Reel lane', () => {
     const e = env()

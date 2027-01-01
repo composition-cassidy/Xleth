@@ -18,7 +18,9 @@ import { fitGraphRange, graphYToValue, plotBand, valueToGraphY } from '../../mot
 import { propertyById } from '../../motion/schema.js'
 import { resetSharedUndoGrouper } from '../timeline/undoGroup.js'
 import { playheadClock } from '../../services/PlayheadClock.js'
-import { fixtureData, fixtureLensRoam, fixturePatterns, fixtureTracks } from '../../motion/providers/__tests__/fixtures.js'
+import useNoteSelectionStore from '../../stores/useNoteSelectionStore.js'
+import useReelLaneStore from '../../stores/useReelLaneStore.js'
+import { fixtureData, fixtureLensRoam, fixturePatterns, fixtureReel, fixtureTracks } from '../../motion/providers/__tests__/fixtures.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -45,7 +47,7 @@ let sizeDesc
 
 const answer = (extra) => async (...args) => ({ changed: true, ...extra(...args) })
 
-function mount({ data = fixtureData() } = {}) {
+function mount({ data = fixtureData(), reel = null, onFocusTrack = vi.fn(), selectedClipIds, onSelectClips } = {}) {
   ref = { current: null }
   act(() => {
     root.render(
@@ -54,13 +56,16 @@ function mount({ data = fixtureData() } = {}) {
         tracks={fixtureTracks()}
         allTracks={fixtureTracks()}
         data={data}
+        reel={reel}
+        selectedClipIds={selectedClipIds}
+        onSelectClips={onSelectClips}
         refresh={vi.fn()}
         adopt={vi.fn()}
         keyHost={host}
         ppbRef={{ current: 40 }}
         scrollOffsetRef={{ current: 0 }}
         snapGranularity="1/16"
-        onFocusTrack={vi.fn()}
+        onFocusTrack={onFocusTrack}
         onSeekTick={vi.fn()}
       />,
     )
@@ -623,5 +628,93 @@ describe('mask rows', () => {
     await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
     await flush()
     expect(tl.setTrackMasks).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the Reel row', () => {
+  afterEach(() => {
+    useNoteSelectionStore.getState().clear()
+    useReelLaneStore.setState({ collapsed: new Set() })
+  })
+
+  it('a click picks the note and focuses its track, Ctrl+click adds, empty space clears; nothing is written', async () => {
+    const onFocusTrack = vi.fn()
+    mount({ reel: fixtureReel(), onFocusTrack })
+    const picked = () => [...(useNoteSelectionStore.getState().byPattern[10] ?? [])]
+    const y = rowOf('t:1/reel').y + 4
+    await down(20, y); await up(20, y)               // note 1: beats 0..1
+    expect(picked()).toEqual([1])
+    expect(onFocusTrack).toHaveBeenCalledWith(1)
+    await down(100, y, { ctrlKey: true }); await up(100, y)   // note 2: beats 2..3
+    expect(picked()).toEqual([1, 2])
+    await down(60, y); await up(60, y)
+    expect(picked()).toEqual([])
+    expect(ipcCalls()).toBe(0)
+  })
+
+  // Lead (Pattern, notes 1 and 2) has its Reel row right above Chorus (Clip, clips 30 and 31: beats 0..4, 4..8).
+  const notes = () => Object.fromEntries(Object.entries(useNoteSelectionStore.getState().byPattern).map(([k, v]) => [k, [...v]]))
+
+  it('a click on a clip picks it: Shift adds, Ctrl toggles, a plain click narrows; it is never dragged', async () => {
+    const onSelectClips = vi.fn()
+    mount({ onSelectClips })
+    const y = rowOf('t:2').y + 8
+    await down(80, y); await up(80, y)
+    expect(onSelectClips).toHaveBeenLastCalledWith([30])
+    mount({ onSelectClips, selectedClipIds: new Set([30]) })
+    await down(240, y, { shiftKey: true }); await up(240, y)
+    expect(onSelectClips).toHaveBeenLastCalledWith([30, 31])
+    mount({ onSelectClips, selectedClipIds: new Set([30, 31]) })
+    await down(80, y, { ctrlKey: true }); await up(80, y)
+    expect(onSelectClips).toHaveBeenLastCalledWith([31])
+    await down(80, y); await up(80, y)
+    expect(onSelectClips).toHaveBeenLastCalledWith([30])
+    expect(ipcCalls()).toBe(0)
+  })
+
+  it('a box catches the clips and Reel notes it touches, even when it starts on one', async () => {
+    const onSelectClips = vi.fn()
+    mount({ reel: fixtureReel(), onSelectClips })
+    await down(20, rowOf('t:1/reel').y + 4)                     // on note 1
+    await move(100, rowOf('t:2').y + 8)
+    expect(notes()).toEqual({})                                // nothing picked until the release
+    await up(100, rowOf('t:2').y + 8)
+    expect(notes()).toEqual({ 10: [1, 2] })
+    expect(onSelectClips).toHaveBeenLastCalledWith([30])
+    expect(useNoteSelectionStore.getState().withClips).toEqual([30])   // one selection: the Inspector edits both
+  })
+
+  it('a box over property rows is about keys: the picked clips and notes stay', async () => {
+    useMotionViewStore.getState().setExpandedRows(['t:1', 't:1/roam'])
+    const onSelectClips = vi.fn()
+    mount({ onSelectClips, selectedClipIds: new Set([30]) })
+    await down(60, midY('t:1/roam/roam.offsetX'))
+    await move(170, midY('t:1/roam/roam.offsetY'))
+    await up(170, midY('t:1/roam/roam.offsetY'))
+    expect(useMotionViewStore.getState().keySel.size).toBe(1)
+    expect(onSelectClips).not.toHaveBeenCalled()
+  })
+
+  it('Escape lets go of the keys first, then of the clips and notes', async () => {
+    const onSelectClips = vi.fn()
+    mount({ onSelectClips, selectedClipIds: new Set([30]) })
+    useMotionViewStore.getState().selectKeys([['r:1:offsetX:0', {}]])
+    expect(ref.current.handleKeyCommand({ id: 'escape' })).toBe(true)
+    expect(onSelectClips).not.toHaveBeenCalled()
+    expect(ref.current.handleKeyCommand({ id: 'escape' })).toBe(true)
+    expect(onSelectClips).toHaveBeenLastCalledWith([])
+    mount({ onSelectClips })
+    expect(ref.current.handleKeyCommand({ id: 'escape' })).toBe(false)
+  })
+
+  it('its twirl folds the lane, and it says where the timing comes from', async () => {
+    mount({ reel: fixtureReel() })
+    const open = rowOf('t:1/reel').height
+    const row = container.querySelector('[data-testid="motion-row-t:1/reel"]')
+    expect(row.textContent).toContain('Timing comes from notes')
+    const twirl = row.querySelector('button')
+    expect(twirl.getAttribute('aria-expanded')).toBe('true')
+    await act(async () => { twirl.click() })
+    expect(rowOf('t:1/reel').height).toBeLessThan(open)
   })
 })

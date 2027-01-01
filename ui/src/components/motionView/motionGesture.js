@@ -11,7 +11,10 @@
 //                          free); note-relative keys keep their anchor (5.4)
 //   Ctrl+Alt + drag a hollow key   a Nudge key on THAT note only (R5)
 //   click a summary key    select every key behind it at that tick (and drag them)
-//   drag on empty space    marquee across rows and tracks (Shift adds, Ctrl toggles)
+//   click a clip or a Reel note   select it (Shift adds, Ctrl toggles); nothing there can
+//                          be moved from this view, so a drag from one is a marquee too
+//   drag on empty space    marquee across rows and tracks (Shift adds, Ctrl toggles): the
+//                          keys inside it, and the clips and Reel notes it touches
 //   double-click empty space on an animated row   a key there with the curve's value
 //   right-click            the key menu (motionKeyMenu.js)
 // Graph mode: the same, plus keys move in value too (Shift = fine) and the handles
@@ -36,7 +39,7 @@ import { clipboardSummary, copyKeys, cutKeys, pasteKeysPlan } from '../../motion
 import { selectionMode, setMotionContextMenuHandler, setMotionGraphPainter, setMotionPointerHandler } from './motionInteraction.js'
 import { registerMotionKeyAction } from './motionKeyCommands.js'
 import { drawGraphLayer, curveValueAtY, curveYOfValue, graphCurvesOf, hitTestGraph, keysInGraphRect } from './motionGraph.js'
-import { tickToX, xToTick } from './motionDrawing.js'
+import { pickedInRect, tickToX, xToTick } from './motionDrawing.js'
 import { keyMenuItems } from './motionKeyMenu.js'
 
 export const DRAG_SLOP_PX = 3
@@ -332,8 +335,17 @@ function beginMarquee(e, ctx, mode, { onClick } = {}) {
         ? keysInGraphRect(v, { x0: rect.x0, x1: rect.x1, y0: rect.y0 - v.scrollTop, y1: rect.y1 - v.scrollTop })
         : keysInRect(ctx.layout, ctx.data, rect, (x) => xToTick(x, v.scrollOffset, v.ppb))
       s.selectKeys(keys.map((k) => [k.id, k.ref]), mode)
+      const items = pickedInRect(v, rect)
+      if (items) ctx.pick?.(items, mode)
     },
   })
+}
+
+/** What a click on a clip, a Reel note or empty strip space picks (null = a property row: keys only). */
+function clickedItems({ hit, reel }) {
+  if (reel) return reel.noteId == null ? {} : { notes: { [reel.patternId]: [reel.noteId] } }
+  if (hit?.clip) return { clips: [hit.clip.id] }
+  return !hit?.row || hit.row.kind === 'track' ? {} : null
 }
 
 // ── Double-click: a key with the curve's value ───────────────────────────────
@@ -412,7 +424,9 @@ function graphPointerDown(e, ctx) {
     return true
   }
   const mode = selectionMode(e)
-  beginMarquee(e, ctx, mode, { onClick: () => { if (mode === 'replace') ctx.store.getState().clearKeySel() } })
+  beginMarquee(e, ctx, mode, {
+    onClick: () => { if (mode === 'replace') ctx.store.getState().clearKeySel() },
+  })
   return true
 }
 
@@ -422,7 +436,7 @@ export function motionGesturePointerDown(e, ctx) {
   const s = ctx.store.getState()
   if (s.graph) return graphPointerDown(e, ctx)
   const hit = ctx.hit
-  if (hit?.row) ctx.onFocusTrack?.(hit.row.trackId)
+  if (ctx.reel || hit?.row) ctx.onFocusTrack?.(ctx.reel?.trackId ?? hit.row.trackId)
   if (hit?.key) {
     if (e.ctrlKey && e.altKey && hit.key.hollow && hit.key.ref?.kind === 'hit') {
       beginMove(e, ctx, { primary: hit.key, selected: [hit.key], nudgeNote: true })
@@ -444,7 +458,13 @@ export function motionGesturePointerDown(e, ctx) {
     addKeyAt(e, ctx, hit.row)
     return true
   }
-  beginMarquee(e, ctx, mode, { onClick: () => { if (mode === 'replace') ctx.store.getState().clearKeySel() } })
+  const items = clickedItems(ctx)
+  beginMarquee(e, ctx, mode, {
+    onClick: () => {
+      if (mode === 'replace') ctx.store.getState().clearKeySel()
+      if (items) ctx.pick?.(items, mode)
+    },
+  })
   return true
 }
 

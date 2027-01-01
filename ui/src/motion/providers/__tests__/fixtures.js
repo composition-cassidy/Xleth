@@ -2,6 +2,7 @@
 // tracks) and its Lens / Roam getter answer. Numbers are chosen so the expected
 // values are easy to check by hand.
 
+import { buildReelModel } from '../../../components/timeline/reelLaneModel.js'
 import { buildMotionData, lensRoamStateFrom } from '../../useMotionData.js'
 import { makeMask } from '../../maskModel.js'
 
@@ -53,6 +54,15 @@ export function fixtureClips() {
 
 export function fixtureRegions() {
   return { 100: { id: 100, name: 'Hit' }, 101: { id: 101, name: 'Snare' }, 200: { id: 200, name: 'Chorus take' } }
+}
+
+/** The Reel model of the fixture patterns, as if their source had video. */
+export function fixtureReel() {
+  return buildReelModel({
+    tracks: fixtureTracks(), patternBlocks: fixtureBlocks(), patterns: fixturePatterns(),
+    regions: { 100: { id: 100, sourceId: 1, startTime: 0 }, 101: { id: 101, sourceId: 1, startTime: 0 } },
+    sources: { 1: { id: 1, hasVideo: true, filePath: 'a.mp4', duration: 4 } },
+  })
 }
 
 export function fixtureMask(id = 1) {

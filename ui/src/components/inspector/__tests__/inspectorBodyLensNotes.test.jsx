@@ -15,6 +15,9 @@ vi.mock('../PatternSourceInspector.jsx', () => ({
 vi.mock('../../timeline/TrackVideoProperties.jsx', () => ({
   default: ({ trackId }) => <div data-testid="track-props">{trackId}</div>,
 }))
+vi.mock('../../lensRoam/MultiClipPanCrop.jsx', () => ({
+  default: ({ clipIds, byPattern }) => <div data-testid="multi">{`${clipIds}|${Object.keys(byPattern ?? {})}`}</div>,
+}))
 vi.mock('../ClipInspector.jsx', () => ({ default: () => <div data-testid="clip-inspector" /> }))
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -68,6 +71,40 @@ describe('InspectorBody and the note selection', () => {
     await flush()
     expect(container.querySelector('[data-testid="source-inspector"]')).toBeNull()
     expect(container.querySelector('[data-testid="track-props"]')).not.toBeNull()
+  })
+})
+
+describe('InspectorBody: several things picked in Motion view', () => {
+  const multi = () => container.querySelector('[data-testid="multi"]')?.textContent
+
+  it('notes of two sources get the panel that edits them all', async () => {
+    window.xleth.timeline.getPattern = vi.fn(async (id) => ({ id, regionId: id, lengthTicks: 3840, notes: [] }))
+    window.xleth.timeline.getPatternBlocks = vi.fn(async () => [{ id: 1, trackId: 6, patternId: 4 }, { id: 2, trackId: 7, patternId: 5 }])
+    await mount()
+    await act(async () => { useNoteSelectionStore.getState().setPicks({ 4: new Set([1]), 5: new Set([1]) }) })
+    await flush()
+    expect(multi()).toBe('|4,5')
+  })
+
+  it('clips and notes picked together are edited together, until another clip is selected', async () => {
+    await mount()
+    await act(async () => {
+      useInspectorStore.setState({ selection: { kind: 'multi', noun: 'clips', count: 2, clipIds: [1, 2] } })
+      useNoteSelectionStore.getState().setPicks({ 4: new Set([1]) }, [2, 1])
+    })
+    await flush()
+    expect(multi()).toBe('1,2|4')
+    await act(async () => { useInspectorStore.setState({ selection: { kind: 'multi', noun: 'clips', count: 2, clipIds: [1, 3] } }) })
+    await flush()
+    expect(multi()).toBe('1,3|')
+  })
+
+  it('a note left picked once the clips are let go still shows', async () => {
+    await mount()
+    await pickNote()
+    await act(async () => { useInspectorStore.setState({ selection: null }) })
+    await flush()
+    expect(container.querySelector('[data-testid="source-inspector"]')).not.toBeNull()
   })
 })
 

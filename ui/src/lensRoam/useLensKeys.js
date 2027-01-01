@@ -20,7 +20,7 @@ import {
   notePlacements, noteModeOf, selectedNotesForRegion, summarizeMode,
 } from './lensNoteTarget.js'
 
-const NOTE_EVENTS = [
+export const NOTE_EVENTS = [
   ...REFRESH_EVENTS,
   'timeline-patterns-changed',
   'timeline-pattern-changed',
@@ -244,27 +244,33 @@ export function useSelectedNotes(trackId, regionId, enabled = true) {
  * The Pattern Track source {trackId, regionId} behind the shared note selection
  * (the first selected pattern's region, on the track that places it), or null.
  * The Inspector uses it to show the Lens panel for a note picked in the Piano
- * Roll or the Reel lane.
+ * Roll or the Reel lane. `many` = the picked notes play more than one source, so
+ * that one source's panel would leave some of them out.
  */
 export function useNoteSource(enabled) {
   const byPattern = useNoteSelectionStore((s) => s.byPattern)
   const [source, setSource] = useState(null)
-  const firstId = Object.keys(byPattern).map(Number).sort((a, b) => a - b)[0] ?? null
+  const idList = Object.keys(byPattern).map(Number).sort((a, b) => a - b).join(',')
 
   const refresh = useCallback(async () => {
-    if (!enabled || firstId == null) { setSource(null); return }
+    if (!enabled || !idList) { setSource(null); return }
     try {
       const tl = window.xleth?.timeline
-      const [pattern, blocks] = await Promise.all([tl?.getPattern?.(firstId), tl?.getPatternBlocks?.()])
-      const block = Array.isArray(blocks) ? blocks.find((b) => b.patternId === firstId) : null
-      if (!pattern || pattern.regionId == null || pattern.regionId < 0 || !block) { setSource(null); return }
-      setSource((prev) => (prev && prev.trackId === block.trackId && prev.regionId === pattern.regionId && prev.patternId === firstId
-        ? prev
-        : { trackId: block.trackId, regionId: pattern.regionId, patternId: firstId }))
+      const ids = idList.split(',').map(Number)
+      const [patterns, blocks] = await Promise.all([
+        Promise.all(ids.map((id) => tl?.getPattern?.(id))), tl?.getPatternBlocks?.(),
+      ])
+      const placed = patterns.flatMap((p, i) => {
+        const block = Array.isArray(blocks) ? blocks.find((b) => b.patternId === ids[i]) : null
+        return block && p?.regionId >= 0 ? [{ trackId: block.trackId, regionId: p.regionId, patternId: ids[i] }] : []
+      })
+      if (!placed.length) { setSource(null); return }
+      const next = { ...placed[0], many: placed.some((s) => s.regionId !== placed[0].regionId) }
+      setSource((prev) => (prev && Object.keys(next).every((k) => prev[k] === next[k]) ? prev : next))
     } catch (err) {
       console.error('[LensBridge] note source refresh failed:', err?.message ?? err)
     }
-  }, [enabled, firstId])
+  }, [enabled, idList])
 
   useEffect(() => { refresh() }, [refresh])
   useRefreshOn(NOTE_EVENTS, refresh)

@@ -260,12 +260,12 @@ Some have a twin that is used. The UI plays with the top-level `play`, `pause`, 
 **[Timeline: headers, folders, automation and Reel lanes](#area-timeline-headers-folders-automation-and-reel-lanes)** (`timeline-tracks`)
 - [ ] Track header column (Edit view)
 - [ ] Track header row
-- [ ] Clone header rows
+- [ ] Clone rows (Motion view only)
 - [ ] Track context menu (header)
 - [ ] Track colour popover
 - [ ] Folders
-- [ ] Reel lane header
-- [ ] Reel lane and Clone lane contents (canvas)
+- [ ] Reel row (Motion view only)
+- [ ] Reel row contents (Motion view canvas)
 - [ ] Automation lane headers and groups
 - [ ] Macro automation lanes (clips and points)
 - [ ] Automation clip rules (canvas clips on automation lanes)
@@ -512,7 +512,7 @@ Some have a twin that is used. The UI plays with the top-level `play`, `pause`, 
 - [ ] Clone section (track inspector of a Voice or Trail clone)
 - [ ] Clones list (track inspector of a source Pattern track)
 - [ ] Clone rules (model and writes)
-- [ ] Clone items in the arrangement's track menu and lanes
+- [ ] Clone items in the track menu
 - [ ] Layer rail (left of the Preview)
 - [ ] Layer tools rail (right of the Preview)
 - [ ] Track identity colours
@@ -1051,7 +1051,7 @@ Qt decision: keep text editing; do not copy reload or dev tools; decide on Ctrl+
 |---|---|---|
 | Ctrl+click on a value control | Reset to default (colour wheel: centre; Motion box: identity) | With a mod ring, Ctrl still resets. Sampler Trim handles also reset |
 | Ctrl+click on objects | Toggle in selection | Piano roll: Ctrl+click selects only that note, Ctrl+Shift toggles; key strip selects that pitch; mixer route arrow = route here only; Roam edge = add point; ruler Ctrl+drag = time selection |
-| Shift+click | Add to selection or range | Timeline: range from anchor; automation clip: selects only it; Reel lane note: toggle; pearl: solo; Picker waveform: sweep In-Out; piano Slice tool: cut note; Right Shift: slice |
+| Shift+click | Add to selection or range | Timeline: range from anchor; automation clip: selects only it; Motion view clip or Reel note: add; pearl: solo; Picker waveform: sweep In-Out; piano Slice tool: cut note; Right Shift: slice |
 | Alt+click | Remove or reset a point | Curve editors, envelope and LFO points, velocity stem (reset 1.0), mask point delete. Motion twirl: open/close all. Sampler control: Alt+drag = mod amount |
 | Right-click | Context menu | Delete tool-like on points and notes (see the areas listed below); solo lamp path on speakers |
 
@@ -3728,7 +3728,6 @@ Id `timeline-view`. Group: Timeline. **Porting difficulty 5 of 5.** 5,200 lines 
 | Window event `xleth-motion-reveal` `{trackId, path}` (header motion marker, Inspector "Show in Motion view") | Switches to Motion view and opens, selects and scrolls to that row. One-shot: leaving Motion view drops it | `useMotionRevealListener` | no | |
 | Click empty space in the header column | Clears the track selection | none | no | `onClearSelection` |
 | Ghost rows in an empty header column | Add a Clip or Pattern track | see "Track and pattern actions" | yes | `onAddClipTrack` |
-| Collapse a Reel lane (header) | Toggles it; a source and its Clones collapse together | `useReelLaneStore` | no | `handleToggleReelLane` |
 | Collapse an automation group (header) | Folds that owner's lanes. A reveal from a mixer knob unfolds it | none (memory) | no | |
 | Hide a macro automation lane (header) | Hides it for that track | `effectChainStore.hideMacroAutomationLaneForTrack` | (FX Graph area) | |
 
@@ -4009,7 +4008,7 @@ Gestures and modifiers belong to the canvas; these are the writes behind them.
 **Track context menu** (right-click a header). **Add-track menu** ("+"): "Clip Track", "Pattern Track".
 - Pattern track: "New Pattern", "Select Pattern" | "Add voice clone", "Add trail clone" | "Convert to Clip Track", "Show in Inspector", "Hold Last Frame" | "Delete Track".
 - Clip track: "Convert to Pattern Track", "Show in Inspector", "Hold Last Frame" | "Delete Track".
-- Clone track: "Move clone up", "Move clone down" (disabled at the ends) | "Show in Inspector" | "Delete clone".
+- Clone track (right-click its row in Motion view): "Move clone up", "Move clone down" (disabled at the ends) | "Show in Inspector" | "Delete clone".
 
 | Input | What happens | Engine call | Undo | Source |
 |---|---|---|---|---|
@@ -4123,11 +4122,11 @@ Id `timeline-canvas`. Group: Timeline. **Porting difficulty 5 of 5.** Layered re
 **Files:** `TimelineCanvas.jsx`, `timelineDrawing.js`, `blockGeometry.js`, `canvasTextFit.js`, `coalescedRedraw.js`, `replaceSelection.js`, `clipControls.css`, `regionDuration.js`. **Opens:** always, the centre of the Edit view (mounted by `TimelineView.jsx`). **Closes:** never (Motion view replaces its rows).
 
 **Shows**
-- Three stacked canvases: grid (background), content (clips, hold zones, pattern blocks, Reel lanes, automation clips, notation ghosts), overlay (live drag, drop preview, snap line, tool overlay, WORLD spinners). Playhead is a separate 1 px element moved every clock frame; hidden when off screen. It has a triangle cap on top (size token `--theme-timeline-playhead-cap-size`).
+- Three stacked canvases: grid (background), content (clips, hold zones, pattern blocks, automation clips, notation ghosts), overlay (live drag, drop preview, snap line, tool overlay, WORLD spinners). Playhead is a separate 1 px element moved every clock frame; hidden when off screen. It has a triangle cap on top (size token `--theme-timeline-playhead-cap-size`).
 - Track row 36 px by default (24 to 120, factor 1.15 per Alt+wheel step, `constants/timeline.js`). Block inset 2 px. Canvas content height = max(row layout height, 200).
 - Density requirement: at 1920x1080, 100 % UI scale and the detail dock collapsed, the arrangement shows at least 12 whole tracks at default height (36 px is chosen to fit about 15, `constants/timeline.js:3`; manual check `ui/tests/MANUAL_TEST_SCRIPT.md`). The default also keeps a 32 px clip body: title strip plus content, above the 30 px minimum at which fade and gain handles appear.
 - Blocks 24 px wide or less show only body, border and handles: no title strip, name, chips, loop glyph or pattern name.
-- Grid: alternate bar groups shaded (4 bars; 1 bar once 4 bars > 600 px; doubles until a group is >= 48 px). Pattern-track rows tinted (not Clone rows). Reel / macro / Clone lanes, folder and group header rows, automation lanes get faint fills. Row separator lines.
+- Grid: alternate bar groups shaded (4 bars; 1 bar once 4 bars > 600 px; doubles until a group is >= 48 px). Pattern-track rows tinted. Macro lanes, folder and group header rows, automation lanes get faint fills. Row separator lines.
 - Grid lines: 1/16 above 80 px/beat, 1/32 above 400, 1/64 above 2000, 1/128 above 10000. Beat lines hidden below 4 px/beat. Bar lines thinned by powers of two to stay >= 10 px apart. Snap markers follow the Snap setting when their spacing >= 6 px. 14 px top shadow (theme may set it transparent).
 - Clip: fill and border in the track colour (region label colour only if the track has none). Selected = 2 px border, highlight ring, 4 px handles on both edges (handles only if width > 12 px). Minimum painted width 4 px. Edges rounded to whole pixels by edges, not width.
 - Clip title strip (16 px, only if block height >= 28, width > 24 and names not "never"): region name, or "<syllable number> <text>" for a syllable clip. Ellipsis truncation; "auto" needs 48 px of text room, "always" 18 px (may show a lone "…"). Ink is chosen for contrast with the strip colour.
@@ -4152,8 +4151,6 @@ Id `timeline-canvas`. Group: Timeline. **Porting difficulty 5 of 5.** Layered re
 | Middle click (no travel) on a clip | Copies it as the pencil template (region, source offset, length, velocity, pitch, syllable); "Copied!" bubble 800 ms | none | no | `TimelineCanvas.jsx:845` |
 | Middle drag (>= 3 px, any tool) | Grab-pan both axes 1:1; grabbing cursor. Works from any spot; a pan does not copy | none | no | `middleMousePan.js:22` |
 | Right press | Focuses the track, then the tool's context action | per tool | per tool | `TimelineCanvas.jsx:1071` |
-| Click on a Reel lane / Clone row ghost clip (any tool) | Selects that note (shared with Piano Roll); Ctrl/Meta/Shift toggles; click on empty lane clears. No drag or edit is possible | note-selection store | no | `TimelineCanvas.jsx:808` |
-| Hover a Reel block | Outlines the note here and in the Piano Roll; status hint text (overflow note says how to fix it) | note-hover store | no | `TimelineCanvas.jsx:975` |
 | Double-click a pattern block's name (label area > 20 px wide) | Inline text input (min 60 px, 18 px high). Enter or blur commits, Esc cancels, empty or unchanged does nothing | `timeline.setPatternName`, then event `timeline-patterns-changed` | yes (engine) | `TimelineCanvas.jsx:1038` |
 | Double-click elsewhere on a pattern block (any tool) | Opens the Piano Roll for that pattern and block. The two presses first act as the current tool. Double-clicking a clip body or empty track does nothing | none | no | `TimelineCanvas.jsx:1068` |
 | "FX" badge (top right; clips with vibrato or scratch on and modulation enabled, or video vibrato swirl / scratch wave; width >= 56) click | Opens the Quick FX menu under it (`title="Quick FX"`). Press and right-click on it do not reach the canvas. Hidden during any drag or middle pan | none | no | `TimelineCanvas.jsx:1488` |
@@ -4191,9 +4188,10 @@ Modifiers for these drags, limits, pill geometry and alphas come from `clipContr
 - Tools pick clips and blocks by track and X only. So a click, right-click delete or split on a macro automation lane, or in the empty space below the last track, acts on the parent / last track's item at that X.
 - Engine edit failures show no toast: they are logged and the view re-reads the engine. Move, trim, stretch and delete repaint before the engine answers.
 - Creating, moving, duplicating or pasting clips applies the overlap plan to clips underneath (removed, trimmed, cut or crossfaded, `clipOverlap.js`) in the same undo step. Trim and stretch never carve; they stop at the neighbour.
-- Below the last row, a Y position resolves to the last track; folder, group header, automation lane, Reel and Clone rows resolve to no track; macro automation lanes resolve to their parent track (`timelineRowLayout.js:344`).
+- Below the last row, a Y position resolves to the last track; folder, group header and automation lane rows resolve to no track; macro automation lanes resolve to their parent track (`timelineRowLayout.js:344`).
+- Clones and Reel rows are in Motion view only: a Clone has no row and no track index here, but an automation or macro lane it owns stays. Automatic track colours still count Clones, so a track has the same colour in both views.
 
-**Tests:** `TimelineCanvas.clipControls.test.jsx` (edge trim vs fade handle, click vs drag threshold, Ctrl/Shift click, double-click reset, pill), `TimelineCanvas.clones.test.jsx` (Clone rows read only), `TimelineCanvas.noLanes.test.jsx` (no Roam/Sweep lanes), `TimelineCanvas.noteHover.test.jsx` (Reel hover), `timelineDrawing.blocks.test.js` (clips, pattern blocks, transpose label, spinners), `timelineDrawing.chrome.test.js` (grid has no accent colour), `timelineDrawing.structure.test.js` (bar groups, ruler numbers), `timelineDrawing.test.js` (snap intervals, syllable waveform start, ghost clips), `blockGeometry.test.js`, `canvasTextFit.test.js`, `coalescedRedraw.test.js`, `timelinePaletteCache.test.js`, `patternPlacements.test.js`. **No test for:** pattern rename, middle-click copy, FX badges, canvas automation clip drawing.
+**Tests:** `TimelineCanvas.clipControls.test.jsx` (edge trim vs fade handle, click vs drag threshold, Ctrl/Shift click, double-click reset, pill), `TimelineCanvas.noLanes.test.jsx` (no Roam/Sweep lanes), `timelineDrawing.blocks.test.js` (clips, pattern blocks, transpose label, spinners), `timelineDrawing.chrome.test.js` (grid has no accent colour), `timelineDrawing.structure.test.js` (bar groups, ruler numbers), `timelineDrawing.test.js` (snap intervals, syllable waveform start, ghost clips), `blockGeometry.test.js`, `canvasTextFit.test.js`, `coalescedRedraw.test.js`, `timelinePaletteCache.test.js`, `patternPlacements.test.js`. **No test for:** pattern rename, middle-click copy, FX badges, canvas automation clip drawing.
 
 ### Select tool
 **Files:** `tools/selectTool.js`, `liveDrag.js`, `replaceSelection.js`. **Opens:** toolbar "Select", key S (when S has nothing to split); default tool. **Closes:** switching tool.
@@ -4274,7 +4272,7 @@ Modifiers for these drags, limits, pill geometry and alphas come from `clipContr
 - The pencil delegates to Select with block and automation resize edges live without selection.
 - The pencil does not handle automation double-click or clip volume/fade controls.
 
-**Tests:** `drawLength.test.js`, `tools/blockHitTesting.test.js` (ghost cases), `TimelineCanvas.clones.test.jsx`. **No test for:** template drawing, right-click delete.
+**Tests:** `drawLength.test.js`, `tools/blockHitTesting.test.js` (ghost cases). **No test for:** template drawing, right-click delete.
 
 ### Split tool
 **Files:** `tools/splitTool.js`. **Opens:** key C or toolbar "Split". col-resize cursor.
@@ -4485,7 +4483,7 @@ Modifiers for these drags, limits, pill geometry and alphas come from `clipContr
 - Automation points are not copied.
 - A copy is a rigid group: tick offsets from the earliest item of any kind, track offsets from the topmost selected clip/block.
 - Clips carry region, length, offset, syllable, velocity, pan, pitch, cents, reverse, stretch ratio and method, formant, both fades with curves, modulation, lens, color grade. Blocks carry pattern, length, offset, loop flag, transpose.
-- Paste lands at the edit cursor (exact, not quantized) on the focused track (else the original anchor track); track offsets clamp to the list. Wrong track type or a Clone row is skipped and counted.
+- Paste lands at the edit cursor (exact, not quantized) on the focused track (else the original anchor track); track offsets clamp to the list. Wrong track type is skipped and counted.
 - Pasted blocks remove, whole, any block they overlap (touching edges do not). Clips follow the clip-overlap plan (crossfade or cut). Engine calls: `addClipsAndSplice`, `timeline.pastePatternBlocksBatch`, `automation.addClipsBatch`.
 - Automation clips stay on their source lane, snap to grid, share the envelope; the engine places them in a free slot.
 - The cursor jumps to the end of the pasted group before the engine answers, so held Ctrl+V stacks forward; edits are serialized.
@@ -4526,7 +4524,7 @@ Modifiers for these drags, limits, pill geometry and alphas come from `clipContr
 
 ### Shared state and hand-offs
 - TimelineView owns data, selection, tool, snap, zoom, scroll, draw length, pencil template, clipboard and every mutation callback; canvas and tools only call back.
-- Stores: `worldProcessingStore` (spinners), `ghostClipStore` (notation preview), `useNoteSelectionStore` and `useNoteHoverStore` (Reel / Piano Roll), `loopRegionStore`, `timelineDisplayStore`, `editCursor`, `playheadClock`.
+- Stores: `worldProcessingStore` (spinners), `ghostClipStore` (notation preview), `loopRegionStore`, `timelineDisplayStore`, `editCursor`, `playheadClock`.
 - Events sent: `timeline-patterns-changed`, `timeline-pattern-blocks-changed`, `timeline-automation-changed`. Listened: `xleth-theme-changed`, `timeline-waveform-invalidate`, `timeline-video-invalidate`, `timeline-region-audio-loaded`, `timeline-regions-changed`; `xleth.onProjectLoaded` resets the draw length and re-reads the loop region.
 - `holdLastFrame.js`: threshold is in beats on the track (`videoHoldLastFrameThresholdBeats`); missing, negative or bad = unlimited. Menu presets: "Unlimited", "1/16 note (0.25)", "1/8 note (0.5)", "1 beat", "2 beats", "1 bar (4 beats)", "2 bars (8 beats)", "4 bars (16 beats)" (used by TrackVideoProperties). Smart hold mirrors the engine's `SmartHold.h`: split at the biggest gap ratio (>= 2, upper gap >= 1 beat; threshold = geometric mean of the two), else 4 beats, else (every gap under 1 beat, or none) hold all. Test: `holdLastFrame.test.js`.
 - `getRegionPlaybackDurationSec` = max(video range, swapped audio length).
@@ -4565,7 +4563,7 @@ Id `timeline-tracks`. Group: Timeline. **Porting difficulty 4 of 5.** Header and
 - Top: empty spacer the height of the ruler (26 px), then a scroll list, then an empty 18 px footer that mirrors the canvas horizontal scrollbar. Both columns must have the same scroll viewport height.
 - Width 232 px by default, resizable 120 to 480 px. Kept in memory only (`uiStore.timelineTrackHeaderWidth`), not saved.
 - Order in the list: pinned "Master" automation group, then root items (tracks and folders) in folder-layout order, then a 6 px drop zone, then "Add track" (37 px).
-- Under each track, in this order: Reel lane, automation group, macro lanes.
+- Under each track, in this order: automation group, macro lanes. A Clone has no header here: its row, and every Reel row, is in Motion view.
 - Empty project: two dashed ghost rows of one track height, "Clip track" and "Pattern track" (group "Add the first track"), replace "Add track".
 - Each header row height equals the canvas row height for the same item (one header per row, same order).
 
@@ -4586,7 +4584,7 @@ Id `timeline-tracks`. Group: Timeline. **Porting difficulty 4 of 5.** Header and
 - One kind of selection at a time: selecting a track drops the clip, block, automation clip and point selection; selecting clips or blocks drops the track selection. Tracks that become hidden (folder collapsed) leave the selection.
 - A track selection requested from outside (Layers list, Inspector) also focuses the track.
 - Without an engine the UI adds or edits tracks locally (dev fallback). Not needed in Qt.
-- Row heights: track height 24 to 120 (default 36). Folder 28 fixed. Automation group header 24 fixed. Automation lane round(24 × h / 36). Macro lane round(26 × h / 36). Reel lane: see "Reel lane".
+- Row heights: track height 24 to 120 (default 36). Folder 28 fixed. Automation group header 24 fixed. Automation lane round(24 × h / 36). Macro lane round(26 × h / 36).
 - Headers listen for `xleth-theme-changed` on `document`, but it is sent on `window`, so it never fires: palette tokens `--theme-track-palette-1..16`, `--ui-ink`, `--ui-g1` are re-read only on the next render.
 
 **Tests:** `TrackHeaderList.empty.test.jsx` (ghost rows against Add track footer), `TrackHeaderList.motion.test.jsx` (header/row lockstep, no Roam or Sweep headers in the Edit view), `timelineRowLayout.test.js`. **No test for:** column resize, header-to-canvas scroll.
@@ -4634,26 +4632,26 @@ Id `timeline-tracks`. Group: Timeline. **Porting difficulty 4 of 5.** Header and
 
 **Tests:** `TrackHeader.test.jsx` (switches, right-click solo, muted styling, stacking at 56 px, no delete button, contrast), `trackChannels.test.js`, `openTrackFromHeader.test.js`, `motionReveal.test.js`, `TrackHeaderList.motion.test.jsx`. **No test for:** rename commit keys on a normal track, header drag.
 
-### Clone header rows
-**Files:** `TrackHeader.jsx`, `TrackHeaderList.jsx`.
+### Clone rows (Motion view only)
+**Files:** `MotionTree.jsx`, `motion/rowRegistry.js`. The Edit view has no Clone rows.
 
 **Shows**
-- Indented one level under the source. Tag "Voice clone" or "Trail clone" after the name. Chip is a picture (copy or stack icon), not a button. Voice clone uses the source colour; Trail clone uses its tint `clone.tint` (uppercased) if valid, else the source colour.
-- Hints: "Voice clone: plays the notes the source cannot. The chip shows the source colour" / "Trail clone: replays the source a set time later. The chip shows its tint"; "Clones make no sound: the source track plays every note".
-- Name is engine-generated ("Lead · Clone 1"). Row height equals its Reel-style lane (24 px when collapsed with the source's Reel lane).
+- Track row one level in, under the source, with tag "Voice clone" or "Trail clone". Voice clone uses the source colour; Trail clone uses its tint `clone.tint` if valid, else the source colour.
+- Name is engine-generated ("Lead · Clone 1"). Under the row sits the Clone's own Reel row.
 
 **Actions**
 | Input | What happens | Engine call or event | Undo | Source |
 |---|---|---|---|---|
-| "Hide video" toggle (eye-slash) | Toggles the Clone's mute, which only hides its picture. Hint "Hide video: this clone draws no picture" / when on "Hidden: this clone draws no picture", second line "Clones make no sound, so this only hides the picture. The source stays as it is" | `timeline.setTrackMuted` | one step | `handleMute` |
-| Right-click / menu button | Clone menu (below) | | | |
+| Pearl | Shows or hides the Clone's picture (its mute). No solo. Lit whenever not hidden, whatever is soloed. Name noun "picture", hint "Picture: click to show or hide this clone", second line "Clones make no sound. The source stays as it is" | `timeline.setTrackMuted` | one step | `handlePearl` → `handleMute` |
+| Right-click the row | Focuses the Clone and opens the clone menu (below) | | | `api.trackMenu` |
+| Add a clone from the Edit view | Toast "Voice clone added. Its row is in Motion view" ("Trail clone ..."); no toast in Motion view | `timeline.addClone` | one step | `handleAddClone` |
 
-- No rename, no drag, no colour picker, no speaker, no eye, no double-click to mixer. Clones follow their source when it moves.
+- No rename, drag or colour picker. Clones follow their source when it moves.
 
-**Tests:** `TrackHeaderList.clones.test.jsx`.
+**Tests:** `motionViewClones.test.jsx`, `TrackHeaderList.clones.test.jsx` (no Clone header in the Edit view).
 
 ### Track context menu (header)
-**Files:** `TrackContextMenu.jsx` (menu widget), `TimelineView.jsx:2464` (items). **Opens:** right-click or "Track menu" on a header. **Closes:** pick a leaf item, Escape, outside click.
+**Files:** `TrackContextMenu.jsx` (menu widget), `TimelineView.jsx:2464` (items). **Opens:** right-click or "Track menu" on a header, or right-click a track row in Motion view. **Closes:** pick a leaf item, Escape, outside click.
 
 **Actions** (every item)
 | Item | Shown for / enabled | What happens | Engine call | Undo |
@@ -4740,22 +4738,22 @@ Id `timeline-tracks`. Group: Timeline. **Porting difficulty 4 of 5.** Header and
 
 **Tests:** `trackFolderLayout.test.js`, `TrackHeader.test.jsx` (folder row disclosure and count). **No test for:** header drag and drop, rename, delete.
 
-### Reel lane header
-**Files:** `TrackHeaderList.jsx`, `useReelLaneStore.js`. Shown under a Pattern track whose blocks use a region with video.
+### Reel row (Motion view only)
+**Files:** `MotionTree.jsx`, `motion/rowRegistry.js`, `useReelLaneStore.js`. Right under the track row of every Pattern track whose blocks use a region with video, and of every Clone; shown whether or not the track row is open.
 
 **Shows**
-- Disclosure, "Reel", lock icon, "Timing comes from notes" ("Voice 0. Timing comes from notes" when Voice clones exist). Left border in track colour. Group label "Reel lane, read only. Timing comes from notes".
+- Twirl, "Reel", lock icon, "Timing comes from notes" ("Voice 0. Timing comes from notes" when Voice clones exist). It cannot be selected and holds no keys.
 
 **Actions**
 | Input | What happens | Engine call or event | Undo | Source |
 |---|---|---|---|---|
-| Disclosure | Collapse to 24 px strip or expand; Clone lanes follow. Names "Expand Reel lane" / "Collapse Reel lane"; hints "Expand the Reel lane" / "Collapse the Reel lane", adding "Its clones' lanes collapse/expand with it" | | not undoable | `useReelLaneStore.toggle` |
+| Twirl | Folds this row to a 24 px strip, or opens it. Each row folds on its own | | not undoable | `useReelLaneStore.toggle` |
 
 **Saves**
 - Collapsed set in memory only; expanded by default.
 
-### Reel lane and Clone lane contents (canvas)
-**Files:** `reelLaneModel.js`, `reelLaneDrawing.js`, `reelStills.js`. Drawn on the arrangement canvas. Pointer handling is in the canvas area.
+### Reel row contents (Motion view canvas)
+**Files:** `reelLaneModel.js`, `reelLaneDrawing.js`, `reelStills.js`. Drawn on Motion view's key area (`motionDrawing.js` `drawReelRows`). Pointer handling is in "Motion view: key area canvas".
 
 **Shows**
 - One read-only block per non-slide note instance, derived from blocks and patterns on every data change; nothing is stored.
@@ -4769,21 +4767,20 @@ Id `timeline-tracks`. Group: Timeline. **Porting difficulty 4 of 5.** Header and
 | Input | What happens | Engine call or event | Undo | Source |
 |---|---|---|---|---|
 | Hover | Hint bar text; publishes the note to the piano roll (`useNoteHoverStore`); cleared on leave or drag start | | | `publishReelHover` |
-| Click / Ctrl+click block | Select the note in the piano roll / add or remove (handled by the canvas) | | | hint `REEL_LANE_MODS` |
+| Click / Shift+click / Ctrl+click block | Select the note (shared with the Piano Roll) / add / toggle. Click on empty row space clears the picked clips and notes. Nothing can be moved here | | | hint `REEL_LANE_MODS` |
 
-- Hint texts: "Reel: the video events this track's notes play. Read only: change the notes to change it"; "Overflow: more notes sound than this track has voices. Add a voice clone"; "Voice clone: the notes this clone plays. Read only: timing comes from notes"; "Trail clone: the source's notes, <delay> later. Read only: timing comes from notes" (", delayed" when the delay is unknown); modifiers line "Click: select the note in the piano roll · Ctrl+click: add or remove".
+- Hint texts: "Reel: the video events this track's notes play. Read only: change the notes to change it"; "Overflow: more notes sound than this track has voices. Add a voice clone"; "Voice clone: the notes this clone plays. Read only: timing comes from notes"; "Trail clone: the source's notes, <delay> later. Read only: timing comes from notes" (", delayed" when the delay is unknown); modifiers line "Click: select the note · Shift: add · Ctrl: toggle · Drag: box-select notes and clips across tracks".
 
 **Rules to keep**
 - Must match the engine's video event builder: a block is the window [offset, offset+duration) of the pattern repeated end to end; a note belongs if its start is inside; loop off = first pass only; slide notes excluded; end clamped to block end.
 - Lane exists for a video Pattern track even with zero notes.
 - Overlaps stack into sub-rows (greedy, butted notes share). Lane grows to 3 rows, then compresses. Height = 2 × pad + rows × sub-row; sub-row = max(10, round(16 × h / 36)), pad = max(2, round(3 × h / 36)). Height depends on the deepest overlap anywhere, not on what is visible. Depth capped at 255.
-- Clone row height = max(track height, lane height). Voice clone k gets voice k (by track order); source keeps voice 0 plus overflow; Trail gets the source cell shifted by `delayTicks` (rounded, never negative), no overflow marks.
+- Open Reel row height (source or Clone) = max(row height, lane height), worked out with a track height of at least 36 px so thumbnails fit. Voice clone k gets voice k (by track order); source keeps voice 0 plus overflow; Trail gets the source cell shifted by `delayTicks` (rounded, never negative), no overflow marks.
 - Draw: 1 px gap between butted blocks and between sub-rows; minimum width 1 px; hit slack 1.5 px each side; a collapsed strip draws and hits nothing. A selected or hovered block under 4 px (3 px for hover) is filled solid instead of outlined.
-- Reel and Clone rows resolve to no track index: no draw, drop or paste through them.
 - Stills: shared cache with the sample grid; keep 120 decoded (LRU); a failed request is retried after 10 s; arrival triggers a repaint.
 - Performance: a 2,000-note pattern is pre-packed into sorted arrays; each frame only visits visible clips.
 
-**Tests:** `reelLaneModel.test.js`, `reelLaneModel.clones.test.js`, `reelLaneDrawing.test.js`, `reelLaneDrawing.clones.test.js`, `reelLaneDrawing.hover.test.js`, `timelineRowLayout.reel.test.js`, `timelineRowLayout.clones.test.js`. **No test for:** `reelStills.js`.
+**Tests:** `reelLaneModel.test.js`, `reelLaneModel.clones.test.js`, `reelLaneDrawing.test.js`, `reelLaneDrawing.clones.test.js`, `reelLaneDrawing.hover.test.js`, `rowRegistry.test.js`, `motionDrawing.test.js`, `motionGesture.test.jsx`, `timelineRowLayout.clones.test.js`. **No test for:** `reelStills.js`.
 
 ### Automation lane headers and groups
 **Files:** `TrackHeaderList.jsx`, `timelineRowLayout.js`.
@@ -4994,7 +4991,7 @@ Id `timeline-tracks`. Group: Timeline. **Porting difficulty 4 of 5.** Header and
 ### Porting notes for Qt
 - Difficulty 4 of 5 for this area.
 - Header rows and canvas rows must share one row model (`buildTrackLayout`); two separate layouts will drift. Port it first as pure code; its tests translate directly.
-- Reel lane and automation rules mirror engine behaviour; port `reelLaneModel` exactly (tick math, voices, sub-rows).
+- Reel row (shown in Motion view) and automation rules mirror engine behaviour; port `reelLaneModel` exactly (tick math, voices, sub-rows).
 - Macro lanes are widgets over the canvas today; in Qt paint them with the canvas and reuse the hit priority.
 - Qt gives menus with submenus, inline editors, drag and drop with a custom drop indicator (today there is none), and number boxes. The 8 px "before folder" drop zone, multi-track drag and folder rules are custom.
 - Track colour popover: custom menu widget; live colour picking should be one undo step in Qt, which differs from today.
@@ -5154,7 +5151,6 @@ Id `clip-editors`. Group: Timeline. **Porting difficulty 4 of 5.** On-clip handl
 
 **Shows**
 - Only when the clip is at least 42 px wide and 30 px tall. Never on Pattern tracks.
-- A Reel or Clone row hit is tested before the controls, so it takes the press.
 - Gain line: full clip width, 2 px, track colour mixed 42% to white; opacity 0.34 idle, 0.58 hover, 0.72 selected, 0.92 dragging. Always visible.
 - Line height maps dB: unity in the middle of the travel, +6.02 dB (velocity 2) at the top, -60 dB or silence at the bottom. Travel runs from 18 px below the clip top to 12 px above the bottom (min travel 8).
 - Volume pill 34x16, radius 7, 5 grip bars, centred on the line; only on clips 120 px or wider. Selected or dragging: 1 px selection-colour outline.
@@ -5483,7 +5479,7 @@ Id `piano-roll`. Group: Notes. **Porting difficulty 5 of 5.** Five synced views,
 - Sample view label = (pitch - slot root, default 60) + 12*octave + semitone + coarse + fine/100. 0 shows "Root"; else "+7" or "−12" (true minus), one decimal if fractional.
 - Slide notes: ramp glyph at right end (note 14px or wider). Pinned voice: "V0" source, "V1"… at right end; hidden for Auto, no clones, or a clone that no longer exists. The note name wins if both do not fit.
 - Ghost notes: notes of other patterns sounding while this pattern's FIRST block plays, mapped to local ticks (block offset and loop respected). Same sample = solid grey; other sample = outline. Capped at 4000. Not editable.
-- Hover: faint wash plus 1px ink ring (no extra ring on a selected note); over the resize edge a grip bar (note 8px+ wide). The hover is shared both ways with the arrangement's Reel lane.
+- Hover: faint wash plus 1px ink ring (no extra ring on a selected note); over the resize edge a grip bar (note 8px+ wide). The hover is shared both ways with Motion view's Reel rows.
 - Time selection: tinted band with edge lines.
 - Slide, pin and ghost data are drawn only; ghosts are never hit-tested except for the pattern swap gestures.
 
@@ -5724,7 +5720,7 @@ Id `piano-roll`. Group: Notes. **Porting difficulty 5 of 5.** Five synced views,
 ### Note selection, hover and pattern preview models
 **Files:** `useNoteSelectionStore.js`, `useNoteHoverStore.js`, `patternNoteIndex.js`, `ghostClipStore.js`, `usePatternContext.js`.
 
-- Selection is shared per pattern with the arrangement's Reel lane, both ways. Opening a pattern adopts its stored selection. A roll click replaces the whole shared selection; an empty roll selection clears only its pattern. Not undoable, not saved.
+- Selection is shared per pattern with Motion view's Reel rows, both ways. `withClips` holds the clips picked together with the notes in Motion view; any other note pick empties it. Opening a pattern adopts its stored selection. A roll click replaces the whole shared selection; an empty roll selection clears only its pattern. Not undoable, not saved.
 - Hover: one {patternId, noteId} at a time; a closing view clears only its own.
 - Voice source: among non-clone tracks playing the pattern, the first block's track if it has Voice clones, else the one with most (lowest id on ties). Tracks come from the track list.
 - Ghost and block data: `timeline.getPatternBlocks` on open and on `timeline-pattern-blocks-changed`; `timeline.getPattern` for overlapping patterns, refetched 200 ms after `timeline-patterns-changed`.
@@ -5737,7 +5733,7 @@ Id `piano-roll`. Group: Notes. **Porting difficulty 5 of 5.** Five synced views,
 - `usePianoRollStore`: patternId, lastPatternId, blockId (opened-from block), follow, uniqueOf, activeCenterTab, detached, noteTicks. TimelineView reads activeCenterTab and sets it to "timeline" on any mouse press inside the arrangement.
 - `open-piano-roll` in; `open-sampler-settings`, `make-unique-pattern-block` out.
 - `timeline-pattern-changed`, `timeline-patterns-changed`, `timeline-pattern-blocks-changed`, `timeline-regions-changed`.
-- `useNoteSelectionStore` also feeds the Inspector and Lens keys; `useNoteHoverStore` the Reel lane; `sampleHoverStore` the Samples tab.
+- `useNoteSelectionStore` also feeds the Inspector and Lens keys; `useNoteHoverStore` the Reel rows; `sampleHoverStore` the Samples tab.
 - XlethRoot supplies the pattern list, New pattern, MIDI import. `quickNotationStore` + `openPanel('quickNotation')`.
 - `EditorCommandRegistry` ('pianoRoll', deleteSelected) for the title-bar Edit menu.
 - Slide notes, per-note Lens and Clones are owned elsewhere; the roll must carry their note fields.
@@ -11300,14 +11296,14 @@ Id `inspector-clones`. Group: Video. **Porting difficulty 2 of 5.** Forms and me
 **Files:** `InspectorPanel.tsx` (panel id "inspector"), `InspectorBody.jsx`, `useInspectorStore.js`, `Inspector.module.css`. **Opens:** as a dock panel; `revealInspector()` calls `openPanel('inspector')` (opens or expands and focuses). Callers: track menu "Show in Inspector", clip menu "Properties…" (selects that clip first), Preview's PanCrop tool toggle (only when turned on), a double-click or Enter on a row of the layer list. **Closes:** as any panel.
 
 **Shows**
-- Follow line at the top, only when something is selected or pinned: "Follows the arrangement selection", "Follows the selected notes" or "Pinned: stays on this item" (pinned line styled differently).
+- Follow line at the top, only when something is selected or pinned: "Follows the arrangement selection", "Follows the selected notes", "Follows the selected clips and notes" or "Pinned: stays on this item" (pinned line styled differently).
 - Pin button on that line, icon open lock / closed lock, label "Pin the Inspector to this item" / "Unpin the Inspector", hint "Keep the Inspector on this item while you select other things" / "Follow the selection again".
 - Nothing selected: "Select a clip or track to edit its properties".
 - One track: track properties (`TrackVideoProperties`, timeline-tracks area).
 - One clip: clip inspector. Until its data and setters have arrived: "Loading clip…".
 - One pattern block whose source is known (track and region): pattern source inspector.
 - One block without a source: "Pattern block selected. Pattern blocks have no properties here; select the track to edit its video settings." Several: "N pattern blocks selected. …".
-- Several clips: `MultiClipPanCrop` (PanCrop for all, lens area).
+- Several clips, clips and notes picked together in Motion view, or notes of more than one source: `MultiClipPanCrop` (PanCrop for all, lens area).
 - Several tracks: "N tracks selected. The Inspector edits one track at a time."
 - The body scrolls vertically.
 - Wide panel: the sections of the clip, pattern source and track inspectors reflow into columns at least 300px wide, at most three, with 1px rules between them. The usual ~340px width gives one column. A section never splits across columns.
@@ -11316,7 +11312,7 @@ Id `inspector-clones`. Group: Video. **Porting difficulty 2 of 5.** Forms and me
 | Input | What happens | Engine call or event | Undo | Source |
 |---|---|---|---|---|
 | Click lock | Pin what is on screen (including a note source), or unpin | none | not undoable | `InspectorBody.jsx:61` |
-| Pick notes in Piano Roll or Reel lane | Shows the source PanCrop of those notes (the pattern with the lowest id; needs a region and a block) | `timeline.getPattern`, `timeline.getPatternBlocks` | none | `useLensKeys.js:249` |
+| Pick notes in Piano Roll or a Reel row | Shows the source PanCrop of those notes (the placed pattern with the lowest id; needs a region and a block). Notes of several sources show "Several clips selected" instead | `timeline.getPattern`, `timeline.getPatternBlocks` | none | `useLensKeys.js:249` |
 | Change arrangement selection, or clear the note selection | Back to the arrangement selection | none | none | `InspectorBody.jsx:42` |
 
 **Saves**
@@ -11324,6 +11320,7 @@ Id `inspector-clones`. Group: Video. **Porting difficulty 2 of 5.** Forms and me
 
 **Rules to keep**
 - "Last touched wins" between notes and arrangement. When one click changes both (a Reel ghost note selects its track and its note), the note wins.
+- With nothing selected in the arrangement, notes that are still picked stay on show. Clips and notes picked together hold only while those are still the selected clips.
 - A pinned Inspector ignores picked notes and arrangement changes.
 - Clicking the already selected arrangement item again does not take the Inspector back from picked notes: only a selection that differs does.
 - If the picked notes have no source (no region or no block for the pattern), the arrangement selection stays on show.
@@ -11530,7 +11527,7 @@ Id `inspector-clones`. Group: Video. **Porting difficulty 2 of 5.** Forms and me
 
 **Tests:** `cloneModel.test.js`.
 
-### Clone items in the arrangement's track menu and lanes
+### Clone items in the track menu
 **Files:** `cloneTimeline.js`.
 
 **Actions**
@@ -11542,10 +11539,9 @@ Id `inspector-clones`. Group: Video. **Porting difficulty 2 of 5.** Forms and me
 | Clone menu "Delete clone" (danger) | Deletes at once; asks first only if an effect on the clone's chain has automation clips ("Delete track with automation?") | `timeline.removeTrack` (plus `automation.removeForEffectInstance` if confirmed) | one step for the track; automation removal is its own step per effect | `:48`, `TimelineView.jsx:2169`, `automationDeletionGuard.js` |
 
 **Rules to keep**
-- A clone's menu has only those items: no pattern, conversion or hold items (the engine refuses blocks on clones).
+- The clone menu opens from the Clone's row in Motion view. A clone's menu has only those items: no pattern, conversion or hold items (the engine refuses blocks on clones).
 - That automation dialog names a source as `track "Lead" and its clone` / `and its N clones`. The Delete-key dialog for selected tracks (timeline-tracks area) does not mention clones.
 - Header drag never moves clones; they follow their source.
-- A source and its clones collapse their Reel lanes as one, using the source's flag. Layout rebuild key is "trackId:collapsed:subRows;" so moving a note does not rebuild.
 
 **Tests:** `cloneTimeline.test.js`.
 
@@ -11604,11 +11600,11 @@ The preview status overlay can also open the rails. Flyout (`GridEditFlyout.jsx`
 ### Shared state and hand-offs
 - `useInspectorStore`: the arrangement publishes `selection`, `clip` context ({clip, region, source, track, trackColor}) and `clipActions`; the Inspector only reads. If the arrangement unmounts, both are nulled and a clip inspector shows "Loading clip…".
 - `requestTrackSelection(trackId)`: layer list and picture overlay to arrangement. `selectedTrackIdOf` is used by the Preview header and layer list.
-- `useNoteSelectionStore.byPattern`: Piano Roll and Reel lane to Inspector.
+- `useNoteSelectionStore.byPattern`: Piano Roll and Reel rows to Inspector.
 - `useLayerToolStore`: rails, Preview header, PanCrop and Track Motion canvases all read it.
 - Clip FX editor stores: Inspector "Edit" opens them.
 - Other areas rendered inside the Inspector: `TrackVideoProperties` (layer, hold, corners, video effects, Track Motion), `LensPanel`, `MultiClipPanCrop`, `GradeSection`, `RoamPanel`.
-- Clone events feed Motion view, Reel lanes, Piano Roll and Preview.
+- Clone events feed Motion view (with its Reel rows), Piano Roll and Preview.
 
 ### Dead or doubtful
 - `cloneApi.getVoiceAssignment` has no caller (grep over `ui/src`).
@@ -11678,7 +11674,7 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 **Shows**
 - Header "PanCrop" (hint from glossary `panCrop`), foldable.
 - "Loading PanCrop…" until the engine value arrives.
-- Source target only: scope switch "This note" or "N notes" \| "Every note". "This note" is disabled with no picked note (hint "Pick a note in the Piano Roll or the Reel lane to edit it alone").
+- Source target only: scope switch "This note" or "N notes" \| "Every note". "This note" is disabled with no picked note (hint "Pick a note in the Piano Roll or in Motion view's Reel row to edit it alone").
 - Source with no picked note: "To change one note, pick it in the Piano Roll."
 - Notes scope shows the note panel (below). Otherwise the framing box and boxes, "Fit", "Flip", "Preset", "Reset"/"Copy"/"Paste".
 - Source + "Every note": a "Hit curve" block under the framing. Clip: keyframe block under it.
@@ -11809,19 +11805,23 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 **Tests:** `panCropTarget.test.js` (target rules, snap). **No test for:** `PanCropStage` itself.
 
 ### Several clips selected
-**Files:** `MultiClipPanCrop.jsx`. **Opens:** Inspector with a multi-selection of clips. **Closes:** selection change.
+**Files:** `MultiClipPanCrop.jsx`, `lensRoam/notePicks.js`. **Opens:** Inspector with a multi-selection of clips, clips and notes picked together in Motion view, or notes of more than one source. **Closes:** selection change.
 
 **Shows**
 - Title "N clips", "Multiple selection"; header "PanCrop for the selected clips" with chip "N clips" (the title counts all selected clips, the chip only those with a picture).
-- "Loading clips…", "Applies to all N clips", or "Applies to the N of M clips that have a picture".
-- "Look" preset select ("Apply a preset"), "Fit" segments (none lit when mixed), "Zoom", "Center X", "Center Y", "Opacity" boxes showing "—" when clips differ (hint adds "The selected clips differ: a value here sets it on all of them.").
+- With notes: title "1 clip and 2 notes" ("Selection" while loading), header "PanCrop for the selected clips and notes" (or "... notes"), chip "N picked", context "Applies to 1 clip and 2 notes".
+- "Loading…", "Applies to all N clips", or "Applies to the N of M clips that have a picture".
+- "Look" preset select ("Apply a preset"), "Fit" segments (none lit when mixed), "Zoom", "Center X", "Center Y", "Opacity" boxes showing "—" when clips differ (hint adds "They differ: a value here sets it on all of them.").
 - "Paste PanCrop", "Reset", note "Select one clip for its keys, Rotate and Flip, or to copy its PanCrop."
+- With notes picked, Look, Fit and Paste are hidden, and the note reads "Notes take a value as their own key, at their start. Select clips alone for Look, Fit and Paste."
 - All controls disabled while a write runs or with 0 picture clips.
 
 **Actions**
 | Input | What happens | Engine call or event | Undo | Source |
 |---|---|---|---|---|
 | Preset | Whole framing on every clip; opacity and keys stay | `setClipLens` per clip | one step "PanCrop: <preset> (N clips)" | `panCropClipboard.js` |
+| Number box, with notes | Clips as below; each note gets the value as its own key at its start, worked out so every note shows that value. Ctrl+click on Opacity removes the notes' own opacity keys | `setClipLens` per clip, `timeline.setNotesLensKeys` | one step "PanCrop (1 clip and 2 notes)" | `setNotePicksFields` |
+| "Reset", with notes | Clips: neutral framing, no keys. Notes: own keys removed, back to their hit curve | `resetClipLens`, `setClipLensKeys(id, [])`, `revertNotesToFollow` | one step "Reset PanCrop (...)" | `resetNotePicks` |
 | Fit or number box | Only that field changes on every clip | `setClipLens` per clip | one step "PanCrop (N clips)" | |
 | "Paste PanCrop" | Framing, plus keys if copied from a clip. Disabled until copied | `setClipLens`, `setClipLensKeys` | one step "Paste PanCrop (N clips)" | |
 | "Reset" | Neutral framing and remove all keys (the single-clip "Reset" keeps keys) | `resetClipLens`, `setClipLensKeys(id, [])` | one step "Reset PanCrop (N clips)" | |
@@ -11837,10 +11837,11 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 **Tests:** `MultiClipPanCrop.test.jsx` (mixed values, single field write, audio-only skipped); `panCropClipboard.test.js` (one undo group, source gets framing only, presets and reset reach every clip, Elastic settings survive copy).
 
 **Hint texts**
-- Chip: "Edits here change every selected clip". Look (name "PanCrop preset for the selected clips"): "Put one ready-made framing on every selected clip, in one undo step. Their keys stay."
+- Chip: "Edits here change all the selected clips" ("... clips and notes", "... notes"). Look (name "PanCrop preset for the selected clips"): "Put one ready-made framing on every selected clip, in one undo step. Their keys stay."
 - Fit (name "PanCrop fit for the selected clips"): "How the source is fitted to the layer, on every selected clip."; mixed: "The selected clips use different fits: none is lit. Pick one to set it on all of them."
-- "Zoom for the selected clips": "Zoom into the frame, on every selected clip." "Center X for the selected clips" / "Center Y for the selected clips": "The point of the source at the middle of the layer, across, on every selected clip." (Y: "The point of the source at the middle of the layer, down, on every selected clip.")
-- Paste: "Paste the PanCrop copied from <label> onto every selected clip, in one undo step"; else "Paste: select one clip and Copy its PanCrop first (or right-click a clip, Copy PanCrop)". Reset: "Neutral framing and no keys on every selected clip, in one undo step".
+- "Zoom for the selected clips": "Zoom into the frame, on everything selected." "Center X for the selected clips" / "Center Y for the selected clips": "The point of the source at the middle of the layer, across, on everything selected." (Y: "The point of the source at the middle of the layer, down, on everything selected.") "Opacity for the selected clips": "How solid the picture is, on everything selected." With notes these names end in "clips and notes" or "notes".
+- Paste: "Paste the PanCrop copied from <label> onto every selected clip, in one undo step"; else "Paste: select one clip and Copy its PanCrop first (or right-click a clip, Copy PanCrop)". Reset: "Neutral framing and no keys on every selected clip, in one undo step"; with notes "Clips: neutral framing and no keys. Notes: back to their hit curve, own keys removed. One undo step".
+- Values are compared within 0.0001, because a note's value is worked back from its keys.
 
 ### Clip context menu (PanCrop items)
 **Files:** menu in `TimelineView.jsx` (timeline area), actions in `panCropClipboard.js`.
@@ -12008,7 +12009,7 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 - "Delete key": "Delete this key. Right-click a key or press Delete does the same."
 
 ### Picked-note panel (This note / N notes)
-**Files:** `LensNotePanel.jsx`, `lensNoteTarget.js`, `useLensKeys.js` (`useSelectedNotes`, `useNoteSource`). **Opens:** notes picked in the Piano Roll or Reel lane whose pattern plays this source; also makes the Inspector show the source's PanCrop ("Follows the selected notes") when the notes were the last thing picked and it is not pinned. **Closes:** deselect notes, touch the arrangement, or "Every note".
+**Files:** `LensNotePanel.jsx`, `lensNoteTarget.js`, `useLensKeys.js` (`useSelectedNotes`, `useNoteSource`). **Opens:** notes picked in the Piano Roll or a Reel row whose pattern plays this source; also makes the Inspector show the source's PanCrop ("Follows the selected notes") when the notes were the last thing picked and it is not pinned. **Closes:** deselect notes, touch the arrangement, or "Every note".
 
 **Shows**
 - "Plays" segments "Follow" \| "Nudge" \| "Own" (none lit and "Mixed" line when they differ).
@@ -12078,7 +12079,7 @@ Id `lens-pancrop`. Group: Video. **Porting difficulty 4 of 5.** Custom key lanes
 ### Shared state and hand-offs
 - Engine writes used here: `timeline.setClipLens`, `resetClipLens`, `setTrackLens`, `resetTrackLens`, `setClipLensKeys`, `setHitCurve`, `applyHitPreset`, `setNoteLensMode`, `setNotesLensKeys`; reads `getLensRoam`, `getHitPresets`.
 - Events sent: `lens-roam-changed` (lens writes that changed something), `timeline-patterns-changed` (note override writes).
-- `useNoteSelectionStore`: written by Piano Roll and Reel lane, read here.
+- `useNoteSelectionStore`: written by Piano Roll and Motion view, read here.
 - `useInspectorStore.selection`: drives the Inspector and the viewer tool.
 - `useLayerToolStore`: viewer tool choice and magnet, shared with Track Motion and the Layers rail.
 - `usePanCropClipboard`: Inspector, multi-clip panel, clip context menu.
@@ -12509,7 +12510,7 @@ Id `motion-ui`. Group: Video. **Porting difficulty 5 of 5.** Several heavy canva
 **Shows**
 - Rows from `rowRegistry.buildMotionRows`: track rows (28 px default, 24..96), group and property rows (24 px). Indent 14 px per depth. 24 px padding below. Only rows within 240 px of the viewport are built, in blocks of 16 (virtualisation).
 - Track row: twirl, colour chip, name (or "Track N"), kind tag ("Pattern", "Clip", "Voice clone", "Trail clone"), output pearl (mute/solo), Parent picker. A Trail shows "follows <source>" ("its source" if gone) instead of the picker, with a hint saying why.
-- Clone rows are indented under their source.
+- Clone rows are indented under their source. Under a track with video notes, and under each Clone, sits its Reel row (see "Reel row").
 - "Master" row (tag "Master", only when the project has master video effects): twirl and label only, no mute, colour or Parent; clicking it focuses no track. Hint "Master video: effects over the whole picture. Add them under Layers, key their Intensity here", mods "Twirl: show each effect".
 - Groups under a track: "PanCrop" (one per source when there are several; a Linked Voice clone shows one read-only line), "Trail" (Trail clones: Delay, Tint, Opacity), "Track Motion" (with "Masks" inside it), "Sweep", "Video effects" (one sub-group per chain effect, keyable parameters). Row lists and labels come from the motion model providers.
 - Colours: track palette tokens `--theme-track-palette-1..16` by order, own track colour wins; a Trail uses its tint. A not-heard (muted / not soloed) row dims its chip.
@@ -12528,7 +12529,8 @@ Id `motion-ui`. Group: Video. **Porting difficulty 5 of 5.** Several heavy canva
 | Alt+click twirl | open or close every group inside | none | no | `MotionView.jsx` toggle |
 | Press on a label (left only; only the label selects, not the whole row) / Ctrl / Shift | replace / toggle / add row selection; focuses the track; a mask row also selects that mask (viewer shows its shape); plain click on a non-mask row clears the mask selection | none | no | `MotionView.jsx` selectRow |
 | Click empty tree area | clear row selection | none | no | `MotionTree.jsx` |
-| Pearl click / solo gesture | same mute/solo plan as Edit headers; Clones are excluded from the solo set | `timeline.setTrackMuted`, `timeline.setTrackSolo` | as Edit view | `TimelineView.jsx:2027` |
+| Pearl click / solo gesture | same mute/solo plan as Edit headers; Clones are excluded from the solo set, and a Clone's pearl only shows or hides its picture | `timeline.setTrackMuted`, `timeline.setTrackSolo` | as Edit view | `TimelineView.jsx` handlePearl |
+| Right-click a track row | Focuses the track and opens the same track menu as its Edit view header (a Clone: the clone menu) | see "Track context menu" | | `api.trackMenu` |
 | Key toggle ON | one key at the playhead holding the shown value | plan (below) | one step "Animate X" | `stopwatch` |
 | Key toggle OFF | removes all keys AND writes the playhead value to the base (a PanCrop Opacity whose base nobody set goes back to following instead) | plan | one step "Stop animating X" | `stopwatch` |
 | Diamond button | add key at playhead, or remove the key at the playhead | plan | "Add X key" / "Remove X key" | `toggleKey` |
@@ -12604,6 +12606,8 @@ Id `motion-ui`. Group: Video. **Porting difficulty 5 of 5.** Several heavy canva
 - Viewport-sized canvas (not content sized), three layers: static, keys, overlay; DPI aware; own vertical scroller synced with the tree.
 - Static: ground, every other bar group shaded, row bands (selected row tinted in select colour 14 %, track and group bands), quarter-beat lines when zoomed in, beat lines, snap-grid lines when a snap step is at least 6 px, bar lines with stride by zoom, separators.
 - Reference strip in each track row: clips as dimmed blocks with a 2 px cap (Clip track) or notes by pitch (Pattern track); a Trail shows source notes shifted by the delay. Muted tracks dimmed. Thin 1 px guides at note-ons / clip starts through child rows.
+- Selected clips in a strip are brighter with a 2 px outline in the select colour (a clip under 4 px is filled with it).
+- Reel rows show their ghost clips (see "Reel row contents").
 - Key glyph by interpolation of the segment LEAVING the key: Hold square, Linear circle, Ease out diamond, Bezier hexagon, Elastic triangle. Radius 4.5 (selected 5.5, select colour). Hollow = inherited hit-curve key, filled = own. Keys that do not play ("outside") at 45 % alpha.
 - Muted / not-heard tracks draw keys, summaries and reference strip at the mute opacity.
 - Collapsed track rows show small diamonds at the bottom (summary of all keys inside); collapsed group rows small squares. Summary marks closer than 3 px are skipped; same-pixel unselected keys are skipped.
@@ -12618,8 +12622,9 @@ Id `motion-ui`. Group: Video. **Porting difficulty 5 of 5.** Several heavy canva
 | Click / drag a summary diamond | select all keys behind it (and drag them) | plan on release | same | |
 | Ctrl+Alt+click or drag a hollow key | writes a "Nudge" key on THAT note only (chord notes share the hit key id; the key lands in the clicked note); Alt is held, so this drag always snaps | plan | "Nudge this note" | `beginMove` nudge |
 | Plain drag a hollow key | edits the shared hit curve (every note follows) | `timeline.setHitCurve` via plan | one step | |
-| Drag on empty space (Shift add, Ctrl toggle) | marquee across rows and tracks | none | no | `beginMarquee` |
-| Click empty space | clear key selection (Shift/Ctrl keep it) | none | no | |
+| Click a clip in a Clip track's strip, or a note in a Reel row (Shift add, Ctrl toggle) | selects it. Clips are the arrangement's selection, notes the Piano Roll's; both can be picked together. Nothing can be moved from here. The lowest 11 px of a closed track row belong to its summary diamonds | none | no | `clickedItems`, `motionPick.js` |
+| Drag on empty space, a clip or a Reel note (Shift add, Ctrl toggle) | marquee across rows and tracks: the keys inside it, and every clip and Reel note it touches. A box over property rows only leaves the picked clips and notes alone | none | no | `beginMarquee`, `pickedInRect` |
+| Click empty space | clear key selection (Shift/Ctrl keep it); on a track or Reel row, or below the rows, the picked clips and notes too | none | no | |
 | Double-click empty space of an animated property row (400 ms, 4 px) | key at the snapped tick (Alt free) with the curve's value. Static row: hint "Double-click adds a key on an animated row: turn its key toggle on first". Otherwise refused: the blocker text or "No key can go there". Only without Shift / Ctrl, and not in the graph | plan | "Add X key" | `addKeyAt` |
 | Right-click key, summary or empty | selects what is under the pointer if not selected, opens "Keys" menu; browser menu never shows | none | no | `motionGestureContextMenu` |
 | Escape during a drag | cancel, nothing sent, selection kept | none | no | `track` |
@@ -12635,7 +12640,7 @@ Id `motion-ui`. Group: Video. **Porting difficulty 5 of 5.** Several heavy canva
 - The dropped draft stays on screen until the engine answers plus one frame.
 - A move that would merge two selected keys stops before merging ("Two selected keys would land on the same place: the move stops before they merge"); held at zone edges.
 - Snap ties go note-on, note-off, clip edge, key. Keys that move with the drag and keys that do not play are never snap targets. Note-relative keys snap to steps inside their note: from the note-on (Head), back from the note end (Tail), and 0 / 0.25 / 0.5 / 0.75 / 1 of the Body.
-- Canvas default hint "Motion keys: each row's keys on the timeline". Hover mods: on a key "Click: select · Shift: add · Ctrl: toggle · Drag: move (Alt: no snap) · Right-click: interpolation, copy, delete"; on a hollow key "Drag: edits the hit curve (every note) · Ctrl+Alt+drag: a Nudge key on this note only · Right-click: Nudge this note"; on empty row "Drag: box-select (Shift adds, Ctrl toggles) · Double-click: add a key on an animated row · Click: clear the selection". Hints do not update while a button is down.
+- Canvas default hint "Motion keys: each row's keys on the timeline". Hover mods: on a key "Click: select · Shift: add · Ctrl: toggle · Drag: move (Alt: no snap) · Right-click: interpolation, copy, delete"; on a hollow key "Drag: edits the hit curve (every note) · Ctrl+Alt+drag: a Nudge key on this note only · Right-click: Nudge this note"; on a clip "Click: select · Shift: add · Ctrl: toggle · Drag: box-select clips and notes across tracks"; on empty row "Drag: box-select (Shift adds, Ctrl toggles) · Double-click: add a key on an animated row · Click: clear the selection". Hints do not update while a button is down.
 - A new gesture cancels the previous one; `pointercancel` cancels; unmount cancels.
 - Failures: hint "<label>: the engine did not take every change" or "<label> failed: ..."; a refused write does not throw.
 
@@ -12654,7 +12659,7 @@ Id `motion-ui`. Group: Video. **Porting difficulty 5 of 5.** Several heavy canva
 | Ctrl+V | paste at playhead; target = the one selected track, else each key's own; empty: "Nothing to paste: copy some keys first (Ctrl+C)" | "Paste keys" | `pasteClipboard` |
 | Ctrl+A | select every key in expanded rows; none: "Ctrl+A selects the keys of open rows: open a property first" | no | `selectAll` |
 | Left / Right, Shift = quarter step | nudge by grid step; selection follows; at a floor nothing is written; blocked merge shows the merge hint | "Nudge key(s)" | `nudgeSelected` |
-| Escape | cancel drag, else clear key selection | no | `escape` |
+| Escape | cancel drag, else clear key selection, else drop the picked clips and notes | no | `escape`, `MotionView.jsx` |
 
 - A command claims the key only when it acts; otherwise the key passes on. Clip tools, pitch, syllable, loop, duplicate and split keys are ignored in Motion view; G, arrows, Escape, Backspace are not claimed in the Edit view.
 
@@ -12945,6 +12950,7 @@ Id `motion-model`. Group: Video. **Porting difficulty 3 of 5.** No drawing and w
 
 **Shows**
 - One row per track. Track rows are 28 px by default (24..96). Group and property rows are fixed 24 px. Indent 14 px per level. A Clone's track row sits one level in, under its source.
+- A track with video notes, and every Clone, has a Reel row (`t:<id>/reel`) right under its track row, open or not. Its height follows the deepest note overlap; folded it is 24 px.
 - Order under a track: PanCrop, Trail (Trail clones), Track Motion (Masks inside it), Sweep, Video effects.
 - A last "master" track row appears only while the master video channel has effects.
 - A group with no children cannot expand: a linked Voice clone's PanCrop line (read-only), and "Masks" while the track has none. Track rows are always expandable. An unnamed track is "Track <id>".
@@ -16778,8 +16784,8 @@ Number of cases in brackets. A file is listed once, under the area it mainly tes
 | Themes and theme editor | `components/SettingsThemeEditor.test.jsx` (4)<br>`styles/__tests__/layers.test.js` (4)<br>`styles/__tests__/legacyBaseline.test.js` (3)<br>`styles/typography.test.ts` (2)<br>`theming/__tests__/appearanceTheme.test.js` (24)<br>`theming/__tests__/chromeAccentGuard.test.ts` (10)<br>`theming/__tests__/chromeKnobs.test.ts` (17)<br>`theming/__tests__/themeEditorSimple.test.tsx` (6)<br>`theming/__tests__/tokenValue.test.ts` (6)<br>`theming/tokens/__tests__/depth-tokens.test.ts` (9)<br>`theming/tokens/__tests__/derivation.test.ts` (25)<br>`theming/tokens/__tests__/helpers/colorDistance.test.ts` (6)<br>`theming/tokens/__tests__/timeline-lane-bg-token.test.ts` (3)<br>`theming/tokens/__tests__/track-palette-tokens.test.ts` (8) |
 | Shared controls (knobs, menus, dialogs, meters) | `components/common/XlethPrimitives.test.jsx` (2)<br>`components/common/XlethSelect.test.jsx` (3)<br>`components/common/__tests__/BreakpointCurveEditor.drag.test.jsx` (6)<br>`components/common/__tests__/breakpointCurveMath.test.js` (28)<br>`components/controls/__tests__/Fader.test.jsx` (6)<br>`components/controls/__tests__/dragLaw.realComponents.test.jsx` (1)<br>`components/controls/__tests__/dragLaw.test.jsx` (2)<br>`hooks/__tests__/useViewAnimator.test.jsx` (22)<br>`hooks/__tests__/wheelToHorizontalScroll.test.js` (13)<br>`ui-kit/__tests__/arcBallistics.test.ts` (15)<br>`ui-kit/__tests__/chromeControls.test.tsx` (29)<br>`ui-kit/__tests__/cursors.test.js` (3)<br>`ui-kit/__tests__/deviceFrame.test.tsx` (11)<br>`ui-kit/__tests__/dpr.test.ts` (6)<br>`ui-kit/__tests__/format.test.ts` (22)<br>`ui-kit/__tests__/gallery.test.tsx` (6)<br>`ui-kit/__tests__/icons.test.tsx` (7)<br>`ui-kit/__tests__/interactionCore.test.ts` (27)<br>`ui-kit/__tests__/menuFlip.test.tsx` (3)<br>`ui-kit/__tests__/meterScale.test.tsx` (7)<br>`ui-kit/__tests__/modRing.test.tsx` (11)<br>`ui-kit/__tests__/motion.test.ts` (25)<br>`ui-kit/__tests__/overlays.test.tsx` (12)<br>`ui-kit/__tests__/pearl.test.tsx` (6)<br>`ui-kit/__tests__/placement.test.tsx` (18)<br>`ui-kit/__tests__/selection.test.js` (2)<br>`ui-kit/__tests__/themes.test.ts` (26)<br>`ui-kit/__tests__/tokens.test.ts` (26)<br>`ui-kit/__tests__/useValueDrag.test.tsx` (24)<br>`ui-kit/__tests__/valueControls.test.tsx` (30)<br>`ui-kit/__tests__/wheelOptOut.test.tsx` (6)<br>`ui-kit/__tests__/wheelScrollLatch.test.tsx` (4) |
 | Timeline: view, commands, menus | `components/TimelineView.blockTranspose.test.jsx` (11)<br>`components/TimelineView.clipOverlap.test.jsx` (6)<br>`components/TimelineView.clipPan.test.jsx` (2)<br>`components/TimelineView.cutFlow.test.jsx` (11)<br>`components/TimelineView.liveDrag.test.jsx` (7)<br>`stores/loopRegionStore.test.js` (12)<br>`stores/timelineDisplayStore.test.js` (15)<br>`windowing/__tests__/PanelFrameSnapshotLoop.test.tsx` (1)<br>`windowing/__tests__/windowingNoopWrites.test.ts` (5) |
-| Timeline: canvas, tools, ruler, clipboard | `components/timeline/TimelineCanvas.clipControls.test.jsx` (6)<br>`components/timeline/TimelineCanvas.clones.test.jsx` (3)<br>`components/timeline/TimelineCanvas.noLanes.test.jsx` (4)<br>`components/timeline/TimelineCanvas.noteHover.test.jsx` (3)<br>`components/timeline/__tests__/hiResCoverage.test.js` (11)<br>`components/timeline/__tests__/hiResFetchIntegration.test.js` (3)<br>`components/timeline/__tests__/hiResFetchPlanner.test.js` (17)<br>`components/timeline/__tests__/hiResProcessedBudget.test.js` (4)<br>`components/timeline/__tests__/hiResProcessedPlanner.test.js` (10)<br>`components/timeline/__tests__/hiResRedrawScheduler.test.js` (5)<br>`components/timeline/__tests__/hiResRegionCache.test.js` (10)<br>`components/timeline/__tests__/patternPlacements.test.js` (2)<br>`components/timeline/__tests__/timelinePaletteCache.test.js` (5)<br>`components/timeline/__tests__/viewportAnchor.test.js` (9)<br>`components/timeline/__tests__/waveformStore.test.js` (12)<br>`components/timeline/__tests__/zoomFit.test.js` (17)<br>`components/timeline/blockGeometry.test.js` (22)<br>`components/timeline/canvasTextFit.test.js` (8)<br>`components/timeline/coalescedRedraw.test.js` (5)<br>`components/timeline/drawLength.test.js` (8)<br>`components/timeline/holdLastFrame.test.js` (21)<br>`components/timeline/liveDrag.test.js` (7)<br>`components/timeline/timelineClipboard.clones.test.js` (1)<br>`components/timeline/timelineClipboard.test.js` (32)<br>`components/timeline/timelineDrawing.blocks.test.js` (25)<br>`components/timeline/timelineDrawing.chrome.test.js` (1)<br>`components/timeline/timelineDrawing.structure.test.js` (11)<br>`components/timeline/timelineDrawing.test.js` (7)<br>`components/timeline/timelineKeymap.test.js` (21)<br>`components/timeline/tools/blockHitTesting.test.js` (24)<br>`components/timeline/tools/selectTool.automationDuplicate.test.js` (10)<br>`components/timeline/tools/selectTool.groupMove.test.js` (13)<br>`components/timeline/tools/selectTool.resizeCommit.test.js` (21)<br>`components/timeline/undoGroup.shared.test.js` (4)<br>`components/timeline/undoGroup.test.js` (8) |
-| Timeline: headers, folders, automation and Reel lanes | `components/timeline/MacroAutomationLanes.test.jsx` (11)<br>`components/timeline/TimelinePopovers.test.jsx` (10)<br>`components/timeline/TrackHeader.test.jsx` (11)<br>`components/timeline/TrackHeaderList.automationLane.test.jsx` (3)<br>`components/timeline/TrackHeaderList.clones.test.jsx` (8)<br>`components/timeline/TrackHeaderList.empty.test.jsx` (2)<br>`components/timeline/TrackHeaderList.motion.test.jsx` (12)<br>`components/timeline/TrackVideoProperties.test.jsx` (7)<br>`components/timeline/VideoCanvasSettingsPopover.conversion.test.jsx` (5)<br>`components/timeline/VideoCanvasSettingsPopover.test.jsx` (8)<br>`components/timeline/VideoTrackList.clones.test.jsx` (1)<br>`components/timeline/VideoTrackList.test.jsx` (8)<br>`components/timeline/__tests__/trackColorResolver.test.js` (44)<br>`components/timeline/automationLaneGeometry.test.js` (21)<br>`components/timeline/automationLoop.test.js` (8)<br>`components/timeline/groupTransform.test.js` (16)<br>`components/timeline/listReconcile.test.js` (15)<br>`components/timeline/macroLaneGeometry.test.js` (28)<br>`components/timeline/motionReveal.test.js` (5)<br>`components/timeline/openTrackFromHeader.test.js` (2)<br>`components/timeline/reelLaneDrawing.clones.test.js` (6)<br>`components/timeline/reelLaneDrawing.hover.test.js` (6)<br>`components/timeline/reelLaneDrawing.test.js` (19)<br>`components/timeline/reelLaneModel.clones.test.js` (13)<br>`components/timeline/reelLaneModel.test.js` (24)<br>`components/timeline/timelineRowLayout.clones.test.js` (7)<br>`components/timeline/timelineRowLayout.reel.test.js` (6)<br>`components/timeline/timelineRowLayout.test.js` (22)<br>`components/timeline/trackChannels.test.js` (3)<br>`components/timeline/trackFolderLayout.test.js` (5)<br>`components/timeline/trackPlacement.test.js` (12) |
+| Timeline: canvas, tools, ruler, clipboard | `components/timeline/TimelineCanvas.clipControls.test.jsx` (6)<br>`components/timeline/TimelineCanvas.noLanes.test.jsx` (4)<br>`components/timeline/__tests__/hiResCoverage.test.js` (11)<br>`components/timeline/__tests__/hiResFetchIntegration.test.js` (3)<br>`components/timeline/__tests__/hiResFetchPlanner.test.js` (17)<br>`components/timeline/__tests__/hiResProcessedBudget.test.js` (4)<br>`components/timeline/__tests__/hiResProcessedPlanner.test.js` (10)<br>`components/timeline/__tests__/hiResRedrawScheduler.test.js` (5)<br>`components/timeline/__tests__/hiResRegionCache.test.js` (10)<br>`components/timeline/__tests__/patternPlacements.test.js` (2)<br>`components/timeline/__tests__/timelinePaletteCache.test.js` (5)<br>`components/timeline/__tests__/viewportAnchor.test.js` (9)<br>`components/timeline/__tests__/waveformStore.test.js` (12)<br>`components/timeline/__tests__/zoomFit.test.js` (17)<br>`components/timeline/blockGeometry.test.js` (22)<br>`components/timeline/canvasTextFit.test.js` (8)<br>`components/timeline/coalescedRedraw.test.js` (5)<br>`components/timeline/drawLength.test.js` (8)<br>`components/timeline/holdLastFrame.test.js` (21)<br>`components/timeline/liveDrag.test.js` (7)<br>`components/timeline/timelineClipboard.clones.test.js` (1)<br>`components/timeline/timelineClipboard.test.js` (32)<br>`components/timeline/timelineDrawing.blocks.test.js` (25)<br>`components/timeline/timelineDrawing.chrome.test.js` (1)<br>`components/timeline/timelineDrawing.structure.test.js` (11)<br>`components/timeline/timelineDrawing.test.js` (7)<br>`components/timeline/timelineKeymap.test.js` (21)<br>`components/timeline/tools/blockHitTesting.test.js` (24)<br>`components/timeline/tools/selectTool.automationDuplicate.test.js` (10)<br>`components/timeline/tools/selectTool.groupMove.test.js` (13)<br>`components/timeline/tools/selectTool.resizeCommit.test.js` (21)<br>`components/timeline/undoGroup.shared.test.js` (4)<br>`components/timeline/undoGroup.test.js` (8) |
+| Timeline: headers, folders, automation and Reel lanes | `components/timeline/MacroAutomationLanes.test.jsx` (11)<br>`components/timeline/TimelinePopovers.test.jsx` (10)<br>`components/timeline/TrackHeader.test.jsx` (11)<br>`components/timeline/TrackHeaderList.automationLane.test.jsx` (3)<br>`components/timeline/TrackHeaderList.clones.test.jsx` (8)<br>`components/timeline/TrackHeaderList.empty.test.jsx` (2)<br>`components/timeline/TrackHeaderList.motion.test.jsx` (12)<br>`components/timeline/TrackVideoProperties.test.jsx` (7)<br>`components/timeline/VideoCanvasSettingsPopover.conversion.test.jsx` (5)<br>`components/timeline/VideoCanvasSettingsPopover.test.jsx` (8)<br>`components/timeline/VideoTrackList.clones.test.jsx` (1)<br>`components/timeline/VideoTrackList.test.jsx` (8)<br>`components/timeline/__tests__/trackColorResolver.test.js` (44)<br>`components/timeline/automationLaneGeometry.test.js` (21)<br>`components/timeline/automationLoop.test.js` (8)<br>`components/timeline/groupTransform.test.js` (16)<br>`components/timeline/listReconcile.test.js` (15)<br>`components/timeline/macroLaneGeometry.test.js` (28)<br>`components/timeline/motionReveal.test.js` (5)<br>`components/timeline/openTrackFromHeader.test.js` (2)<br>`components/timeline/reelLaneDrawing.clones.test.js` (6)<br>`components/timeline/reelLaneDrawing.hover.test.js` (6)<br>`components/timeline/reelLaneDrawing.test.js` (19)<br>`components/timeline/reelLaneModel.clones.test.js` (13)<br>`components/timeline/reelLaneModel.test.js` (24)<br>`components/timeline/timelineRowLayout.clones.test.js` (7)<br>`components/timeline/timelineRowLayout.test.js` (22)<br>`components/timeline/trackChannels.test.js` (3)<br>`components/timeline/trackFolderLayout.test.js` (5)<br>`components/timeline/trackPlacement.test.js` (12) |
 | Clip controls, fades, vibrato, scratch, picture FX | `components/timeline/ClipFxEditors.test.jsx` (9)<br>`components/timeline/__tests__/ClipFxEditorHost.test.jsx` (18)<br>`components/timeline/__tests__/clipControlGroupDrag.test.js` (14)<br>`components/timeline/__tests__/clipScratch.test.js` (21)<br>`components/timeline/clipControlSpec.test.js` (15)<br>`components/timeline/clipOverlap.test.js` (15)<br>`components/timeline/clipPan.test.js` (2)<br>`components/timeline/clipSnap.test.js` (11)<br>`components/timeline/clipSourceDomain.test.js` (7)<br>`components/timeline/clipTrim.test.js` (24)<br>`components/timeline/clipVideoFxApply.test.js` (18)<br>`components/timeline/trimFrame.test.js` (6) |
 | Piano Roll, patterns, quantize | `components/__tests__/viewFollowers.test.jsx` (3)<br>`components/pianoRoll/PianoRoll.shortcuts.test.jsx` (14)<br>`components/pianoRoll/__tests__/PianoRoll.emptyState.test.jsx` (3)<br>`components/pianoRoll/__tests__/PianoRollCanvas.flGestures.test.jsx` (20)<br>`components/pianoRoll/__tests__/PianoRollCanvas.hover.test.jsx` (9)<br>`components/pianoRoll/__tests__/PianoRollCanvas.pointer.test.jsx` (14)<br>`components/pianoRoll/__tests__/PianoRollToolbar.test.jsx` (17)<br>`components/pianoRoll/__tests__/VelocityLane.test.jsx` (6)<br>`components/pianoRoll/__tests__/pianoRollEdits.test.js` (23)<br>`components/pianoRoll/__tests__/pianoRollGeometry.test.js` (5)<br>`components/pianoRoll/__tests__/pianoRollMenu.test.js` (9)<br>`components/pianoRoll/__tests__/pianoRollNotes.test.js` (18)<br>`components/pianoRoll/__tests__/pointerIntent.test.js` (9)<br>`components/pianoRoll/__tests__/scales.test.js` (12)<br>`components/pianoRoll/__tests__/voicePin.test.jsx` (14)<br>`components/pianoRoll/fscDrop.test.js` (10)<br>`components/timeline/TimelineToolbarAndPatterns.test.jsx` (13)<br>`components/timeline/patternNoteIndex.test.js` (8)<br>`stores/useNoteHoverStore.test.js` (3)<br>`stores/useNoteSelectionStore.test.js` (6)<br>`windowing/panels/__tests__/dockTabsNeverDeadEnd.test.tsx` (9) |
 | MIDI import, Quick Notation | `components/MidiImport/MidiImportDialog.commit.test.jsx` (2)<br>`components/MidiImport/MidiImportDialog.test.jsx` (21)<br>`components/MidiImport/MidiSampleRail.test.jsx` (4)<br>`components/MidiImport/MidiTrackThumbnail.test.jsx` (3)<br>`components/MidiImport/assignmentMemory.test.js` (16)<br>`components/MidiImport/filenameMatch.test.js` (19)<br>`components/MidiImport/samplePreviewCache.test.js` (6)<br>`components/MidiImport/transpose.test.js` (3)<br>`renderer/utils/chordNotationParser.test.ts` (43)<br>`renderer/utils/notationParser.test.js` (3)<br>`windowing/panels/__tests__/quickNotationPanel.test.jsx` (6) |

@@ -83,11 +83,9 @@ export function reelLaneHeight({ subRows = 1, collapsed = false, trackHeight = D
 /**
  * Height of a Clone's row. A Clone's row IS its lane (it has no blocks), but it
  * also carries the Clone's header (name, kind tag, hide control), so it is never
- * shorter than a track row. Collapsed with its source's Reel lane, it is the same
- * strip, which is still the 24px hit floor its header needs.
+ * shorter than a track row.
  */
-export function cloneLaneHeight({ subRows = 1, collapsed = false, trackHeight = DEFAULT_TRACK_HEIGHT } = {}) {
-  if (collapsed) return REEL_COLLAPSED_H
+export function cloneLaneHeight({ subRows = 1, trackHeight = DEFAULT_TRACK_HEIGHT } = {}) {
   return Math.max(trackHeight, reelLaneHeight({ subRows, trackHeight }))
 }
 

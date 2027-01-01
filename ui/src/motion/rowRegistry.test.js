@@ -43,6 +43,20 @@ describe('row registry', () => {
     expect(L.rows.map((r) => r.label)).toEqual(['Chorus', 'PanCrop', 'Track Motion'])
   })
 
+  it('a track with a lane has a Reel row right under it, open or not; its twirl state is reelCollapsed', () => {
+    const reel = { byTrack: new Map([[1, { subRows: 2 }]]) }
+    const build = (expanded, reelCollapsed) => buildMotionRows({ tracks, data, expanded: new Set(expanded), trackRowHeight: 28, reel, reelCollapsed })
+    const closed = build([])
+    expect(closed.rows.map((r) => r.key)).toEqual(['t:1', 't:1/reel', 't:2', 't:3', 't:4'])
+    const row = closed.byKey.get('t:1/reel')
+    expect(row).toMatchObject({ kind: 'reel', y: 28, expanded: true, reelTrackId: 1, subRows: 2, laneKind: 'reel' })
+    expect(closed.byKey.get('t:2').y).toBe(28 + row.height)
+    expect(build(['t:1']).rows.slice(0, 3).map((r) => r.key)).toEqual(['t:1', 't:1/reel', 't:1/lens'])
+    const folded = build([], new Set([1])).byKey.get('t:1/reel')
+    expect(folded.expanded).toBe(false)
+    expect(folded.height).toBeLessThan(row.height)
+  })
+
   it('row lookup by y and the visible range', () => {
     const L = buildMotionRows({ tracks, data, expanded: new Set(['t:1']), trackRowHeight: 28 })
     // t:1 (0..28), Lens (28..52), Roam (52..76), Sweep (76..100), t:2 (100..128) ...

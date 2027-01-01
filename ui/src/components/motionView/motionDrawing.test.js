@@ -4,10 +4,10 @@
 // geometry, hit-testing, visible-range culling and the summary of collapsed rows.
 import { describe, expect, it } from 'vitest'
 import {
-  KEY_HIT_R, drawKeysLayer, drawOverlayLayer, drawStaticLayer, hitTestKey, tickToX, xToTick,
+  KEY_HIT_R, drawKeysLayer, drawOverlayLayer, drawStaticLayer, hitTestKey, hitTestReelRow, tickToX, xToTick,
 } from './motionDrawing.js'
 import { buildMotionRows } from '../../motion/rowRegistry.js'
-import { fixtureData, fixtureTracks } from '../../motion/providers/__tests__/fixtures.js'
+import { fixtureData, fixtureReel, fixtureTracks } from '../../motion/providers/__tests__/fixtures.js'
 
 function recorder() {
   const calls = { fill: 0, stroke: 0, arc: 0, rect: 0, fillRect: 0, moveTo: 0 }
@@ -54,11 +54,24 @@ describe('hit-testing', () => {
     expect(hitTestKey(view(), 10, layout.totalHeight + 5)).toBeNull()
   })
 
+  it('a Reel row hits its notes, any other row and graph mode none', () => {
+    const reel = fixtureReel()
+    const reelLayout = buildMotionRows({ tracks, data, expanded, trackRowHeight: 28, reel })
+    const v = view({ layout: reelLayout, reel })
+    const row = reelLayout.byKey.get('t:1/reel')
+    expect(hitTestReelRow(v, 20, row.y + 4)).toMatchObject({ trackId: 1, patternId: 10, noteId: 1 })
+    expect(hitTestReelRow(v, 60, row.y + 4)).toMatchObject({ trackId: 1, noteId: null })
+    expect(hitTestReelRow(v, 20, 4)).toBeNull()
+    expect(hitTestReelRow({ ...v, graph: {} }, 20, row.y + 4)).toBeNull()
+  })
+
   it('a collapsed track row hits its summary tick', () => {
     const t2 = layout.byKey.get('t:2')
     // Track 2 (Chorus) is collapsed: its clips carry Lens keys at 0 and 1920.
-    const hit = hitTestKey(view(), tickToX(1920, 0, 40), t2.y + 4)
-    expect(hit.summaryTick).toBe(1920)
+    const x = tickToX(1920, 0, 40)
+    expect(hitTestKey(view(), x, t2.y + t2.height - 5).summaryTick).toBe(1920)
+    // Above the diamonds, the strip is its clips.
+    expect(hitTestKey(view(), x, t2.y + 4)).toMatchObject({ clip: { id: 30 } })
   })
 })
 

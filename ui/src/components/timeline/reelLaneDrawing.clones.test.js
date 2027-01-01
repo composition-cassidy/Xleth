@@ -1,4 +1,4 @@
-// Clone rows on the arrangement canvas (docs/XLETH_CLONE_SPEC.md): painted by the
+// A source's and its Clones' lanes (docs/XLETH_CLONE_SPEC.md): painted by the
 // Reel pass, keyed by the Clone's own track id, dimmed by the Clone's own mute;
 // an overflow note in the source lane is hatched; a click hits the SOURCE
 // pattern's note (shared selection with the piano roll).
@@ -6,9 +6,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('./reelStills.js', () => ({ getReelStill: () => null }))
 
-import { REEL_LANE_HINT, REEL_OVERFLOW_HINT,drawReelLanes, hitTestReel, reelHoverHint, reelLaneTrackId } from './reelLaneDrawing.js'
+import { REEL_LANE_HINT, REEL_OVERFLOW_HINT,drawReelLanes, hitTestReel, reelHoverHint } from './reelLaneDrawing.js'
 import { buildReelModel } from './reelLaneModel.js'
-import { buildTrackLayout } from './timelineRowLayout.js'
+import { reelRowsLayout } from './__tests__/reelRows.js'
 import { MUTE_OPACITY } from './timelineDrawing.js'
 
 const palette = { reelBody: '#323232', reelBodySelected: '#444444', reelBadgeFill: '#1a1a1a', reelBadgeInk: '#f0f0f0', select: '#ffffff', reelOverflow: '#e0a000' }
@@ -27,9 +27,7 @@ const patternBlocks = [{ id: 1, trackId: 1, patternId: 7, positionTicks: 0, dura
 
 function env() {
   const reel = buildReelModel({ tracks, patternBlocks, patterns, regions, sources })
-  const reelLanes = {}
-  for (const [id, lane] of reel.byTrack) reelLanes[id] = { collapsed: false, subRows: lane.subRows }
-  return { reel, trackLayout: buildTrackLayout({ tracks, reelLanes }) }
+  return { reel, trackLayout: reelRowsLayout({ tracks, reel }) }
 }
 
 function recordingCtx() {
@@ -58,16 +56,10 @@ function paint(e, { muted = [] } = {}) {
   return rec
 }
 
-const rowOf = (e, trackId) => e.trackLayout.getReelLaneRows().find((r) => reelLaneTrackId(r) === trackId)
+const rowOf = (e, trackId) => e.trackLayout.getReelLaneRows().find((r) => r.reelTrackId === trackId)
 const fillsIn = (rec, row) => rec.fills.filter((f) => f.y >= row.y && f.y + f.h <= row.y + row.height && f.style === palette.reelBody)
 
 describe('Clone rows on the canvas', () => {
-  it('the lane track id is the Clone itself for a Clone row, the parent for a Reel lane', () => {
-    const e = env()
-    expect(reelLaneTrackId(e.trackLayout.getReelRows()[0])).toBe(1)
-    expect(reelLaneTrackId(e.trackLayout.cloneRows[0])).toBe(2)
-  })
-
   it('paints the clips each lane plays inside its own row', () => {
     const e = env()
     const rec = paint(e)
@@ -118,7 +110,7 @@ describe('Clone rows on the canvas', () => {
     const t = hitTestReel(e.reel, e.trackLayout, 900, rowOf(e, 3).y + 4, 0, 40)
     expect(reelHoverHint(t, tracks).hint).toContain('1/8 later')
     const plain = hitTestReel(e.reel, e.trackLayout, 900, src.y + 2, 0, 40)
-    expect(reelHoverHint(plain, tracks)).toEqual({ hint: REEL_LANE_HINT, mods: null })
+    expect(reelHoverHint(plain, tracks)).toMatchObject({ hint: REEL_LANE_HINT })
     expect(reelHoverHint(null, tracks)).toBeNull()
   })
 })

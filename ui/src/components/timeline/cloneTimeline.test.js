@@ -1,7 +1,6 @@
-// The Edit view's Clone helpers: the layout key (a source and its Clones collapse
-// as one group), the track menu items, the delete wording and the drag filter.
+// The timeline's Clone helpers: the track menu items, the delete wording and the drag filter.
 import { describe, expect, it, vi } from 'vitest'
-import { cloneMenuItems, draggableTrackIds, reelLanesKeyFor, trackRemovalSubject } from './cloneTimeline.js'
+import { cloneMenuItems, draggableTrackIds, trackRemovalSubject } from './cloneTimeline.js'
 
 const lead = { id: 1, name: 'Lead', type: 'Pattern', order: 0, cloneOf: -1 }
 const c1 = { id: 2, name: 'Lead · Clone 1', type: 'Pattern', order: 1, cloneOf: 1, clone: { kind: 'Voice' } }
@@ -12,24 +11,6 @@ const keys = { id: 6, name: 'Keys', type: 'Pattern', order: 5, cloneOf: -1 }
 const tracks = [lead, c1, c2, t1, bass, keys]
 
 const labels = (items) => items.filter((i) => i.type !== 'separator').map((i) => i.label)
-
-describe('reelLanesKeyFor', () => {
-  const model = { byTrack: new Map([[1, { subRows: 2 }], [2, { subRows: 1 }], [4, { subRows: 2 }], [6, { subRows: 1 }]]) }
-
-  it('a Clone takes its source\'s collapse flag', () => {
-    expect(reelLanesKeyFor(model, new Set([1]), tracks)).toBe('1:1:2;2:1:1;4:1:2;6:0:1;')
-    expect(reelLanesKeyFor(model, new Set([6]), tracks)).toBe('1:0:2;2:0:1;4:0:2;6:1:1;')
-  })
-
-  it('collapsing a Clone id alone does nothing (only the source group collapses)', () => {
-    expect(reelLanesKeyFor(model, new Set([2]), tracks)).toBe('1:0:2;2:0:1;4:0:2;6:0:1;')
-  })
-
-  it('handles an empty model', () => {
-    expect(reelLanesKeyFor({ byTrack: new Map() }, new Set(), tracks)).toBe('')
-    expect(reelLanesKeyFor(null, null, null)).toBe('')
-  })
-})
 
 describe('cloneMenuItems', () => {
   it('a Pattern source offers both kinds of Clone', () => {

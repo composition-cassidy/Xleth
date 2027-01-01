@@ -10,10 +10,11 @@ import { rowKeys, rowIndexAtY } from '../../motion/rowRegistry.js'
 import { SAME_TICK, instanceIndexAfter, playingInstanceAt } from '../../motion/providers/common.js'
 import { formatValue, propertyById } from '../../motion/schema.js'
 import {
-  cloneKindLabel, formatDelay, isClone, isTrailClone, sourceOf, voiceNumberOf,
+  cloneKindLabel, formatDelay, isClone, isTrailClone, sourceOf, voiceClonesOf, voiceNumberOf,
 } from '../../clones/cloneModel.js'
 import styles from './MotionView.module.css'
 import { MASTER_TRACK_ID } from '../../masterFx/masterFxModel.js'
+import { REEL_LANE_HINT } from '../timeline/reelLaneDrawing.js'
 
 // The Motion view property tree (docs/XLETH_MOTION_VIEW_DESIGN.md 5.3, R3, R4, R24):
 // the DOM header column of Motion view, beside the canvas key area. Rows sit at
@@ -26,6 +27,7 @@ import { MASTER_TRACK_ID } from '../../masterFx/masterFxModel.js'
 //                 (docs/XLETH_CLONE_SPEC.md) is indented under its source and tagged
 //                 "Voice clone" / "Trail clone"; a Trail shows "follows <source>"
 //                 where other tracks have the Parent picker (it cannot have one)
+//   Reel row      twirl, label; read only (its ghost clips are in the key area)
 //   group row     twirl, label (Masks: count + Add mask menu; Mask n: delete). A
 //                 group with no rows (a Linked Voice clone's Lens) is a read-only line
 //   property row  key toggle (animatable rows only, R3), label, value cell (R4),
@@ -35,6 +37,7 @@ import { MASTER_TRACK_ID } from '../../masterFx/masterFxModel.js'
 // a selector per cell that returns a primitive, so a cell re-renders only when
 // ITS value, toggle or navigation state changes.
 
+const IcLock = iconComponent('lock-simple')
 const IcPlus = iconComponent('plus')
 const IcTrash = iconComponent('trash')
 const IcPrev = iconComponent('caret-left')
@@ -45,6 +48,8 @@ const OVERSCAN_PX = 240
 export const NAV_WIDTH = 72
 
 const KIND_TAG = { Pattern: 'Pattern', Clip: 'Clip' }
+// A Clone makes no sound: its pearl shows or hides its picture.
+const CLONE_PEARL = { noun: 'picture', hint: 'Picture: click to show or hide this clone', hintMods: 'Clones make no sound. The source stays as it is' }
 const TRAIL_OPACITY = propertyById('trail.opacity')
 
 /** The kind tag of a track row: 'Voice clone' / 'Trail clone' / 'Pattern' / 'Clip'. */
@@ -153,7 +158,7 @@ function Twirl({ row, onToggle }) {
       aria-expanded={row.expanded}
       aria-label={`${row.expanded ? 'Collapse' : 'Expand'} ${row.label}`}
       data-hint={row.expanded ? `Collapse ${row.label}` : `Expand ${row.label}`}
-      data-hint-mods="Alt+click: every row inside it"
+      data-hint-mods={row.kind === 'reel' ? undefined : 'Alt+click: every row inside it'}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => onToggle(row, e)}
       data-testid={`motion-twirl-${row.key}`}
@@ -178,7 +183,8 @@ const TrackRow = memo(function TrackRow({
       style={{ top: row.y, height: row.height, ...indentOf(row), '--track-chip': color }}
       data-testid={`motion-row-${row.key}`}
       data-hint={hint}
-      data-hint-mods="Click: select · Ctrl: toggle · Shift: add · Twirl: show its properties"
+      data-hint-mods="Click: select · Ctrl: toggle · Shift: add · Twirl: show its properties · Right-click: track menu"
+      onContextMenu={(e) => api.trackMenu(t, e)}
     >
       <Twirl row={row} onToggle={api.toggle} />
       <span className={styles.chip} aria-hidden="true" />
@@ -196,7 +202,8 @@ const TrackRow = memo(function TrackRow({
           lit={heard}
           label={t.name ?? `Track ${t.id}`}
           onToggle={() => api.pearl(t.id, 'toggle')}
-          onSolo={() => api.pearl(t.id, 'solo')}
+          {...(isClone(t) ? CLONE_PEARL : null)}
+          onSolo={isClone(t) ? undefined : () => api.pearl(t.id, 'solo')}
         />
         {follows !== null ? (
           <span
@@ -238,6 +245,24 @@ const MasterRow = memo(function MasterRow({ row, api, selected }) {
         <span className={styles.labelText}>{row.label}</span>
         <span className={styles.tag}>Master</span>
       </span>
+    </div>
+  )
+})
+
+/** A track's Reel row: when its notes play their picture. Read only; the clips are on the canvas. */
+const ReelRow = memo(function ReelRow({ row, api, note }) {
+  return (
+    <div
+      className={styles.row}
+      data-kind="reel"
+      style={{ top: row.y, height: row.height, ...indentOf(row) }}
+      data-testid={`motion-row-${row.key}`}
+      data-hint={REEL_LANE_HINT}
+    >
+      <Twirl row={row} onToggle={api.toggleReel} />
+      <span className={styles.labelText}>{row.label}</span>
+      <IcLock size={12} className={styles.reelLock} aria-hidden="true" />
+      <span className={styles.reelNote}>{note}</span>
     </div>
   )
 })
@@ -548,6 +573,9 @@ export default function MotionTree({
           hint={trackRowHint(row.track, data, allTracks)}
         />,
       )
+    } else if (row.kind === 'reel') {
+      const first = voiceClonesOf(allTracks, row.trackId).length > 0
+      out.push(<ReelRow key={row.key} row={row} api={api} note={`${first ? 'Voice 0. ' : ''}Timing comes from notes`} />)
     } else if (row.kind === 'group') {
       out.push(<GroupRow key={row.key} row={row} api={api} selected={selected} />)
     } else {

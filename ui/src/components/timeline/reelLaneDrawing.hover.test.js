@@ -10,7 +10,7 @@ vi.mock('./reelStills.js', () => ({ getReelStill: () => null }))
 
 import { drawReelLanes, publishReelHover } from './reelLaneDrawing.js'
 import { buildReelModel } from './reelLaneModel.js'
-import { buildTrackLayout } from './timelineRowLayout.js'
+import { reelRowsLayout } from './__tests__/reelRows.js'
 import { beatsToTicks } from '../../constants/timeline.js'
 import useNoteHoverStore from '../../stores/useNoteHoverStore.js'
 
@@ -26,8 +26,7 @@ function setup() {
   const patterns = { 1: { id: 1, regionId: 100, lengthTicks: T(64), notes: [note(1, 0, T(1)), note(2, T(2), T(1))] } }
   const patternBlocks = [{ id: 1, trackId: 1, patternId: 1, positionTicks: 0, durationTicks: T(64), offsetTicks: 0, loopEnabled: false }]
   const reel = buildReelModel({ tracks, patternBlocks, patterns, regions, sources })
-  const trackLayout = buildTrackLayout({ tracks, reelLanes: { 1: { collapsed: false, subRows: reel.byTrack.get(1).subRows } } })
-  return { reel, trackLayout }
+  return { reel, trackLayout: reelRowsLayout({ tracks, reel }) }
 }
 
 /** Paints the lanes and returns every outline drawn, with the stroke state in force. */

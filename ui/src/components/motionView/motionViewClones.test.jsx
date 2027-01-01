@@ -34,6 +34,8 @@ let host
 let root
 let ref
 let tl
+let onPearl
+let onTrackMenu
 
 function mount({ tracks = cloneTracks(), data = cloneData() } = {}) {
   ref = { current: null }
@@ -51,7 +53,8 @@ function mount({ tracks = cloneTracks(), data = cloneData() } = {}) {
         scrollOffsetRef={{ current: 0 }}
         snapGranularity="1/16"
         onFocusTrack={vi.fn()}
-        onPearl={vi.fn()}
+        onPearl={onPearl}
+        onTrackMenu={onTrackMenu}
         onSeekTick={vi.fn()}
       />,
     )
@@ -77,6 +80,8 @@ function typeInto(input, value) {
 beforeEach(() => {
   HTMLCanvasElement.prototype.getContext = () => canvasStub()
   vi.spyOn(console, 'log').mockImplementation(() => {})
+  onPearl = vi.fn()
+  onTrackMenu = vi.fn()
   container = document.createElement('div')
   host = document.createElement('div')
   document.body.append(container, host)
@@ -135,6 +140,23 @@ describe('Clone track rows', () => {
     expect(trackRowHint(tracks[2], data, tracks)).toMatch(/Trail clone\. It follows Lead's whole picture 1\/8 behind, tinted #F07A2A, at 90 % opacity/)
     expect(keyAreaHint({ row: { kind: 'track', track: tracks[2] } }, data).hint).toBe("Lead · Trail 1: Lead's notes 1/8 later (where this Trail shows them), for reference")
     expect(keyAreaHint({ row: { kind: 'track', track: tracks[1] } }, data).hint).toBe('Lead · Clone 1: the notes this Voice clone plays, for reference')
+  })
+})
+
+describe('what a Clone row offers (it has no row in the Edit view)', () => {
+  it('right-click opens the track menu, and its pearl shows or hides its picture', async () => {
+    const tracks = cloneTracks().map((t) => (t.id === 1 ? { ...t, solo: true } : t.id === 6 ? { ...t, muted: true } : t))
+    mount({ tracks })
+    const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 40 })
+    act(() => { byTestId('motion-row-t:5').dispatchEvent(e) })
+    expect(e.defaultPrevented).toBe(true)
+    expect(onTrackMenu).toHaveBeenCalledWith(expect.objectContaining({ id: 5 }), 30, 40)
+    // Soloing the source leaves a Clone shown; only its own mute hides it.
+    const pearl = (id) => byTestId(`motion-row-t:${id}`).querySelector('button[aria-pressed][aria-label$=" picture"]')
+    expect(pearl(5).getAttribute('data-lit')).toBe('true')
+    expect(pearl(6).getAttribute('data-lit')).toBe('false')
+    await click(pearl(5))
+    expect(onPearl).toHaveBeenCalledWith(5, 'toggle')
   })
 })
 

@@ -120,9 +120,8 @@ describe('trailDelayTicks / cloneLaneHeight', () => {
     expect(trailDelayTicks({})).toBe(0)
   })
 
-  it('a Clone row is never shorter than a track row; collapsed it is the 24px strip', () => {
+  it('a Clone row is never shorter than a track row', () => {
     expect(cloneLaneHeight({ subRows: 1, trackHeight: 36 })).toBe(36)
     expect(cloneLaneHeight({ subRows: 3, trackHeight: 36 })).toBe(reelLaneHeight({ subRows: 3, trackHeight: 36 }))
-    expect(cloneLaneHeight({ subRows: 3, collapsed: true, trackHeight: 36 })).toBe(24)
   })
 })

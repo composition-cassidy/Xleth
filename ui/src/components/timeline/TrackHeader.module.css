@@ -245,30 +245,6 @@
     font-size: var(--type-11);
   }
 
-  /* A Clone (docs/XLETH_CLONE_SPEC.md) sits one level under its source: indented 14px,
-   * so the source's stripe column stays clear and the group reads as one. Its chip is
-   * a colour sample, not a picker. */
-  .row[data-clone] {
-    margin-left: 14px;
-  }
-
-  .row[data-clone] .chip {
-    cursor: var(--cursor-default);
-  }
-
-  .row[data-clone] .chip:hover .chipFace {
-    box-shadow: none;
-  }
-
-  /* The kind tag after the name: "Voice clone" / "Trail clone". Secondary ink, no fill. */
-  .cloneTag {
-    flex: none;
-    color: var(--ui-ink-3);
-    font-size: var(--type-11);
-    line-height: 1.2;
-    white-space: nowrap;
-  }
-
   /* Muted: the identity dims to the mute opacity. The name, menu and toggles do not. */
   .row[data-muted="true"] :is(.stripe, .chipFace) {
     opacity: var(--ui-mute-opacity);

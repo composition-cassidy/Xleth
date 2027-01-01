@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-// Which Pattern tracks have their Reel lane collapsed. The lane is shown by
+// Which tracks have their Reel row (Motion view) collapsed. The lane is shown by
 // default, so the store holds the exceptions. Session view state (like the folder
 // and automation-group collapse flags): not undoable, not saved with the project.
 

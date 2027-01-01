@@ -245,8 +245,8 @@ describe('R17: the Edit view has no Roam or Sweep lanes', () => {
     for (const name of ['roamRows', 'sweepRows', 'getRoamRows', 'getSweepRows', 'roamRowAtY', 'sweepRowAtY']) {
       expect(layout[name]).toBeUndefined()
     }
-    // What stays: the track, Reel, macro, folder and automation accessors.
-    for (const name of ['trackIndexAtY', 'trackTop', 'reelRowAtY', 'getReelRows', 'macroRowAtY', 'folderRowAtY',
+    // What stays: the track, macro, folder and automation accessors.
+    for (const name of ['trackIndexAtY', 'trackTop', 'macroRowAtY', 'folderRowAtY',
       'automationLaneRowAtY', 'automationGroupRowAtY', 'getAutomationLaneRows']) {
       expect(typeof layout[name]).toBe('function')
     }
@@ -269,12 +269,10 @@ describe('R17: the Edit view has no Roam or Sweep lanes', () => {
     const layout = buildTrackLayout({ ...args, ...OLD_LANES })
     expect(layout.rows).toEqual(plain.rows)
     expect(layout.rows.map((r) => r.rowType)).toEqual([
-      'track', 'reel', 'automationGroupHeader', 'automationLane', 'macroAutomation', 'track', 'track',
+      'track', 'automationGroupHeader', 'automationLane', 'macroAutomation', 'track', 'track',
     ])
-    const [t1, reel, group, autoLane, macro, t2] = layout.rows
-    expect(reel.y).toBe(t1.y + TRACK_HEIGHT)
-    expect(reel.height).toBe(reelLaneHeight({ subRows: 2 }))
-    expect(group.y).toBe(reel.y + reel.height)
+    const [t1, group, autoLane, macro, t2] = layout.rows
+    expect(group.y).toBe(t1.y + TRACK_HEIGHT)
     expect(group.height).toBe(AUTOMATION_GROUP_HEADER_HEIGHT)
     expect(autoLane.height).toBe(AUTOMATION_LANE_HEIGHT)
     expect(macro.height).toBe(MACRO_LANE_HEIGHT)
@@ -284,12 +282,10 @@ describe('R17: the Edit view has no Roam or Sweep lanes', () => {
     }
     expect(layout.totalHeight).toBe(t2.y + 2 * TRACK_HEIGHT)
     // Read-only child rows resolve to no track; a macro lane to its parent track.
-    expect(layout.trackIndexAtY(reel.y + 2)).toBe(-1)
     expect(layout.trackIndexAtY(group.y + 2)).toBe(-1)
     expect(layout.trackIndexAtY(autoLane.y + 2)).toBe(-1)
     expect(layout.trackIndexAtY(macro.y + 2)).toBe(0)
     expect(layout.trackIndexAtY(t2.y + 2)).toBe(1)
-    expect(layout.reelRowAtY(reel.y + 2)).toBe(reel)
   })
 
   it('holds at every track height and with folders', () => {
@@ -301,7 +297,7 @@ describe('R17: the Edit view has no Roam or Sweep lanes', () => {
       const plain = buildTrackLayout({ tracks: numTracks, trackHeight, folderLayout, reelLanes: { 3: { subRows: 1 } } })
       const old = buildTrackLayout({ tracks: numTracks, trackHeight, folderLayout, reelLanes: { 3: { subRows: 1 } }, ...OLD_LANES })
       expect(old.rows).toEqual(plain.rows)
-      expect(old.totalHeight).toBe(FOLDER_ROW_HEIGHT + 3 * trackHeight + reelLaneHeight({ subRows: 1, trackHeight }))
+      expect(old.totalHeight).toBe(FOLDER_ROW_HEIGHT + 3 * trackHeight)
     }
   })
 })

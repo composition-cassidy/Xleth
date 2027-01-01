@@ -4,8 +4,8 @@
 // The key canvas is sized to the VISIBLE viewport, not the content: every painter
 // takes the visible row slice and draws rows at (row.y - scrollTop). Three layers:
 //   static   ground, bar groups, row bands, grid, separators, the reference strip
-//            (clips / notes, dimmed, in the track row) and note-on guides through
-//            the track's child rows
+//            (clips / notes, dimmed, in the track row), note-on guides through
+//            the track's child rows, and the Reel rows (timeline/reelLaneDrawing.js)
 //   keys     the keys of every visible property row (glyph by interp: Hold square,
 //            Linear circle, Ease out diamond, Bezier hexagon, Elastic triangle; hollow = inherited,
 //            filled = own; selected in --ui-select), and the summary of collapsed
@@ -25,11 +25,14 @@ import {
 } from '../timeline/timelineDrawing.js'
 import { BEATS_PER_BAR, SUB_GRID_THRESHOLD, pixelToTickExact, tickToPixel } from '../../constants/timeline.js'
 import { lowerBound } from '../../motion/useMotionData.js'
-import { rowIndexAtY, rowKeyTicks, rowKeys, summaryTicks, tickRange, visibleRowRange } from '../../motion/rowRegistry.js'
+import { drawReelLanes, hitTestReel } from '../timeline/reelLaneDrawing.js'
+import { forEachReelClipInRange, reelSubRowSpan } from '../timeline/reelLaneModel.js'
+import { rowAtY, rowIndexAtY, rowKeyTicks, rowKeys, summaryTicks, tickRange, visibleRowRange } from '../../motion/rowRegistry.js'
 
 export const KEY_R = 4.5      // drawn radius of a key
 export const KEY_HIT_R = 11   // hit radius: the 24 px target floor, radius 12 less a hair
 const SUMMARY_R = 2.5
+const SUMMARY_ZONE = 11      // the foot of a track row, where its summary diamonds take the click over a clip
 
 // ── Palette ──────────────────────────────────────────────────────────────────
 
@@ -73,7 +76,8 @@ export const xToTick = (x, scrollOffsetBeats, ppb) => pixelToTickExact(x, scroll
  * The key under the pointer on the row at content-y `y`: the nearest key within
  * KEY_HIT_R px (or, on a collapsed track / group row, the nearest summary tick).
  *   view = { layout, data, scrollOffset (beats), ppb, keyTick?(instance) -> tick }
- * Returns { row, key?, summaryTick?, index? } (key / summaryTick absent on empty space)
+ * Returns { row, key?, summaryTick?, clip?, index? } (key / summaryTick absent on empty space;
+ * clip = the clip of a Clip track's strip under the pointer, above the summary diamonds)
  * or null off the rows.
  */
 export function hitTestKey(view, x, y) {
@@ -96,6 +100,10 @@ export function hitTestKey(view, x, y) {
     }
     return best >= 0 && bestD <= KEY_HIT_R ? { row, key: keys[best], index: best } : { row }
   }
+  const clip = row.kind === 'track' && row.track?.type !== 'Pattern'
+    ? data?.clipUnder?.(row.trackId, xToTick(x, scrollOffset, ppb)) ?? null
+    : null
+  if (clip && (row.expanded || y < row.y + row.height - SUMMARY_ZONE)) return { row, clip }
   if (!row.expanded) {
     const ticks = summaryTicks(row, data)
     const [i0, i1] = tickRange(ticks, t0, t1)
@@ -103,9 +111,9 @@ export function hitTestKey(view, x, y) {
     for (let i = i0; i < i1; i++) {
       if (best === null || Math.abs(ticks[i] - xToTick(x, scrollOffset, ppb)) < Math.abs(best - xToTick(x, scrollOffset, ppb))) best = ticks[i]
     }
-    return best !== null ? { row, summaryTick: best } : { row }
+    if (best !== null) return { row, summaryTick: best }
   }
-  return { row }
+  return clip ? { row, clip } : { row }
 }
 
 // ── Glyphs ───────────────────────────────────────────────────────────────────
@@ -235,10 +243,22 @@ function drawReferenceStrip(ctx, row, top, view, p, color) {
     if (st > tHi) break
     const x0 = tickToX(st, scrollOffset, ppb)
     const x1 = tickToX(en, scrollOffset, ppb)
-    ctx.fillStyle = withAlpha(color, 0.28)
-    ctx.fillRect(x0, top + pad, Math.max(1, x1 - x0 - 1), h - pad * 2)
+    const cw = Math.max(1, x1 - x0 - 1)
+    const selected = view.selectedClipIds?.has(c.id)
+    ctx.fillStyle = withAlpha(color, selected ? 0.6 : 0.28)
+    ctx.fillRect(x0, top + pad, cw, h - pad * 2)
     ctx.fillStyle = withAlpha(color, 0.6)
-    ctx.fillRect(x0, top + pad, Math.max(1, x1 - x0 - 1), 2)
+    ctx.fillRect(x0, top + pad, cw, 2)
+    if (!selected) continue
+    if (cw >= 4) {
+      ctx.strokeStyle = p.select
+      ctx.lineWidth = 2
+      ctx.strokeRect(x0 + 1, top + pad + 1, cw - 2, h - pad * 2 - 2)
+    } else {
+      // Too narrow for an outline: the whole sliver takes the selection colour.
+      ctx.fillStyle = p.select
+      ctx.fillRect(x0, top + pad, cw, h - pad * 2)
+    }
   }
 }
 
@@ -274,7 +294,8 @@ function drawGuides(ctx, trackId, track, y0, y1, view, p) {
 /**
  * The static layer for the visible rows.
  *   view = { layout, data, w, h, scrollTop, scrollOffset (beats), ppb, snapGranularity,
- *            selectedRows: Set<rowKey>, colorOf(trackId) -> hex, mutedOf(trackId) -> bool }
+ *            selectedRows: Set<rowKey>, selectedClipIds: Set<clipId>, colorOf(trackId) -> hex, mutedOf(trackId) -> bool,
+ *            reel: buildReelModel's model | null, noteSelection: { [patternId]: Set<noteId> } }
  */
 export function drawStaticLayer(ctx, view) {
   const p = resolveMotionPalette()
@@ -320,6 +341,9 @@ export function drawStaticLayer(ctx, view) {
       ctx.fillRect(0, top, w, row.height)
     } else if (row.kind === 'group') {
       ctx.fillStyle = withAlpha(p.groupBand, 0.45)
+      ctx.fillRect(0, top, w, row.height)
+    } else if (row.kind === 'reel') {
+      ctx.fillStyle = withAlpha(p.laneSeparator, 0.10)
       ctx.fillRect(0, top, w, row.height)
     }
   }
@@ -374,6 +398,73 @@ export function drawStaticLayer(ctx, view) {
     }
     i = Math.max(end, i + 1)
   }
+  drawReelRows(ctx, view, p)
+}
+
+/** The visible Reel rows' ghost clips, through the lane painter the Clone rows of the Edit view use. */
+function drawReelRows(ctx, view, p) {
+  if (!view.reel) return
+  const { layout, w, h, scrollTop, scrollOffset, ppb } = view
+  const [r0, r1] = visibleRowRange(layout, scrollTop, h)
+  const rows = []
+  for (let i = r0; i < r1; i++) {
+    const row = layout.rows[i]
+    if (row.kind === 'reel') rows.push({ ...row, y: row.y - scrollTop })
+  }
+  drawReelLanes({
+    ctx, w, h, scrollOffset, ppb, palette: p,
+    trackLayout: { getReelLaneRows: () => rows },
+    mutedTrackIds: { has: (id) => view.mutedOf?.(id) },
+  }, { reel: view.reel, selection: view.noteSelection })
+}
+
+/** hitTestReel's answer at key-area (x, content-y): null off the Reel rows. */
+export function hitTestReelRow(view, x, y) {
+  if (view.graph || !view.reel || !view.layout) return null
+  const reelRowAtY = (at) => {
+    const row = rowAtY(view.layout, at)
+    return row?.kind === 'reel' ? row : null
+  }
+  return hitTestReel(view.reel, { reelRowAtY }, x, y, view.scrollOffset, view.ppb)
+}
+
+/**
+ * The clips and notes a box catches: every clip of a Clip track's strip, and every note of
+ * an open Reel (or Clone) row, that the box touches. rect = { x0, y0, x1, y1 } in content coords.
+ * Returns { clips: clipId[], notes: { [patternId]: Set<noteId> } }, or null when the box
+ * touches no such row (a box over property rows is about keys only).
+ */
+export function pickedInRect(view, rect) {
+  const { layout, data, reel, scrollOffset, ppb } = view
+  if (view.graph || !layout || !data) return null
+  const y0 = Math.min(rect.y0, rect.y1)
+  const y1 = Math.max(rect.y0, rect.y1)
+  const t0 = xToTick(Math.min(rect.x0, rect.x1), scrollOffset, ppb)
+  const t1 = xToTick(Math.max(rect.x0, rect.x1), scrollOffset, ppb)
+  const clips = []
+  const notes = {}
+  let touched = false
+  for (const row of layout.rows) {
+    if (row.y + row.height <= y0 || row.y >= y1) continue
+    if (row.kind === 'track' && row.track?.type !== 'Pattern') {
+      touched = true
+      for (const c of data.clipsByTrack.get(row.trackId) ?? []) {
+        if (c.positionTicks >= t1) break
+        if (c.positionTicks + c.durationTicks > t0) clips.push(c.id)
+      }
+    } else if (row.kind === 'reel' && !row.collapsed) {
+      touched = true
+      const track = reel?.byTrack?.get(row.reelTrackId)
+      forEachReelClipInRange(track, t0, t1, (i) => {
+        const span = reelSubRowSpan(row.y, row.height, row.subRows, track.rows[i], row.trackHeight)
+        if (span.y1 <= y0 || span.y0 >= y1) return
+        const id = track.patternIds[i]
+        notes[id] ??= new Set()
+        notes[id].add(track.noteIds[i])
+      })
+    }
+  }
+  return touched ? { clips, notes } : null
 }
 
 // ── Keys layer ───────────────────────────────────────────────────────────────

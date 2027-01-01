@@ -7,11 +7,10 @@ import { replaceSelection } from './timeline/replaceSelection.js'
 import MacroAutomationLanes from './timeline/MacroAutomationLanes.jsx'
 import { buildTrackLayout } from './timeline/timelineRowLayout.js'
 import { buildReelModel } from './timeline/reelLaneModel.js'
-import useReelLaneStore from '../stores/useReelLaneStore.js'
 import { isClone } from '../clones/cloneModel.js'
 import { toggleChannel } from './timeline/trackChannels.js'
 import { addClone, moveClone } from '../clones/cloneApi.js'
-import { cloneMenuItems, reelLanesKeyFor, trackRemovalSubject } from './timeline/cloneTimeline.js'
+import { cloneMenuItems, trackRemovalSubject } from './timeline/cloneTimeline.js'
 import MotionView, { motionKeyHostClassName } from './motionView/MotionView.jsx'
 import { startMotionViewSession } from './motionView/motionViewSession.js'
 import { useMotionData } from '../motion/useMotionData.js'
@@ -352,6 +351,8 @@ export default function TimelineView({
     () => visibleTracksForLayout(normalizedFolderLayout, tracks),
     [normalizedFolderLayout, tracks],
   )
+  // The tracks with a row in the Edit view: a Clone's row is in Motion view only.
+  const editTracks = useMemo(() => visibleTracks.filter((t) => !isClone(t)), [visibleTracks])
   // ── Automation clips (Phase B) ──────────────────────────────────────────
   const [automationLanes, setAutomationLanes] = useState([])
   const [automationClips, setAutomationClips] = useState([])
@@ -456,8 +457,6 @@ export default function TimelineView({
     return () => { cancelled = true }
   }, [automationEnvelopes])
 
-  // (trackLayout is derived further down, after the pattern state it depends on:
-  // the Reel lane's height comes from the notes.)
   useEffect(() => {
     const visibleIds = new Set(visibleTracks.map(track => track.id))
     setSelectedTrackIds(previous => {
@@ -509,33 +508,15 @@ export default function TimelineView({
   const patternsRef = useRef({})
   patternsRef.current = patterns
 
-  // ── Reel lane ──────────────────────────────────────────────────────────────
+  // ── Reel ───────────────────────────────────────────────────────────────────
   // One ghost clip per note, DERIVED from the blocks + patterns above on every
   // data change (never stored), so a piano roll edit moves the clips as soon as
-  // the pattern refetch lands. Only Pattern tracks with a video source get a lane.
+  // the pattern refetch lands. Only Pattern tracks with a video source get a lane:
+  // the Reel rows of Motion view.
   const reelModel = useMemo(
     () => buildReelModel({ tracks, patternBlocks, patterns, regions, sources }),
     [tracks, patternBlocks, patterns, regions, sources],
   )
-  const reelCollapsed = useReelLaneStore((s) => s.collapsed)
-  // The layout only needs {has lane, collapsed, deepest overlap} per track. Keyed
-  // by a string so a note moving (new model, same depths) does NOT rebuild the row
-  // layout and repaint the grid. A Clone's lane (its whole row) collapses with its
-  // source's Reel lane: a source and its Clones are one group.
-  const reelLanesKey = useMemo(
-    () => reelLanesKeyFor(reelModel, reelCollapsed, tracks),
-    [reelModel, reelCollapsed, tracks],
-  )
-  const reelLanes = useMemo(() => {
-    const lanes = {}
-    for (const part of reelLanesKey.split(';')) {
-      if (!part) continue
-      const [trackId, collapsedFlag, subRows] = part.split(':')
-      lanes[trackId] = { collapsed: collapsedFlag === '1', subRows: Number(subRows) }
-    }
-    return lanes
-  }, [reelLanesKey])
-
   // ── Motion view (docs/XLETH_MOTION_VIEW_DESIGN.md 5.2, R17-R20) ─────────────
   // The Roam and Sweep key lanes are gone from the Edit view (R17): motion is
   // edited in Motion view, which replaces the header column and the canvas when
@@ -552,8 +533,8 @@ export default function TimelineView({
   const [motionReveal, setMotionReveal] = useState(null)
 
   const trackLayout = useMemo(
-    () => buildTrackLayout({ tracks, graphStates, folderLayout: normalizedFolderLayout, trackHeight, automationGroups, reelLanes }),
-    [tracks, graphStates, normalizedFolderLayout, trackHeight, automationGroups, reelLanes],
+    () => buildTrackLayout({ tracks, graphStates, folderLayout: normalizedFolderLayout, trackHeight, automationGroups }),
+    [tracks, graphStates, normalizedFolderLayout, trackHeight, automationGroups],
   )
   // Every track's Lens / Roam / Sweep / Parent / Masks (+ every clip's Lens while
   // Motion view is shown). motionTrackIds = the tracks the Edit header marks (R18).
@@ -566,6 +547,9 @@ export default function TimelineView({
     { setSelectedClipIds, setSelectedBlockIds, setSelectedAutomationClipIds, setSelectedAutomationPoint },
     items,
   ), [])
+
+  // Blocks are not shown in Motion view, so a pick there leaves none selected behind it.
+  const handleMotionSelectClips = useCallback((ids) => select({ clips: ids }), [select])
 
   // ── Transport state ────────────────────────────────────────────────────────
   // A ref, not state: every reader is an event handler or a frame callback,
@@ -1888,7 +1872,7 @@ export default function TimelineView({
   }, [])
 
   const handleSelectTrack = useCallback((trackId, event) => {
-    const visibleIds = visibleTracks.map(track => track.id)
+    const visibleIds = editTracks.map(track => track.id)
     setSelectedTrackIds(previous => {
       const result = updateTrackSelection({
         selectedTrackIds: previous,
@@ -1901,7 +1885,7 @@ export default function TimelineView({
       trackSelectionAnchorRef.current = result.anchorTrackId
       return result.selectedTrackIds
     })
-  }, [visibleTracks])
+  }, [editTracks])
 
   const handleOpenTrackInMixer = useCallback((trackId) => {
     setFocusedTrackId(trackId)
@@ -2026,7 +2010,9 @@ export default function TimelineView({
   // in the same action so what is lit is what is heard.
   const handlePearl = useCallback(async (id, action) => {
     // Clones make no sound and their mute only hides their video, so they are
-    // not part of what is heard: soloing a source must not hide its Clones.
+    // not part of what is heard: soloing a source must not hide its Clones, and
+    // a Clone's own pearl only shows or hides it.
+    if (isClone(tracks.find((t) => t.id === id))) return handleMute(id)
     const heard = tracks.filter((t) => !isClone(t))
     const changes = pearlPlan(heard.map((t) => ({ id: t.id, muted: !!t.muted, soloed: !!t.solo })), id, action)
     if (changes.length === 0) return
@@ -2045,7 +2031,7 @@ export default function TimelineView({
       const c = changes.find((x) => x.id === t.id)
       return c ? { ...t, muted: c.muted ?? t.muted, solo: c.clearSolo ? false : t.solo } : t
     }))
-  }, [tracks, fetchTracks])
+  }, [tracks, fetchTracks, handleMute])
 
   const handleVisualOnly = useCallback(async (id) => {
     const current = tracks.find((t) => t.id === id)
@@ -2453,8 +2439,10 @@ export default function TimelineView({
   // even when the event lands before the engine's next getTracks.
   const handleAddClone = useCallback(async (sourceTrackId, kind) => {
     const res = await addClone(sourceTrackId, kind)
-    if (res) await fetchTracks()
-  }, [fetchTracks])
+    if (!res) return
+    await fetchTracks()
+    if (timelineViewNameRef.current !== 'motion') showToast(`${kind} clone added. Its row is in Motion view`, 'info')
+  }, [fetchTracks, showToast])
 
   const handleMoveClone = useCallback(async (cloneId, delta) => {
     const res = await moveClone(tracks, cloneId, delta)
@@ -2570,7 +2558,7 @@ export default function TimelineView({
   // focused track, the one S cuts when nothing is selected.
   const snapSeek = useCallback((beat, modifiers, phase) => {
     const trackId = focusedTrackIdRef.current
-    const trackShown = !isMotionView && visibleTracks.some((t) => t.id === trackId)
+    const trackShown = !isMotionView && editTracks.some((t) => t.id === trackId)
     const { tick, line } = snapClipTick({
       tick: beatsToTicksExact(beat), modifiers, granularity: snapGranularity, ppb: pixelsPerBeatRef.current,
       clips: trackShown ? clipsRef.current : null, trackId,
@@ -2579,7 +2567,7 @@ export default function TimelineView({
     canvasRef.current?.redrawOverlay()
     if (phase === 'commit' && line) console.log(`[Magnet] Seek caught ${line.kind} at ${tick}t`)
     return ticksToBeats(tick)
-  }, [isMotionView, snapGranularity, visibleTracks])
+  }, [isMotionView, snapGranularity, editTracks])
 
   // A plain click on a clip also moves the playhead there, unless it is playing.
   const handleClickSeek = useCallback((beat) => {
@@ -2751,7 +2739,7 @@ export default function TimelineView({
     if (qualifying.length === 0) {
       const trackId = focusedTrackIdRef.current
       // A track folded away is not one to cut on unseen.
-      if (visibleTracks.some((t) => t.id === trackId)) {
+      if (editTracks.some((t) => t.id === trackId)) {
         qualifying = under.filter((c) => c.trackId === trackId).slice(-1)
       }
     }
@@ -2766,7 +2754,7 @@ export default function TimelineView({
       console.error('[Splice] spliceClipsAtPlayhead failed:', err)
     }
     return true
-  }, [selectedClipIds, splitClipsAt, visibleTracks, select])
+  }, [selectedClipIds, splitClipsAt, editTracks, select])
 
   // ── Pattern Block mutations (used by tools) ────────────────────────────────
 
@@ -3270,10 +3258,6 @@ export default function TimelineView({
     }
   }, [automationClips, fetchAutomationAll])
 
-  const handleToggleReelLane = useCallback((trackId) => {
-    useReelLaneStore.getState().toggle(trackId)
-  }, [])
-
   const handleToggleAutomationGroup = useCallback((ownerTrackId, collapsed) => {
     setCollapsedAutomationGroups(prev => {
       const next = new Set(prev)
@@ -3447,7 +3431,7 @@ export default function TimelineView({
     e.dataTransfer.dropEffect = 'copy'
 
     const trackIndex = trackLayout.trackIndexAtY(localY)
-    if (trackIndex < 0 || trackIndex >= visibleTracks.length) {
+    if (trackIndex < 0 || trackIndex >= editTracks.length) {
       dropPreviewRef.current = null
       canvasRef.current?.redrawOverlay()
       return
@@ -3494,7 +3478,7 @@ export default function TimelineView({
       name,
     }
     canvasRef.current?.redrawOverlay()
-  }, [regions, trackLayout, visibleTracks])
+  }, [regions, trackLayout, editTracks])
 
   // ── Drop (create clip from dropped sample) ─────────────────────────────────
 
@@ -3511,14 +3495,14 @@ export default function TimelineView({
     const beat = pixelToBeat(localX, scrollOffsetRef.current, pixelsPerBeatRef.current)
     const trackIndex = trackLayout.trackIndexAtY(localY)
 
-    if (trackIndex < 0 || trackIndex >= visibleTracks.length) {
+    if (trackIndex < 0 || trackIndex >= editTracks.length) {
       console.warn('[TimelineClips] WARNING: drop outside track area')
       return
     }
 
     const modifiers = { alt: e.altKey, shift: e.shiftKey }
     const snappedBeat = snapBeatToGrid(Math.max(0, beat), modifiers, snapGranularity)
-    const track = visibleTracks[trackIndex]
+    const track = editTracks[trackIndex]
     const positionTicks = beatsToTicks(snappedBeat)
 
     // ── Pattern drop: create PatternBlock on Pattern-type track ─────────────
@@ -3687,7 +3671,7 @@ export default function TimelineView({
     } catch (err) {
       console.error('[TimelineClips] addClip failed:', err)
     }
-  }, [visibleTracks, trackLayout, addClipsAndSplice, fetchPatterns, patterns, currentPatternIdByTrack, nextPatternName, setCurrentPatternIdByTrack, runSerializedEdit])
+  }, [editTracks, trackLayout, addClipsAndSplice, fetchPatterns, patterns, currentPatternIdByTrack, nextPatternName, setCurrentPatternIdByTrack, runSerializedEdit])
 
   // ── Drag leave (clear preview) ─────────────────────────────────────────────
 
@@ -3800,7 +3784,7 @@ export default function TimelineView({
           clips: clipsRef.current.filter(c => selectedClipIds.has(c.id)),
           patternBlocks: patternBlocks.filter(b => selectedBlockIds.has(b.id)),
           automationClips: automationClips.filter(c => selectedAutomationClipIds.has(c.id)),
-          tracks: visibleTracks,
+          tracks: editTracks,
         })
         if (!next.clips && !next.patternBlocks && !next.automationClips) return
 
@@ -3834,13 +3818,13 @@ export default function TimelineView({
         // Read the edit cursor exactly — it may be off-grid after playback or
         // free seeking, and paste should not quantize it back to 1/16.
         const baseTicks = beatsToTicks(Math.max(0, editCursor.getPosition()))
-        const focusIdx = visibleTracks.findIndex(t => t.id === focusedTrackIdRef.current)
+        const focusIdx = editTracks.findIndex(t => t.id === focusedTrackIdRef.current)
 
         const { clipPlacements, blockPlacements, automationPlacements, skipped } = resolveTimelinePaste({
           clipboard: cb,
           baseTicks,
           targetTrackIndex: focusIdx >= 0 ? focusIdx : cb.anchorTrackIndex,
-          tracks: visibleTracks,
+          tracks: editTracks,
         })
         // Automation clips snap their landing tick to the current grid, same
         // as every other automation-lane interaction — unlike the clip/block
@@ -4657,6 +4641,7 @@ export default function TimelineView({
                 tracks={visibleTracks}
                 allTracks={tracks}
                 data={motionData.data}
+                reel={reelModel}
                 refresh={motionData.refresh}
                 adopt={motionData.adopt}
                 keyHost={motionKeyHost}
@@ -4666,7 +4651,10 @@ export default function TimelineView({
                 snapGranularity={snapGranularity}
                 focusedTrackId={focusedTrackId}
                 onFocusTrack={setFocusedTrackId}
+                selectedClipIds={selectedClipIds}
+                onSelectClips={handleMotionSelectClips}
                 onPearl={handlePearl}
+                onTrackMenu={handleRequestTrackContextMenu}
                 onViewportWheel={handleWheel}
                 onSeekTick={(tick) => handleSeek(ticksToBeats(tick))}
                 reveal={motionReveal}
@@ -4702,10 +4690,7 @@ export default function TimelineView({
               width={timelineTrackHeaderWidth}
               trackHeight={trackHeight}
               macroRows={trackLayout.macroRows}
-              reelRows={trackLayout.reelRows}
-              cloneRows={trackLayout.cloneRows}
               motionTrackIds={motionTrackIds}
-              onToggleReelLane={handleToggleReelLane}
               onHideMacroLane={(trackId, macroNodeId) =>
                 useEffectChainStore.getState().hideMacroAutomationLaneForTrack?.(trackId, macroNodeId)}
               automationGroupRows={trackLayout.automationGroupRows}
@@ -4770,7 +4755,7 @@ export default function TimelineView({
               >
                 <TimelineCanvas
                   ref={canvasRef}
-                  trackCount={visibleTracks.length}
+                  trackCount={editTracks.length}
                   pixelsPerBeatRef={pixelsPerBeatRef}
                   scrollOffsetRef={scrollOffsetRef}
                   playheadBeatRef={playheadBeatRef}
@@ -4778,7 +4763,8 @@ export default function TimelineView({
                   clips={clips}
                   regions={regions}
                   sources={sources}
-                  tracks={visibleTracks}
+                  tracks={editTracks}
+                  colorTracks={visibleTracks}
                   selectedClipIds={selectedClipIds}
                   dropPreviewRef={dropPreviewRef}
                   seekSnapLineRef={seekSnapLineRef}
@@ -4842,7 +4828,6 @@ export default function TimelineView({
                   scrollOffset={scrollOffset}
                   pixelsPerBeat={pixelsPerBeat}
                   trackLayout={trackLayout}
-                  reel={reelModel}
                   setSelectedClipIds={setSelectedClipIds}
                   onFocusTrack={setFocusedTrackId}
                   pencilTemplateRef={pencilTemplateRef}

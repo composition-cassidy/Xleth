@@ -268,6 +268,21 @@
     color: var(--ui-ink-3);
   }
 
+  .reelLock {
+    flex: none;
+    margin-left: var(--space-1);
+    color: var(--ui-ink-3);
+  }
+
+  .reelNote {
+    min-width: 0;
+    margin-left: var(--space-1);
+    overflow: hidden;
+    color: var(--ui-ink-3);
+    font-size: var(--type-11);
+    text-overflow: ellipsis;
+  }
+
   /* ── Key toggle (stopwatch, R3) ────────────────────────────────────────── */
   .stopwatch {
     flex: none;

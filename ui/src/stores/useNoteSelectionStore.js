@@ -15,6 +15,7 @@ import { create } from 'zustand'
 // crosses the bridge.
 
 const EMPTY = Object.freeze({})
+const NO_CLIPS = Object.freeze([])
 
 export function sameIdSet(a, b) {
   if (a === b) return true
@@ -47,6 +48,20 @@ function normalised(byPattern) {
 const useNoteSelectionStore = create((set, get) => ({
   /** { [patternId]: Set<noteId> }; patterns with nothing selected are absent. */
   byPattern: EMPTY,
+  /**
+   * The arrangement clips picked TOGETHER with these notes in Motion view (empty for
+   * any other note pick): the Inspector then edits both. Any other write drops them.
+   */
+  withClips: NO_CLIPS,
+
+  /** Motion view's pick: notes of any number of patterns, and the clips picked with them. */
+  setPicks(byPattern, clipIds = NO_CLIPS) {
+    const next = normalised(byPattern)
+    const withClips = next !== EMPTY && clipIds.length ? [...clipIds] : NO_CLIPS
+    const same = sameSelection(get().byPattern, next)
+    if (same && sameIdSet(new Set(get().withClips), new Set(withClips))) return
+    set({ byPattern: same ? get().byPattern : next, withClips })
+  },
 
   // The Piano Roll's selection (one pattern): replaces the whole selection, so a
   // click in the roll never leaves a stale clip highlighted in another pattern.
@@ -58,13 +73,13 @@ const useNoteSelectionStore = create((set, get) => ({
     if (next.size === 0) {
       if (!current[patternId]) return
       const { [patternId]: _gone, ...rest } = current
-      set({ byPattern: normalised(rest) })
+      set({ byPattern: normalised(rest), withClips: NO_CLIPS })
       return
     }
     // Echoing back what the store already holds for this pattern (the roll just
     // mirrored it) must not drop the other patterns' clips from a multi-select.
     if (sameIdSet(current[patternId], next)) return
-    set({ byPattern: { [patternId]: next } })
+    set({ byPattern: { [patternId]: next }, withClips: NO_CLIPS })
   },
 
   // The lane's plain click: exactly this note.
@@ -72,7 +87,7 @@ const useNoteSelectionStore = create((set, get) => ({
     const current = get().byPattern
     const next = { [patternId]: new Set([noteId]) }
     if (sameSelection(current, next)) return
-    set({ byPattern: next })
+    set({ byPattern: next, withClips: NO_CLIPS })
   },
 
   // The lane's Ctrl/Shift click: add the note, or drop it if it is already in.
@@ -81,12 +96,12 @@ const useNoteSelectionStore = create((set, get) => ({
     const ids = new Set(current[patternId] ?? [])
     if (ids.has(noteId)) ids.delete(noteId)
     else ids.add(noteId)
-    set({ byPattern: normalised({ ...current, [patternId]: ids }) })
+    set({ byPattern: normalised({ ...current, [patternId]: ids }), withClips: NO_CLIPS })
   },
 
   clear() {
     if (get().byPattern === EMPTY) return
-    set({ byPattern: EMPTY })
+    set({ byPattern: EMPTY, withClips: NO_CLIPS })
   },
 }))
 

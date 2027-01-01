@@ -1,25 +1,8 @@
-// Clones in the Edit view (docs/XLETH_CLONE_SPEC.md, "Timeline and Motion view"):
+// Clones in the timeline (docs/XLETH_CLONE_SPEC.md; their rows are in Motion view):
 // the pure helpers TimelineView and the track header list share. No React, no
 // engine calls: every write goes through clones/cloneApi.js.
 
 import { canHaveClones, clonesOf, isClone } from '../../clones/cloneModel.js'
-
-/**
- * The string key the row layout is rebuilt from: "trackId:collapsed:subRows;" per
- * lane. A Clone's lane is collapsed exactly when its SOURCE's Reel lane is (a
- * source and its Clones collapse as one group), so the source's flag is used.
- * A string, so a note moving (new model, same depths) does not rebuild the layout.
- */
-export function reelLanesKeyFor(reelModel, collapsed, tracks) {
-  const sourceOfClone = new Map()
-  for (const t of tracks ?? []) if (isClone(t)) sourceOfClone.set(t.id, t.cloneOf)
-  let key = ''
-  for (const [trackId, lane] of reelModel?.byTrack ?? []) {
-    const groupId = sourceOfClone.get(trackId) ?? trackId
-    key += `${trackId}:${collapsed?.has(groupId) ? 1 : 0}:${lane.subRows};`
-  }
-  return key
-}
 
 /**
  * The Clone-specific items of a track's context menu.

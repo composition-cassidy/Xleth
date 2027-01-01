@@ -11,12 +11,11 @@ import { FOLDER_ROW_HEIGHT } from './timelineRowLayout.js'
 import { tokenValue } from '../../theming/tokenValue.ts'
 import styles from './TrackHeaderList.module.css'
 import { iconComponent } from '../../ui-kit/icons'
-import { cloneKindOf, isClone, parseTint } from '../../clones/cloneModel.js'
+import { isClone } from '../../clones/cloneModel.js'
 import { draggableTrackIds } from './cloneTimeline.js'
 
 const IcEyeSlash = iconComponent('eye-slash')
 const IcFolder = iconComponent('folder')
-const IcLock = iconComponent('lock-simple')
 const IcPlus = iconComponent('plus')
 const IcTrash = iconComponent('trash')
 const IcXAutomation = iconComponent('xleth-automation')
@@ -55,13 +54,6 @@ export default function TrackHeaderList({
   width = HEADER_WIDTH,
   trackHeight,
   macroRows = [],
-  // Reel lane (read-only video lane under a Pattern track with video): one row
-  // per such track, and the collapse toggle.
-  reelRows = [],
-  onToggleReelLane,
-  // Clone rows (timelineRowLayout laneKind 'clone'): a Clone's header takes its
-  // row's height, which follows its lane (and collapses with its source's Reel lane).
-  cloneRows = [],
   // The Roam and Sweep key lanes are gone from the Edit view (docs/XLETH_MOTION_VIEW_DESIGN.md
   // R17): motion is edited in Motion view. Old `roamRows` / `sweepRows` props are ignored.
   // Tracks that have motion (R18: keys, a non-identity Roam base, Parent, Masks...): their
@@ -94,35 +86,8 @@ export default function TrackHeaderList({
         if (folder && !folder.collapsed) ids.push(...folder.trackIds)
       }
     }
-    return ids
+    return draggableTrackIds(ids, tracks)   // a Clone has no header here to range-select
   }, [folderLayout, folderById, tracks])
-
-  const reelByTrack = useMemo(() => {
-    const map = new Map()
-    for (const row of reelRows) map.set(row.parentTrackId, row)
-    return map
-  }, [reelRows])
-
-  const cloneRowByTrack = useMemo(() => {
-    const map = new Map()
-    for (const row of cloneRows) map.set(row.trackId, row)
-    return map
-  }, [cloneRows])
-
-  // sourceId -> { all, voice } Clone counts, for the source's Reel lane header.
-  const cloneCounts = useMemo(() => {
-    const map = new Map()
-    for (const t of tracks ?? []) {
-      if (!isClone(t)) continue
-      const c = map.get(t.cloneOf) ?? { all: 0, voice: 0 }
-      c.all++
-      if (cloneKindOf(t) === 'Voice') c.voice++
-      map.set(t.cloneOf, c)
-    }
-    return map
-  }, [tracks])
-  const cloneCountOf = (sourceId) => cloneCounts.get(sourceId)?.all ?? 0
-  const voiceCloneCountOf = (sourceId) => cloneCounts.get(sourceId)?.voice ?? 0
 
   const motionIds = useMemo(() => motionTrackIdSet(motionTrackIds), [motionTrackIds])
 
@@ -266,81 +231,41 @@ export default function TrackHeaderList({
     return resolveAutoTrackColor(track, index, trackPalette, TRACK_PALETTE_FALLBACK[index % 16])
   }
 
-  // A Clone's chip and stripe: its source's colour for a Voice clone (it is the
-  // same picture), its tint for a Trail clone (what its copy is tinted with).
-  const cloneColorOf = (clone) => {
-    if (cloneKindOf(clone) === 'Trail' && parseTint(clone.clone?.tint)) return clone.clone.tint.toUpperCase()
-    const source = trackById.get(clone.cloneOf)
-    return source ? resolvedColorOf(source) : resolvedColorOf(clone)
-  }
-
   const renderTrack = (trackId, target) => {
     const track = trackById.get(trackId)
     if (!track) return null
+    // A Clone's row is in Motion view; only automation lanes it owns stay here.
+    if (isClone(track)) return <div key={track.id}>{renderAutomationGroup(track.id)}</div>
     const canonicalIndex = Math.max(0, tracks.findIndex(item => item.id === track.id))
-    const clone = isClone(track)
-    const color = clone ? cloneColorOf(track) : resolvedColorOf(track)
+    const color = resolvedColorOf(track)
     const laneRows = lanesByTrack.get(track.id) ?? []
-    const reelRow = clone ? null : reelByTrack.get(track.id)
-    // A Clone's row is its lane: the header takes the row's height (the canvas
-    // row model's), so the two columns stay in lockstep.
-    const rowHeight = clone ? (cloneRowByTrack.get(track.id)?.height ?? trackHeight) : trackHeight
     return (
       <div key={track.id} className="track-header-group">
         <TrackHeader
           track={track}
           index={canonicalIndex}
-          trackHeight={rowHeight}
+          trackHeight={trackHeight}
           trackColor={color}
           labelInks={labelInks}
           isFocused={focusedTrackId === track.id}
           isSelected={selectedTrackIds.has(track.id)}
           hasMotion={motionIds.has(String(track.id))}
-          cloneKind={clone ? cloneKindOf(track) : null}
           onMute={onMute}
           onSolo={onSolo}
           onPearl={onPearl}
           onChannel={onChannel}
-          lit={clone ? undefined : isHeard({ id: track.id, muted: !!track.muted, soloed: !!track.solo }, pearlItems)}
+          lit={isHeard({ id: track.id, muted: !!track.muted, soloed: !!track.solo }, pearlItems)}
           onVisualOnly={onVisualOnly}
           onRename={onRename}
           onRequestContextMenu={onRequestContextMenu}
           onFocus={onFocusTrack}
           onSelect={onSelectTrack}
           onOpenInMixer={onOpenInMixer}
-          onDragStart={clone ? undefined : (event) => beginTrackDrag(event, track.id)}
+          onDragStart={(event) => beginTrackDrag(event, track.id)}
           onDragOver={allowDrop}
           onDrop={(event) => dropAt(event, target)}
-          onOpenColorPicker={clone ? undefined : openColorPicker}
+          onOpenColorPicker={openColorPicker}
         />
-        {reelRow && (
-          <div
-            key={reelRow.id}
-            className={`track-header-reel-lane ${styles.reelLane}`}
-            style={{ height: reelRow.height, borderLeftColor: color }}
-            role="group"
-            aria-label="Reel lane, read only. Timing comes from notes"
-          >
-            <button
-              type="button"
-              className={styles.disclosureBtn}
-              onClick={() => onToggleReelLane?.(track.id)}
-              aria-expanded={!reelRow.collapsed}
-              aria-label={reelRow.collapsed ? 'Expand Reel lane' : 'Collapse Reel lane'}
-              data-hint={reelRow.collapsed ? 'Expand the Reel lane' : 'Collapse the Reel lane'}
-              data-hint-mods={cloneCountOf(track.id) > 0
-                ? `Its clones' lanes ${reelRow.collapsed ? 'expand' : 'collapse'} with it`
-                : undefined}
-            >
-              <Disclosure open={!reelRow.collapsed} />
-            </button>
-            <span className={styles.reelLabel}>Reel</span>
-            <IcLock size={12} className={styles.groupIcon} aria-hidden="true" />
-            <span className={styles.reelHint}>
-              {voiceCloneCountOf(track.id) > 0 ? 'Voice 0. Timing comes from notes' : 'Timing comes from notes'}
-            </span>
-          </div>
-        )}
         {renderAutomationGroup(track.id)}
         {laneRows.map(lane => (
           <div
@@ -379,6 +304,7 @@ export default function TrackHeaderList({
             <div key={`folder:${folder.id}`} className="track-folder-group">
               <FolderHeader
                 folder={folder}
+                count={draggableTrackIds(folder.trackIds, tracks).length}
                 editing={editingFolderId === folder.id}
                 onFinishEdit={onFinishFolderEdit}
                 onRename={onRenameFolder}
@@ -478,7 +404,7 @@ export default function TrackHeaderList({
   )
 }
 
-function FolderHeader({ folder, editing, onFinishEdit, onRename, onToggle, onRemove,
+function FolderHeader({ folder, count, editing, onFinishEdit, onRename, onToggle, onRemove,
   onContextMenu, onDragStart, onDragOver, onDrop }) {
   const [name, setName] = useState(folder.name)
   const inputRef = useRef(null)
@@ -521,7 +447,7 @@ function FolderHeader({ folder, editing, onFinishEdit, onRename, onToggle, onRem
           onDoubleClick={() => onFinishEdit?.(folder.id)}>{folder.name}</span>
       )}
       <span className={`track-folder-count ${styles.count}`} role="img"
-        aria-label={`${folder.trackIds.length} ${folder.trackIds.length === 1 ? 'track' : 'tracks'}`}>{folder.trackIds.length}</span>
+        aria-label={`${count} ${count === 1 ? 'track' : 'tracks'}`}>{count}</span>
       <IconButton size="sm" label="Delete folder, keep tracks" className={styles.folderDelete}
         hint="Delete folder" hintMods="Its tracks stay"
         onClick={() => onRemove?.(folder.id)}>

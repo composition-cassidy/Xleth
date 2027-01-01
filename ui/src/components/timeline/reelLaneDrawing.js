@@ -1,6 +1,7 @@
 // Reel lane: canvas painter and hit-test.
 //
-// Drawn on the arrangement's content canvas (never DOM: a node per clip would
+// Drawn on a canvas, the key area of Motion view for a source track's Reel row and the
+// arrangement's content canvas for a Clone's row (never DOM: a node per clip would
 // drift on scroll and zoom, and a 2,000-note pattern would mean 2,000 nodes). The
 // painter is allocation-free per frame apart from one small closure per visible
 // lane, visits only the clips that can touch the viewport (binary search over the
@@ -40,11 +41,6 @@ import useNoteHoverStore from '../../stores/useNoteHoverStore.js'
  */
 export function publishReelHover(hit) {
   useNoteHoverStore.getState().setHover(hit?.patternId ?? null, hit?.noteId ?? null)
-}
-
-/** The track id whose clips a lane row shows: the Clone itself, or a Reel lane's parent. */
-export function reelLaneTrackId(row) {
-  return row?.reelTrackId ?? row?.parentTrackId ?? null
 }
 
 /** Spacing of the overflow hatch, px. */
@@ -133,7 +129,7 @@ function paintThumb(ctx, img, x, y, w, h, reserveRight) {
  */
 export function drawReelLanes(view, data) {
   const { ctx, w, h, scrollOffset, ppb, trackLayout, palette, mutedTrackIds } = view
-  const rows = trackLayout?.getReelLaneRows?.() ?? trackLayout?.getReelRows?.()
+  const rows = trackLayout?.getReelLaneRows?.()
   const reel = data?.reel
   if (!rows || rows.length === 0 || !reel) return
   const selection = data.selection ?? {}
@@ -152,7 +148,7 @@ export function drawReelLanes(view, data) {
     if (row.collapsed) continue
     if (row.y >= h) break
     if (row.y + row.height <= 0) continue
-    const laneTrackId = reelLaneTrackId(row)
+    const laneTrackId = row.reelTrackId
     const track = reel.byTrack.get(laneTrackId)
     if (!track || track.count === 0) continue
 
@@ -244,13 +240,13 @@ export function drawReelLanes(view, data) {
  *
  * @returns {null | { row: object, trackId: number|null, patternId: number|null, noteId: number|null, overflow?: boolean }}
  *   null when the point is not in a Reel lane (or a Clone's row) at all. `trackId`
- *   is the lane's track (the Clone, or the Reel lane's parent). `noteId` is null for
+ *   is the lane's track (the Clone, or the Reel row's track). `noteId` is null for
  *   empty lane space (or a collapsed strip) inside one.
  */
 export function hitTestReel(reel, trackLayout, localX, localY, scrollOffset, ppb) {
   const row = trackLayout?.reelRowAtY?.(localY)
   if (!row) return null
-  const trackId = reelLaneTrackId(row)
+  const trackId = row.reelTrackId
   const miss = { row, trackId, patternId: null, noteId: null }
   if (row.collapsed) return miss
   const track = reel?.byTrack?.get(trackId)
@@ -275,7 +271,7 @@ export function hitTestReel(reel, trackLayout, localX, localY, scrollOffset, ppb
 
 export const REEL_OVERFLOW_HINT = 'Overflow: more notes sound than this track has voices. Add a voice clone'
 export const REEL_LANE_HINT = "Reel: the video events this track's notes play. Read only: change the notes to change it"
-const REEL_LANE_MODS ='Click: select the note in the piano roll · Ctrl+click: add or remove'
+const REEL_LANE_MODS = 'Click: select the note · Shift: add · Ctrl: toggle · Drag: box-select notes and clips across tracks'
 
 /**
  * The hint-bar text for what a hitTestReel() result is over, or null for none.
@@ -294,5 +290,5 @@ export function reelHoverHint(hit, tracks = null) {
     }
     return { hint: 'Voice clone: the notes this clone plays. Read only: timing comes from notes', mods: REEL_LANE_MODS }
   }
-  return { hint: REEL_LANE_HINT, mods: hit.noteId != null ? REEL_LANE_MODS : null }
+  return { hint: REEL_LANE_HINT, mods: REEL_LANE_MODS }
 }

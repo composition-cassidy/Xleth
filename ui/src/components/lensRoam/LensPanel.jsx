@@ -118,7 +118,7 @@ export default function LensPanel({ target, cellTrackId, name, frameRef, clipTim
                 options={[
                   {
                     value: 'notes', label: notes.count > 1 ? `${notes.count} notes` : 'This note', disabled: !hasNotes,
-                    hint: hasNotes ? 'Edit only the picked notes' : 'Pick a note in the Piano Roll or the Reel lane to edit it alone',
+                    hint: hasNotes ? 'Edit only the picked notes' : 'Pick a note in the Piano Roll or in Motion view\'s Reel row to edit it alone',
                   },
                   { value: 'every', label: 'Every note', hint: 'Edit every note that plays this sample on this track' },
                 ]}

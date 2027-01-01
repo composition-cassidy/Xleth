@@ -335,7 +335,7 @@ export function drawGrid(ctx, w, h, scrollOffset, ppb, trackCount, tracks = null
   if (trackLayout && Array.isArray(trackLayout.rows)) {
     ctx.fillStyle = withAlpha(p.laneSeparator, 0.10)
     for (const r of trackLayout.rows) {
-      if (r.rowType !== 'macroAutomation' && r.rowType !== 'reel' && r.laneKind !== 'clone') continue
+      if (r.rowType !== 'macroAutomation' && r.laneKind !== 'clone') continue
       if (r.y >= h) break
       ctx.fillRect(0, r.y, w, r.height)
     }

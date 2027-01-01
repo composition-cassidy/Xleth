@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import useInspectorStore from '../../stores/useInspectorStore.js'
 import { IconButton } from '../../ui-kit'
 import { iconComponent } from '../../ui-kit/icons'
-import useNoteSelectionStore from '../../stores/useNoteSelectionStore.js'
+import useNoteSelectionStore, { sameIdSet } from '../../stores/useNoteSelectionStore.js'
 import { useNoteSource } from '../../lensRoam/useLensKeys.js'
 import TrackVideoProperties from '../timeline/TrackVideoProperties.jsx'
 import ClipInspector from './ClipInspector.jsx'
@@ -12,6 +12,7 @@ import styles from './Inspector.module.css'
 
 const IcLock = iconComponent('lock-simple')
 const IcLockOpen = iconComponent('lock-simple-open')
+const NO_CLIPS = []
 
 function Message({ children, testId = 'xleth-inspector-empty' }) {
   return (
@@ -40,11 +41,20 @@ export default function InspectorBody() {
   // its note), the effect declared last wins, and that is the note.
   useEffect(() => { setLastTouched('arrangement') }, [live])
   useEffect(() => { if (Object.keys(noteSelection).length) setLastTouched('notes') }, [noteSelection])
-  const followNotes = !pinned && lastTouched === 'notes'
+  // With nothing selected in the arrangement, notes that are still picked show too.
+  const followNotes = !pinned && (lastTouched === 'notes' || !live)
   const noteSource = useNoteSource(followNotes)
   const fromNotes = followNotes && !!noteSource
 
-  const selection = pinned ?? (fromNotes ? { kind: 'blocks', count: 1, ...noteSource } : live)
+  // Clips and notes picked together in Motion view, while those are still the selected clips.
+  const withClips = useNoteSelectionStore((s) => s.withClips)
+  const liveClips = live?.clipIds ?? (live?.kind === 'clip' ? [live.clipId] : [])
+  const together = !pinned && withClips.length > 0 && sameIdSet(new Set(liveClips), new Set(withClips))
+
+  const selection = pinned
+    ?? (together || (fromNotes && noteSource.many)
+      ? { kind: 'mixed', clipIds: together ? liveClips : NO_CLIPS, byPattern: noteSelection }
+      : fromNotes ? { kind: 'blocks', count: 1, ...noteSource } : live)
 
   return (
     <div className={styles.frame}>
@@ -52,7 +62,8 @@ export default function InspectorBody() {
         <div className={styles.follow} data-pinned={pinned ? 'true' : undefined} data-testid="xleth-inspector-follow">
           <span className={styles.followText}>
             {pinned ? 'Pinned: stays on this item'
-              : fromNotes ? 'Follows the selected notes' : 'Follows the arrangement selection'}
+              : together ? 'Follows the selected clips and notes'
+                : fromNotes ? 'Follows the selected notes' : 'Follows the arrangement selection'}
           </span>
           <IconButton
             size="sm"
@@ -104,6 +115,8 @@ function InspectorContent({ selection }) {
   if (selection.kind === 'multi' && selection.noun === 'clips' && selection.clipIds?.length) {
     return <MultiClipPanCrop clipIds={selection.clipIds} />
   }
+
+  if (selection.kind === 'mixed') return <MultiClipPanCrop clipIds={selection.clipIds} byPattern={selection.byPattern} />
 
   if (selection.kind === 'multi') {
     return (

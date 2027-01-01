@@ -29,9 +29,14 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   values when they save the project.
 - **Stop a whole track's picture following the sound.** Track Motion has "Follow velocity" and, on Clip
   tracks, "Follow fades". Both are on, as before.
+- **Select clips and notes together in Motion view.** Click, Shift+click, Ctrl+click or drag a box over clips
+  and Reel notes on any tracks. The Inspector then sets Zoom, Center and Opacity for all of them in one undo
+  step.
 
 ### Changed
 
+- **Reel and Clone rows moved to Motion view.** The Edit view now has only the rows you edit sound on.
+  Right-click a track in Motion view for its track menu, including the clone actions.
 - **The engine is now its own program, and XLETH no longer ships Node.** It runs as `xleth-engine.exe`,
   reached over a private named pipe only your Windows user can open. That takes about 90 MB off the
   installed app. `XLETH_ENGINE_HOST=node` still runs it under Node in a source build. Windows may reset

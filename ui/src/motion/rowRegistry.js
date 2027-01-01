@@ -39,11 +39,15 @@
 // refTarget(ref) gives the EDIT identity (one hit key drawn under many notes is one target).
 //
 // ── Rows ──────────────────────────────────────────────────────────────────────
-//   { key, kind: 'track' | 'group' | 'prop', trackId, track, trackIndex, depth, y, height,
+//   { key, kind: 'track' | 'reel' | 'group' | 'prop', trackId, track, trackIndex, depth, y, height,
 //     label, hint, provider?, target?, prop?, groupId?, expandable, expanded, node, parentKey }
 // Track rows are `trackRowHeight` tall (28 default, per view); group and property
 // rows are 24 px (the interactive floor). Indent 14 px per depth. A Clone's track
 // row sits one level in (depth 1) under its source, its rows one level deeper.
+// Under the track row of a track that plays video notes sits its Reel row (kind 'reel'):
+// the read-only ghost clips of its notes, painted by reelLaneDrawing.js. It shows
+// whether or not the track is open, has no keys and cannot be selected, and its twirl
+// folds it to a strip (useReelLaneStore).
 // A group with no rows (a Linked Voice clone's "Lens · linked to ...") is a
 // read-only line: not expandable.
 
@@ -56,7 +60,9 @@ import { fxProvider } from './providers/fxProvider.js'
 import { masterFxProvider } from './providers/masterFxProvider.js'
 import { MASTER_TRACK, MASTER_TRACK_ID } from '../masterFx/masterFxModel.js'
 import { SAME_TICK } from './providers/common.js'
-import { isClone } from '../clones/cloneModel.js'
+import { cloneKindOf, isClone } from '../clones/cloneModel.js'
+import { cloneLaneHeight, reelLaneHeight } from '../components/timeline/reelLaneModel.js'
+import { DEFAULT_TRACK_HEIGHT } from '../constants/timeline.js'
 
 export const MOTION_ROW_HEIGHT = 24
 export const MOTION_INDENT = 14
@@ -79,10 +85,13 @@ const isGroup = (n) => Array.isArray(n.children)
 
 /**
  * The visible rows of Motion view: every track row, and under an expanded node
- * its children. `tracks` in display order.
+ * its children. `tracks` in display order; `reel` = buildReelModel's model (null: no
+ * Reel rows), `reelCollapsed` = the track ids whose Reel row is folded.
  * @returns {{ rows, totalHeight, byKey: Map, nodes: Map, tops: Float64Array, trees: Map }}
  */
-export function buildMotionRows({ tracks, data, expanded, trackRowHeight = 28, providers = PROVIDERS } = {}) {
+export function buildMotionRows({
+  tracks, data, expanded, trackRowHeight = 28, providers = PROVIDERS, reel = null, reelCollapsed = null,
+} = {}) {
   const rows = []
   const byKey = new Map()
   const nodes = new Map()
@@ -90,6 +99,38 @@ export function buildMotionRows({ tracks, data, expanded, trackRowHeight = 28, p
   const exp = expanded ?? new Set()
   let y = 0
   const index = new Map((data?.tracks ?? []).map((t, i) => [t.id, i]))
+
+  const pushReel = (track, depth, parentKey) => {
+    const lane = reel?.byTrack.get(track.id)
+    if (!lane) return
+    const collapsed = !!reelCollapsed?.has(track.id)
+    // Never below the default track height: its thumbnails need the room.
+    const trackHeight = Math.max(DEFAULT_TRACK_HEIGHT, trackRowHeight)
+    const row = {
+      key: `${parentKey}/reel`,
+      kind: 'reel',
+      trackId: track.id,
+      track,
+      trackIndex: index.get(track.id) ?? 0,
+      depth,
+      y,
+      height: collapsed ? reelLaneHeight({ collapsed }) : cloneLaneHeight({ subRows: lane.subRows, trackHeight }),
+      label: 'Reel',
+      expandable: true,
+      expanded: !collapsed,
+      parentKey,
+      // What the lane painter and hit test read (reelLaneDrawing.js).
+      reelTrackId: track.id,
+      subRows: lane.subRows,
+      collapsed,
+      trackHeight,
+      laneKind: isClone(track) ? 'clone' : 'reel',
+      cloneKind: cloneKindOf(track),
+    }
+    rows.push(row)
+    byKey.set(row.key, row)
+    y += row.height
+  }
 
   const visit = (node, depth, track, parentKey, visible) => {
     nodes.set(node.key, { node, depth, trackId: track.id, parentKey })
@@ -122,6 +163,7 @@ export function buildMotionRows({ tracks, data, expanded, trackRowHeight = 28, p
       rows.push(row)
       byKey.set(row.key, row)
       y += row.height
+      if (isTrack) pushReel(track, depth + 1, node.key)
     }
     if (group) for (const c of node.children) visit(c, depth + 1, track, node.key, visible && open)
   }

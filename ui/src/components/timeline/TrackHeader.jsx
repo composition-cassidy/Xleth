@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback } from 'react'
 import { TRACK_HEIGHT } from '../../constants/timeline.js'
 import { TRACK_PALETTE_FALLBACK } from './trackColorResolver.js'
-import { Icon, IconButton, Pearl, Toggle } from '../../ui-kit'
+import { Icon, IconButton, Pearl } from '../../ui-kit'
 import { pickLabelInk } from '../../ui-kit/colorMath'
 import styles from './TrackHeader.module.css'
 import { GradeIndicator } from '../colorGrade/GradeStack.jsx'
@@ -27,20 +27,10 @@ const MOTION_MARKER_HINT = 'This track has motion (keys, Parent or Masks). See i
  * `hasMotion` (R18): the track has keys, a moved Roam base, a Parent or Masks. A small
  * outline diamond in the value accent sits after the badges; clicking it shows the
  * track in Motion view.
- *
- * `cloneKind` ('Voice' | 'Trail', docs/XLETH_CLONE_SPEC.md): the row is a Clone. It
- * is indented one level under its source, says its kind in a tag after the name,
- * and its chip carries the colour it is drawn in (the caller passes the source's
- * colour for a Voice clone, the tint for a Trail clone), so the chip is not a
- * colour picker. A Clone makes no sound: no output pearl and no Visual only. Its
- * one state control is Hide video (the track's mute flag, which on a Clone only
- * hides its picture). It is not draggable on its own and keeps the engine's name
- * ("Lead · Clone 1"), so it has no rename.
  */
 export default function TrackHeader({
   track, index, trackColor, labelInks = null, isFocused, isSelected,
   hasMotion = false,
-  cloneKind = null,
   trackHeight = TRACK_HEIGHT,
   onMute, onSolo, onPearl, lit, onVisualOnly, onChannel, onRename, onRequestContextMenu, onFocus, onSelect,
   onDragStart, onDragOver, onDrop,
@@ -52,7 +42,6 @@ export default function TrackHeader({
   const inputRef = useRef(null)
 
   const isPatternTrack = track.type === 'Pattern'
-  const isClone = cloneKind === 'Voice' || cloneKind === 'Trail'
   const color = trackColor || TRACK_PALETTE_FALLBACK[index % 16]
   // The glyph on the chip takes whichever of ink / g1 contrasts more with the identity colour.
   const chipInk = labelInks && /^#[0-9a-f]{6}$/i.test(color)
@@ -60,11 +49,10 @@ export default function TrackHeader({
     : null
 
   const startEdit = useCallback(() => {
-    if (isClone) return
     setEditing(true)
     setNameInput(track.name)
     setTimeout(() => inputRef.current?.select(), 0)
-  }, [track.name, isClone])
+  }, [track.name])
 
   const commitEdit = useCallback(() => {
     setEditing(false)
@@ -89,10 +77,8 @@ export default function TrackHeader({
     // The name label has its own double-click (rename) and buttons handle
     // their own clicks — only jump to the mixer for the rest of the row.
     if (e.target.closest('button, input, .track-header-name')) return
-    // A Clone has no mixer strip (no audio).
-    if (isClone) return
     onOpenInMixer?.(track.id)
-  }, [track.id, onOpenInMixer, isClone])
+  }, [track.id, onOpenInMixer])
 
   return (
     <div
@@ -103,13 +89,12 @@ export default function TrackHeader({
       data-kind={isPatternTrack ? 'pattern' : 'clip'}
       data-stack={trackHeight >= STACK_HEADER_FROM ? 'true' : 'false'}
       data-motion={hasMotion ? 'true' : 'false'}
-      data-clone={isClone ? cloneKind.toLowerCase() : undefined}
       style={{
         height: trackHeight,
         '--track-header-fill': color,
         ...(chipInk ? { '--track-header-ink': chipInk } : {}),
       }}
-      draggable={!isClone}
+      draggable
       onMouseDown={() => onFocus?.(track.id)}
       onClick={(event) => onSelect?.(track.id, event)}
       onDoubleClick={handleHeaderDoubleClick}
@@ -124,39 +109,22 @@ export default function TrackHeader({
     >
       <span className={styles.stripe} aria-hidden="true" />
 
-      {isClone ? (
-        // A Clone's colour is not its own: the source's (Voice) or its tint (Trail).
-        <span
-          className={`track-header-clone-chip ${styles.chip}`}
-          role="img"
-          aria-label={cloneKind === 'Trail' ? 'Trail clone' : 'Voice clone'}
-          data-hint={cloneKind === 'Trail'
-            ? 'Trail clone: replays the source a set time later. The chip shows its tint'
-            : 'Voice clone: plays the notes the source cannot. The chip shows the source colour'}
-          data-hint-mods="Clones make no sound: the source track plays every note"
-        >
-          <span className={styles.chipFace}>
-            <Icon name={cloneKind === 'Trail' ? 'stack' : 'copy'} size={14} />
-          </span>
+      <button
+        type="button"
+        className={`track-header-color-btn ${styles.chip}`}
+        onMouseDown={(e) => { e.stopPropagation() }}
+        onClick={(e) => {
+          e.stopPropagation()
+          onOpenColorPicker?.(track.id, e.currentTarget.getBoundingClientRect())
+        }}
+        aria-label="Change track color"
+        data-hint="Track colour"
+        data-hint-mods={isPatternTrack ? 'Pattern track' : 'Clip track'}
+      >
+        <span className={styles.chipFace}>
+          {isPatternTrack ? <Icon name="piano-keys" size={14} /> : <Icon name="xleth-squiggle" size={14} />}
         </span>
-      ) : (
-        <button
-          type="button"
-          className={`track-header-color-btn ${styles.chip}`}
-          onMouseDown={(e) => { e.stopPropagation() }}
-          onClick={(e) => {
-            e.stopPropagation()
-            onOpenColorPicker?.(track.id, e.currentTarget.getBoundingClientRect())
-          }}
-          aria-label="Change track color"
-          data-hint="Track colour"
-          data-hint-mods={isPatternTrack ? 'Pattern track' : 'Clip track'}
-        >
-          <span className={styles.chipFace}>
-            {isPatternTrack ? <Icon name="piano-keys" size={14} /> : <Icon name="xleth-squiggle" size={14} />}
-          </span>
-        </button>
-      )}
+      </button>
 
       <div className={`track-header-name-wrap ${styles.nameWrap}`} title={track.name}>
         {editing ? (
@@ -173,14 +141,8 @@ export default function TrackHeader({
             autoFocus
           />
         ) : (
-          <span className={`track-header-name ${styles.name}`} onDoubleClick={startEdit}
-            data-clone-name={isClone ? 'true' : undefined}>
+          <span className={`track-header-name ${styles.name}`} onDoubleClick={startEdit}>
             {track.name}
-          </span>
-        )}
-        {isClone && (
-          <span className={`track-header-clone-tag ${styles.cloneTag}`} data-testid="track-clone-tag">
-            {cloneKind === 'Trail' ? 'Trail clone' : 'Voice clone'}
           </span>
         )}
         {track.videoHoldLastFrame && (
@@ -229,43 +191,29 @@ export default function TrackHeader({
           glyph form: lit when the track is heard, click = sound on/off, right-click / Shift+click
           / S = solo (ui-kit/pearlRules.ts; solo still turns the other tracks fully off). The eye
           shows or hides the track's picture; its sound is unaffected. A muted track (both off)
-          also dims its stripe, chip and lane content.
-          A Clone has no audio: its one control is Hide video (its mute flag hides only its
-          picture; muting or soloing the source never hides it). */}
+          also dims its stripe, chip and lane content. */}
       <div className={styles.cluster} role="group" aria-label={`${track.name} state`}>
-        {isClone ? (
-          <Toggle
-            size="sm" className={styles.state} data-kind="hide-video"
-            on={!!track.muted} onChange={() => onMute?.(track.id)}
-            glyph={<Icon name="eye-slash" />} aria-label={`Hide video ${track.name}`}
-            hint={track.muted ? 'Hidden: this clone draws no picture' : 'Hide video: this clone draws no picture'}
-            hintMods="Clones make no sound, so this only hides the picture. The source stays as it is"
-          />
-        ) : (
-          <>
-            <Pearl
-              lit={(lit ?? !track.muted) && !track.visualOnly}
-              label={track.name}
-              noun="sound"
-              data-kind="sound"
-              glyph={<Icon name={(lit ?? !track.muted) && !track.visualOnly ? 'speaker-simple-high' : 'speaker-simple-x'} />}
-              onToggle={() => (onChannel ? onChannel(track.id, 'audio') : onPearl ? onPearl(track.id, 'toggle') : onMute?.(track.id))}
-              onSolo={() => (onPearl ? onPearl(track.id, 'solo') : onSolo?.(track.id))}
-              hint={track.visualOnly ? 'Sound off: the picture still plays' : 'Sound: click to turn on or off'}
-              hintMods="Right-click (or Shift+click, S): solo, which also hides the other tracks' pictures · Right-click the only lit one: everything back on"
-            />
-            <Pearl
-              lit={!track.muted && !track.videoHidden}
-              label={track.name}
-              noun="picture"
-              data-kind="picture"
-              glyph={<Icon name={!track.muted && !track.videoHidden ? 'eye' : 'eye-slash'} />}
-              onToggle={() => (onChannel ? onChannel(track.id, 'video') : onVisualOnly?.(track.id))}
-              hint={track.videoHidden ? 'Picture hidden: the sound still plays' : 'Picture: click to show or hide this track in the video'}
-              hintMods="The sound is not affected. The speaker turns the sound off"
-            />
-          </>
-        )}
+        <Pearl
+          lit={(lit ?? !track.muted) && !track.visualOnly}
+          label={track.name}
+          noun="sound"
+          data-kind="sound"
+          glyph={<Icon name={(lit ?? !track.muted) && !track.visualOnly ? 'speaker-simple-high' : 'speaker-simple-x'} />}
+          onToggle={() => (onChannel ? onChannel(track.id, 'audio') : onPearl ? onPearl(track.id, 'toggle') : onMute?.(track.id))}
+          onSolo={() => (onPearl ? onPearl(track.id, 'solo') : onSolo?.(track.id))}
+          hint={track.visualOnly ? 'Sound off: the picture still plays' : 'Sound: click to turn on or off'}
+          hintMods="Right-click (or Shift+click, S): solo, which also hides the other tracks' pictures · Right-click the only lit one: everything back on"
+        />
+        <Pearl
+          lit={!track.muted && !track.videoHidden}
+          label={track.name}
+          noun="picture"
+          data-kind="picture"
+          glyph={<Icon name={!track.muted && !track.videoHidden ? 'eye' : 'eye-slash'} />}
+          onToggle={() => (onChannel ? onChannel(track.id, 'video') : onVisualOnly?.(track.id))}
+          hint={track.videoHidden ? 'Picture hidden: the sound still plays' : 'Picture: click to show or hide this track in the video'}
+          hintMods="The sound is not affected. The speaker turns the sound off"
+        />
       </div>
     </div>
   )

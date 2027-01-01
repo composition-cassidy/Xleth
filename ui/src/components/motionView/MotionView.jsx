@@ -23,6 +23,10 @@ import ElasticShapeBoxes from '../lensRoam/ElasticShapeBoxes.jsx'
 import { MASTER_TRACK_ID } from '../../masterFx/masterFxModel.js'
 import { useMasterFx } from '../../masterFx/masterFxStore.js'
 import { formatDelay, isClone, isTrailClone } from '../../clones/cloneModel.js'
+import { reelHoverHint } from '../timeline/reelLaneDrawing.js'
+import { combinePicks } from './motionPick.js'
+import useNoteSelectionStore from '../../stores/useNoteSelectionStore.js'
+import useReelLaneStore from '../../stores/useReelLaneStore.js'
 import { resolveAutoTrackColor, normalizeTrackPalette, TRACK_PALETTE_FALLBACK } from '../timeline/trackColorResolver.js'
 import { RULER_HEIGHT, TIMELINE_HSCROLL_HEIGHT } from '../../constants/timeline.js'
 import { tokenValue } from '../../theming/tokenValue.ts'
@@ -105,6 +109,7 @@ export function keyAreaHint(hit, data) {
     const h = row.provider.hint(row)
     return { hint: h.hint, mods: EMPTY_ROW_MODS }
   }
+  if (hit.clip) return { hint: `Clip on ${row.track.name}: select it to edit its PanCrop in the Inspector`, mods: CLIP_MODS }
   if (hit.summaryTick !== undefined) {
     return { hint: `${row.label}: the keys of every row inside it at this tick`, mods: 'Click: select them all · Drag: move them · Twirl the row open to see each' }
   }
@@ -127,6 +132,7 @@ export function keyAreaHint(hit, data) {
 
 const KEY_MODS = 'Click: select · Shift: add · Ctrl: toggle · Drag: move (Alt: no snap) · Right-click: interpolation, copy, delete'
 const HOLLOW_KEY_MODS = 'Drag: edits the hit curve (every note) · Ctrl+Alt+drag: a Nudge key on this note only · Right-click: Nudge this note'
+const CLIP_MODS = 'Click: select · Shift: add · Ctrl: toggle · Drag: box-select clips and notes across tracks'
 const EMPTY_ROW_MODS = 'Drag: box-select (Shift adds, Ctrl toggles) · Double-click: add a key on an animated row · Click: clear the selection'
 
 /** The hint over the graph (R21): a key, a handle, empty plot, or the empty state. */
@@ -153,11 +159,13 @@ function groupKeysUnder(node, out = []) {
 }
 
 const NO_TRACKS = Object.freeze([])
+const NO_CLIPS = new Set()
 
 const MotionView = forwardRef(function MotionView({
   tracks = NO_TRACKS,
   allTracks = tracks,
   data: trackData,
+  reel = null,
   refresh,
   adopt,
   keyHost = null,
@@ -167,8 +175,11 @@ const MotionView = forwardRef(function MotionView({
   scrollOffsetRef,
   snapGranularity = '1/16',
   focusedTrackId = null,
+  selectedClipIds = NO_CLIPS,
+  onSelectClips,
   onFocusTrack,
   onPearl,
+  onTrackMenu,
   onViewportWheel,
   onSeekTick,
   reveal = null,
@@ -177,6 +188,7 @@ const MotionView = forwardRef(function MotionView({
   const trackRowHeight = useMotionViewStore((s) => s.motion.trackRowHeight)
   const selectedRows = useMotionViewStore((s) => s.selectedRows)
   const keySel = useMotionViewStore((s) => s.keySel)
+  const reelCollapsed = useReelLaneStore((s) => s.collapsed)
 
   // The master video channel rides along on the data every row reads.
   const masterFx = useMasterFx()
@@ -186,14 +198,14 @@ const MotionView = forwardRef(function MotionView({
   )
 
   const layout = useMemo(
-    () => buildMotionRows({ tracks, data, expanded, trackRowHeight }),
-    [tracks, data, expanded, trackRowHeight],
+    () => buildMotionRows({ tracks, data, expanded, trackRowHeight, reel, reelCollapsed }),
+    [tracks, data, expanded, trackRowHeight, reel, reelCollapsed],
   )
 
   const treeScrollRef = useRef(null)
   const keyCanvasRef = useRef(null)
   const live = useRef(null)
-  live.current = { layout, data, refresh, adopt, onFocusTrack, onPearl, onViewportWheel, onSeekTick, snapGranularity, allTracks }
+  live.current = { layout, data, refresh, adopt, onFocusTrack, onPearl, onTrackMenu, onViewportWheel, onSeekTick, snapGranularity, allTracks, selectedClipIds, onSelectClips }
 
   // The playhead tick the value cells read (display rate).
   useEffect(() => startMotionTick(), [])
@@ -224,9 +236,11 @@ const MotionView = forwardRef(function MotionView({
     // themeRev is a dependency only: the palette tokens change with the theme.
   }, [allTracks, themeRev])
   const heard = useMemo(() => {
-    const items = allTracks.map((t) => ({ id: t.id, muted: !!t.muted, soloed: !!t.solo }))
+    const items = allTracks.filter((t) => !isClone(t)).map((t) => ({ id: t.id, muted: !!t.muted, soloed: !!t.solo }))
     const map = new Map()
     for (const it of items) map.set(it.id, isHeard(it, items))
+    // A Clone makes no sound: its pearl is its picture, whatever is soloed.
+    for (const t of allTracks) if (isClone(t)) map.set(t.id, !t.muted)
     return map
   }, [allTracks])
   // A Trail clone wears its tint (its chip and reference strip), like the mockup.
@@ -255,6 +269,15 @@ const MotionView = forwardRef(function MotionView({
     }
   }, [hint])
 
+  // Clips belong to the arrangement's selection, notes to the one the Piano Roll shares.
+  const pick = useCallback((items, mode) => {
+    const l = live.current
+    const notes = useNoteSelectionStore.getState()
+    const next = combinePicks({ clips: l.selectedClipIds, notes: notes.byPattern }, items, mode)
+    l.onSelectClips?.([...next.clips])
+    notes.setPicks(next.notes, [...next.clips])
+  }, [])
+
   const context = useCallback(() => {
     const l = live.current
     return {
@@ -267,6 +290,7 @@ const MotionView = forwardRef(function MotionView({
       adopt: (r) => l.adopt?.(r),
       hint,
       openMenu,
+      pick,
       onFocusTrack: (id) => { if (id !== MASTER_TRACK_ID) l.onFocusTrack?.(id) },
       canvas: {
         view: () => keyCanvasRef.current?.view?.() ?? null,
@@ -277,7 +301,7 @@ const MotionView = forwardRef(function MotionView({
         scroller: keyCanvasRef.current?.scroller?.() ?? null,
       },
     }
-  }, [runPlan, hint, openMenu])
+  }, [runPlan, hint, openMenu, pick])
 
   // The actions of the tree's controls. Stable: they read the latest state from refs.
   const api = useMemo(() => {
@@ -292,6 +316,9 @@ const MotionView = forwardRef(function MotionView({
         }
         st().toggleExpanded(row.key)
       },
+      toggleReel(row) {
+        useReelLaneStore.getState().toggle(row.trackId)
+      },
       selectRow(row, e) {
         if (e?.button !== undefined && e.button !== 0) return
         const mode = selectionMode(e ?? {})
@@ -303,6 +330,11 @@ const MotionView = forwardRef(function MotionView({
       },
       pearl(trackId, action) {
         live.current.onPearl?.(trackId, action)
+      },
+      trackMenu(track, e) {
+        e.preventDefault()
+        live.current.onFocusTrack?.(track.id)
+        live.current.onTrackMenu?.(track, e.clientX, e.clientY)
       },
       async chooseParent(trackId, parentTrackId, opts) {
         const keepOnScreen = !!opts?.keepOnScreen
@@ -593,16 +625,18 @@ const MotionView = forwardRef(function MotionView({
   }, [zoomRowHeight])
 
   const onPointerDown = useCallback((e, at) => {
-    const ctx = { ...context(), hit: at.hit, x: at.x, y: at.y, view: at.view }
+    const ctx = { ...context(), hit: at.hit, reel: at.reel, x: at.x, y: at.y, view: at.view }
     return motionPointerDown(e, ctx)
   }, [context])
   const onContextMenu = useCallback((e, at) => {
+    if (at.reel) { e.preventDefault(); return false }
     const ctx = { ...context(), hit: at.hit, x: at.x, y: at.y, view: at.view }
     return motionContextMenu(e, ctx)
   }, [context])
   const hintFor = useCallback((hit, at) => {
     const v = at?.view
     if (v?.graph) return graphAreaHint(hitTestGraph(v, at.x, at.y - (v.scrollTop ?? 0)), live.current.data)
+    if (at?.reel) return reelHoverHint(at.reel, live.current.allTracks)
     return keyAreaHint(hit, live.current.data)
   }, [])
 
@@ -612,14 +646,22 @@ const MotionView = forwardRef(function MotionView({
     drawOverlay: () => keyCanvasRef.current?.drawOverlay(),
     scroller: () => keyCanvasRef.current?.scroller?.() ?? null,
     zoomRowHeight,
-    handleKeyCommand: (command) => runMotionKeyCommand(command, context()),
+    handleKeyCommand: (command) => {
+      if (runMotionKeyCommand(command, context())) return true
+      // Escape with no key left to let go of: drop the picked clips and notes.
+      if (command.id !== 'escape') return false
+      const { byPattern } = useNoteSelectionStore.getState()
+      if (live.current.selectedClipIds.size === 0 && Object.keys(byPattern).length === 0) return false
+      pick({}, 'replace')
+      return true
+    },
     reveal: doReveal,
     context,
     layout: () => live.current.layout,
     data: () => live.current.data,
     api: () => api,
     menu: () => menu,
-  }), [zoomRowHeight, context, doReveal, api, menu])
+  }), [zoomRowHeight, context, doReveal, api, menu, pick])
 
   // While Elastic keys are selected the column heading makes room for their settings.
   const elastic = useMemo(
@@ -632,6 +674,8 @@ const MotionView = forwardRef(function MotionView({
       ref={keyCanvasRef}
       layout={layout}
       data={data}
+      reel={reel}
+      selectedClipIds={selectedClipIds}
       ppbRef={ppbRef}
       scrollOffsetRef={scrollOffsetRef}
       snapGranularity={snapGranularity}

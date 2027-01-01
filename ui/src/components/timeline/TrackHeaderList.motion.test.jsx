@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
 // Motion view, Edit-view side (docs/XLETH_MOTION_VIEW_DESIGN.md R17, R18):
-//   * the header column has no Roam / Sweep lane headers and the Reel header has no Sweep
-//     toggle, whatever old props a caller still passes;
+//   * the header column has no Reel, Roam or Sweep lane headers, whatever old props a
+//     caller still passes;
 //   * the header DOM stays in lockstep with the canvas row model (same rows, same heights,
 //     same order), so hit-testing under a header row is the row beside it;
 //   * a track with motion shows the motion marker; clicking it asks for the Motion view
@@ -189,26 +189,15 @@ describe('motion marker styles (tokens, 24px hit area, outline in the value acce
   })
 })
 
-describe('R17: no Roam or Sweep lane headers in the Edit view', () => {
+describe('R17: no Reel, Roam or Sweep lane headers in the Edit view', () => {
   const reelRow = { id: 'reel:2', rowType: 'reel', parentTrackId: 2, height: 40, collapsed: false, subRows: 1 }
   // What an old TimelineView passed for an open Roam / Sweep lane: ignored now.
   const oldRoam = [{ id: 'roam:2', rowType: 'roam', parentTrackId: 2, height: 60 }]
   const oldSweep = [{ id: 'sweep:2', rowType: 'sweep', parentTrackId: 2, height: 60 }]
 
-  it('the Reel header has no Sweep toggle; the Reel disclosure still works', () => {
-    const onToggleReelLane = vi.fn()
-    render({ reelRows: [reelRow], onToggleReelLane })
-    const reel = container.querySelector('.track-header-reel-lane')
-    expect(reel).not.toBeNull()
-    expect(reel.querySelector('[aria-label^="Sweep lane"]')).toBeNull()
-    expect([...reel.querySelectorAll('button')].map((b) => b.textContent.trim())).toEqual([''])
-    expect(reel.textContent).toContain('Timing comes from notes')
-    act(() => { reel.querySelector('button[aria-expanded]').click() })
-    expect(onToggleReelLane).toHaveBeenCalledWith(2)
-  })
-
-  it('old roamRows / sweepRows props draw nothing', () => {
+  it('old reelRows / roamRows / sweepRows props draw nothing', () => {
     render({ reelRows: [reelRow], roamRows: oldRoam, sweepRows: oldSweep })
+    expect(container.querySelector('.track-header-reel-lane')).toBeNull()
     expect(container.querySelector('.track-header-roam-lane')).toBeNull()
     expect(container.querySelector('.track-header-sweep-lane')).toBeNull()
     expect(container.querySelector('[aria-label^="Roam key lane"]')).toBeNull()
@@ -220,7 +209,7 @@ describe('R17: no Roam or Sweep lane headers in the Edit view', () => {
 describe('header DOM and canvas row model stay in lockstep', () => {
   // The heights of the header column's rows in DOM order, from their inline style.
   const ROW_SELECTOR = [
-    '.track-folder-header', '.track-header', '.track-header-reel-lane',
+    '.track-folder-header', '.track-header',
     '.track-header-automation-group-header', '.track-header-automation-lane', '.track-header-macro-lane',
   ].join(', ')
   const domHeights = () => [...container.querySelectorAll(ROW_SELECTOR)].map((el) => parseFloat(el.style.height))
@@ -245,7 +234,7 @@ describe('header DOM and canvas row model stay in lockstep', () => {
       })
       render({
         trackHeight, folderLayout,
-        macroRows: layout.macroRows, reelRows: layout.reelRows,
+        macroRows: layout.macroRows,
         automationGroupRows: layout.automationGroupRows, automationLaneRows: layout.automationLaneRows,
         // An old TimelineView passed these from the layout; the layout no longer has them.
         roamRows: layout.roamRows, sweepRows: layout.sweepRows,
@@ -253,7 +242,7 @@ describe('header DOM and canvas row model stay in lockstep', () => {
       })
       expect(layout.rows.map((r) => r.rowType)).toEqual([
         'automationGroupHeader', 'automationLane',
-        'folder', 'track', 'macroAutomation', 'track', 'reel', 'automationGroupHeader', 'automationLane', 'automationLane',
+        'folder', 'track', 'macroAutomation', 'track', 'automationGroupHeader', 'automationLane', 'automationLane',
         'track',
       ])
       expect(domHeights()).toEqual(layout.rows.map((r) => r.height))

@@ -4,8 +4,12 @@ import { requestHintRefresh } from '../../ui-kit/hint'
 import { playheadClock } from '../../services/PlayheadClock.js'
 import { useMotionViewStore } from '../../motion/motionViewStore.js'
 import {
-  drawKeysLayer, drawOverlayLayer, drawStaticLayer, hitTestKey, invalidateMotionPalette,
+  drawKeysLayer, drawOverlayLayer, drawStaticLayer, hitTestKey, hitTestReelRow, invalidateMotionPalette,
 } from './motionDrawing.js'
+import { publishReelHover } from '../timeline/reelLaneDrawing.js'
+import { subscribeReelStills } from '../timeline/reelStills.js'
+import useNoteHoverStore from '../../stores/useNoteHoverStore.js'
+import useNoteSelectionStore from '../../stores/useNoteSelectionStore.js'
 import { motionGraphPainter } from './motionInteraction.js'
 import styles from './MotionView.module.css'
 
@@ -22,15 +26,16 @@ import styles from './MotionView.module.css'
 // through store subscriptions; the parent pushes viewport changes through the
 // imperative handle. Hints follow the row under the pointer ('xleth-hint-refresh').
 //
-// Props: layout, data, ppbRef, scrollOffsetRef, snapGranularity, colorOf(trackId),
+// Props: layout, data, reel (the Reel rows' ghost clips), selectedClipIds, ppbRef, scrollOffsetRef, snapGranularity, colorOf(trackId),
 // mutedOf(trackId), onWheel(e), onScroll(scrollTop), onPointerDown(e, ctx),
-// hintFor(hit) -> { hint, mods }, bottomPad.
+// hintFor(hit, at) -> { hint, mods }, bottomPad. `at` carries the Reel clip under the
+// pointer as `reel` (reelLaneDrawing.hitTestReel; null off the Reel rows).
 // Handle: redraw(), drawOverlay(), scroller(), stage(), viewport(), setScrollTop(y), view().
 
 const LAYERS = ['static', 'keys', 'overlay']
 
 export const KEY_AREA_HINT = "Motion keys: each row's keys on the timeline"
-export const KEY_AREA_MODS = 'Click a key: select · Shift: add · Ctrl: toggle · Drag: move or box-select · Alt: no snap · Ctrl+wheel: zoom · Alt+wheel: row height'
+export const KEY_AREA_MODS = 'Click a key, clip or note: select · Shift: add · Ctrl: toggle · Drag: move a key or box-select · Alt: no snap · Ctrl+wheel: zoom · Alt+wheel: row height'
 
 function draftKeyTick(draft) {
   const m = draft?.keyTicks
@@ -54,6 +59,8 @@ const MotionKeyCanvas = forwardRef(function MotionKeyCanvas(props, ref) {
     return {
       layout: p.layout,
       data: p.data,
+      reel: p.reel ?? null,
+      noteSelection: useNoteSelectionStore.getState().byPattern,
       w: size.current.w,
       h: size.current.h,
       scrollTop: scrollerRef.current?.scrollTop ?? 0,
@@ -61,6 +68,7 @@ const MotionKeyCanvas = forwardRef(function MotionKeyCanvas(props, ref) {
       ppb: p.ppbRef?.current ?? 0,
       snapGranularity: p.snapGranularity,
       selectedRows: s.selectedRows,
+      selectedClipIds: p.selectedClipIds,
       keySel: s.keySel,
       keyTick: draftKeyTick(s.draft),
       marquee: s.draft?.marquee ?? null,
@@ -142,7 +150,17 @@ const MotionKeyCanvas = forwardRef(function MotionKeyCanvas(props, ref) {
   }, [resize])
 
   // New rows / data: repaint everything.
-  useEffect(() => { paint(LAYERS) }, [layout, props.data, props.snapGranularity, paint])
+  useEffect(() => { paint(LAYERS) }, [layout, props.data, props.reel, props.snapGranularity, props.selectedClipIds, paint])
+
+  // The Reel rows also follow the picked notes, the hovered note and stills arriving.
+  useEffect(() => {
+    const on = () => paint(['static'])
+    const offs = [useNoteSelectionStore.subscribe(on), useNoteHoverStore.subscribe(on), subscribeReelStills(on)]
+    return () => {
+      offs.forEach((off) => off())
+      publishReelHover(null)             // the view can go away under a still pointer
+    }
+  }, [paint])
 
   // Theme: the palette is cached; drop it and repaint.
   useEffect(() => {
@@ -181,7 +199,7 @@ const MotionKeyCanvas = forwardRef(function MotionKeyCanvas(props, ref) {
     const x = e.clientX - r.left
     const y = e.clientY - r.top + scrollTop
     const v = view()
-    return { x, y, view: v, hit: hitTestKey(v, x, y) }
+    return { x, y, view: v, hit: hitTestKey(v, x, y), reel: hitTestReelRow(v, x, y) }
   }
 
   const onPointerDown = (e) => {
@@ -192,6 +210,7 @@ const MotionKeyCanvas = forwardRef(function MotionKeyCanvas(props, ref) {
   const onPointerMove = (e) => {
     if (e.buttons) return
     const at = pointerAt(e)
+    publishReelHover(at.reel)              // marks the note in the open Piano Roll
     const h = live.current.hintFor?.(at.hit, at) ?? null
     const text = h?.hint ?? ''
     const id = `${text}\u0000${h?.mods ?? ''}`
@@ -205,7 +224,7 @@ const MotionKeyCanvas = forwardRef(function MotionKeyCanvas(props, ref) {
     requestHintRefresh(text ? { hint: text, mods: h?.mods ?? '' } : null)
   }
 
-  const onPointerLeave = () => { lastHint.current = '' }
+  const onPointerLeave = () => { lastHint.current = ''; publishReelHover(null) }
 
   const total = (layout?.totalHeight ?? 0) + bottomPad
   return (
