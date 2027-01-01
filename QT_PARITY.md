@@ -12722,6 +12722,7 @@ Id `motion-ui`. Group: Video. **Porting difficulty 5 of 5.** Several heavy canva
 - "At playhead" values are read and written at the card's OWN scrub position (ruler of the keyframe timeline, starts at 0), not at the transport playhead. The transport only drives the backdrop frame and recording.
 - Writing at a time within 0.001 of a key edits that key, else inserts one. A gesture writes only channels whose value changed (a pan never adds rotation keys).
 - The card ignores new engine data while a viewport or keyframe drag is in progress.
+- The first frame of a note already shows the first keyframe (Retrigger "Crossfade": the pose it is leaving), in the preview and the export. A slide note's curve runs between the first and last key of every channel (`AnimationManager.cpp`).
 - Rotation pin is kept per track for the session only.
 - BPM, playhead and playing state come from the `transportStore` subscription (4 Hz poll).
 - Ruler times in "Note" mode assume a note as long as the stored durationMs (default 300) times the percentage.

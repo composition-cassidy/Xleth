@@ -82,15 +82,7 @@ struct CellAnimation {
     // resolution bucketing still read them.
     ZprTracks zprTracks;
 
-    // ZPR start/target values (stored on trigger)
-    float startZoom       = 1.0f;
-    float targetZoom      = 1.0f;
-    float startPanX       = 0.0f;
-    float startPanY       = 0.0f;
-    float targetPanX      = 0.0f;
-    float targetPanY      = 0.0f;
-    float startRotation   = 0.0f;
-    float targetRotation  = 0.0f;
+    // ZPR easing (stored on trigger)
     int   zoomEasing      = 1;
     int   panEasing       = 1;
     int   rotEasing       = 1;

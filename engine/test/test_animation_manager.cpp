@@ -742,8 +742,8 @@ void test_retrigger_crossfade_blends_canonical_space() {
     a.triggerNote(2, z2, noBounce, a.curNowMs);
 
     CHECK(a.zprCrossfadeActive, "crossfade armed");
-    CHECK_NEAR(a.currentZoom, 8.0, kEps,
-               "triggerNote seeds current* from the incoming start; advance() blends from there");
+    CHECK_NEAR(a.currentZoom, outgoingZoom, kEps,
+               "the retrigger's own frame still shows the outgoing pose; advance() blends from there");
 
     a.advance(a.curNowMs + 1.0);
     CHECK(std::fabs(a.currentZoom - outgoingZoom) < 0.1f,
@@ -825,6 +825,64 @@ void test_restart_retrigger_no_allocation_growth() {
 
 }  // namespace
 
+// The frame a note starts on is drawn right after its trigger, before any
+// advance. It must already show the first keyframe, not the default pose.
+static void test_first_frame_shows_first_keyframe() {
+    std::cout << "[test] the first frame of a note shows its first keyframe\n";
+    ZoomPanRotSettings z;
+    z.enabled    = true;
+    z.lengthMode = ZoomPanRotSettings::LengthMode::Fixed;
+    z.durationMs = 300.0f;
+    const auto track = [](paramtrack::ParamTrack& pt, double from, double to) {
+        pt.keys.resize(2);
+        pt.keys[0].t = 0.0; pt.keys[0].value = from;
+        pt.keys[1].t = 1.0; pt.keys[1].value = to;
+    };
+    track(z.tracks.zoomLog2,    1.0,  0.0);
+    track(z.tracks.panX,        0.2, -0.1);
+    track(z.tracks.panY,       -0.3,  0.1);
+    track(z.tracks.rotationDeg, 45.0, 0.0);
+    BounceSettings noBounce;
+    noBounce.enabled = false;
+
+    AnimationManager m;
+    const auto pose = [&](float zoom, float px, float py, float rot, const char* when) {
+        const CellAnimation* a = m.getAnimation(1);
+        CHECK_NEAR(a->currentZoom,   zoom, 1e-4f, std::string("zoom ") + when);
+        CHECK_NEAR(a->currentPanX,   px,   1e-4f, std::string("pan X ") + when);
+        CHECK_NEAR(a->currentPanY,   py,   1e-4f, std::string("pan Y ") + when);
+        CHECK_NEAR(a->currentRotDeg, rot,  1e-3f, std::string("rotation ") + when);
+    };
+    m.advanceTo(1000.0);
+    m.onNoteStart(1, 1, z, noBounce);
+    pose(2.0f, 0.2f, -0.3f, 45.0f, "on the first frame");
+    m.advanceTo(1000.0);
+    pose(2.0f, 0.2f, -0.3f, 45.0f, "and the same pose at the same time");
+
+    // Retrigger after the window has ended, and in the middle of it.
+    m.advanceTo(2000.0);
+    m.onNoteStart(1, 2, z, noBounce);
+    pose(2.0f, 0.2f, -0.3f, 45.0f, "on the second note");
+
+    // Crossfade starts from where the picture is, so its first frame does not move.
+    m.advanceTo(2150.0);
+    const CellAnimation before = *m.getAnimation(1);
+    z.retriggerMode = ZoomPanRotSettings::RetriggerMode::Crossfade;
+    z.retriggerCrossfadeMs = 100.0f;
+    m.onNoteStart(1, 3, z, noBounce);
+    pose(before.currentZoom, before.currentPanX, before.currentPanY, before.currentRotDeg, "as a crossfade begins");
+
+    // A bounce slide re-eases a note's window; it must keep the keyframes' pan and rotation.
+    z.retriggerMode = ZoomPanRotSettings::RetriggerMode::Restart;
+    m.advanceTo(3000.0);
+    m.onNoteStart(1, 4, z, noBounce);
+    SlideNoteEffectSettings bounce;
+    bounce.type = SlideNoteEffectSettings::EffectType::Bounce;
+    m.onSlideEvent(1, 200.0f, bounce, 0.5f, 0.5f);
+    m.advanceTo(3000.0);
+    pose(2.0f, 0.2f, -0.3f, 45.0f, "under a bounce slide");
+}
+
 int main() {
     std::cout << "[TEST:AnimationManager] Starting slide return tests...\n\n";
     test_zpr_latches_at_target();
@@ -847,6 +905,7 @@ int main() {
     test_retrigger_crossfade_blends_canonical_space();
     test_note_length_mode_uses_gate_and_falls_back();
     test_restart_retrigger_no_allocation_growth();
+    test_first_frame_shows_first_keyframe();
 
     std::cout << "\n[TEST:AnimationManager] " << g_passed << " passed, "
               << g_failed << " failed.\n";

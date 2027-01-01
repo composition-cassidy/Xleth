@@ -40,6 +40,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   Declick 0 turns the extra fade-in off.
 - **Arpeggiated notes play on time.** They started at the edge of an audio block: up to 10 ms early while
   playing and about 84 ms early in an export, where they were also cut short and quieter.
+- **Zoom/pan/rot shows its first keyframe on a note's first frame.** That frame could flash the plain
+  picture before the movement began. Slide notes that bend the movement now follow the keyframes you drew.
 - **A clear message when the engine cannot start.** If the engine is missing, fails to start, or stops
   while Welcome is open, XLETH says why and offers to restart. It used to leave a Welcome screen where
   nothing worked. The offer to reopen your project after a crash is unchanged.

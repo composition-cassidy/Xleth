@@ -206,25 +206,21 @@ void CellAnimation::triggerNote(int noteId, const ZoomPanRotSettings& zpr,
         else
             buildZprTracks(zprTracks, zpr);
 
-        startZoom     = zpr.startZoom;
-        targetZoom    = zpr.targetZoom;
-        startPanX     = zpr.startPanX;
-        startPanY     = zpr.startPanY;
-        targetPanX    = zpr.targetPanX;
-        targetPanY    = zpr.targetPanY;
-        startRotation = zpr.startRotation;
-        targetRotation = zpr.targetRotation;
         zoomEasing    = zpr.zoomEasing;
         panEasing     = zpr.panEasing;
         rotEasing     = zpr.rotEasing;
         zprOvershoot  = zpr.overshoot;
 
-        // Set initial values (note channel only — the slide delta layer keeps
-        // whatever it currently holds and is re-composed below).
-        zprNoteZoom   = startZoom;
-        zprNotePanX   = startPanX;
-        zprNotePanY   = startPanY;
-        zprNoteRotDeg = startRotation;
+        // This frame is drawn before the next advance(), so it must already show
+        // the first keyframe. A crossfade starts from the pose it is leaving.
+        // (Note channel only — the slide delta layer keeps whatever it
+        // currently holds and is re-composed below.)
+        if (!zprCrossfadeActive) {
+            zprNoteZoom   = zprLog2ToZoom(paramtrack::evaluate(zprTracks.zoomLog2, 0.0));
+            zprNotePanX   = static_cast<float>(paramtrack::evaluate(zprTracks.panX,        0.0));
+            zprNotePanY   = static_cast<float>(paramtrack::evaluate(zprTracks.panY,        0.0));
+            zprNoteRotDeg = static_cast<float>(paramtrack::evaluate(zprTracks.rotationDeg, 0.0));
+        }
     }
 
     // Bounce animation
@@ -433,14 +429,15 @@ void CellAnimation::advance(double nowMs) {
                 // the slide-curve function (util/BezierEase.h), deliberately a
                 // different curve family from ParamTrackEase — see that header.
                 const float e = bezierEase(tf, slideCurveCx, slideCurveCy);
-                const double z0 = zprTracks.zoomLog2.keys.empty()
-                    ? zprTracks.zoomLog2.constantValue : zprTracks.zoomLog2.keys.front().value;
-                const double z1 = zprTracks.zoomLog2.keys.empty()
-                    ? zprTracks.zoomLog2.constantValue : zprTracks.zoomLog2.keys.back().value;
-                zprNoteZoom   = zprLog2ToZoom(z0 + (z1 - z0) * e);
-                zprNotePanX   = startPanX + (targetPanX - startPanX) * e;
-                zprNotePanY   = startPanY + (targetPanY - startPanY) * e;
-                zprNoteRotDeg = startRotation + (targetRotation - startRotation) * e;
+                const auto between = [e](const paramtrack::ParamTrack& tr) {
+                    const double v0 = tr.keys.empty() ? tr.constantValue : tr.keys.front().value;
+                    const double v1 = tr.keys.empty() ? tr.constantValue : tr.keys.back().value;
+                    return v0 + (v1 - v0) * e;
+                };
+                zprNoteZoom   = zprLog2ToZoom(between(zprTracks.zoomLog2));
+                zprNotePanX   = static_cast<float>(between(zprTracks.panX));
+                zprNotePanY   = static_cast<float>(between(zprTracks.panY));
+                zprNoteRotDeg = static_cast<float>(between(zprTracks.rotationDeg));
             } else {
                 // Ping-pong's backward leg needs a time-reversed track (not
                 // just a reflected t), and the whole point is preserving each
