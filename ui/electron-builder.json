@@ -16,6 +16,7 @@
       "to": "bridge",
       "filter": [
         "xleth_native.node",
+        "xleth-engine.exe",
         "xleth-editor-host.exe",
         "xleth-plugin-scanner.exe"
       ]

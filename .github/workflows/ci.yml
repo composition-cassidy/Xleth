@@ -121,12 +121,14 @@ jobs:
         working-directory: bridge
         run: npx cmake-js compile --CDCMAKE_BUILD_TYPE=Release
 
-      - name: Verify addon binary exists
+      # The addon is for the tests; xleth-engine.exe is the engine that ships.
+      - name: Verify addon and engine exist
         shell: pwsh
         run: |
-          $addon = 'bridge\build\Release\xleth_native.node'
-          if (-not (Test-Path $addon)) { throw "$addon was not produced" }
-          Get-Item $addon | Format-List Name, Length
+          foreach ($file in 'xleth_native.node', 'xleth-engine.exe') {
+            if (-not (Test-Path "bridge\build\Release\$file")) { throw "$file was not produced" }
+            Get-Item "bridge\build\Release\$file" | Format-List Name, Length
+          }
 
       # The addon dynamically links FFmpeg (avcodec-62.dll etc.), but nothing
       # in the build copies those DLLs next to it — vcpkg leaves them in

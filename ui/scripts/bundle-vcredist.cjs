@@ -23,6 +23,9 @@ function redistDir() {
 }
 
 module.exports = async function bundleVcRedist(context) {
+  // electron-builder skips a missing extraResources file without failing.
+  const engine = path.join(context.appOutDir, 'resources', 'bridge', 'xleth-engine.exe');
+  if (!fs.existsSync(engine)) throw new Error(`${engine} was not packaged. Run: build.bat bridge`);
   const from = redistDir();
   for (const [folder, dlls] of Object.entries(NEEDED)) {
     // copyFileSync throws on a missing DLL or folder, which fails the build.
