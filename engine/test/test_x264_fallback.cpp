@@ -1,5 +1,6 @@
-// test_x264_fallback.cpp — libx264 is used only when no other H.264 encoder opens,
-// and then an export and a proxy are real H.264 files that play.
+// test_x264_fallback.cpp — libx264 is used when it is picked, in Software mode, and
+// when no other H.264 encoder opens; its exports and proxies are real H.264 files
+// that play.
 //
 // The other encoders are made to fail the way they do on a real PC:
 //   NVENC            CUDA_VISIBLE_DEVICES=-1 hides the graphics card
@@ -48,12 +49,14 @@ static int grey(int frame) { return 20 + 4 * frame; }
 
 // "" when the settings could not be opened.
 static std::string exportClip(const std::string& path, const std::string& savedEncoder,
-                              ExportSettings::VideoMode mode, int frames)
+                              ExportSettings::VideoMode mode, int frames,
+                              ExportSettings::VideoCodec codec = ExportSettings::VideoCodec::H264)
 {
     ExportSettings s;
     s.outputPath    = path;
     s.hwEncoderName = savedEncoder;
     s.videoMode     = mode;
+    s.videoCodec    = codec;
     s.width = W; s.height = H; s.fpsNum = FPS;
     s.sampleRate    = SR;
     s.fragmentedMP4 = true;   // as OfflineRenderer does
@@ -188,17 +191,27 @@ int main()
     const std::string proxy = (dir / "proxy.h264.mov").string();
     const char* savedChoices[] = { "", "h264_nvenc", "libx264" };
 
-    std::printf("Windows' encoder works: libx264 stays out of the way\n");
+    std::printf("Windows' encoder works: libx264 stays out of the way unless it is asked for\n");
     if (exportClip(movie, "", Mode::Auto, FRAMES) != "h264_mf") {
         std::printf("  SKIP: Media Foundation has no H.264 encoder on this PC\n");
     } else {
-        for (const char* saved : savedChoices)
+        for (const char* saved : { "", "h264_nvenc" })
             check(exportClip(movie, saved, Mode::Auto, 1) == "h264_mf", std::string("export, saved encoder '") + saved + "'");
-        check(exportClip(movie, "", Mode::Software, 1) == "mpeg4", "export in Software mode");
         check(exportClip(movie, "", Mode::Auto, FRAMES) == "h264_mf"
               && ProxyTranscoder::transcodeSourcePreview(movie, proxy, 360, false, nullptr, ProxyCodec::H264)
               && !madeByX264(proxy), "proxy");
     }
+
+    std::printf("libx264 is asked for\n");
+    check(exportClip(movie, "libx264", Mode::Auto, FRAMES) == "libx264" && madeByX264(movie), "picked in the encoder menu");
+    checkPlaysThrough("picked export", movie);
+    for (const char* saved : savedChoices)
+        check(exportClip(movie, saved, Mode::Software, FRAMES) == "libx264" && madeByX264(movie),
+              std::string("Software mode, saved encoder '") + saved + "'");
+    checkPlaysThrough("Software mode export", movie);
+    check(exportClip(movie, "libx264", Mode::Hardware, 1) != "libx264", "never in Hardware mode");
+    check(exportClip(movie, "libx264", Mode::Auto, 1, ExportSettings::VideoCodec::H265) != "libx264", "never for H.265");
+    check(exportClip(movie, "libx264", Mode::Auto, 1, ExportSettings::VideoCodec::AV1) != "libx264", "never for AV1");
 
     std::printf("Neither NVENC nor Windows' encoder opens\n");
     hideMediaFoundationEncoders();

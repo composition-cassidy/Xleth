@@ -29,6 +29,7 @@ export default function DiscordTab({
   running,
 }) {
   const [availableEncoders, setAvailableEncoders] = useState([])
+  const [defaultEncoder, setDefaultEncoder] = useState('')
   const [durationSeconds, setDurationSeconds] = useState(0)
 
   useEffect(() => {
@@ -39,7 +40,12 @@ export default function DiscordTab({
         if (!cancelled) setAvailableEncoders(encs || [])
         if (!settings.hwEncoder) {
           const def = await window.xleth?.videoExport?.getDefaultEncoder('h264')
-          if (!cancelled && def) onChange({ hwEncoder: def })
+          if (!cancelled && def) {
+            // x264 is the default only while nothing better opens: show it, but do
+            // not save it, or it would stay the choice once something better does.
+            if (def === 'libx264') setDefaultEncoder(def)
+            else onChange({ hwEncoder: def })
+          }
         }
       } catch {
         if (!cancelled) setAvailableEncoders([])
@@ -93,7 +99,7 @@ export default function DiscordTab({
       <Row label="Encoder">
         <ExportSelect
           label="Encoder"
-          value={settings.hwEncoder || ''}
+          value={settings.hwEncoder || defaultEncoder}
           options={encoderOptions}
           disabled={running || !availableEncoders.length}
           onChange={(v) => onChange({ hwEncoder: v })}

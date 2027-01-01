@@ -39,6 +39,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **Choosing "H.264 (x264)" for an export now uses it.** The choice used to be ignored. Software mode also
+  makes H.264 with x264 instead of MPEG-4. Auto picks the same encoder as before.
 - **A plain click moves the playhead.** With the Select tool, a click on empty space, a pattern block or an
   automation clip now does what a click on a clip did. Motion view does the same on empty space and clips.
   Snapped, or free with Alt; not while playing.
