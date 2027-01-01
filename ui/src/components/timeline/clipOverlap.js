@@ -17,9 +17,6 @@
 
 import { resolveLeftTrim, resolveRightTrim } from './clipTrim.js'
 
-/** How much of a clip a trim or stretch must leave outside its neighbour. */
-export const CLIP_EDGE_KEEP_TICKS = 60
-
 const startOf = (clip) => clip.positionTicks
 const endOf = (clip) => clip.positionTicks + clip.durationTicks
 
@@ -237,10 +234,10 @@ export async function applyClipCarves(carves, { resizeClip, resizeClipLeft, spli
 
 /**
  * How far one edge of `clip` may be dragged. Trim and stretch never delete or
- * split anything: the edge stops CLIP_EDGE_KEEP_TICKS before one clip would
- * swallow the other, and before it reaches a third clip. Overlaps an old
- * project already has are left alone: the range always contains the edge as it
- * stands.
+ * split anything: the edge stops one tick before one clip would swallow the
+ * other, the longest overlap that still crossfades, and before it reaches a
+ * third clip. Overlaps an old project already has are left alone: the range
+ * always contains the edge as it stands.
  *
  * @param {object} clip
  * @param {'left'|'right'} edge
@@ -262,8 +259,8 @@ export function clipEdgeRange(clip, edge, clips) {
   let max = Infinity
   let busyUntil = -Infinity       // the latest end among the others so far
   for (const o of others) {
-    if (o.s < s && o.e < e) min = Math.max(min, o.e + CLIP_EDGE_KEEP_TICKS)
-    if (o.s >= s && o.e > e) max = Math.min(max, Math.max(o.s, o.e - CLIP_EDGE_KEEP_TICKS))
+    if (o.s < s && o.e < e) min = Math.max(min, o.e + 1)
+    if (o.s >= s && o.e > e) max = Math.min(max, o.e - 1)
     // From here on two others overlap: this clip would be the third.
     if (o.s < busyUntil) {
       const pairEnd = Math.min(busyUntil, o.e)

@@ -53,6 +53,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   brings the project back with its unsaved changes, and "Close XLETH". The error is written to `startup.log`.
 - **Dragging a layer or an effect no longer blanks the window.** Letting go at the wrong moment while
   reordering the Layers list or an effect chain could take the whole interface down while audio kept playing.
+- **A clip's edge can be dragged over the whole clip next to it.** It used to stop a 1/64 note short, so
+  over a short piece of a split sample the left edge hardly moved and a long crossfade was out of reach.
+  Trim and stretch now go on until the other clip would be covered completely.
 - **A clear message when the engine cannot start.** If the engine is missing, fails to start, or stops
   while Welcome is open, XLETH says why and offers to restart. It used to leave a Welcome screen where
   nothing worked. The offer to reopen your project after a crash is unchanged.

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  CLIP_EDGE_KEEP_TICKS, applyClipCarves, carvedPieces, clipCrossfades, clipEdgeRange, planClipOverlap,
+  applyClipCarves, carvedPieces, clipCrossfades, clipEdgeRange, planClipOverlap,
 } from './clipOverlap.js'
 
 const clip = (id, start, end, trackId = 1) => ({
@@ -124,12 +124,12 @@ describe('clipEdgeRange', () => {
   const a = clip(1, 0, 1000), b = clip(2, 1000, 2000), c = clip(3, 2000, 3000)
 
   it('stops short of swallowing either neighbour', () => {
-    expect(clipEdgeRange(a, 'right', [a, b, c]).max).toBe(2000 - CLIP_EDGE_KEEP_TICKS)
-    expect(clipEdgeRange(c, 'left', [a, b, c]).min).toBe(1000 + CLIP_EDGE_KEEP_TICKS)
+    expect(clipEdgeRange(a, 'right', [a, b, c]).max).toBe(2000 - 1)
+    expect(clipEdgeRange(c, 'left', [a, b, c]).min).toBe(1000 + 1)
     // Pulling an edge in may not hide the clip under the neighbour it fades from.
     const over = clip(2, 900, 2000)
-    expect(clipEdgeRange(over, 'right', [a, over]).min).toBe(1000 + CLIP_EDGE_KEEP_TICKS)
-    expect(clipEdgeRange(a, 'left', [a, over]).max).toBe(900 - CLIP_EDGE_KEEP_TICKS)
+    expect(clipEdgeRange(over, 'right', [a, over]).min).toBe(1000 + 1)
+    expect(clipEdgeRange(a, 'left', [a, over]).max).toBe(900 - 1)
   })
 
   it('never reaches a third clip', () => {
