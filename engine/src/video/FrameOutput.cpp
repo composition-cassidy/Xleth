@@ -1,6 +1,7 @@
 #include "video/FrameOutput.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <iostream>
 #include <new>       // placement new
@@ -162,6 +163,75 @@ bool FrameOutput::initSharedMemory(const char* name, int width, int height,
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+bool FrameOutput::openPreviewMemory(int width, int height, int minCapacityWidth, int minCapacityHeight)
+{
+#ifdef _WIN32
+    namespace pv = xleth::preview;
+    if (width <= 0 || height <= 0) return false;
+    const size_t frameBytes = static_cast<size_t>(width) * height * 4u;
+    const size_t liveBytes  = frameBytes * 2u + 64u;
+
+    if (!header_ || liveBytes > dataSize_) {
+        const size_t capacity = std::max(liveBytes,
+            static_cast<size_t>(minCapacityWidth) * minCapacityHeight * 4u * 2u + 64u);
+        const size_t section = pv::kHeaderBytes + capacity;
+        // A new name each time: whoever still has the old memory open keeps it.
+        static int opened = 0;
+        const std::string name = "XlethPreview-" + std::to_string(GetCurrentProcessId())
+                               + "-" + std::to_string(++opened);
+        SetLastError(0);
+        HANDLE hMap = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
+                                         0, static_cast<DWORD>(section), name.c_str());
+        const DWORD createErr = GetLastError();
+        void* view = hMap && createErr != ERROR_ALREADY_EXISTS
+            ? MapViewOfFile(hMap, FILE_MAP_ALL_ACCESS, 0, 0, section) : nullptr;
+        if (!view) {
+            std::cerr << "[FrameOutput] could not create the preview memory '" << name
+                      << "': " << createErr << " / " << GetLastError() << "\n";
+            if (hMap) CloseHandle(hMap);
+            return false;
+        }
+        shutdown();
+        hMapFile_ = hMap;
+        shmView_  = view;
+        shmName_  = name;
+        header_   = new (view) pv::Header{};
+        header_->version     = pv::kVersion;
+        header_->headerBytes = pv::kHeaderBytes;
+        header_->slots       = pv::kSlots;
+        header_->magic       = pv::kMagic;
+        dataPtr_  = static_cast<uint8_t*>(view) + pv::kHeaderBytes;
+        dataSize_ = capacity;
+        std::cout << "[FrameOutput] Preview memory '" << name << "' created: "
+                  << (section / 1024) << " KB\n" << std::flush;
+    }
+
+    // Both pictures go: their places are about to overlap the new ones.
+    beginWrite(0);
+    beginWrite(1);
+    width_  = width;
+    height_ = height;
+    std::memset(dataPtr_, 0, liveBytes);
+    indexPtr_ = new (dataPtr_ + frameBytes * 2) std::atomic<int32_t>(0);
+    return true;
+#else
+    (void)width; (void)height; (void)minCapacityWidth; (void)minCapacityHeight;
+    return false;
+#endif
+}
+
+void FrameOutput::beginWrite(int half)
+{
+    if (!header_) return;
+    auto& sequence = header_->slot[half].sequence;
+    const uint32_t now = sequence.load(std::memory_order_relaxed);
+    if (now & 1) return;   // the last write was never published
+    sequence.store(now + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
 void FrameOutput::shutdown()
 {
     // indexPtr_ points into data, no delete needed (placement new)
@@ -172,6 +242,7 @@ void FrameOutput::shutdown()
     if (shmView_)  { UnmapViewOfFile(shmView_);         shmView_  = nullptr; }
     if (hMapFile_) { CloseHandle(static_cast<HANDLE>(hMapFile_)); hMapFile_ = nullptr; }
     shmName_.clear();
+    header_ = nullptr;
 #endif
 
     dataPtr_ = nullptr;
@@ -189,28 +260,46 @@ uint8_t* FrameOutput::getBackBuffer()
 
     // Back buffer is the one NOT currently being read (opposite of front)
     const int current = indexPtr_->load(std::memory_order_acquire);
+    beginWrite(current == 0 ? 1 : 0);
     return (current == 0) ? getBufferB() : getBufferA();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-void FrameOutput::writeBlackFrame()
+void FrameOutput::writeBlackFrame(double projectSeconds)
 {
     if (!isInitialized()) return;
 
     uint8_t* dst = getBackBuffer();
     std::memset(dst, 0, static_cast<size_t>(bufferSize()));
-    swapBuffers();
+    swapBuffers(projectSeconds);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-void FrameOutput::swapBuffers()
+void FrameOutput::swapBuffers(double projectSeconds)
 {
     if (!indexPtr_) return;
 
     const int current = indexPtr_->load(std::memory_order_acquire);
-    indexPtr_->store(current == 0 ? 1 : 0, std::memory_order_release);
+    const int written = current == 0 ? 1 : 0;
+    if (header_) {
+        auto& slot = header_->slot[written];
+        uint64_t frame = header_->newest.load(std::memory_order_relaxed) + 1;
+        if (static_cast<int>(frame % xleth::preview::kSlots) != written) ++frame;   // after a change of size
+        slot.width       = static_cast<uint32_t>(width_);
+        slot.height      = static_cast<uint32_t>(height_);
+        slot.stride      = static_cast<uint32_t>(width_) * 4u;
+        slot.format      = xleth::preview::kFormatBgra8;
+        slot.offset      = xleth::preview::kHeaderBytes + static_cast<uint64_t>(written) * bufferSize();
+        slot.frame       = frame;
+        slot.seconds     = projectSeconds;
+        slot.publishedNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        slot.sequence.fetch_add(1, std::memory_order_release);
+        header_->newest.store(frame, std::memory_order_release);
+    }
+    indexPtr_->store(written, std::memory_order_release);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

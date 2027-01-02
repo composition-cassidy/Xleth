@@ -123,7 +123,7 @@ Watched g_watched[] = {
 };
 
 // Sent when they happen.
-constexpr const char* kUnwatched[] = { "plugin:loading", "engine:error" };
+constexpr const char* kUnwatched[] = { "plugin:loading", "preview:memory", "engine:error" };
 
 bool exists(const std::string& name)
 {

@@ -7,6 +7,7 @@
 
 JsonApi::Value InitFrameOutput(const JsonApi::CallbackInfo& info);
 JsonApi::Value InitVideoSharedMemory(const JsonApi::CallbackInfo& info);
+JsonApi::Value Preview_OpenMemory(const JsonApi::CallbackInfo& info);
 JsonApi::Value GetFrameBuffer(const JsonApi::CallbackInfo& info);
 JsonApi::Value GetCurrentFrameRGBA(const JsonApi::CallbackInfo& info);
 JsonApi::Value GetCurrentFrame(const JsonApi::CallbackInfo& info);

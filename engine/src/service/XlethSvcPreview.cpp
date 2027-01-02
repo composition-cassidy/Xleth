@@ -12,6 +12,7 @@
 // Must follow the engine and Windows headers above.
 #include "service/XlethSvcGlobals.h"
 #include "service/XlethSvcShared.h"
+#include "service/XlethSvcHelpers.h"
 #include "service/XlethSvcPoster.h"
 #include "service/XlethSvcProxy.h"
 #include "service/XlethSvcVideoThread.h"
@@ -132,6 +133,31 @@ JsonApi::Value InitVideoSharedMemory(const JsonApi::CallbackInfo& info)
     return obj;
 }
 
+// preview_openMemory() → { name, bytes, version, width, height }
+// Shared memory the engine creates, describes (PreviewMemory.h) and keeps the right
+// size. Every later change of it is a "preview:memory" event with the same fields.
+// Takes the place of initVideoSharedMemory: the preview goes to one of them.
+JsonApi::Value Preview_OpenMemory(const JsonApi::CallbackInfo& info)
+{
+    JsonApi::Env env = info.Env();
+    if (!isInitialised()) {
+        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    if (!frameOutput.hasPreviewMemory()) {
+        stopVideoThread();
+        const bool drawing = g_previewCompositor && g_previewCompositorReady;
+        const bool opened = openPreviewMemory(drawing ? g_previewCompositor->getWidth()  : CANVAS_W,
+                                              drawing ? g_previewCompositor->getHeight() : CANVAS_H);
+        startVideoThread();
+        if (!opened) {
+            JsonApi::Error::New(env, "The preview's memory could not be created.").ThrowAsJavaScriptException();
+            return env.Undefined();
+        }
+    }
+    return JsonApi::Value(describePreviewMemory());
+}
+
 JsonApi::Value GetFrameBuffer(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
@@ -230,7 +256,8 @@ void SetVideoResolution(const JsonApi::CallbackInfo& info)
     // observes the frameOutput/compositor size pair mid-transition either.
     stopVideoThread();
 
-    frameOutput.initialize(w, h);
+    if (frameOutput.hasPreviewMemory()) openPreviewMemory(w, h);
+    else frameOutput.initialize(w, h);
 
     // [PreviewUnify] Reinitialize GPU compositor at new resolution
     if (g_previewCompositor && g_gpuDevice && g_gpuDevice->hasDevice()) {
@@ -294,7 +321,12 @@ void Timeline_SetPreviewResolutionScale(const JsonApi::CallbackInfo& info)
     // Cleared here (JS-facing entry point) rather than inside the shared apply
     // function, which the governor itself also calls and must not affect this flag.
     g_previewResolutionAutoMode.store(false, std::memory_order_relaxed);
+    // Preview memory changes size with the scale, which only the video thread may
+    // do while it runs.
+    const bool resizesMemory = frameOutput.hasPreviewMemory();
+    if (resizesMemory) stopVideoThread();
     applyPreviewResolutionScaleInternal(scale);
+    if (resizesMemory) startVideoThread();
 }
 
 void Timeline_SetPreviewResolutionAutoMode(const JsonApi::CallbackInfo& info)

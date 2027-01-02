@@ -52,9 +52,30 @@ static int previewScaleLevelIndex(float scale)
     return best;
 }
 
+bool openPreviewMemory(int width, int height)
+{
+    if (!frameOutput.openPreviewMemory(width, height, CANVAS_W, CANVAS_H)) {
+        xleth::events::reportError("preview", "The preview's memory could not be created.");
+        return false;
+    }
+    xleth::events::publish("preview:memory", describePreviewMemory());
+    g_previewDirty = true;
+    return true;
+}
+
+nlohmann::json describePreviewMemory()
+{
+    return { {"name",    frameOutput.getSharedMemoryName()},
+             {"bytes",   frameOutput.getSharedMemorySize()},
+             {"version", xleth::preview::kVersion},
+             {"width",   frameOutput.getWidth()},
+             {"height",  frameOutput.getHeight()} };
+}
+
 // Re-initialises the preview compositor at CANVAS_W/H * scale. Shared by the
 // manual Timeline_SetPreviewResolutionScale RPC and the governor below —
-// callers must NOT already hold g_previewCompositorMutex.
+// callers must NOT already hold g_previewCompositorMutex. Only on the video thread,
+// or while it is stopped: it may change `frameOutput`.
 void applyPreviewResolutionScaleInternal(float scale)
 {
     if (scale <= 0.30f)       scale = 0.25f;
@@ -85,6 +106,8 @@ void applyPreviewResolutionScaleInternal(float scale)
             g_previewDiag.readbackPolicyActive.store(0, std::memory_order_relaxed);
             std::fprintf(stderr, "[Preview] Resolution scale %.2f -> compositor %dx%d readback=FastImmediate\n",
                          scale, sw, sh);
+            // Memory a UI created itself changes size when that UI asks for it.
+            if (frameOutput.hasPreviewMemory()) openPreviewMemory(sw, sh);
         } else {
             std::fprintf(stderr, "[Preview] ERROR: compositor re-init at %dx%d failed\n", sw, sh);
             xleth::events::reportError("preview", "The preview could not change its size and has stopped.");
@@ -353,6 +376,9 @@ static void videoThreadBody()
                     hasStoppedPreviewRequest = true;
                 }
             }
+            // The project time a black picture stands for, if one was asked for.
+            const double blackSeconds = hasStoppedPreviewRequest && t.getSampleRate() > 0
+                ? static_cast<double>(stoppedPreviewSample) / t.getSampleRate() : -1.0;
 
             // ── Gate-term instrumentation (INSTRUMENTATION ONLY — no logic change) ──
             // Evaluate each gate sub-condition independently every tick so we can
@@ -1039,6 +1065,8 @@ static void videoThreadBody()
                                         static_cast<size_t>(fw) * fh * 4;
                                     std::memcpy(canvas, src, byteCount);
                                 }
+                                const bool written = rb.intoDestination
+                                    || (rb.width == fw && rb.height == fh);
                                 // ── Diag: post-frameoutput-write ──────────────
                                 // Stats on the BGRA bytes that now sit in the
                                 // shared-memory back buffer (unchanged from the BGRA
@@ -1064,14 +1092,16 @@ static void videoThreadBody()
                                         xleth::visualdiag::PixelFormat::BGRA, ps);
                                 }
 
-                                frameOutput.swapBuffers();
+                                if (written)
+                                    frameOutput.swapBuffers(sampleRate > 0
+                                        ? static_cast<double>(frameProjectSample) / sampleRate : -1.0);
                                 // [PreviewTickTiming] stage 6 end: frame is now in the
                                 // shm back buffer → count it toward delivered FPS.
                                 s_swizzleTimer.record(
                                     tickUsBetween(tSwizzleStart, TickClock::now()),
                                     g_previewDiag.lastSwizzleUs, g_previewDiag.avgSwizzleUs,
                                     g_previewDiag.maxSwizzleUs);
-                                deliveredThisTick = true;
+                                deliveredThisTick = written;
                                 if (hasStoppedPreviewRequest) {
                                     g_publishedStoppedPreviewSeq.store(
                                         stoppedPreviewSeq, std::memory_order_release);
@@ -1122,7 +1152,7 @@ static void videoThreadBody()
                                 const uint64_t latestSeq =
                                     g_latestStoppedPreviewSeq.load(std::memory_order_acquire);
                                 if (stoppedPreviewSeq == latestSeq && !t.isPlaying()) {
-                                    frameOutput.writeBlackFrame();
+                                    frameOutput.writeBlackFrame(blackSeconds);
                                     g_previewDiag.blackFrameCount.fetch_add(1, std::memory_order_relaxed);
                                     g_publishedStoppedPreviewSeq.store(
                                         stoppedPreviewSeq, std::memory_order_release);
@@ -1311,7 +1341,7 @@ static void videoThreadBody()
                         const uint64_t latestSeq =
                             g_latestStoppedPreviewSeq.load(std::memory_order_acquire);
                         if (stoppedPreviewSeq == latestSeq && !t.isPlaying()) {
-                            frameOutput.writeBlackFrame();
+                            frameOutput.writeBlackFrame(blackSeconds);
                             g_previewDiag.blackFrameCount.fetch_add(1, std::memory_order_relaxed);
                             g_publishedStoppedPreviewSeq.store(
                                 stoppedPreviewSeq, std::memory_order_release);
@@ -1371,7 +1401,7 @@ static void videoThreadBody()
                     }
                 }
                 if (canPublishBlack) {
-                    frameOutput.writeBlackFrame();
+                    frameOutput.writeBlackFrame(blackSeconds);
                     if (hasStoppedPreviewRequest) {
                         g_publishedStoppedPreviewSeq.store(
                             stoppedPreviewSeq, std::memory_order_release);

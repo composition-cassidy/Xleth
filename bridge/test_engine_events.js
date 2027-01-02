@@ -25,9 +25,12 @@ const EXE = path.join(DIR, 'xleth-engine.exe');
 const FFMPEG = path.resolve(__dirname, '../vendor/ffmpeg/bin/ffmpeg.exe');
 for (const file of [EXE, FFMPEG]) if (!fs.existsSync(file)) { console.log(`[SKIP] ${file} not found`); process.exit(0); }
 
+const SHM = path.resolve(__dirname, '../shm_helper/build/Release/shm_helper.node');
+const shm = fs.existsSync(SHM) ? require(SHM) : null;
+
 const PPQ = 960;
 const ALL = ['transport', 'export:progress', 'video-export:progress', 'proxy:progress', 'clips:rendering',
-  'project:dirty', 'plugin:editors', 'plugin:loading', 'engine:error'];
+  'project:dirty', 'plugin:editors', 'plugin:loading', 'preview:memory', 'engine:error'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'xleth-events-'));
 
@@ -103,6 +106,44 @@ class Engine {
   }
 }
 
+// PreviewMemory.h's recipe in JavaScript. A C++ UI uses that header's read().
+class Preview {
+  constructor({ name, bytes }) {
+    this.handle = shm.openSharedMemory(name, bytes);
+    this.header = new Uint8Array(160);
+    this.shown = 0n;
+  }
+
+  look() {
+    shm.readBytes(this.handle, this.header, 0, 160);
+    const h = new DataView(this.header.buffer);
+    assert.deepStrictEqual([h.getUint32(0, true), h.getUint32(4, true)], [0x564C5058, 1]);
+    const newest = h.getBigUint64(16, true);
+    if (newest === 0n || newest === this.shown) return null;
+    const at = 32 + Number(newest % 2n) * 64;
+    const sequence = h.getUint32(at, true);
+    if (sequence & 1) return null;
+    const stride = h.getUint32(at + 12, true), height = h.getUint32(at + 8, true);
+    const pixels = Buffer.alloc(stride * height);
+    shm.readBytes(this.handle, pixels, Number(h.getBigUint64(at + 24, true)), pixels.length);
+    if (shm.readInt32(this.handle, at) >>> 0 !== sequence) return null;   // torn
+    this.shown = newest;
+    return { frame: newest, width: h.getUint32(at + 4, true), height, format: h.getUint32(at + 16, true), pixels,
+      publishedNs: h.getBigInt64(at + 40, true), seconds: h.getFloat64(at + 48, true) };
+  }
+
+  async until(is, ms = 5000) {
+    let last = null;
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(4)) {
+      const picture = this.look();
+      if (!picture) continue;
+      last = picture;
+      if (is(picture)) return picture;
+    }
+    throw new Error(`no such picture; the last one showed ${last?.seconds} s, ${last?.width}x${last?.height}`);
+  }
+}
+
 function makeVideo() {
   const file = path.join(tmp, 'clip.mp4');
   const r = spawnSync(FFMPEG, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=6',
@@ -120,6 +161,8 @@ async function makeProject(engine, video, dir) {
   await engine.call('audio_loadRegionAudio', regionId);
   const trackId = await engine.call('timeline_addTrack', { name: 'T', volume: 0.1, order: 0 });
   await engine.call('timeline_addClip', { trackId, regionId, positionTicks: 0, durationTicks: 8 * PPQ, velocity: 1 });
+  await engine.call('timeline_setGridLayout', { columns: 1, rows: 1, previewFps: 30, gapScale: 0, canvasWidth: 1920, canvasHeight: 1080,
+    fullscreenLayers: [{ trackId, opacity: 1, zOrder: 0, placement: 'behind', box: { x: 0, y: 0, w: 1, h: 1 } }] });
   assert.strictEqual(await engine.call('project_save'), true);
   return { trackId, regionId };
 }
@@ -200,6 +243,40 @@ const tests = {
       await e.call('audio_closePluginEditor', trackId, nodeId);
       await e.until('plugin:editors', (p) => p.editors.length === 0);
     } else console.log('        plugin:loading and plugin:editors not checked: XLETH_TEST_PLUGIN is not set');
+    await e.close();
+  },
+
+  'the preview memory': async ({ project }) => {
+    if (!shm) { console.log('        not checked: shm_helper.node is not built'); return; }
+    const e = await new Engine().start();
+    await e.call('events_subscribe', ALL);
+    await e.call('initialize');
+    if (!(await e.call('diag_getVisualPreviewDiagnostic')).compositorReady) { await e.close(); return; }
+    const memory = await e.call('preview_openMemory');
+    assert.deepStrictEqual(e.last('preview:memory'), memory);
+    assert.deepStrictEqual(await e.call('preview_openMemory'), memory, 'a second call changes nothing');
+    const preview = new Preview(memory);
+    await e.call('project_load', project);
+
+    const drawn = (p) => p.pixels.some((b) => b !== 0 && b !== 255);
+
+    await e.call('play');
+    await preview.until(drawn);   // black until the video file is open
+    const seen = [];
+    for (let i = 0; i < 12; i += 1) seen.push(await preview.until((p) => p.seconds >= 0));
+    const t = await e.call('getTransportState');
+    await e.call('stop');
+    assert.ok(seen.every((p, i) => i === 0 || (p.frame > seen[i - 1].frame && p.seconds > seen[i - 1].seconds
+      && p.publishedNs > seen[i - 1].publishedNs)), 'numbers and times rise');
+    assert.ok(Math.abs(seen.at(-1).seconds - t.positionMs / 1000) < 0.25, `${seen.at(-1).seconds} s, playhead ${t.positionMs} ms`);
+    assert.ok(seen.every((p) => p.width === 960 && p.height === 540 && p.format === 1));
+
+    // A new size by itself: the engine says so, and draws again without being asked.
+    await e.call('timeline_setPreviewResolutionScale', 0.5);
+    const now = await e.until('preview:memory', (m) => m.width === 480);
+    assert.deepStrictEqual(now, { ...memory, width: 480, height: 270 });
+    const small = await preview.until((p) => p.width === 480 && drawn(p));
+    assert.ok(small.height === 270 && small.pixels.length === 480 * 270 * 4);
     await e.close();
   },
 

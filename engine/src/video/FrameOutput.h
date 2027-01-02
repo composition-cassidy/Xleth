@@ -1,5 +1,7 @@
 #pragma once
 
+#include "video/PreviewMemory.h"
+
 #include <atomic>
 #include <cstdint>
 #include <cstddef>
@@ -51,6 +53,14 @@ public:
     bool initSharedMemory(const char* name, int width, int height,
                           int capacityWidth = 0, int capacityHeight = 0);
 
+    // The same pictures in memory the engine names and describes itself: PreviewMemory.h's
+    // header, then the layout above. Again to change the picture size, which keeps the
+    // memory unless it has become too small. At least minCapacity* pictures fit.
+    bool openPreviewMemory(int width, int height, int minCapacityWidth, int minCapacityHeight);
+    bool hasPreviewMemory() const { return header_ != nullptr; }
+    const std::string& getSharedMemoryName() const { return shmName_; }
+    size_t getSharedMemorySize() const { return dataSize_ + (header_ ? xleth::preview::kHeaderBytes : 0); }
+
     void shutdown();
 
     bool isInitialized() const { return width_ > 0 && height_ > 0; }
@@ -58,14 +68,15 @@ public:
     // ── Writer API (video thread only) ───────────────────────────────────────
 
     // Get the back buffer pointer for manual compositing.
-    // Call swapBuffers() after writing.
+    // Call swapBuffers() after writing. From this call until then, readers of
+    // the preview memory know this buffer is being written.
     uint8_t* getBackBuffer();
 
     // Clear the back buffer to black (zeroes), then swap.
-    void writeBlackFrame();
+    void writeBlackFrame(double projectSeconds = -1.0);
 
     // Atomically swap front/back. Call after writing to back buffer.
-    void swapBuffers();
+    void swapBuffers(double projectSeconds = -1.0);
 
     // ── Reader API (any thread) ──────────────────────────────────────────────
 
@@ -111,6 +122,9 @@ private:
     void*       hMapFile_ = nullptr;
     void*       shmView_  = nullptr;
     std::string shmName_;
+    xleth::preview::Header* header_ = nullptr;   // at shmView_; only after openPreviewMemory()
+
+    void beginWrite(int half);
 
     // Pointer to the atomic index within data_ (at offset 2*bufferSize).
     // Aligned to 4 bytes since bufferSize = W*H*4 is always 4-byte aligned.

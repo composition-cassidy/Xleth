@@ -2853,6 +2853,7 @@ nlohmann::json XlethEngineService::dispatch(const std::string& method,
 #undef XLETH_RPC_VOID
 
     if (method == "initialize") return Initialize(info).raw();
+    if (method == "preview_openMemory") return Preview_OpenMemory(info).raw();
     if (method == "events_subscribe") return Events_Subscribe(info).raw();
     if (method == "shutdown") { Shutdown(info); return JsonApi::Env{}.Undefined().raw(); }
     if (method == "getVideoDuration") return GetVideoDuration(info).raw();

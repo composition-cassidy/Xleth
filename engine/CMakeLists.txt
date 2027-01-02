@@ -2263,6 +2263,14 @@ add_executable(test_graph_effect_parameters
 
 xleth_juce_test(test_graph_effect_parameters STACK 8388608)
 
+# ── test_preview_memory ──────────────────────────────────────────────────────
+# The preview memory a UI reads while the engine writes it: no torn picture is
+# ever taken for a whole one, also across changes of size. No GPU.
+add_executable(test_preview_memory
+    test/test_preview_memory.cpp
+)
+target_link_libraries(test_preview_memory PRIVATE XlethEngineCore)
+
 # ── test_frame_cache ─────────────────────────────────────────────────────────
 # Verifies the render-pipeline LRU FrameCache with real D3D11 textures.
 # Requires a GPU (D3D11 device) — runs on the build machine.
@@ -2955,6 +2963,7 @@ set(XLETH_ENGINE_TESTS
     test_loudness
     test_export_normalization
     test_graph_effect_parameters
+    test_preview_memory
     test_frame_cache
     test_frame_collector
     test_frame_timing
