@@ -12,6 +12,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 // Must follow the engine and Windows headers above.
@@ -47,6 +48,10 @@ struct Hub
     std::map<std::string, Event>  events;   // by name; errors by name and code
     std::set<std::string>         subscribed;
     XlethEngineService::EventSink sink;
+    // The main thread. Windows cancels a thread's unfinished pipe writes when the
+    // thread ends, which would cut a message in half, so the preview and proxy
+    // threads leave theirs for the next tick.
+    std::thread::id               sender;
     std::uint64_t                 lastNumber = 0;
 
     void send(Event& e)
@@ -70,7 +75,7 @@ void set(const std::string& key, const std::string& name, json data)
     e.name   = name;
     e.latest = std::move(data);
     e.known  = e.due = true;
-    h.send(e);
+    if (std::this_thread::get_id() == h.sender) h.send(e);
 }
 
 json noArguments() { return json::array(); }
@@ -184,6 +189,7 @@ void XlethEngineService::setEventSink(EventSink sink)
     PluginLoadBreadcrumb::observer = &onPluginLoad;
     std::lock_guard<std::mutex> lock(hub().mutex);
     hub().sink = std::move(sink);
+    hub().sender = std::this_thread::get_id();
 }
 
 void XlethEngineService::acknowledgeEvent(std::uint64_t number)
@@ -257,4 +263,8 @@ void publishEngineState()
                       static_cast<unsigned>(removed));
         if (removed != 0) reportError("preview", text);
     }
+
+    Hub& h = hub();
+    std::lock_guard<std::mutex> lock(h.mutex);
+    for (auto& [key, e] : h.events) h.send(e);   // what other threads left
 }
