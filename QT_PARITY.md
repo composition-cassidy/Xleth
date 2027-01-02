@@ -122,7 +122,7 @@ Today's UI can lose work or data in these cases. Do not copy them by accident.
 | "Save as new theme" | Only the five base colours are kept. Advanced edits are lost | `ThemeEditor.tsx` |
 | Quick launcher whose program is missing | The failed start is not caught, and probably closes XLETH | `quick-launchers.js` |
 
-115 more, less serious, are listed in [Part 4](#other-wrong-behaviour-in-todays-ui-117).
+117 more, less serious, are listed in [Part 4](#other-wrong-behaviour-in-todays-ui-117).
 
 ## Calls the UI can make but never does
 
