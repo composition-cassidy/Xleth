@@ -53,13 +53,11 @@ header. A test checks the second part. This is what makes sections 2 and 3 possi
 ```
 qt/
   CMakeLists.txt   its own project. Neither the root CMakeLists.txt nor build.bat knows about it
-  build.bat        builds into qt/build and runs the tests when asked
+  build.bat        builds into qt/build, runs the tests when asked. Uses the engine in bridge/build/Release
   src/             the parts above, and main
   ui/              Main.qml and, later, one folder per panel
   tests/           run.ps1 is all tests. measure/ compares the preview with the Electron app
 ```
-
-While developing, it starts the engine from `bridge/build/Release`.
 
 ## 2. Staying correct without an edit event
 
