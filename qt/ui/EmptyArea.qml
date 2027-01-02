@@ -4,6 +4,6 @@ import Xleth
 
 Rectangle {
     property alias text: label.text
-    color: Theme.ground
-    Label { id: label; anchors.centerIn: parent; color: Theme.mutedText; font.pixelSize: 15 }
+    color: Theme.uiG0
+    Label { id: label; anchors.centerIn: parent; color: Theme.uiInk2; font.pixelSize: 15 }
 }

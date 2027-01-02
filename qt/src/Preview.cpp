@@ -14,7 +14,7 @@ static QShader shader(const QString &name)
 
 class PreviewRenderer : public QQuickRhiItemRenderer {
 public:
-    explicit PreviewRenderer(std::shared_ptr<Preview::Probe> probe) : m_probe(std::move(probe)), m_ground(Theme().ground) {}
+    explicit PreviewRenderer(std::shared_ptr<Preview::Probe> probe) : m_probe(std::move(probe)) {}
 
 protected:
     // Runs again whenever Qt gives this item a new target: another size, or the graphics device was lost.
@@ -43,7 +43,11 @@ protected:
         m_newDevice = true;
     }
 
-    void synchronize(QQuickRhiItem *item) override { m_frames = static_cast<Preview *>(item)->frames(); }
+    void synchronize(QQuickRhiItem *item) override
+    {
+        m_frames = static_cast<Preview *>(item)->frames();
+        if (const QColor ground = Theme::get().colour("ui-g0"); ground != m_ground) { m_ground = ground; m_redraw = true; }
+    }
 
     void render(QRhiCommandBuffer *cb) override
     {
@@ -92,7 +96,7 @@ protected:
 private:
     std::shared_ptr<Preview::Probe> m_probe;
     std::shared_ptr<Frames> m_frames;
-    const QColor m_ground;
+    QColor m_ground;
     QByteArray m_copies[2];
     int m_next = 0;
     QSize m_size{1, 1};
@@ -112,6 +116,7 @@ Preview::Preview(QQuickItem *parent) : QQuickRhiItem(parent)
     m_idle.setInterval(8);  // stopped, Qt draws nothing by itself: this notices the picture after a seek
     connect(&m_idle, &QTimer::timeout, this, &Preview::look);
     m_idle.start();
+    connect(&Theme::get(), &Theme::changed, this, [this] { update(); });
 }
 
 QQuickRhiItemRenderer *Preview::createRenderer() { return new PreviewRenderer(probe); }

@@ -1,6 +1,8 @@
 #include "App.h"
 #include "ProjectFile.h"
+#include "Theme.h"
 #include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QSessionManager>
@@ -16,6 +18,8 @@ App::App(const QString &engineExe, const QString &dataFolder, const QString &ele
     m_noteTime.setSingleShot(true);
     connect(&m_noteTime, &QTimer::timeout, this, &App::dismissNote);
     connect(&m_project, &Project::note, this, &App::showNote);
+    const QString problem = Theme::get().useFromSettings(m_settings, {dataFolder + "/themes", QFileInfo(electronSettings).path() + "/themes"});
+    if (!problem.isEmpty()) showNote(problem, true);
     connect(&m_project, &Project::answeringChanged, this, [this] {
         if (m_project.answering()) { forget("silent"); return; }
         ask({"silent", "XLETH's engine has not answered for a while.",

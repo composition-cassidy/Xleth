@@ -15,18 +15,24 @@ qt_add_library(xleth-qt-lib STATIC)
 qt_add_qml_module(xleth-qt-lib URI Xleth OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Xleth
     SOURCES src/App.cpp src/App.h src/Preview.cpp src/Preview.h src/Project.cpp src/Project.h src/Theme.cpp src/Theme.h
             src/Engine.cpp src/Engine.h src/Frames.cpp src/Frames.h src/Keys.cpp src/Keys.h src/ProjectFile.cpp src/ProjectFile.h
-            src/Settings.cpp src/Settings.h
+            src/Settings.cpp src/Settings.h src/ThemeFile.cpp src/ThemeFile.h
     QML_FILES ui/Main.qml ui/EmptyArea.qml ui/TextButton.qml)
 target_include_directories(xleth-qt-lib PUBLIC src ${REPO}/engine/src)
 target_link_libraries(xleth-qt-lib PUBLIC Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::GuiPrivate Qt6::Network)
 target_compile_definitions(xleth-qt-lib PUBLIC XLETH_DEV_ENGINE="${REPO}/bridge/build/Release/xleth-engine.exe")
 qt_add_shaders(xleth-qt-lib shaders PREFIX / BASE src GLSL "300es,150" HLSL 50 MSL 12 FILES src/preview.vert src/preview.frag)
-set_source_files_properties(${REPO}/ui/assets/fonts/Barlow/Barlow-Medium.ttf PROPERTIES QT_RESOURCE_ALIAS fonts/Barlow-Medium.ttf)
-set_source_files_properties(${REPO}/ui/assets/fonts/Barlow/Barlow-SemiBold.ttf PROPERTIES QT_RESOURCE_ALIAS fonts/Barlow-SemiBold.ttf)
-set_source_files_properties(${REPO}/ui/src/theming/shipped/xleth-default.json PROPERTIES QT_RESOURCE_ALIAS theme/xleth-default.json)
+set(ASSETS src/theme/tokens.json ${REPO}/ui/assets/icon.ico)
+set_source_files_properties(src/theme/tokens.json PROPERTIES QT_RESOURCE_ALIAS theme/tokens.json)
 set_source_files_properties(${REPO}/ui/assets/icon.ico PROPERTIES QT_RESOURCE_ALIAS icon.ico)
-qt_add_resources(xleth-qt-lib assets PREFIX / FILES ${REPO}/ui/assets/icon.ico ${REPO}/ui/src/theming/shipped/xleth-default.json
-    ${REPO}/ui/assets/fonts/Barlow/Barlow-Medium.ttf ${REPO}/ui/assets/fonts/Barlow/Barlow-SemiBold.ttf)
+foreach(theme xleth-default xleth-light xleth-warm xleth-cool xleth-high-contrast)
+    list(APPEND ASSETS ${REPO}/ui/src/theming/shipped/${theme}.json)
+    set_source_files_properties(${REPO}/ui/src/theming/shipped/${theme}.json PROPERTIES QT_RESOURCE_ALIAS theme/${theme}.json)
+endforeach()
+foreach(weight Regular Medium SemiBold)
+    list(APPEND ASSETS ${REPO}/ui/assets/fonts/Barlow/Barlow-${weight}.ttf)
+    set_source_files_properties(${REPO}/ui/assets/fonts/Barlow/Barlow-${weight}.ttf PROPERTIES QT_RESOURCE_ALIAS fonts/Barlow-${weight}.ttf)
+endforeach()
+qt_add_resources(xleth-qt-lib assets PREFIX / FILES ${ASSETS})
 
 qt_add_executable(xleth-qt WIN32 src/main.cpp src/xleth-qt.rc)
 target_link_libraries(xleth-qt PRIVATE xleth-qt-lib xleth-qt-libplugin)

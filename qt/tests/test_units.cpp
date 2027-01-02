@@ -2,9 +2,10 @@
 #include "Project.h"
 #include "ProjectFile.h"
 #include "Settings.h"
-#include "Theme.h"
+#include "ThemeFile.h"
 #include <QDirIterator>
 #include <QJsonDocument>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -117,17 +118,12 @@ private slots:
         QVERIFY(loadingPlugin(note, 7, true)->blamed);      // it was hanging
     }
 
-    void theme()
-    {
-        const Theme t;
-        for (const QColor &c : {t.ground, t.surface, t.control, t.divider, t.text, t.mutedText, t.accent, t.danger}) QVERIFY(c.isValid());
-        QCOMPARE(t.accent.name(), "#33ced6");
-    }
-
     // QT_APP.md, sections 1: what no code in src and ui may have.
     void rules()
     {
         int files = 0;
+        QSet<QString> tokens;
+        for (const Token &token : themeTokens()) tokens += token.name;
         for (const char *folder : {"/src", "/ui"}) {
             QDirIterator all(QString(XLETH_QT_DIR) + folder, QDir::Files, QDirIterator::Subdirectories);
             while (all.hasNext()) {
@@ -138,6 +134,13 @@ private slots:
                 if (name.endsWith(".qml")) QVERIFY2(!text.contains(QRegularExpression(R"(\bfunction\b|\bif\s*\(|\bfor\s*\(|\bwhile\s*\()")), qPrintable(path));
                 QVERIFY2(!text.contains(QRegularExpression(R"(#include\s*<(d3d|dxgi|d2d|GL/|vulkan))")), qPrintable(path));
                 QVERIFY2(!text.contains("WebEngine"), qPrintable(path));
+                // Every colour comes from the theme, by a name that exists.
+                static const QRegularExpression used(R"rx(\bTheme\.(ui[A-Z]\w*)|colour\("([a-z0-9-]+)"\))rx"), capital("([A-Z]|(?<=[a-z])\\d)");
+                for (const QRegularExpressionMatch &match : used.globalMatch(text)) {
+                    const QString token = match.captured(1).isEmpty() ? match.captured(2) : match.captured(1).replace(capital, "-\\1").toLower();
+                    QVERIFY2(tokens.contains(token) || tokens.contains(QString(token).replace("-g-", "-g")), qPrintable(path + ": " + token));
+                }
+                if (name.endsWith(".qml")) QVERIFY2(!text.contains(QRegularExpression(R"("#[0-9a-fA-F]{3,8}")")), qPrintable(path));
                 if (text.contains("#include \"Engine.h\"")) QVERIFY2(name == "Engine.cpp" || name == "Project.cpp", qPrintable(path));
             }
         }

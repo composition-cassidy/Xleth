@@ -17,7 +17,7 @@ int main(int argc, char *argv[])
     application.setApplicationName("xleth-qt");
     application.setWindowIcon(QIcon(":/icon.ico"));
     application.setQuitOnLastWindowClosed(false);  // App decides
-    for (const char *weight : {"Medium", "SemiBold"}) QFontDatabase::addApplicationFont(QString(":/fonts/Barlow-%1.ttf").arg(weight));
+    for (const char *weight : {"Regular", "Medium", "SemiBold"}) QFontDatabase::addApplicationFont(QString(":/fonts/Barlow-%1.ttf").arg(weight));
 
     QCommandLineParser args;
     args.addHelpOption();

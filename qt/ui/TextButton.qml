@@ -10,8 +10,8 @@ Button {
     opacity: enabled ? 1 : 0.45
     background: Rectangle {
         radius: 3
-        color: button.down ? Theme.divider : button.hovered ? Qt.lighter(Theme.control, 1.25) : Theme.control
-        border { width: button.visualFocus || button.activeFocus ? 2 : 0; color: Theme.accent }
+        color: button.down ? Theme.uiG4 : button.hovered ? Qt.lighter(Theme.uiG3, 1.25) : Theme.uiG3
+        border { width: button.visualFocus || button.activeFocus ? 2 : 0; color: Theme.uiSelect }
     }
     ToolTip.visible: hovered && hint !== ""
     ToolTip.delay: 600

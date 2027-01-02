@@ -17,13 +17,13 @@ ApplicationWindow {
     minimumHeight: 480
     visible: true
     title: project.name === "" ? "XLETH" : project.name + (project.dirty ? "*" : "") + " - XLETH"
-    color: Theme.divider
+    color: Theme.uiG4
     font { family: "Barlow"; pixelSize: 13; weight: Font.Medium }
     palette {
-        window: Theme.surface; windowText: Theme.text; text: Theme.text
-        button: Theme.control; buttonText: Theme.text; brightText: Theme.text
-        mid: Theme.divider; midlight: Theme.divider; dark: Theme.accent; light: Theme.divider
-        base: Theme.ground; highlight: Theme.accent; highlightedText: Theme.ground
+        window: Theme.uiG1; windowText: Theme.uiInk; text: Theme.uiInk
+        button: Theme.uiG3; buttonText: Theme.uiInk; brightText: Theme.uiInk
+        mid: Theme.uiG4; midlight: Theme.uiG4; dark: Theme.uiSelect; light: Theme.uiG4
+        base: Theme.uiG0; highlight: Theme.uiSelect; highlightedText: Theme.uiG0
     }
 
     onClosing: close => close.accepted = app.close()
@@ -38,7 +38,7 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: 39  // 40 with the line under it, so that the picture starts on a whole screen pixel at 125% and 150%
-            color: Theme.surface
+            color: Theme.uiG1
             RowLayout {
                 anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
                 spacing: 6
@@ -63,7 +63,7 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                color: Theme.ground
+                color: Theme.uiG0
                 Item {
                     anchors { fill: parent; bottomMargin: strip.height }
                     Preview { objectName: "preview"; project: window.project; Accessible.name: "Preview" }
@@ -72,7 +72,7 @@ ApplicationWindow {
                     objectName: "cover"
                     anchors { fill: parent; bottomMargin: strip.height }
                     visible: !window.open
-                    color: Qt.alpha(Theme.ground, 0.8)
+                    color: Qt.alpha(Theme.uiG0, 0.8)
                     ColumnLayout {
                         anchors.centerIn: parent
                         width: Math.min(parent.width - 32, 560)
@@ -100,13 +100,13 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: Math.max(26, note.implicitHeight + 8)
-            color: Theme.surface
+            color: Theme.uiG1
             Label {
                 id: note
                 objectName: "note"
                 anchors { left: parent.left; right: parent.right; margins: 10; verticalCenter: parent.verticalCenter }
                 text: app.note
-                color: app.noteIsError ? Theme.danger : Theme.mutedText
+                color: app.noteIsError ? Theme.uiRecText : Theme.uiInk2
                 wrapMode: Text.Wrap
                 Accessible.role: app.noteIsError ? Accessible.AlertMessage : Accessible.StaticText
                 TapHandler { onTapped: app.dismissNote() }
@@ -122,11 +122,11 @@ ApplicationWindow {
         focus: true
         visible: app.asking
         closePolicy: Popup.NoAutoClose
-        background: Rectangle { color: Theme.surface; border.color: Theme.divider; radius: 4 }
+        background: Rectangle { color: Theme.uiG1; border.color: Theme.uiG4; radius: 4 }
         contentItem: ColumnLayout {
             spacing: 10
             Label { text: app.question; font { pixelSize: 15; weight: Font.DemiBold } wrapMode: Text.Wrap; Layout.fillWidth: true; Accessible.role: Accessible.AlertMessage }
-            Label { text: app.detail; color: Theme.mutedText; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            Label { text: app.detail; color: Theme.uiInk2; wrapMode: Text.Wrap; Layout.fillWidth: true }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
                 Layout.topMargin: 6

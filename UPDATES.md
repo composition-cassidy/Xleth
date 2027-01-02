@@ -27,6 +27,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   frame: it opens a project, shows the live preview, plays, seeks, undoes and saves, asks about unsaved changes
   (also when Windows shuts down) and brings a stopped engine back. The timeline, mixer and browser are still
   empty. It is built with `qt\build.bat` and is not in the normal build or the installer.
+- **Themes in the Qt app.** It starts in the theme chosen in the Electron app: one of the five shipped ones or your
+  own file, unchanged, with the same colour for every one of the 643 names. A broken theme file gives the default
+  theme and says what is wrong with it.
 - **The engine tells its UI what changes.** `xleth-engine.exe` can now send play position, export, preview
   file and clip-render progress, unsaved state, plugin loading and engine errors by itself, so a UI no longer
   has to keep asking. A UI that falls behind gets only the newest value and cannot slow the engine down.
