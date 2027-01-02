@@ -30,8 +30,9 @@ public:
 
     // Open a decoder for the given source.
     // Prefers proxyPath when non-empty, falls back to filePath.
+    // rotation = SourceMedia::turn(): frames come out upright.
     bool openSource(int sourceId, const std::string& filePath,
-                    const std::string& proxyPath = "");
+                    const std::string& proxyPath = "", int rotation = 0);
 
     // Open source by looking up filePath/proxyPath from the Timeline.
     bool openSourceFromTimeline(int sourceId, const Timeline& timeline);

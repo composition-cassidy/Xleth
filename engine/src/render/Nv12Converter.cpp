@@ -104,7 +104,7 @@ bool Nv12Converter::init(ID3D11Device* device)
     if (FAILED(hr)) { shutdown(); return false; }
 
     D3D11_BUFFER_DESC bd = {};
-    bd.ByteWidth      = 4 * 4 * sizeof(float);     // three float4 rows + chroma shift
+    bd.ByteWidth      = 6 * 4 * sizeof(float);     // three colour rows, chroma shift, two uv rows
     bd.Usage          = D3D11_USAGE_DYNAMIC;
     bd.BindFlags      = D3D11_BIND_CONSTANT_BUFFER;
     bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -341,12 +341,18 @@ bool Nv12Converter::convert(ID3D11Device* device, ID3D11DeviceContext* ctx,
         D3D11_MAPPED_SUBRESOURCE mapped;
         hr = ctx->Map(constants_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
         if (FAILED(hr)) return false;
-        float cb[16];
+        float cb[24] = {};
         yuvToRgbRows(p.matrix, p.fullRange, cb);
         cb[12] = p.chromaShiftU;
         cb[13] = p.chromaShiftV;
-        cb[14] = 0.0f;
-        cb[15] = 0.0f;
+        float* u = cb + 16;
+        float* v = cb + 20;
+        switch (p.rotation) {
+            case 90:  u[1] = 1.0f;               v[0] = -1.0f; v[2] = 1.0f; break;
+            case 180: u[0] = -1.0f; u[2] = 1.0f; v[1] = -1.0f; v[2] = 1.0f; break;
+            case 270: u[1] = -1.0f; u[2] = 1.0f; v[0] = 1.0f;               break;
+            default:  u[0] = 1.0f;               v[1] = 1.0f;               break;
+        }
         std::memcpy(mapped.pData, cb, sizeof(cb));
         ctx->Unmap(constants_.Get(), 0);
     }

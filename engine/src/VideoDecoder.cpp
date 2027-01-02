@@ -1,5 +1,6 @@
 #include "VideoDecoder.h"
 #include "util/MediaInput.h"
+#include "util/VideoRotation.h"
 
 #include "HardwareTier.h"
 #include "render/FrameRateMath.h"
@@ -19,10 +20,10 @@ VideoDecoder::~VideoDecoder()
 
 // ── open ─────────────────────────────────────────────────────────────────────
 
-bool VideoDecoder::open(const std::string& filePath)
+bool VideoDecoder::open(const std::string& filePath, int rotation)
 {
     close();
-
+    rotation_ = rotation;
 
     // 1. Open the file
     if (xleth::openMediaFile(&formatCtx_, filePath.c_str()) < 0)
@@ -149,6 +150,14 @@ bool VideoDecoder::open(const std::string& filePath)
     return true;
 }
 
+bool VideoDecoder::openUpright(const std::string& filePath)
+{
+    if (!open(filePath)) return false;
+    DecodedFrame first;
+    if (decodeNext(first)) rotation_ = first.fileRotation;
+    return true;
+}
+
 // ── close ────────────────────────────────────────────────────────────────────
 
 void VideoDecoder::close()
@@ -166,6 +175,7 @@ void VideoDecoder::close()
     duration_       = 0.0;
     width_          = 0;
     height_         = 0;
+    rotation_       = 0;
 }
 
 bool VideoDecoder::isOpen() const
@@ -294,6 +304,7 @@ void VideoDecoder::copyFrameToOutput(AVFrame* src, DecodedFrame& outFrame)
 {
     AVFrame* yuv = src;
     outFrame.colour = xleth::videoColourOf(src);
+    outFrame.fileRotation = xleth::videoTurnOf(src).rotation;
 
     // Convert to YUV420P if the decoder produced a different format, keeping
     // matrix and range.
@@ -306,8 +317,8 @@ void VideoDecoder::copyFrameToOutput(AVFrame* src, DecodedFrame& outFrame)
         yuv = yuvFrame_;
     }
 
-    outFrame.width   = width_;
-    outFrame.height  = height_;
+    outFrame.width   = getWidth();
+    outFrame.height  = getHeight();
     outFrame.yStride = yuv->linesize[0];
     outFrame.uStride = yuv->linesize[1];
     outFrame.vStride = yuv->linesize[2];
@@ -322,6 +333,22 @@ void VideoDecoder::copyFrameToOutput(AVFrame* src, DecodedFrame& outFrame)
     else
     {
         outFrame.frameNumber = -1;
+    }
+
+    if (rotation_ != 0)
+    {
+        outFrame.yStride = outFrame.width;
+        outFrame.uStride = outFrame.vStride = (outFrame.width + 1) / 2;
+        std::vector<uint8_t>* out[3]    = { &outFrame.yPlane, &outFrame.uPlane, &outFrame.vPlane };
+        const int             stride[3] = { outFrame.yStride, outFrame.uStride, outFrame.vStride };
+        for (int p = 0; p < 3; ++p)
+        {
+            const int half = p > 0 ? 1 : 0;
+            out[p]->resize(static_cast<size_t>(stride[p]) * ((outFrame.height + half) >> half));
+            xleth::turnPlane<1>(yuv->data[p], yuv->linesize[p], (width_ + half) >> half, (height_ + half) >> half,
+                                out[p]->data(), stride[p], { rotation_ });
+        }
+        return;
     }
 
     const int ySize = yuv->linesize[0] *  height_;
@@ -339,8 +366,9 @@ void VideoDecoder::copyFrameToOutput(AVFrame* src, DecodedFrame& outFrame)
 
 // ── accessors ─────────────────────────────────────────────────────────────────
 
-int    VideoDecoder::getWidth()    const { return width_;  }
-int    VideoDecoder::getHeight()   const { return height_; }
+int    VideoDecoder::getWidth()    const { return xleth::isQuarterTurn(rotation_) ? height_ : width_;  }
+int    VideoDecoder::getHeight()   const { return xleth::isQuarterTurn(rotation_) ? width_  : height_; }
+int    VideoDecoder::getRotation() const { return rotation_; }
 double VideoDecoder::getFPS()      const { return fps_;    }
 AVRational VideoDecoder::getFrameRateRational() const { return frameRate_; }
 double VideoDecoder::getDuration() const { return duration_; }

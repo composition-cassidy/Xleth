@@ -631,7 +631,7 @@ private:
     {
         if (!device_ || !devCtx_) return;
         for (const auto& key : misses) {
-            auto entry = decoder_.decode(key.sourcePath.str(), key.frameIndex, device_, devCtx_);
+            auto entry = decoder_.decode(key.sourcePath, key.frameIndex, device_, devCtx_);
             if (entry.texture) cache_.put(key, std::move(entry));
         }
     }
@@ -885,11 +885,13 @@ std::unordered_map<int, std::string> OfflineRenderer::buildRenderProxyPlan(
 
     // ── Decide + generate per source ──────────────────────────────────────────
     const int topBucket = kResolutionBuckets[(sizeof(kResolutionBuckets) / sizeof(int)) - 1];
-    for (const auto& [sourceId, peakH] : peakBySource) {
+    for (const auto& [sourceId, shownPeakH] : peakBySource) {
         const SourceMedia* src = timeline_.getSource(sourceId);
         if (!src || !src->hasVideo || src->filePath.empty() || src->height <= 0)
             continue;
 
+        // A proxy holds the picture as filmed: a quarter turn makes its height the shown width.
+        const double peakH  = shownPeakH * (static_cast<double>(src->filmedHeight()) / src->height);
         const int    bucket = roundUpToBucket(peakH);
         const int    refs   = refsBySource[sourceId];
 
@@ -898,12 +900,12 @@ std::unordered_map<int, std::string> OfflineRenderer::buildRenderProxyPlan(
         //     could only equal or upscale the source, so decode the original;
         //   • footprint exceeds our largest bucket — don't undersize;
         //   • single-use linear source — proxy gen costs more than it saves.
-        if (bucket >= src->height || peakH > static_cast<double>(topBucket)
+        if (bucket >= src->filmedHeight() || peakH > static_cast<double>(topBucket)
             || refs < kReuseThreshold) {
             std::fprintf(stderr,
                 "[RenderProxy] source=%d peak=%.0fpx bucket=%dp refs=%d srcH=%d "
                 "-> ORIGINAL\n",
-                sourceId, peakH, bucket, refs, src->height);
+                sourceId, peakH, bucket, refs, src->filmedHeight());
             continue;
         }
 
@@ -927,7 +929,7 @@ std::unordered_map<int, std::string> OfflineRenderer::buildRenderProxyPlan(
 
         // New proxies follow the proxy-codec setting (10-bit stays intra).
         const ProxyCodec codec = ProxyTranscoder::codecForTargetSize(
-            static_cast<int>(std::lround(static_cast<double>(src->width) * bucket / src->height)),
+            static_cast<int>(std::lround(static_cast<double>(src->filmedWidth()) * bucket / src->filmedHeight())),
             bucket);
         const std::string proxyPath = ProxyTranscoder::getSourcePreviewProxyPath(
             src->filePath, proxiesDir_, bucket, highBitDepth, codec);

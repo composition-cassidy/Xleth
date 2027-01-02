@@ -95,6 +95,7 @@ export default function SampleGroup({
                   sourceFilePath={src?.filePath || ''}
                   sourceHasVideo={src?.hasVideo}
                   sourceDuration={src?.duration}
+                  sourceRotation={src?.rotation}
                   rootNote={rootNotes[region.sourceId] ?? null}
                   onOpen={handleOpen}
                 />

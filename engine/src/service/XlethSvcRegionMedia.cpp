@@ -736,7 +736,7 @@ JsonApi::Value Video_ExportRegion(const JsonApi::CallbackInfo& info)
     juce::File(juce::String(tempVideoPath)).deleteFile();   // stale leftover from a crashed run
 
     // ── Video: re-encode the exact section, native resolution, DNxHR HQX ──
-    if (!ProxyTranscoder::transcodeSectionHQX(source->filePath, tempVideoPath, cutInSec, cutOutSec)) {
+    if (!ProxyTranscoder::transcodeSectionHQX(source->filePath, tempVideoPath, cutInSec, cutOutSec, source->turn())) {
         juce::File(juce::String(tempVideoPath)).deleteFile();
         return fail("Video section encode failed.");
     }
@@ -815,6 +815,8 @@ JsonApi::Value Video_SwapRegionVideo(const JsonApi::CallbackInfo& info)
     const double replacementFps      = probe.getFPS();
     const int    replacementWidth    = probe.getWidth();
     const int    replacementHeight   = probe.getHeight();
+    VideoDecoder::DecodedFrame firstFrame;
+    const int    replacementRotation = probe.decodeNext(firstFrame) ? firstFrame.fileRotation : 0;
     probe.close();
 
     // Copy into swapped/, prefixed so it never collides with a swapped-audio
@@ -846,6 +848,7 @@ JsonApi::Value Video_SwapRegionVideo(const JsonApi::CallbackInfo& info)
     newState.swappedVideoDurationMismatch = mismatch;
     newState.swappedVideoWidth            = replacementWidth;
     newState.swappedVideoHeight           = replacementHeight;
+    newState.swappedVideoRotation         = replacementRotation;
 
     g_undoManager->execute(
         std::make_unique<ModifyRegionCommand>(regionId, newState, *g_timeline),

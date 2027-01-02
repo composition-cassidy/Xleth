@@ -64,7 +64,7 @@ function releaseVideo(v) {
  *
  * Props:
  *   region, isActive, onSelect, onContextMenu
- *   sourceFilePath, sourceHasVideo, sourceDuration, rootNote
+ *   sourceFilePath, sourceHasVideo, sourceDuration, sourceRotation, rootNote
  *   onOpen — (region) => void  (opens Sample Picker)
  */
 function SampleThumbnail({
@@ -76,6 +76,7 @@ function SampleThumbnail({
   sourceFilePath,
   sourceHasVideo,
   sourceDuration,
+  sourceRotation,
   rootNote,
   onOpen,
 }) {
@@ -101,7 +102,7 @@ function SampleThumbnail({
   // still should show) asks for a different frame instead of reusing a stale one.
   const stillTime = Math.max(0, region.startTime + STILL_FRAME_OFFSET_S)
   const stillKey = isVideo
-    ? stillKeyFor({ filePath: sourceFilePath, duration: sourceDuration, timeSeconds: stillTime })
+    ? stillKeyFor({ filePath: sourceFilePath, duration: sourceDuration, rotation: sourceRotation, timeSeconds: stillTime })
     : null
   const [still, setStill] = useState(() => ({ key: stillKey, url: peekStill(stillKey) }))
   // A still fetched for a previous key is never shown under the new one.
@@ -120,13 +121,14 @@ function SampleThumbnail({
       sourceId: region.sourceId,
       filePath: sourceFilePath,
       duration: sourceDuration,
+      rotation: sourceRotation,
       timeSeconds: stillTime,
     })
     req.promise.then(url => {
       if (!cancelled && url) setStill({ key: stillKey, url })
     })
     return () => { cancelled = true; req.cancel() }
-  }, [stillKey, inView, region.sourceId, sourceFilePath, sourceDuration, stillTime])
+  }, [stillKey, inView, region.sourceId, sourceFilePath, sourceDuration, sourceRotation, stillTime])
 
   useEffect(() => {
     if (!isVideo || mediaPort != null) return undefined

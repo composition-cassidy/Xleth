@@ -393,6 +393,7 @@ JsonApi::Value ColorGrade_CheckLut(const JsonApi::CallbackInfo& info)
 struct GradeAnalysisSpan {
     int         sourceId = 0;
     std::string filePath;
+    int         rotation = 0;
     double      startSec = 0.0;
     double      endSec   = 0.0;     // <= startSec: to the end of the file
     std::shared_ptr<const xleth::grade::BakedGrade> upstream;   // nullptr = none
@@ -401,7 +402,7 @@ struct GradeAnalysisSpan {
 static void accumulateGradeSpan(const GradeAnalysisSpan& span, int frames,
                                 xleth::grade::GradeAnalysis& out, std::string& error)
 {
-    xleth::grade::sampleSourceFrames(span.filePath, span.startSec, span.endSec,
+    xleth::grade::sampleSourceFrames(span.filePath, span.rotation, span.startSec, span.endSec,
         frames, /*maxWidth=*/192, /*maxHeight=*/108,
         [&](const xleth::grade::SampledFrame& f) {
             if (!span.upstream) {
@@ -471,6 +472,7 @@ JsonApi::Value ColorGrade_Analyze(const JsonApi::CallbackInfo& info)
         if (!s || !s->hasVideo || s->filePath.empty()) return false;
         span.sourceId = s->id;
         span.filePath = s->filePath;
+        span.rotation = s->turn();
         span.startSec = r.startTime;
         span.endSec   = r.endTime;
         span.upstream = sourceGradeFor(*s);
@@ -492,6 +494,7 @@ JsonApi::Value ColorGrade_Analyze(const JsonApi::CallbackInfo& info)
             GradeAnalysisSpan span;
             span.sourceId = s->id;
             span.filePath = s->filePath;
+            span.rotation = s->turn();
             accumulateGradeSpan(span, /*frames=*/24, analysis, error);
             if (!analysis.empty())
                 g_gradeAnalysisBySource[id] = CachedGradeAnalysis{ s->filePath, analysis };
@@ -534,6 +537,7 @@ JsonApi::Value ColorGrade_Analyze(const JsonApi::CallbackInfo& info)
                 GradeAnalysisSpan span;
                 span.sourceId = s->id;
                 span.filePath = s->filePath;
+                span.rotation = s->turn();
                 span.upstream = sourceGradeFor(*s);
                 spans.push_back(std::move(span));
             }

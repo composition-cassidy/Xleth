@@ -8,7 +8,7 @@
 
 namespace xleth::grade {
 
-int sampleSourceFrames(const std::string& filePath,
+int sampleSourceFrames(const std::string& filePath, int rotation,
                        double startSec, double endSec,
                        int count, int maxWidth, int maxHeight,
                        const std::function<void(const SampledFrame&)>& onFrame,
@@ -21,7 +21,7 @@ int sampleSourceFrames(const std::string& filePath,
     }
 
     VideoDecoder decoder;
-    if (!decoder.open(filePath)) {
+    if (!decoder.open(filePath, rotation)) {
         error = "could not open the source file";
         return 0;
     }

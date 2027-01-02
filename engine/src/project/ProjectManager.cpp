@@ -1102,8 +1102,10 @@ bool ProjectManager::relinkSource(Timeline& timeline, int sourceId,
 
 #ifdef XLETH_HAS_DECODER
     // Best-effort re-probe so resolution/fps/duration match the new file.
+    // A source from before rotation was supported stays as filmed.
     VideoDecoder decoder;
-    if (decoder.open(newPath)) {
+    if (src->rotation < 0 ? decoder.open(newPath) : decoder.openUpright(newPath)) {
+        if (src->rotation >= 0) src->rotation = decoder.getRotation();
         src->width       = decoder.getWidth();
         src->height      = decoder.getHeight();
         src->fps         = decoder.getFPS();
@@ -1242,7 +1244,7 @@ int ProjectManager::importSource(Timeline& timeline,
     }
 
     VideoDecoder decoder;
-    const bool hasVideoStream = decoder.open(filePath);
+    const bool hasVideoStream = decoder.openUpright(filePath);
 
     if (!hasVideoStream) {
         // No video stream — try audio-only path.
@@ -1278,6 +1280,7 @@ int ProjectManager::importSource(Timeline& timeline,
     media.fileName    = filenameFromUtf8Path(filePath);
     media.width       = decoder.getWidth();
     media.height      = decoder.getHeight();
+    media.rotation    = decoder.getRotation();
     media.fps         = decoder.getFPS();
     // Persist the EXACT rate alongside the float. Everything downstream that
     // converts time <-> frame <-> PTS reads the rational; the float is kept only
@@ -1316,6 +1319,7 @@ int ProjectManager::importSource(Timeline& timeline,
     std::cout << "[Project] Importing source id=" << srcId
               << " '" << media.fileName << "' "
               << media.width << "x" << media.height
+              << " rotation=" << media.rotation
               << " fps=" << media.fps
               << " duration=" << media.duration << "s"
               << " hasVideo=" << media.hasVideo << "\n";

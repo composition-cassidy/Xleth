@@ -184,7 +184,8 @@ void to_json(nlohmann::json& j, const SampleRegion& r) {
         {"swappedVideoDurationSec",      r.swappedVideoDurationSec},
         {"swappedVideoDurationMismatch", r.swappedVideoDurationMismatch},
         {"swappedVideoWidth",            r.swappedVideoWidth},
-        {"swappedVideoHeight",           r.swappedVideoHeight}
+        {"swappedVideoHeight",           r.swappedVideoHeight},
+        {"swappedVideoRotation",         r.swappedVideoRotation}
     };
     // ── Modulation system (schema 3) ─────────────────────────────────────────
     // Always written, even when bypassed: the reader is tolerant of a missing
@@ -331,4 +332,5 @@ void from_json(const nlohmann::json& j, SampleRegion& r) {
         j.at("swappedVideoWidth").get_to(r.swappedVideoWidth);
     if (j.contains("swappedVideoHeight"))
         j.at("swappedVideoHeight").get_to(r.swappedVideoHeight);
+    r.swappedVideoRotation = rotationFromJson(j, "swappedVideoRotation", 0);
 }

@@ -295,6 +295,7 @@ function registerStill(map, region, sources) {
     sourceId: source.id ?? region.sourceId,
     filePath: source.filePath,
     duration: source.duration,
+    rotation: source.rotation,
     // The same frame the Samples grid shows for this region, so the two share
     // one still cache (sampleStills.js).
     timeSeconds: Math.max(0, (region.startTime ?? 0) + STILL_FRAME_OFFSET_S),

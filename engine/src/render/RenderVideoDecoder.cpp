@@ -2,6 +2,7 @@
 #include "../HardwareTier.h"
 #include "../util/MediaInput.h"
 #include "../util/VideoColour.h"
+#include "../util/VideoRotation.h"
 
 #include "FrameRateMath.h"
 #include "PixelAlpha.h"
@@ -929,12 +930,13 @@ bool RenderVideoDecoder::decodeFrame(DecoderContext& ctx, int64_t frameIndex, bo
 // Decode entry point
 // ===========================================================================
 
-FrameCacheEntry RenderVideoDecoder::decode(const std::string& sourcePath,
+FrameCacheEntry RenderVideoDecoder::decode(const InternedPath& source,
                                             int64_t            frameIndex,
                                             ID3D11Device*      device,
                                             ID3D11DeviceContext* deviceCtx)
 {
     FrameCacheEntry empty;
+    const std::string& sourcePath = source.str();
 
     if (!device || !deviceCtx) {
         std::fprintf(stderr, "[RenderDecoder] decode: null D3D11 device/context\n");
@@ -1017,9 +1019,9 @@ FrameCacheEntry RenderVideoDecoder::decode(const std::string& sourcePath,
     // Route to hw or sw extraction
     FrameCacheEntry result;
     if (ctx->isHwAccel && ctx->frame->format == AV_PIX_FMT_D3D11) {
-        result = extractHwFrame(*ctx, ctx->frame, device, deviceCtx);
+        result = extractHwFrame(*ctx, ctx->frame, source.rotation(), device, deviceCtx);
     } else {
-        result = uploadSwFrame(*ctx, ctx->frame, device, deviceCtx);
+        result = uploadSwFrame(*ctx, ctx->frame, source.rotation(), device, deviceCtx);
         if (result.texture) ++extractStats_.swFrames;
     }
 
@@ -1076,7 +1078,7 @@ static Nv12Converter::Matrix nv12Matrix(AVColorSpace matrix)   // from videoColo
     }
 }
 
-FrameCacheEntry RenderVideoDecoder::extractHwFrameOnGpu(DecoderContext& ctx, AVFrame* frame,
+FrameCacheEntry RenderVideoDecoder::extractHwFrameOnGpu(DecoderContext& ctx, AVFrame* frame, int rotation,
                                                          ID3D11Device* device,
                                                          ID3D11DeviceContext* deviceCtx)
 {
@@ -1131,14 +1133,15 @@ FrameCacheEntry RenderVideoDecoder::extractHwFrameOnGpu(DecoderContext& ctx, AVF
     // Same cap, same rounding as the CPU path: the preview's compositor-size
     // cap becomes a linear downscale inside the conversion draw, so the cache
     // entry is the size and byte count uploadSwFrame would have produced.
-    int outW = w, outH = h;
-    cappedOutputSize(w, h, outW, outH);
+    int outW, outH;
+    cappedOutputSize(w, h, rotation, outW, outH);
 
     Nv12Converter::Params p;
     p.srcWidth  = w;
     p.srcHeight = h;
     p.dstWidth  = outW;
     p.dstHeight = outH;
+    p.rotation  = rotation;
     const xleth::VideoColour colour = xleth::videoColourOf(frame);   // the CPU path's rule too
     p.matrix    = nv12Matrix(colour.matrix);
     p.fullRange = colour.fullRange;
@@ -1173,7 +1176,7 @@ FrameCacheEntry RenderVideoDecoder::extractHwFrameOnGpu(DecoderContext& ctx, AVF
     return entry;
 }
 
-FrameCacheEntry RenderVideoDecoder::extractHwFrame(DecoderContext& ctx, AVFrame* frame,
+FrameCacheEntry RenderVideoDecoder::extractHwFrame(DecoderContext& ctx, AVFrame* frame, int rotation,
                                                     ID3D11Device* device,
                                                     ID3D11DeviceContext* deviceCtx)
 {
@@ -1185,7 +1188,7 @@ FrameCacheEntry RenderVideoDecoder::extractHwFrame(DecoderContext& ctx, AVFrame*
     // fullscreen draw instead of the 8-19 ms GPU→CPU→GPU detour measured on
     // 720p proxies.
     if (nv12Converter_.isReady() && !ctx.hwGpuPathFailed) {
-        FrameCacheEntry entry = extractHwFrameOnGpu(ctx, frame, device, deviceCtx);
+        FrameCacheEntry entry = extractHwFrameOnGpu(ctx, frame, rotation, device, deviceCtx);
         if (entry.texture) {
             ++extractStats_.hwGpuFrames;
             return entry;
@@ -1240,7 +1243,7 @@ FrameCacheEntry RenderVideoDecoder::extractHwFrame(DecoderContext& ctx, AVFrame*
     // The transfer copies pixels, not tags.
     swFrame->colorspace  = frame->colorspace;
     swFrame->color_range = frame->color_range;
-    FrameCacheEntry entry = uploadSwFrame(ctx, swFrame, device, deviceCtx);
+    FrameCacheEntry entry = uploadSwFrame(ctx, swFrame, rotation, device, deviceCtx);
     if (entry.texture) {
         entry.origin = FrameOrigin::HardwareTransfer;
         ++extractStats_.hwTransferFrames;
@@ -1252,8 +1255,9 @@ FrameCacheEntry RenderVideoDecoder::extractHwFrame(DecoderContext& ctx, AVFrame*
 // Output-size cap (shared by both extraction paths)
 // ===========================================================================
 
-void RenderVideoDecoder::cappedOutputSize(int w, int h, int& outW, int& outH) const
+void RenderVideoDecoder::cappedOutputSize(int w, int h, int rotation, int& outW, int& outH) const
 {
+    if (xleth::isQuarterTurn(rotation)) std::swap(w, h);
     outW = w;
     outH = h;
     if (maxOutputW_ > 0 && maxOutputH_ > 0 && (w > maxOutputW_ || h > maxOutputH_)) {
@@ -1268,7 +1272,7 @@ void RenderVideoDecoder::cappedOutputSize(int w, int h, int& outW, int& outH) co
 // Path B: Software decode → BGRA → staging texture → default texture + SRV
 // ===========================================================================
 
-FrameCacheEntry RenderVideoDecoder::uploadSwFrame(DecoderContext& ctx, AVFrame* frame,
+FrameCacheEntry RenderVideoDecoder::uploadSwFrame(DecoderContext& ctx, AVFrame* frame, int rotation,
                                                    ID3D11Device* device,
                                                    ID3D11DeviceContext* deviceCtx)
 {
@@ -1303,13 +1307,15 @@ FrameCacheEntry RenderVideoDecoder::uploadSwFrame(DecoderContext& ctx, AVFrame* 
     // which costs less than the plain conversion did, and the upload and the
     // cache entry shrink with it: a 1280x720 proxy frame capped to 960x540 is
     // 44% fewer bytes in every later step and in the 512 MB frame cache.
-    int outW = w, outH = h;
-    cappedOutputSize(w, h, outW, outH);
+    int outW, outH;
+    cappedOutputSize(w, h, rotation, outW, outH);
+    const bool quarter = xleth::isQuarterTurn(rotation);
+    const int  scaledW = quarter ? outH : outW, scaledH = quarter ? outW : outH;
 
     // Cached per context; rebuilt only when the source format or either size
     // changes (sws_getCachedContext compares and reuses).
     ctx.swsCtx = sws_getCachedContext(ctx.swsCtx, w, h, srcFmt,
-                                      outW, outH, AV_PIX_FMT_BGRA,
+                                      scaledW, scaledH, AV_PIX_FMT_BGRA,
                                       SWS_BILINEAR, nullptr, nullptr, nullptr);
     if (!ctx.swsCtx) {
         std::fprintf(stderr, "[RenderDecoder] Failed to create SwsContext (src fmt=%d)\n", srcFmt);
@@ -1324,8 +1330,8 @@ FrameCacheEntry RenderVideoDecoder::uploadSwFrame(DecoderContext& ctx, AVFrame* 
     // STATUS_HEAP_CORRUPTION (0xC0000374): yuv422p sources (dnxhd proxies)
     // overflowed it by 32 bytes on every decoded frame. The buffer is reused
     // across frames (it used to be a fresh allocation per decoded frame).
-    const int stride = outW * 4;
-    const size_t needed = static_cast<size_t>(stride) * outH + xleth::kSwsDestPadding;
+    int stride = scaledW * 4;
+    const size_t needed = static_cast<size_t>(stride) * scaledH + xleth::kSwsDestPadding;
     if (ctx.bgraScratch.size() < needed) ctx.bgraScratch.resize(needed);
     uint8_t* dstSlice[1] = { ctx.bgraScratch.data() };
     int dstStride[1] = { stride };
@@ -1333,6 +1339,15 @@ FrameCacheEntry RenderVideoDecoder::uploadSwFrame(DecoderContext& ctx, AVFrame* 
     sws_scale(ctx.swsCtx, frame->data, frame->linesize, 0, h, dstSlice, dstStride);
 
     if (swFrame) av_frame_free(&swFrame);
+
+    const uint8_t* pixels = ctx.bgraScratch.data();
+    if (rotation != 0) {
+        if (ctx.turnScratch.size() < static_cast<size_t>(outW) * outH * 4)
+            ctx.turnScratch.resize(static_cast<size_t>(outW) * outH * 4);
+        xleth::turnPlane<4>(pixels, stride, scaledW, scaledH, ctx.turnScratch.data(), outW * 4, { rotation });
+        pixels = ctx.turnScratch.data();
+        stride = outW * 4;
+    }
 
     // One default-usage texture, initialised straight from the converted
     // pixels. This used to create a CPU-writable STAGING texture with the
@@ -1353,7 +1368,7 @@ FrameCacheEntry RenderVideoDecoder::uploadSwFrame(DecoderContext& ctx, AVFrame* 
     texDesc.MiscFlags          = 0;
 
     D3D11_SUBRESOURCE_DATA initData = {};
-    initData.pSysMem          = ctx.bgraScratch.data();
+    initData.pSysMem          = pixels;
     initData.SysMemPitch      = static_cast<UINT>(stride);
     initData.SysMemSlicePitch = 0;
 

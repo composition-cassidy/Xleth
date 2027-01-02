@@ -2,7 +2,7 @@
 
 This lists what today's Electron and React UI does, so the Qt version can be checked against it.
 
-- **Code state:** commit `0fd2b9e` on `main`, plus the export dialog and file picker changes of 2026-12-31. Four data-loss fixes of the same day are included: safe saving with a backup, unsaved-changes questions, the Save As overwrite question, and the loop region and Tempo lock in the project file. Two later fixes are included too: every saved edit marks the project unsaved, and "Create project" asks before replacing a project. The lines they changed were updated by hand; line numbers elsewhere in the touched files are from before them. The ten changes of 2027-01-01 are included as well: picture opacity by hand, Reel and Clone rows in Motion view, picking clips and notes together, click to move the playhead, sampler clicks and arp timing, the first Zoom/pan/rot keyframe, export file errors, the crash screen, the layer and effect drag fix, and clip edges over a whole neighbour.
+- **Code state:** commit `0fd2b9e` on `main`, plus the export dialog and file picker changes of 2026-12-31. Four data-loss fixes of the same day are included: safe saving with a backup, unsaved-changes questions, the Save As overwrite question, and the loop region and Tempo lock in the project file. Two later fixes are included too: every saved edit marks the project unsaved, and "Create project" asks before replacing a project. The lines they changed were updated by hand; line numbers elsewhere in the touched files are from before them. The ten changes of 2027-01-01 are included as well: picture opacity by hand, Reel and Clone rows in Motion view, picking clips and notes together, click to move the playhead, sampler clicks and arp timing, the first Zoom/pan/rot keyframe, export file errors, the crash screen, the layer and effect drag fix, and clip edges over a whole neighbour. So is the phone video rotation fix of 2027-01-02.
 - **Scope:** `ui/src` with its tests, `ui/main.js`, `ui/electron-main/`, `ui/addon-worker.js`, and the preload scripts and HTML pages they load. 1275 source files (221,189 lines) and 481 test files (about 6,181 cases).
 - **Method:** the code was read, not run. Anything called broken below was found by reading, so try it in the app before acting on it.
 - **Accuracy:** 240 facts picked at random from Part 3 were checked against the code. 221 were right in every detail and 19 had one detail wrong, since fixed. Expect a similar rate in the rest: about one entry in twelve may have a small error. Check the source line when an exact number matters.
@@ -1291,6 +1291,14 @@ Detail lives in areas main-files, main-boot, app-shell, project-media, preview-e
 | Perf report | `xleth-perf-<stamp>.md` on Desktop | create | Shown in Explorer |
 
 Naming for sample exports: setting `sampleNamingFormat` = `sampleNameOnly` (default), `categoryAndName`, `sourceAndName`, `fullLegacy`. Empty result is `export.<ext>` (`ExportNaming.h:20`).
+
+### Video filmed on its side
+
+- The engine reads the file's turn (90, 180 or 270 clockwise) at import and saves it as `rotation` on the source. `width` and `height` are the upright size. Frames come out of the engine already turned, so the UI must never turn one.
+- `timeline.getSources` returns `rotation`. The UI needs it for one thing: the sample still cache key ends in `|r90` (or 180, 270) for a turned source.
+- A source saved before this has no `rotation` and stays as filmed for good, with the filmed `width` and `height`, also after a save or a relink. Importing the file again gives an upright source beside it.
+- Proxies and posters on disk are as filmed, on purpose: the turn is applied when a frame is read. Only the "Export Video" file of a sample has upright pixels.
+- A mirrored turn (some front cameras) is turned but not mirrored in preview and export. The media browser pictures do both.
 
 ### Extension lists that disagree
 

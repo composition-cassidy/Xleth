@@ -89,6 +89,7 @@ struct DecoderContext {
     bool             hwGpuPathFailed = false;  // logged once; stream stays on the transfer path
     SwsContext*      swsCtx       = nullptr;   // sw path: src fmt → BGRA
     std::vector<uint8_t> bgraScratch;           // sws destination, reused per frame
+    std::vector<uint8_t> turnScratch;           // the same picture upright, when it has a turn
     int              videoStreamIdx = -1;
 
     int              width        = 0;
@@ -229,13 +230,13 @@ public:
      * Decode a single source frame and return it as a FrameCacheEntry
      * containing a D3D11 texture + SRV.
      *
-     * @param sourcePath   Path to the source video file
+     * @param source       The video file, and the turn its frames are returned with
      * @param frameIndex   0-based frame number in the source
      * @param device       D3D11 device for texture creation
      * @param deviceCtx    D3D11 immediate context for copy/upload
      * @return  FrameCacheEntry with texture+SRV, or empty entry on failure
      */
-    FrameCacheEntry decode(const std::string& sourcePath,
+    FrameCacheEntry decode(const InternedPath& source,
                            int64_t            frameIndex,
                            ID3D11Device*      device,
                            ID3D11DeviceContext* deviceCtx);
@@ -430,25 +431,25 @@ private:
     /** Path A: extract D3D11 texture from hw-decoded AVFrame. Tries the
      *  GPU-resident route (extractHwFrameOnGpu) first and falls back to the
      *  CPU transfer + uploadSwFrame when that is unavailable or fails. */
-    FrameCacheEntry extractHwFrame(DecoderContext& ctx, AVFrame* frame,
+    FrameCacheEntry extractHwFrame(DecoderContext& ctx, AVFrame* frame, int rotation,
                                    ID3D11Device* device, ID3D11DeviceContext* deviceCtx);
 
     /** Path A, GPU-resident: CopySubresourceRegion the decoded NV12 array
      *  slice into ctx.hwNv12Scratch, then render it through the NV12→BGRA
      *  shader into the cache entry's texture (downscaled to the
      *  setMaxOutputSize cap in the same pass). Empty entry on any failure. */
-    FrameCacheEntry extractHwFrameOnGpu(DecoderContext& ctx, AVFrame* frame,
+    FrameCacheEntry extractHwFrameOnGpu(DecoderContext& ctx, AVFrame* frame, int rotation,
                                         ID3D11Device* device, ID3D11DeviceContext* deviceCtx);
 
     /** Path B: sws_scale to BGRA → staging texture → default texture + SRV. */
-    FrameCacheEntry uploadSwFrame(DecoderContext& ctx, AVFrame* frame,
+    FrameCacheEntry uploadSwFrame(DecoderContext& ctx, AVFrame* frame, int rotation,
                                   ID3D11Device* device, ID3D11DeviceContext* deviceCtx);
 
-    /** Output size for a decoded w x h frame under the setMaxOutputSize cap
-     *  (aspect preserved, never upscaled). The ONE place both extraction
+    /** Output size for a decoded w x h frame, turned upright, under the
+     *  setMaxOutputSize cap (aspect preserved, never upscaled). The ONE place both extraction
      *  paths compute it, so a hw- and a sw-decoded frame of the same source
      *  land in the cache at the same size and byte count. */
-    void cappedOutputSize(int w, int h, int& outW, int& outH) const;
+    void cappedOutputSize(int w, int h, int rotation, int& outW, int& outH) const;
 
     // ── D3D11VA hw device context (shared across all decoder contexts) ──────
     AVBufferRef* hwDeviceCtx_ = nullptr;   // AVHWDeviceContext wrapping our device

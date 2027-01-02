@@ -13,7 +13,7 @@ PathInterner::PathInterner()
     // id 0 is reserved for the default-constructed InternedPath, so the
     // empty path must be the first (and therefore 0th) entry.
     idByPath_[""] = 0;
-    pathById_.push_back("");
+    entryById_.emplace_back("", 0);
 }
 
 PathInterner& PathInterner::instance()
@@ -22,22 +22,29 @@ PathInterner& PathInterner::instance()
     return interner;
 }
 
-uint32_t PathInterner::intern(const std::string& path)
+uint32_t PathInterner::intern(const std::string& path, int rotation)
 {
+    const std::string key = rotation == 0 ? path : path + '\x1f' + std::to_string(rotation);
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = idByPath_.find(path);
+    auto it = idByPath_.find(key);
     if (it != idByPath_.end()) return it->second;
 
-    const uint32_t id = static_cast<uint32_t>(pathById_.size());
-    pathById_.push_back(path);
-    idByPath_.emplace(path, id);
+    const uint32_t id = static_cast<uint32_t>(entryById_.size());
+    entryById_.emplace_back(path, rotation);
+    idByPath_.emplace(key, id);
     return id;
 }
 
 const std::string& PathInterner::path(uint32_t id) const
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    return pathById_[id];
+    return entryById_[id].first;
+}
+
+int PathInterner::rotation(uint32_t id) const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return entryById_[id].second;
 }
 
 // ===========================================================================

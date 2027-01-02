@@ -26,6 +26,8 @@ cbuffer Nv12Constants : register(b0)
     float4 chromaShift;   // xy: UV offset applied to the chroma sample for the
                           // stream's chroma siting (H.264/MPEG-2 4:2:0 sites
                           // chroma on the even luma column: +0.5 luma px in x)
+    float4 uvU;           // where in the filmed picture an output pixel comes from:
+    float4 uvV;           // u = dot(uvU.xyz, float3(uv, 1)), v likewise
 };
 
 Texture2D<float>  lumaTex       : register(t0);   // R8_UNORM view of the NV12 texture
@@ -50,8 +52,10 @@ VSOutput VSMain(uint id : SV_VertexID)
 
 float4 PSMain(VSOutput input) : SV_Target
 {
-    float  y  = lumaTex.Sample(linearSampler, input.uv);
-    float2 c  = chromaTex.Sample(linearSampler, input.uv + chromaShift.xy);
+    float3 at = float3(input.uv, 1.0f);
+    float2 uv = float2(dot(uvU.xyz, at), dot(uvV.xyz, at));
+    float  y  = lumaTex.Sample(linearSampler, uv);
+    float2 c  = chromaTex.Sample(linearSampler, uv + chromaShift.xy);
     float4 yuv1 = float4(y, c.x, c.y, 1.0f);
     float3 rgb = float3(dot(rowR, yuv1), dot(rowG, yuv1), dot(rowB, yuv1));
     return float4(saturate(rgb), 1.0f);

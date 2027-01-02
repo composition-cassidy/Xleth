@@ -2224,6 +2224,7 @@ JsonApi::Value Project_Load(const JsonApi::CallbackInfo& info)
         g_genDisabled.clear();
         if (frameCache) frameCache->clear();
     }
+    if (g_frameServer) g_frameServer->closeAll();   // keyed by source id too
     // The loaded project's events have to be rebuilt before the preview can draw
     // anything at all. Without this a just-opened project shows a blank preview,
     // and — because the video tick's empty-events check sits downstream of
@@ -2297,7 +2298,7 @@ JsonApi::Value Project_Load(const JsonApi::CallbackInfo& info)
 
             const int h = previewProxyHeightFor(*s);
             const ProxyCodec wantCodec = ProxyTranscoder::codecForTargetSize(
-                static_cast<int>(std::lround(static_cast<double>(s->width) * h / s->height)), h);
+                static_cast<int>(std::lround(static_cast<double>(s->filmedWidth()) * h / s->filmedHeight())), h);
 
             const ProxyTranscoder::ProxyLookup found =
                 ProxyTranscoder::findSourcePreviewProxy(s->filePath, proxiesDir, h);

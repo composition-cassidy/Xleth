@@ -61,6 +61,12 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **Phone videos filmed on their side are upright.** The preview, exports, stills, Color Grade and "Export
+  Video" now turn the picture the way the file says (90, 180 or 270 degrees), as the media browser already
+  did. Videos already in a project stay as they were, because you may have turned those clips by hand. To
+  get the upright picture there, import the file again.
+- **Sample pictures are right after you open another project.** A sample could show a frame of the project
+  that was open before it.
 - **Sampler notes no longer click.** A mono note used to chop off the one before it, a stolen note stopped
   dead, and 0 ms attacks and releases cut straight into the wave. Old notes now fade out under the new
   one, and a sample cut mid-wave gets a 6 ms fade-in. A sample trimmed onto a real hit keeps its punch.

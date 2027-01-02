@@ -41,6 +41,7 @@ JsonApi::Value Timeline_GetSources(const JsonApi::CallbackInfo& info)
         o.Set("duration",   JsonApi::Number::New(env, s.duration));
         o.Set("width",      JsonApi::Number::New(env, s.width));
         o.Set("height",     JsonApi::Number::New(env, s.height));
+        o.Set("rotation",   JsonApi::Number::New(env, s.turn()));
         o.Set("fps",        JsonApi::Number::New(env, s.fps));
         o.Set("hasVideo",   JsonApi::Boolean::New(env, s.hasVideo));
         o.Set("proxyReady", JsonApi::Boolean::New(env, s.proxyReady));

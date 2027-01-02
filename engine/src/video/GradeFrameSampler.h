@@ -31,12 +31,12 @@ struct SampledFrame {
  * Decode `count` frames evenly spaced inside [startSec, endSec] and hand each
  * to `onFrame`, downscaled to fit maxWidth x maxHeight (aspect kept).
  *
- * endSec <= startSec means "to the end of the file".
+ * endSec <= startSec means "to the end of the file". rotation = SourceMedia::turn().
  *
  * @return the number of frames delivered. 0 with `error` set when the file
  *         could not be opened or no frame could be decoded.
  */
-int sampleSourceFrames(const std::string& filePath,
+int sampleSourceFrames(const std::string& filePath, int rotation,
                        double startSec, double endSec,
                        int count, int maxWidth, int maxHeight,
                        const std::function<void(const SampledFrame&)>& onFrame,

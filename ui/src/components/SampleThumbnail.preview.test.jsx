@@ -5,7 +5,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SampleThumbnail from './SampleThumbnail.jsx'
-import { __resetSampleStillsForTests } from './sampleStills.js'
+import { __resetSampleStillsForTests, stillKeyFor } from './sampleStills.js'
 
 const HOVER_PREVIEW_DELAY_MS = 200
 
@@ -41,6 +41,14 @@ function mount(node) {
   const root = createRoot(container)
   return { container, root, render: async (n = node) => { await act(async () => { root.render(n) }); await flush() } }
 }
+
+describe('stillKeyFor', () => {
+  it('keeps the saved stills of unturned video and separates turned ones', () => {
+    const still = { filePath: 'C:\\media\\phone.mov', duration: 60, timeSeconds: 1 }
+    expect(stillKeyFor({ ...still, rotation: 0 })).toBe(stillKeyFor(still))
+    expect(stillKeyFor({ ...still, rotation: 90 })).not.toBe(stillKeyFor(still))
+  })
+})
 
 describe('SampleThumbnail — shared stills, video only on hover', () => {
   let getMediaPortMock

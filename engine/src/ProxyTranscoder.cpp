@@ -6,6 +6,7 @@
 #include "util/MediaInput.h"
 #include "util/RunInMta.h"
 #include "util/VideoColour.h"
+#include "util/VideoRotation.h"
 #include "project/SourceKey.h"
 
 #include <algorithm>
@@ -362,6 +363,43 @@ static xleth::VideoColour generatedColour(AVCodecID codec, const xleth::VideoCol
     if (codec == AV_CODEC_ID_MJPEG) return { AVCOL_SPC_SMPTE170M, true };
     if (codec == AV_CODEC_ID_DNXHD) return { AVCOL_SPC_BT709, false };
     return { source.matrix, false };
+}
+
+// The picture upright in dst, whose format may hold colour at half width only, so
+// the turn happens on full-size 10-bit planes.
+// shortcut: sets its scalers up again for every frame, cache them if section exports of phone video feel slow.
+static bool turnInto(AVFrame* dst, const AVFrame* src, const xleth::VideoColour& colour, int rotation)
+{
+    const bool quarter = xleth::isQuarterTurn(rotation);
+    AVFrame* filmed  = av_frame_alloc();
+    AVFrame* upright = av_frame_alloc();
+    bool ok = filmed && upright;
+    if (ok) {
+        filmed->format  = upright->format = AV_PIX_FMT_YUV444P10LE;
+        upright->width  = dst->width;
+        upright->height = dst->height;
+        filmed->width   = quarter ? dst->height : dst->width;
+        filmed->height  = quarter ? dst->width : dst->height;
+        ok = av_frame_get_buffer(filmed, 32) >= 0 && av_frame_get_buffer(upright, 32) >= 0;
+    }
+    const auto convert = [&](const AVFrame* from, const xleth::VideoColour& fromColour, AVFrame* to) {
+        SwsContext* sws = xleth::createSwsWithColour(
+            from->width, from->height, static_cast<AVPixelFormat>(from->format), fromColour,
+            to->width, to->height, static_cast<AVPixelFormat>(to->format), colour, SWS_BICUBIC);
+        if (!sws) return false;
+        const int rows = sws_scale(sws, from->data, from->linesize, 0, from->height, to->data, to->linesize);
+        sws_freeContext(sws);
+        return rows > 0;
+    };
+    ok = ok && convert(src, xleth::videoColourOf(src), filmed);
+    for (int p = 0; ok && p < 3; ++p)
+        xleth::turnPlane<2>(filmed->data[p], filmed->linesize[p], filmed->width, filmed->height,
+                            upright->data[p], upright->linesize[p], { rotation });
+    ok = ok && convert(upright, colour, dst);
+    if (!ok) std::cerr << "[ProxyTranscoder] could not turn a frame upright\n";
+    av_frame_free(&filmed);
+    av_frame_free(&upright);
+    return ok;
 }
 
 static void tagEncoder(AVCodecContext* enc, const xleth::VideoColour& c, const AVCodecContext* source)
@@ -1045,6 +1083,7 @@ ProxyCodec ProxyTranscoder::codecForTargetSize(int targetW, int targetH)
 //
 // shouldCancel is polled once per decoded frame; a cancelled job fails like any
 // other failure (temp deleted, existing output untouched).
+// rotation turns the picture upright, uncappedNative only.
 static bool transcodeImplBody(const std::string& inputPath,
                               const std::string& outputPath,
                               double startSec, double endSec,
@@ -1055,7 +1094,8 @@ static bool transcodeImplBody(const std::string& inputPath,
                               bool uncappedNative,
                               bool preferMjpeg,
                               ProxyCodec codec,
-                              const ProxyTranscoder::CancelFn& shouldCancel);
+                              const ProxyTranscoder::CancelFn& shouldCancel,
+                              int rotation);
 
 static bool transcodeImpl(const std::string& inputPath,
                           const std::string& outputPath,
@@ -1067,12 +1107,13 @@ static bool transcodeImpl(const std::string& inputPath,
                           bool uncappedNative = false,
                           bool preferMjpeg = false,
                           ProxyCodec codec = ProxyCodec::Intra,
-                          const ProxyTranscoder::CancelFn& shouldCancel = nullptr)
+                          const ProxyTranscoder::CancelFn& shouldCancel = nullptr,
+                          int rotation = 0)
 {
     auto body = [&] {
         return transcodeImplBody(inputPath, outputPath, startSec, endSec, targetW, targetH,
                                  progressCb, swsFlags, highBitDepth, uncappedNative,
-                                 preferMjpeg, codec, shouldCancel);
+                                 preferMjpeg, codec, shouldCancel, rotation);
     };
     // Only the Media Foundation H.264 path cares about the COM apartment; the
     // intra path runs exactly as before, on the calling thread.
@@ -1089,7 +1130,8 @@ static bool transcodeImplBody(const std::string& inputPath,
                               bool uncappedNative,
                               bool preferMjpeg,
                               ProxyCodec codec,
-                              const ProxyTranscoder::CancelFn& shouldCancel)
+                              const ProxyTranscoder::CancelFn& shouldCancel,
+                              int rotation)
 {
     std::error_code ec;
     if (!fs::exists(utf8ToPath(inputPath), ec)) {
@@ -1173,6 +1215,7 @@ static bool transcodeImplBody(const std::string& inputPath,
         // apply the preview-proxy resolution cap below.
         tw = evenClamp(s.width);
         th = evenClamp(s.height);
+        if (xleth::isQuarterTurn(rotation)) std::swap(tw, th);
     } else if (targetW <= 0 && targetH > 0 && s.height > 0) {
         th = std::min(targetH, s.height);
         tw = static_cast<int>(std::lround(static_cast<double>(s.width) * th / s.height));
@@ -1360,6 +1403,7 @@ static bool transcodeImplBody(const std::string& inputPath,
                                               tw, th, enc->pix_fmt, outColour, swsFlags);
         };
         auto scaleInto = [&](SwsContext*& ctx, AVFrame* dst, const AVFrame* cpu) -> bool {
+            if (rotation != 0) return turnInto(dst, cpu, outColour, rotation);
             if (!ctx) {
                 ctx = makeScaler(cpu);
                 if (!ctx) { std::cerr << "[ProxyTranscoder] could not create the proxy scaler\n"; return false; }
@@ -1727,6 +1771,7 @@ bool ProxyTranscoder::transcodeSectionHQX(
     const std::string& outputPath,
     double             startTimeSec,
     double             endTimeSec,
+    int                rotation,
     std::function<void(float progress)> progressCallback)
 {
     std::error_code ec;
@@ -1754,7 +1799,8 @@ bool ProxyTranscoder::transcodeSectionHQX(
     bool ok = transcodeImpl(inputPath, outputPath,
                             startTimeSec, endTimeSec,
                             0, 0, progressCallback,
-                            SWS_BILINEAR, /*highBitDepth=*/true, /*uncappedNative=*/true);
+                            SWS_BILINEAR, /*highBitDepth=*/true, /*uncappedNative=*/true,
+                            /*preferMjpeg=*/false, ProxyCodec::Intra, /*shouldCancel=*/nullptr, rotation);
     if (!ok) {
         std::cerr << "[ProxyTranscoder] Section export FAILED\n";
         return false;

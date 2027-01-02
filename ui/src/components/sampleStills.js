@@ -31,12 +31,13 @@ const DB_STORE = 'stills'
 // Path + probed duration fingerprint the media: a source relinked to a different
 // file misses instead of painting a stale frame. No source id — ids are only
 // meaningful inside one project, and the same file in another project (or the
-// same project next launch) should hit.
-export function stillKeyFor({ filePath, duration, timeSeconds }) {
+// same project next launch) should hit. One file can also be in two projects with
+// and without its turn (source.rotation).
+export function stillKeyFor({ filePath, duration, rotation, timeSeconds }) {
   if (!filePath || !Number.isFinite(timeSeconds)) return null
   const dur = Number.isFinite(duration) ? duration.toFixed(3) : ''
   const ms = Math.max(0, Math.round(timeSeconds * 1000))
-  return `${filePath}|${dur}|${ms}|${STILL_W}x${STILL_H}`
+  return `${filePath}|${dur}|${ms}|${STILL_W}x${STILL_H}${rotation ? `|r${rotation}` : ''}`
 }
 
 // ── Memory LRU ───────────────────────────────────────────────────────────────
@@ -219,8 +220,8 @@ const SETTLED_NULL = { promise: Promise.resolve(null), cancel() {} }
  * (unmount) — a request nobody is waiting for is dropped before it reaches the
  * engine.
  */
-export function requestStill({ sourceId, filePath, duration, timeSeconds }) {
-  const key = stillKeyFor({ filePath, duration, timeSeconds })
+export function requestStill({ sourceId, filePath, duration, rotation, timeSeconds }) {
+  const key = stillKeyFor({ filePath, duration, rotation, timeSeconds })
   if (!key || typeof sourceId !== 'number') return SETTLED_NULL
 
   const hit = peekStill(key)

@@ -118,7 +118,9 @@ public:
     // Transcode a time range [startTimeSec, endTimeSec) of inputPath to
     // outputPath as a VIDEO-ONLY DNxHR HQX 10-bit .mov at the source's NATIVE
     // resolution — unlike transcode()/transcodeRange() above, this never
-    // downscales or caps to 1080p. Used by the sample "Export Video" feature to
+    // downscales or caps to 1080p. `rotation` (SourceMedia::turn()) is turned into
+    // the pixels: the file goes to other programs, which may not know a source's
+    // turn. Proxies and posters are kept as filmed (util/VideoRotation.h). Used by the sample "Export Video" feature to
     // produce a re-encoded, frame-accurate section a user can mask externally
     // (e.g. green-screen rotoscope) and swap back in. Falls back to DNxHR LB /
     // MJPEG if HQX isn't compiled in (same ladder as the highBitDepth preview
@@ -131,6 +133,7 @@ public:
         const std::string& outputPath,
         double             startTimeSec,
         double             endTimeSec,
+        int                rotation = 0,
         std::function<void(float progress)> progressCallback = nullptr
     );
 

@@ -760,7 +760,7 @@ static void videoThreadBody()
                             }
                             const auto tMiss = TickClock::now();
                             auto entry = g_previewRenderDecoder->decode(
-                                key.sourcePath.str(), key.frameIndex, device, devCtx);
+                                key.sourcePath, key.frameIndex, device, devCtx);
                             missCostEmaUs = (missCostEmaUs * 7
                                 + tickUsBetween(tMiss, TickClock::now())) / 8;
                             if (entry.texture) {
@@ -1441,7 +1441,7 @@ static void videoThreadBody()
                 deferredMisses.erase(deferredMisses.begin());
                 if (g_previewRenderCache->contains(key)) continue;
                 auto entry = g_previewRenderDecoder->decode(
-                    key.sourcePath.str(), key.frameIndex,
+                    key.sourcePath, key.frameIndex,
                     g_gpuDevice->getDevice(), g_gpuDevice->getContext());
                 missCostEmaUs = (missCostEmaUs * 7
                     + tickUsBetween(now, std::chrono::steady_clock::now())) / 8;

@@ -41,7 +41,7 @@ public:
     struct Params {
         int    srcWidth   = 0;    // valid (even) NV12 area in the source texture
         int    srcHeight  = 0;
-        int    dstWidth   = 0;    // BGRA output size (<= src: linear downscale)
+        int    dstWidth   = 0;    // BGRA output size (<= the turned src: linear downscale)
         int    dstHeight  = 0;
         Matrix matrix     = Matrix::BT601;
         bool   fullRange  = false;
@@ -50,6 +50,7 @@ public:
         // the even luma column — the H.264 / MPEG-2 default, "left").
         float  chromaShiftU = 0.0f;
         float  chromaShiftV = 0.0f;
+        int    rotation     = 0;  // clockwise quarter turns in degrees; dst is the turned size
     };
 
     Nv12Converter()  = default;

@@ -98,9 +98,19 @@ struct SourceMedia {
     std::string filePath;
     std::string proxyPath;
     std::string fileName;
-    int         width       = 0;
+    int         width       = 0;    // of the picture as shown, so after `rotation`
     int         height      = 0;
+    // Degrees clockwise (0, 90, 180, 270) that turn the file's picture upright, read at
+    // import (util/VideoRotation.h). -1: imported before rotation was supported. Those
+    // are drawn as filmed for good, since their clips may have been turned by hand.
+    int         rotation    = 0;
     double      fps         = 0.0;
+
+    // The turn to draw with, and the size of the picture as filmed, which is how the
+    // file and every proxy of it hold it.
+    int  turn()        const { return rotation > 0 ? rotation : 0; }
+    int  filmedWidth()  const { return turn() % 180 ? height : width; }
+    int  filmedHeight() const { return turn() % 180 ? width : height; }
 
     // ── Exact frame rate ─────────────────────────────────────────────────────
     // fps above is a lossy view of this. 23.976 fps is really 24000/1001, and a
@@ -469,8 +479,9 @@ struct SampleRegion {
     bool        hasSwappedVideo             = false;
     double      swappedVideoDurationSec     = 0.0;   // probed duration of the replacement file
     bool        swappedVideoDurationMismatch = false;
-    int         swappedVideoWidth  = 0;   // probed dimensions of the replacement file
+    int         swappedVideoWidth  = 0;   // probed dimensions of the replacement file, as filmed
     int         swappedVideoHeight = 0;   // (proxy target size is derived from these, not src->width/height)
+    int         swappedVideoRotation = 0; // its turn to upright, as SourceMedia::rotation
 
     double getDuration()  const { return endTime - startTime; }
     int    getFrameCount() const { return endFrame - startFrame + 1; }

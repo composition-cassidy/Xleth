@@ -239,7 +239,7 @@ int main(int argc, char** argv)
 
         double gradeErr = -1.0;
         std::string error;
-        xleth::grade::sampleSourceFrames(src, 0.0, 0.4, 1, 320, 180, [&](const xleth::grade::SampledFrame& f) {
+        xleth::grade::sampleSourceFrames(src, 0, 0.0, 0.4, 1, 320, 180, [&](const xleth::grade::SampledFrame& f) {
             gradeErr = barError(f.rgb.data(), f.width, f.height, f.width * 3, 3, false);
         }, error);
         verdict("Color Grade sample", gradeErr);

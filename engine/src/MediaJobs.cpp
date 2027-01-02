@@ -3,12 +3,12 @@
 #include "HardwareTier.h"
 #include "util/MediaInput.h"
 #include "util/VideoColour.h"
+#include "util/VideoRotation.h"
 
 #include <juce_core/juce_core.h>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
-#include <libavutil/display.h>
 #include <libswresample/swresample.h>
 }
 
@@ -141,12 +141,8 @@ std::string toBase64(const AVPacket& p)
 // black canvas and encodes that as a JPEG. 0 = the picture's own size.
 std::string toJpeg(const AVFrame* src, int fitW, int fitH, bool pad)
 {
-    // x' = m[0]x + m[3]y, y' = m[1]x + m[4]y. Cameras only write quarter turns and flips.
-    int32_t m[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
-    if (const auto* sd = av_frame_get_side_data(src, AV_FRAME_DATA_DISPLAYMATRIX); sd && sd->size >= sizeof m)
-        std::copy_n(reinterpret_cast<const int32_t*>(sd->data), 9, m);
-    const auto size = [](int32_t v) { return std::abs(static_cast<int64_t>(v)); };
-    const bool turned = size(m[1]) + size(m[3]) > size(m[0]) + size(m[4]);
+    const VideoTurn turn = videoTurnOf(src);
+    const bool turned = isQuarterTurn(turn.rotation);
 
     const int64_t w = turned ? src->height : src->width, h = turned ? src->width : src->height;
     if (w <= 0 || h <= 0) throw std::runtime_error("empty picture");
@@ -183,15 +179,8 @@ std::string toJpeg(const AVFrame* src, int fitW, int fitH, bool pad)
         const auto side = [half](int v) { return (v + half) >> half; };
         for (int y = 0; y < side(out->height); ++y)
             std::fill_n(out->data[p] + y * out->linesize[p], side(out->width), static_cast<uint8_t>(half ? 128 : 0));
-        for (int y = 0; y < side(outH); ++y) {
-            uint8_t* row = out->data[p] + (side(top) + y) * out->linesize[p] + side(left);
-            for (int x = 0; x < side(outW); ++x) {
-                int sx = turned ? y : x, sy = turned ? x : y;
-                if (m[turned ? 1 : 0] < 0) sx = side(scaledW) - 1 - sx;
-                if (m[turned ? 3 : 4] < 0) sy = side(scaledH) - 1 - sy;
-                row[x] = scaled->data[p][sy * scaled->linesize[p] + sx];
-            }
-        }
+        turnPlane<1>(scaled->data[p], scaled->linesize[p], side(scaledW), side(scaledH),
+                     out->data[p] + side(top) * out->linesize[p] + side(left), out->linesize[p], turn);
     }
 
     const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_MJPEG);

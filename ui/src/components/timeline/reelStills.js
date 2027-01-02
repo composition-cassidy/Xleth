@@ -60,7 +60,7 @@ function begin(key, desc) {
 }
 
 /**
- * The decoded still for `desc` ({ sourceId, filePath, duration, timeSeconds }),
+ * The decoded still for `desc` ({ sourceId, filePath, duration, rotation, timeSeconds }),
  * or null while it is loading, missing, or failed. Never throws.
  */
 export function getReelStill(desc) {

@@ -695,7 +695,8 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
             }
         }
 
-        req.sourcePath       = pickedPath;
+        // Every pick is the region's file or something made from it, all as filmed.
+        req.sourcePath       = { pickedPath, regionSwapped ? pickRegion->swappedVideoRotation : src->turn() };
         req.sourceId         = ev->sourceId;
         req.sourceFrameIndex = pickedFrame;
         req.sourcePixelW     = src->width;
@@ -1019,7 +1020,7 @@ std::vector<CellFrameRequest>& FrameCollector::collectRequests(
             hold.lastRegionId > 0 ? timeline.getRegion(hold.lastRegionId) : nullptr;
         if (heldSource && heldSource->mediaRevision != hold.lastSourceRevision
             && !(heldRegion && heldRegion->hasSwappedVideo)) {
-            req.sourcePath       = heldSource->filePath;
+            req.sourcePath       = { heldSource->filePath, heldSource->turn() };
             req.sourceFrameIndex = hold.lastSourceFrame;
             req.sourcePixelW     = heldSource->width;
             req.sourcePixelH     = heldSource->height;

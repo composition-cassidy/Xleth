@@ -41,13 +41,13 @@ FrameServer::~FrameServer() {
 }
 
 bool FrameServer::openSource(int sourceId, const std::string& filePath,
-                              const std::string& proxyPath) {
+                              const std::string& proxyPath, int rotation) {
     // Close existing if re-opened
     closeSource(sourceId);
 
     auto decoder = std::make_unique<VideoDecoder>();
     const std::string& path = (!proxyPath.empty()) ? proxyPath : filePath;
-    if (!decoder->open(path)) return false;
+    if (!decoder->open(path, rotation)) return false;
 
     OpenSource os;
     os.decoder  = std::move(decoder);
@@ -62,7 +62,7 @@ bool FrameServer::openSourceFromTimeline(int sourceId, const Timeline& timeline)
 
     const std::string& proxy =
         (src->proxyReady && !src->proxyPath.empty()) ? src->proxyPath : "";
-    return openSource(sourceId, src->filePath, proxy);
+    return openSource(sourceId, src->filePath, proxy, src->turn());
 }
 
 void FrameServer::closeSource(int sourceId) {

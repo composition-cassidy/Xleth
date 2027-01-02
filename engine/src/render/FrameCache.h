@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <list>
 #include <mutex>
 #include <string>
@@ -41,29 +42,33 @@
 // string is still one (locked, O(1)) lookup away via str()/c_str() for the
 // few places — decoding, logging — that need to touch the filesystem or a
 // human. id 0 is reserved for the default-constructed/empty path.
+// The turn a frame is drawn with (SourceMedia::turn()) is part of the entry: one
+// file can be in a project both turned and, from an older version, as filmed.
 class PathInterner {
 public:
     static PathInterner& instance();
 
-    uint32_t intern(const std::string& path);
+    uint32_t intern(const std::string& path, int rotation);
     const std::string& path(uint32_t id) const;
+    int rotation(uint32_t id) const;
 
 private:
     PathInterner();
     mutable std::mutex mutex_;
     std::unordered_map<std::string, uint32_t> idByPath_;
-    std::vector<std::string> pathById_;
+    std::deque<std::pair<std::string, int>> entryById_;   // deque: path() hands out references
 };
 
 class InternedPath {
 public:
     InternedPath() = default;
-    InternedPath(const std::string& s) : id_(PathInterner::instance().intern(s)) {}
-    InternedPath(const char* s) : id_(PathInterner::instance().intern(s ? s : "")) {}
+    InternedPath(const std::string& s, int rotation = 0) : id_(PathInterner::instance().intern(s, rotation)) {}
+    InternedPath(const char* s) : id_(PathInterner::instance().intern(s ? s : "", 0)) {}
 
     uint32_t id() const { return id_; }
     const std::string& str() const { return PathInterner::instance().path(id_); }
     const char* c_str() const { return str().c_str(); }
+    int rotation() const { return PathInterner::instance().rotation(id_); }
     bool empty() const { return id_ == 0; }
 
     bool operator==(const InternedPath& o) const { return id_ == o.id_; }

@@ -25,9 +25,10 @@
 using namespace xleth::svc;
 
 // The height a source's preview proxy should have: min(target, srcHeight), even,
-// >=2. Never upscales.
+// >=2. Never upscales. Proxies hold the picture as filmed.
+// shortcut: one filmed upright and turned to landscape gets a narrow proxy, size it by the turned height if that looks soft.
 int previewProxyHeightFor(const SourceMedia& src) {
-    return std::max(2, std::min(g_previewProxyTargetHeight, src.height) & ~1);
+    return std::max(2, std::min(g_previewProxyTargetHeight, src.filmedHeight()) & ~1);
 }
 
 // Take proxies the preview decoder could not OPEN out of service.
@@ -245,8 +246,8 @@ void maybeEnqueueRegionProxy(int regionId, int trackId,
     // install step in drainProxyResults for how the two are reconciled.
     const bool useSwap = r->hasSwappedVideo && !r->swappedVideoPath.empty();
     const std::string& inputPath = useSwap ? r->swappedVideoPath : src->filePath;
-    const int inputW = useSwap ? r->swappedVideoWidth  : src->width;
-    const int inputH = useSwap ? r->swappedVideoHeight : src->height;
+    const int inputW = useSwap ? r->swappedVideoWidth  : src->filmedWidth();
+    const int inputH = useSwap ? r->swappedVideoHeight : src->filmedHeight();
     if (inputW <= 0 || inputH <= 0) return;
 
     double inputStart = r->startTime;
@@ -585,7 +586,7 @@ void maybeEnqueueSourcePreviewProxy(int sourceId) {
     req.sourceId    = sourceId;
     req.inputPath   = src->filePath;
     req.codec       = ProxyTranscoder::codecForTargetSize(
-        static_cast<int>(std::lround(static_cast<double>(src->width) * h / src->height)), h);
+        static_cast<int>(std::lround(static_cast<double>(src->filmedWidth()) * h / src->filmedHeight())), h);
     req.outputPath  = ProxyTranscoder::getSourcePreviewProxyPath(
         src->filePath, proxiesDir, h, /*highBitDepth=*/false, req.codec);
     req.proxyHeight = h;

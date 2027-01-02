@@ -36,6 +36,13 @@ int sanitizeProjectGlobalStretchMethod(int method) {
 
 // ─── SourceMedia JSON (defined here; no separate SourceMedia.h/.cpp) ──────────
 
+// Project files are untrusted: anything that is not a quarter turn is no turn.
+int rotationFromJson(const nlohmann::json& j, const char* key, int missing) {
+    const auto it = j.find(key);
+    if (it == j.end()) return missing;
+    return *it == 90 || *it == 180 || *it == 270 ? it->get<int>() : 0;
+}
+
 static void sourceToJson(nlohmann::json& j, const SourceMedia& s) {
     j = nlohmann::json{
         {"id",          s.id},
@@ -57,6 +64,8 @@ static void sourceToJson(nlohmann::json& j, const SourceMedia& s) {
         {"previewProxyReady",  s.previewProxyReady},
         {"previewProxyHeight", s.previewProxyHeight}
     };
+    // Left out for a source that never had one, so it stays that way.
+    if (s.rotation >= 0) j["rotation"] = s.rotation;
     // Source Color Grade. Written only when it is not the default.
     if (!s.colorGrade.isDefault())
         j["colorGrade"] = xleth::grade::colorGradeToJson(s.colorGrade);
@@ -79,6 +88,7 @@ static void sourceFromJson(const nlohmann::json& j, SourceMedia& s) {
     j.at("duration").get_to(s.duration);
     j.at("totalFrames").get_to(s.totalFrames);
     j.at("hasVideo").get_to(s.hasVideo);
+    s.rotation = rotationFromJson(j, "rotation", s.hasVideo ? -1 : 0);
     j.at("proxyReady").get_to(s.proxyReady);
     // Poster fields are newer than the original schema — read defensively so
     // projects written before poster preview mode still load. posterReady is
