@@ -121,7 +121,9 @@ async function main() {
     addon.stop();
     return moved ? peak : -1;
   };
-  addon.timeline_removePatternBlock?.(blockId);
+  addon.timeline_removePatternBlock(blockId);
+  addon.timeline_moveClip(plainId, trackId, 0);   // the edits above left it at 0 or a beat later
+  await loudest();   // the meter still holds what played before
   const live = await loudest();
   ok(live > 0.001, `the track with an effect is heard (${live.toFixed(3)})`);
   const out = (name) => path.join(tmpDir, name);
