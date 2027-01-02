@@ -1,0 +1,310 @@
+{
+ "version": 5,
+ "panels": {
+  "timeline": {
+   "id": "timeline",
+   "hidden": false,
+   "collapsed": false,
+   "focused": false,
+   "zIndex": 12,
+   "mode": "docked",
+   "floating": {
+    "x": 260,
+    "y": 60,
+    "width": 1200,
+    "height": 480
+   },
+   "docked": {
+    "region": "center",
+    "orderInRegion": 0,
+    "sizeInRegion": 480,
+    "tabGroupId": null,
+    "tabOrder": 0,
+    "tabActive": true
+   },
+   "preMaximizeState": null
+  },
+  "sampleSelector": {
+   "id": "sampleSelector",
+   "hidden": true,
+   "collapsed": false,
+   "focused": true,
+   "zIndex": 14,
+   "mode": "docked",
+   "floating": {
+    "x": 24,
+    "y": 72,
+    "width": 300,
+    "height": 640
+   },
+   "docked": {
+    "region": "left",
+    "orderInRegion": 0,
+    "sizeInRegion": 240,
+    "tabGroupId": null,
+    "tabOrder": 0,
+    "tabActive": true
+   },
+   "preMaximizeState": null
+  },
+  "pianoRoll": {
+   "id": "pianoRoll",
+   "hidden": true,
+   "collapsed": false,
+   "focused": false,
+   "zIndex": 10,
+   "mode": "docked",
+   "floating": {
+    "x": 320,
+    "y": 140,
+    "width": 960,
+    "height": 540
+   },
+   "docked": {
+    "region": "bottom",
+    "orderInRegion": 0,
+    "sizeInRegion": 280,
+    "tabGroupId": null,
+    "tabOrder": 0,
+    "tabActive": true
+   },
+   "preMaximizeState": null
+  },
+  "preview": {
+   "id": "preview",
+   "hidden": false,
+   "collapsed": false,
+   "focused": false,
+   "zIndex": 8,
+   "mode": "docked",
+   "floating": {
+    "x": 400,
+    "y": 100,
+    "width": 640,
+    "height": 360
+   },
+   "docked": {
+    "region": "top",
+    "orderInRegion": 0,
+    "sizeInRegion": 199,
+    "tabGroupId": null,
+    "tabOrder": 0,
+    "tabActive": true
+   },
+   "preMaximizeState": null
+  },
+  "mixer": {
+   "id": "mixer",
+   "hidden": true,
+   "collapsed": false,
+   "focused": false,
+   "zIndex": 11,
+   "mode": "docked",
+   "floating": {
+    "x": 220,
+    "y": 420,
+    "width": 1216,
+    "height": 320
+   },
+   "docked": {
+    "region": "bottom",
+    "orderInRegion": 0,
+    "sizeInRegion": 260,
+    "tabGroupId": null,
+    "tabOrder": 0,
+    "tabActive": true
+   },
+   "preMaximizeState": null
+  },
+  "fxGraph": {
+   "id": "fxGraph",
+   "hidden": true,
+   "collapsed": false,
+   "focused": false,
+   "zIndex": 1,
+   "mode": "docked",
+   "floating": {
+    "x": 360,
+    "y": 120,
+    "width": 980,
+    "height": 640
+   },
+   "docked": {
+    "region": "bottom",
+    "orderInRegion": 0,
+    "sizeInRegion": 280,
+    "tabGroupId": null,
+    "tabOrder": 0,
+    "tabActive": true
+   },
+   "preMaximizeState": null
+  },
+  "sampler": {
+   "id": "sampler",
+   "hidden": true,
+   "collapsed": false,
+   "focused": false,
+   "zIndex": 5,
+   "mode": "floating",
+   "floating": {
+    "x": 400,
+    "y": 181.45452880859375,
+    "width": 800,
+    "height": 554.5454711914062
+   },
+   "docked": {
+    "region": "bottom",
+    "orderInRegion": 0,
+    "sizeInRegion": 280,
+    "tabGroupId": null,
+    "tabOrder": 0,
+    "tabActive": true
+   },
+   "preMaximizeState": null
+  },
+  "quickNotation": {
+   "id": "quickNotation",
+   "hidden": true,
+   "collapsed": false,
+   "focused": false,
+   "zIndex": 2,
+   "mode": "floating",
+   "floating": {
+    "x": 360,
+    "y": 140,
+    "width": 480,
+    "height": 314
+   },
+   "docked": {
+    "region": "bottom",
+    "orderInRegion": 0,
+    "sizeInRegion": 280,
+    "tabGroupId": null,
+    "tabOrder": 0,
+    "tabActive": true
+   },
+   "preMaximizeState": null
+  },
+  "splitSyllables": {
+   "id": "splitSyllables",
+   "hidden": true,
+   "collapsed": false,
+   "focused": false,
+   "zIndex": 3,
+   "mode": "floating",
+   "floating": {
+    "x": 140,
+    "y": 160,
+    "width": 1000,
+    "height": 352
+   },
+   "docked": {
+    "region": "bottom",
+    "orderInRegion": 0,
+    "sizeInRegion": 280,
+    "tabGroupId": null,
+    "tabOrder": 0,
+    "tabActive": true
+   },
+   "preMaximizeState": null
+  },
+  "sampleSandbox": {
+   "id": "sampleSandbox",
+   "hidden": true,
+   "collapsed": false,
+   "focused": false,
+   "zIndex": 7,
+   "mode": "floating",
+   "floating": {
+    "x": 124.1903076171875,
+    "y": 90,
+    "width": 1180,
+    "height": 640
+   },
+   "docked": {
+    "region": "bottom",
+    "orderInRegion": 0,
+    "sizeInRegion": 320,
+    "tabGroupId": null,
+    "tabOrder": 0,
+    "tabActive": true
+   },
+   "preMaximizeState": null
+  },
+  "inspector": {
+   "id": "inspector",
+   "hidden": true,
+   "collapsed": false,
+   "focused": false,
+   "zIndex": 9,
+   "mode": "docked",
+   "floating": {
+    "x": 420,
+    "y": 80,
+    "width": 340,
+    "height": 480
+   },
+   "docked": {
+    "region": "right",
+    "orderInRegion": 0,
+    "sizeInRegion": 360,
+    "tabGroupId": null,
+    "tabOrder": 0,
+    "tabActive": true
+   },
+   "preMaximizeState": null
+  },
+  "devices": {
+   "id": "devices",
+   "hidden": true,
+   "collapsed": false,
+   "focused": false,
+   "zIndex": 6,
+   "mode": "docked",
+   "floating": {
+    "x": 260,
+    "y": 360,
+    "width": 960,
+    "height": 300
+   },
+   "docked": {
+    "region": "bottom",
+    "orderInRegion": 0,
+    "sizeInRegion": 280,
+    "tabGroupId": null,
+    "tabOrder": 0,
+    "tabActive": true
+   },
+   "preMaximizeState": null
+  },
+  "colorGrade": {
+   "id": "colorGrade",
+   "hidden": true,
+   "collapsed": false,
+   "focused": false,
+   "zIndex": 4,
+   "mode": "floating",
+   "floating": {
+    "x": 220,
+    "y": 110,
+    "width": 400,
+    "height": 640
+   },
+   "docked": {
+    "region": "bottom",
+    "orderInRegion": 0,
+    "sizeInRegion": 320,
+    "tabGroupId": null,
+    "tabOrder": 0,
+    "tabActive": true
+   },
+   "preMaximizeState": null
+  }
+ },
+ "dockRegionSizes": {
+  "left": 441.272705078125,
+  "right": 280,
+  "top": 570,
+  "bottom": 304
+ }
+}
