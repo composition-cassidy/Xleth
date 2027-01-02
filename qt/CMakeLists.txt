@@ -42,3 +42,4 @@ target_link_libraries(xleth-qt PRIVATE xleth-qt-lib xleth-qt-libplugin)
 
 enable_testing()
 add_subdirectory(tests)
+add_subdirectory(gallery)

@@ -124,7 +124,7 @@ private slots:
         int files = 0;
         QSet<QString> tokens;
         for (const Token &token : themeTokens()) tokens += token.name;
-        for (const char *folder : {"/src", "/ui"}) {
+        for (const char *folder : {"/src", "/ui", "/gallery"}) {
             QDirIterator all(QString(XLETH_QT_DIR) + folder, QDir::Files, QDirIterator::Subdirectories);
             while (all.hasNext()) {
                 const QString path = all.next(), name = all.fileName();
