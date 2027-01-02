@@ -363,14 +363,15 @@ JsonApi::Value Audio_ExportStart(const JsonApi::CallbackInfo& info)
     return JsonApi::Boolean::New(env, true);
 }
 
-// audio_exportGetProgress() → { running, percent, phase, outputPath, error }
-JsonApi::Value Audio_ExportGetProgress(const JsonApi::CallbackInfo& info)
-{
-    JsonApi::Env env = info.Env();
+static void restoreLiveTimelineAfterExport(const char* why);
 
-    // Message-thread half of the export teardown. The export thread sets the
-    // flag before it clears `running`, so any poll that observes a finished
-    // export also observes the flag. Re-preparing here (on the message thread)
+// Message thread. Puts live audio and the preview back after an export that has
+// ended. tick() calls this, so it happens whether or not the UI asks for progress.
+void finishExports()
+{
+    // Message-thread half of the audio export's teardown. The export thread sets the
+    // flag before it clears g_exportRunning, so whoever sees a finished
+    // export also sees the flag. Re-preparing here (on the message thread)
     // rebuilds each effect chain's render sequence synchronously, which is what
     // the export thread's own resumeCallback() could not do.
     if (g_exportPendingRealtimeRestore.load(std::memory_order_acquire)
@@ -385,9 +386,38 @@ JsonApi::Value Audio_ExportGetProgress(const JsonApi::CallbackInfo& info)
         refreshAllClipCaches();
     }
 
+    // Resume audio device callback once the video render thread has stopped
+    if (g_videoRenderer && !g_videoRenderer->isRunning() && g_audioSuspendedForExport.exchange(false)) {
+        restoreLiveTimelineAfterExport("export finished");
+        audioEngine->resumeCallback();
+        std::fprintf(stderr, "[Bridge] Audio callback resumed after video export\n");
+
+        // resumeCallback() re-prepared the engine at the live device settings.
+        // Re-submit the clip caches against that rate: a no-op when the export
+        // mixed at the session rate (every key already has its entry), and the
+        // repair when it did not (XLETH_EXPORT_MIX_AT_OUTPUT_RATE) — otherwise
+        // the first playback after such an export would start every pitched
+        // clip on the unprocessed fallback until its miss was noticed.
+        refreshAllClipCaches();
+
+        // [PreviewUnify] Resume GPU preview compositing, and draw what was asked for
+        // during the export.
+        g_previewPauseForExport.store(false);
+        g_previewDirty.store(true);
+    }
+}
+
+// audio_exportGetProgress() → { running, percent, phase, outputPath, error }
+// `running` is false only once live audio is back.
+JsonApi::Value Audio_ExportGetProgress(const JsonApi::CallbackInfo& info)
+{
+    JsonApi::Env env = info.Env();
+    const bool running = g_exportRunning.load();   // before finishExports(), which acts on it
+    finishExports();
+
     JsonApi::Object o = JsonApi::Object::New(env);
     std::lock_guard<std::mutex> lk(g_exportStateMutex);
-    o.Set("running",    JsonApi::Boolean::New(env, g_exportProgress.running));
+    o.Set("running",    JsonApi::Boolean::New(env, running));
     o.Set("percent",    JsonApi::Number::New(env, g_exportProgress.percent));
     o.Set("phase",      JsonApi::String::New(env, g_exportProgress.phase));
     o.Set("outputPath", JsonApi::String::New(env, g_exportProgress.outputPath));
@@ -698,6 +728,7 @@ JsonApi::Value Video_ExportStart(const JsonApi::CallbackInfo& info)
         restoreLiveTimelineAfterExport("export failed to start");
         audioEngine->resumeCallback();
         g_audioSuspendedForExport.store(false);
+        g_previewPauseForExport.store(false);
         return JsonApi::Boolean::New(env, false);
     }
 
@@ -731,23 +762,7 @@ JsonApi::Value Video_ExportGetProgress(const JsonApi::CallbackInfo& info)
     const auto& p = g_videoRenderer->getProgress();
     const bool isRunning = g_videoRenderer->isRunning();
 
-    // Resume audio device callback once the render thread has stopped
-    if (!isRunning && g_audioSuspendedForExport.exchange(false)) {
-        restoreLiveTimelineAfterExport("export finished");
-        audioEngine->resumeCallback();
-        std::fprintf(stderr, "[Bridge] Audio callback resumed after video export\n");
-
-        // resumeCallback() re-prepared the engine at the live device settings.
-        // Re-submit the clip caches against that rate: a no-op when the export
-        // mixed at the session rate (every key already has its entry), and the
-        // repair when it did not (XLETH_EXPORT_MIX_AT_OUTPUT_RATE) — otherwise
-        // the first playback after such an export would start every pitched
-        // clip on the unprocessed fallback until its miss was noticed.
-        refreshAllClipCaches();
-
-        // [PreviewUnify] Resume GPU preview compositing
-        g_previewPauseForExport.store(false);
-    }
+    finishExports();
 
     o.Set("running",      JsonApi::Boolean::New(env, isRunning));
     o.Set("percentage",   JsonApi::Number::New(env, static_cast<double>(p.percentage.load())));

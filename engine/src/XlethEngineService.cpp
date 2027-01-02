@@ -604,6 +604,57 @@ void Engine_SetGlobalFormantPreserve(const JsonApi::CallbackInfo& info)
     audioEngine->getMixEngine().invalidateAllGlobalMethodClips();
 }
 
+// engine_configure({ setting: value }) → { ok, errors: { setting: message } }
+// A computer's audio and preview settings in one call, under the names XLETH's
+// settings file uses. The engine applies them in the order that works, whatever order
+// they came in. One that fails does not stop the others. null means "leave it".
+JsonApi::Value Engine_Configure(const JsonApi::CallbackInfo& info)
+{
+    JsonApi::Env env = info.Env();
+    if (!isInitialised()) {
+        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    if (info.Length() < 1 || !info[0].raw().is_object()) {
+        JsonApi::TypeError::New(env, "engine_configure({ setting: value })").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    struct Setting { const char* name; const char* method; const char* type; };
+    static constexpr Setting settings[] = {
+        // The device first: what rates and buffer sizes exist depends on it.
+        { "audioOutputDevice",         "audio_setOutputDevice",                 "string" },
+        { "audioBufferSize",           "audio_setBufferSize",                   "number" },
+        { "audioSampleRate",           "audio_setSampleRate",                   "number" },
+        { "globalFormantPreserve",     "engine_setGlobalFormantPreserve",       "boolean" },
+        { "proxyCodec",                "proxy_setCodec",                        "string" },
+        { "previewProxyHeight",        "timeline_setPreviewProxyHeight",        "number" },
+        // Setting a scale turns automatic mode off, so the mode comes after it.
+        { "previewResolutionScale",    "timeline_setPreviewResolutionScale",    "number" },
+        { "previewResolutionAutoMode", "timeline_setPreviewResolutionAutoMode", "boolean" },
+        { "previewEffectsBypass",      "timeline_setPreviewEffectsBypass",      "boolean" },
+        { "previewPosterMode",         "timeline_setPreviewPosterMode",         "boolean" },
+    };
+    auto given = info[0].raw();
+    auto errors = nlohmann::json::object();
+    for (const auto& s : settings) {
+        const auto value = given.find(s.name);
+        if (value == given.end()) continue;
+        if (!value->is_null()) {
+            if (std::string(value->type_name()) != s.type) {
+                errors[s.name] = std::string("must be a ") + s.type;
+            } else try {
+                const auto reply = XlethEngineService::getInstance().dispatch(s.method, nlohmann::json::array({ *value }));
+                if (reply.is_object() && !reply.value("ok", true)) errors[s.name] = reply.value("error", "failed");
+            } catch (const std::exception& e) {
+                errors[s.name] = e.what();
+            }
+        }
+        given.erase(value);
+    }
+    for (const auto& unknown : given.items()) errors[unknown.key()] = "no such setting";
+    return JsonApi::Value(nlohmann::json{ {"ok", errors.empty()}, {"errors", errors} });
+}
+
 // engine_getGlobalFormantPreserve() → boolean
 JsonApi::Value Engine_GetGlobalFormantPreserve(const JsonApi::CallbackInfo& info)
 {
@@ -2821,6 +2872,7 @@ void XlethEngineService::tick()
             if (serviceRenders()) lastRendering = now;
             if (now - lastRendering < 1500ms) nextRenders = now + 150ms;
         }
+        finishExports();
         publishEngineState();
     } catch (const std::exception& e) {
         // No caller to report to: an RPC would have returned this as its error.
@@ -2853,6 +2905,7 @@ nlohmann::json XlethEngineService::dispatch(const std::string& method,
 #undef XLETH_RPC_VOID
 
     if (method == "initialize") return Initialize(info).raw();
+    if (method == "engine_configure") return Engine_Configure(info).raw();
     if (method == "preview_openMemory") return Preview_OpenMemory(info).raw();
     if (method == "events_subscribe") return Events_Subscribe(info).raw();
     if (method == "shutdown") { Shutdown(info); return JsonApi::Env{}.Undefined().raw(); }

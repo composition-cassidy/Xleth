@@ -27,6 +27,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
   file and clip-render progress, unsaved state, plugin loading and engine errors by itself, so a UI no longer
   has to keep asking. A UI that falls behind gets only the newest value and cannot slow the engine down.
   XLETH's export progress uses it; the rest is for the coming Qt app.
+- **An app on the engine needs fewer calls.** `engine_configure` takes all audio and preview settings at once, in any
+  order. Seeking while stopped draws the new picture by itself. After an export, live audio and the preview come
+  back even if nobody asks for its progress.
 - **Preview pictures that say what they are.** `preview_openMemory` gives a UI shared memory that the engine
   creates and keeps the right size. Each picture carries its number, time, size and pixel format, and a UI can
   tell when it read one half-written (`engine/src/video/PreviewMemory.h`). XLETH's own preview still uses the
@@ -69,6 +72,7 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **The preview no longer stays black when a video export fails to start.**
 - **Phone videos filmed on their side are upright.** The preview, exports, stills, Color Grade and "Export
   Video" now turn the picture the way the file says (90, 180 or 270 degrees), as the media browser already
   did. Videos already in a project stay as they were, because you may have turned those clips by hand. To

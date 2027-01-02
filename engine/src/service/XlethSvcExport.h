@@ -5,6 +5,9 @@
 
 #include "XlethServiceJsonApi.h"
 
+// From tick(), on the main thread.
+void finishExports();
+
 JsonApi::Value Audio_ExportStart(const JsonApi::CallbackInfo& info);
 JsonApi::Value Audio_ExportGetProgress(const JsonApi::CallbackInfo& info);
 JsonApi::Value Audio_ExportCancel(const JsonApi::CallbackInfo& info);

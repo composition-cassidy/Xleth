@@ -5,7 +5,9 @@
 #include "audio/GuardedPluginWrapper.h"
 #include "audio/MixEngine.h"
 #include "model/Timeline.h"
+#include "render/RenderClock.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <mutex>
@@ -197,7 +199,8 @@ JsonApi::Value GetTransportState(const JsonApi::CallbackInfo& info)
     return obj;
 }
 
-// transport_seek(beatPos) — seek to a beat position
+// transport_seek(beatPos) — seek to a beat position. While stopped, the preview
+// draws the new position by itself.
 void Transport_Seek(const JsonApi::CallbackInfo& info)
 {
     JsonApi::Env env = info.Env();
@@ -210,6 +213,10 @@ void Transport_Seek(const JsonApi::CallbackInfo& info)
         return;
     }
     double beatPos = info[0].As<JsonApi::Number>().DoubleValue();
+    if (!std::isfinite(beatPos)) {
+        JsonApi::RangeError::New(env, "beatPos must be finite").ThrowAsJavaScriptException();
+        return;
+    }
     std::cout << "[Bridge] → transport.seek beatPos=" << beatPos << "\n" << std::flush;
     audioEngine->seekTimelineToBeat(beatPos);
     // Visual Echo: the timeline just jumped, so every buffered echo frame is now
@@ -218,4 +225,13 @@ void Transport_Seek(const JsonApi::CallbackInfo& info)
     // grows back in from the new position over the next N*D frames, exactly as it
     // does at the start of playback.
     g_echoSeekEpoch.fetch_add(1, std::memory_order_release);
+
+    Transport& t = audioEngine->getTransport();
+    if (t.isPlaying()) return;
+    const int64_t sample = std::max<int64_t>(0, RenderClock::beatToSample(
+        beatPos, static_cast<int>(std::llround(t.getSampleRate())), t.getBPM()));
+    // A UI may have asked for this picture already, just before it seeked.
+    if (g_pendingStoppedPreviewSeq.load(std::memory_order_acquire) == 0
+        || g_pendingStoppedPreviewSample.load(std::memory_order_acquire) != sample)
+        requestStoppedPreview(sample);
 }

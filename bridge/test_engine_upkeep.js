@@ -2,8 +2,8 @@
 //
 // bridge/test_engine_upkeep.js — the engine looks after itself.
 //
-// Four jobs used to run only because the UI polled getTransportState and
-// cache_getWorldActiveJobs. They now run from the engine's own tick. Each case
+// These jobs used to run only because the UI polled getTransportState,
+// cache_getWorldActiveJobs and the two export progress calls. They now run from the engine's own tick. Each case
 // sets the job up, makes NO engine call while it waits, then reads the result.
 // The calls it reads with do no upkeep themselves.
 //
@@ -11,7 +11,8 @@
 //   2. a Clip-mode pitch change is rendered
 //   3. a finished PREP bake is published
 //   4. sampler sets, sample tables and timeline snapshots replaced mid-block are freed
-//   5. a dead audio device is reopened (what a sleep/resume needs)
+//   5. live audio comes back after an audio and after a video export
+//   6. a dead audio device is reopened (what a sleep/resume needs)
 //
 // Run after rebuilding the native addon:
 //   node bridge/test_engine_upkeep.js
@@ -90,7 +91,7 @@ async function main() {
   const padTrack = addon.timeline_addTrack({ name: 'P', volume: 0.1, order: 1 });
   addon.timeline_convertToPatternTrack(padTrack);
   const patternId = addon.timeline_addPattern({ name: 'P', regionId: padRegion, lengthTicks: 4 * PPQ });
-  addon.timeline_addPatternBlock({ trackId: padTrack, patternId, positionTicks: 0, durationTicks: 4 * PPQ, offsetTicks: 0 });
+  const blockId = addon.timeline_addPatternBlock({ trackId: padTrack, patternId, positionTicks: 0, durationTicks: 4 * PPQ, offsetTicks: 0 });
   addon.timeline_updateSamplerSettings(padRegion, { slotIndex: 0, prepAlgorithm: 2, prepStretch: 1.5 });
   ok(addon.timeline_getSlotBakeStatus(padRegion).pending.length === 1, 'the bake is queued');
   await sleep(4000);
@@ -107,8 +108,40 @@ async function main() {
   await sleep(1500);
   ok(retired() === 0, 'the engine freed it');
 
-  console.log('\n[ a dead audio device ]');
   const at = () => addon.getTransportState().rawPositionSamples;
+  addon.stop();
+  console.log('\n[ an export nobody asks about ]');
+  const loudest = async () => {   // of half a second of live playback
+    let peak = 0;
+    addon.transport_seek(0);
+    const from = at();
+    addon.play();
+    for (const end = Date.now() + 500; Date.now() < end; await sleep(20)) peak = Math.max(peak, addon.audio_getMasterPeak().peakL);
+    const moved = at() > from;
+    addon.stop();
+    return moved ? peak : -1;
+  };
+  addon.timeline_removePatternBlock?.(blockId);
+  const live = await loudest();
+  ok(live > 0.001, `the track with an effect is heard (${live.toFixed(3)})`);
+  const out = (name) => path.join(tmpDir, name);
+  ok(addon.audio_exportStart({ outputPath: out('a.wav'), format: 'wav', sampleRate: 48000, bitDepth: 24, startBeat: 0, endBeat: 4 }) === true,
+    'audio export starts');
+  await sleep(2500);
+  ok(fs.existsSync(out('a.wav')), 'the file is there');
+  const afterAudio = await loudest();
+  ok(afterAudio > live / 2, `and live playback sounds as before (${afterAudio.toFixed(3)})`);
+  if (addon.diag_getVisualPreviewDiagnostic().compositorReady) {
+    ok(addon.video_exportStart({ outputPath: out('v.mp4'), videoCodec: 'mpeg4', videoMode: 'software', width: 320, height: 180,
+      fpsNum: 30, fpsDen: 1, startBeat: 0, endBeat: 4 }) === true, 'video export starts');
+    await sleep(4000);
+    ok(fs.existsSync(out('v.mp4')), 'the file is there');
+    const afterVideo = await loudest();
+    ok(afterVideo > live / 2, `and live playback sounds as before (${afterVideo.toFixed(3)})`);
+  } else console.log('  (no GPU: video export not checked)');
+  addon.play();
+
+  console.log('\n[ a dead audio device ]');
   addon.diag_stallAudioDevice();
   const frozen = at();
   await sleep(500);

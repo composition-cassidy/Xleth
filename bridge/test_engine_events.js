@@ -280,6 +280,56 @@ const tests = {
     await e.close();
   },
 
+  'settings in one call, seeks that draw, exports nobody watches': async ({ project }) => {
+    const e = await new Engine().start();
+    await assert.rejects(e.call('engine_configure', {}), /not initialised/);
+    await e.call('initialize');
+    const device = await e.call('audio_getDeviceInfo');
+    const size = device.bufferSizes.includes(1024) ? 1024 : device.bufferSize;
+    // The worst order: the mode before the scale that would switch it off, the device last.
+    const { ok, errors } = await e.call('engine_configure', { previewResolutionAutoMode: true, previewResolutionScale: 0.5,
+      audioBufferSize: size, audioSampleRate: device.sampleRate, previewEffectsBypass: false, previewPosterMode: null,
+      proxyCodec: 'h264', previewProxyHeight: 480, globalFormantPreserve: true, audioOutputDevice: device.outputDevice });
+    assert.deepStrictEqual({ ok, errors }, { ok: true, errors: {} });
+    assert.strictEqual(await e.call('timeline_getPreviewResolutionScale'), 0.5);
+    assert.strictEqual(await e.call('timeline_getPreviewProxyHeight'), 480);
+    assert.strictEqual(await e.call('engine_getGlobalFormantPreserve'), true);
+    const set = await e.call('audio_getDeviceInfo');
+    assert.deepStrictEqual([set.outputDevice, set.bufferSize, set.sampleRate], [device.outputDevice, size, device.sampleRate]);
+
+    const bad = await e.call('engine_configure', { audioBufferSize: 'big', proxyCodec: 'av1', theme: 'dark',
+      audioOutputDevice: 'No such device', previewResolutionScale: 1 });
+    assert.strictEqual(bad.ok, false);
+    assert.deepStrictEqual(Object.keys(bad.errors).sort(), ['audioBufferSize', 'audioOutputDevice', 'proxyCodec', 'theme']);
+    assert.strictEqual(await e.call('timeline_getPreviewResolutionScale'), 1, 'the good ones still count');
+    assert.strictEqual((await e.call('audio_getDeviceInfo')).outputDevice, device.outputDevice);
+
+    if (!shm || !(await e.call('diag_getVisualPreviewDiagnostic')).compositorReady) { await e.close(); return; }
+    const preview = new Preview(await e.call('preview_openMemory'));
+    await e.call('project_load', project);
+    const bpm = await e.call('timeline_getBPM');
+    const drawn = (p) => p.pixels.some((b) => b !== 0 && b !== 255);
+    for (const beat of [1, 5, 2.5]) {
+      await e.call('transport_seek', beat);
+      const p = await preview.until((x) => Math.abs(x.seconds - beat * 60 / bpm) < 0.001 && drawn(x));
+      assert.ok(p, `beat ${beat}`);
+    }
+    // As Electron does: ask for the picture, then seek. One picture, not two.
+    const before = (await e.call('diag_getVisualPreviewDiagnostic')).stoppedPreview.latestSeq;
+    await e.call('video_requestPreviewFrameAtTimelinePosition', { beat: 4 });
+    await e.call('transport_seek', 4);
+    assert.strictEqual((await e.call('diag_getVisualPreviewDiagnostic')).stoppedPreview.latestSeq, before + 1);
+    await assert.rejects(e.call('transport_seek', NaN), /finite/);
+    await preview.until((x) => Math.abs(x.seconds - 4 * 60 / bpm) < 0.001 && drawn(x));
+
+    // Nobody subscribed, nobody asks. A seek during the export draws nothing; its picture comes after.
+    assert.strictEqual(await e.call('video_exportStart', videoExport('unwatched.mp4')), true);
+    await e.call('transport_seek', 2);
+    await preview.until((x) => Math.abs(x.seconds - 2 * 60 / bpm) < 0.001 && drawn(x), 20_000);
+    assert.ok(fs.statSync(path.join(tmp, 'unwatched.mp4')).size > 1000);
+    await e.close();
+  },
+
   'a UI that stops reading gets one old value, then only the newest': async ({ project }) => {
     const e = await new Engine().start();
     await e.call('initialize');
