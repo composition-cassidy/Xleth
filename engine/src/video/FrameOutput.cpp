@@ -198,7 +198,7 @@ bool FrameOutput::openPreviewMemory(int width, int height, int minCapacityWidth,
         header_   = new (view) pv::Header{};
         header_->version     = pv::kVersion;
         header_->headerBytes = pv::kHeaderBytes;
-        header_->slots       = pv::kSlots;
+        header_->slotCount   = pv::kSlots;
         header_->magic       = pv::kMagic;
         dataPtr_  = static_cast<uint8_t*>(view) + pv::kHeaderBytes;
         dataSize_ = capacity;

@@ -38,7 +38,7 @@ struct Slot                       // 64 bytes
 struct Header                     // 160 bytes
 {
     std::uint32_t magic, version;
-    std::uint32_t headerBytes, slots;
+    std::uint32_t headerBytes, slotCount;   // not "slots": Qt defines that word away
     std::atomic<std::uint64_t> newest;   // number of the newest picture, 0 before the first.
                                          // Always rises, sometimes by more than one.
     std::uint64_t reserved;

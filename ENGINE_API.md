@@ -216,7 +216,7 @@ Little-endian. The header is at the start, and the pictures are where the slots 
 | 0 | u32 | `magic`, 0x564C5058 |
 | 4 | u32 | `version`, 1. Goes up when an old reader would misread it. Refuse one you do not know. |
 | 8 | u32 | `headerBytes`, 4096 |
-| 12 | u32 | `slots`, 2 |
+| 12 | u32 | `slotCount`, 2 |
 | 16 | u64 | `newest`: number of the newest picture, 0 before the first. Always rises, sometimes by more than one. |
 | 24 | u64 | reserved |
 | 32, 96 | 64 bytes each | slot 0 and slot 1 |
