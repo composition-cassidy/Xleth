@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import Xleth
@@ -42,13 +43,13 @@ ApplicationWindow {
             RowLayout {
                 anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
                 spacing: 6
-                TextButton { text: "Open..."; enabled: project.state !== Project.Opening; onClicked: chooser.open() }
-                TextButton { objectName: "save"; text: "Save"; enabled: window.open; hint: "Ctrl+S"; onClicked: app.save() }
-                TextButton { objectName: "undo"; text: "Undo"; enabled: window.open && project.canUndo; hint: "Ctrl+Z"; onClicked: project.undo() }
-                TextButton { text: "Redo"; enabled: window.open && project.canRedo; hint: "Ctrl+Shift+Z or Ctrl+Y"; onClicked: project.redo() }
+                Button { text: "Open..."; enabled: project.state !== Project.Opening; onClicked: chooser.open() }
+                Button { objectName: "save"; text: "Save"; enabled: window.open; hint: "Ctrl+S"; onClicked: app.save() }
+                Button { objectName: "undo"; text: "Undo"; enabled: window.open && project.canUndo; hint: "Ctrl+Z"; onClicked: project.undo() }
+                Button { text: "Redo"; enabled: window.open && project.canRedo; hint: "Ctrl+Shift+Z or Ctrl+Y"; onClicked: project.redo() }
                 Item { Layout.fillWidth: true }
-                TextButton { text: "Stop"; enabled: window.open; hint: "Home"; onClicked: project.stopPlaying() }
-                TextButton { objectName: "play"; text: project.playing ? "Pause" : "Play"; enabled: window.open; hint: "Space"; onClicked: project.togglePlaying(); Layout.minimumWidth: 64 }
+                Button { text: "Stop"; enabled: window.open; hint: "Home"; onClicked: project.stopPlaying() }
+                Button { objectName: "play"; text: project.playing ? "Pause" : "Play"; enabled: window.open; hint: "Space"; onClicked: project.togglePlaying(); Layout.minimumWidth: 64 }
                 Label { text: project.time; font { pixelSize: 15; features: ({ "tnum": 1 }) } Layout.minimumWidth: 150 }
                 Item { Layout.fillWidth: true }
             }
@@ -78,11 +79,11 @@ ApplicationWindow {
                         width: Math.min(parent.width - 32, 560)
                         spacing: 12
                         Label { text: project.status; font.pixelSize: 15; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                        TextButton { objectName: "restart"; text: "Restart the engine"; visible: project.state === Project.Stopped; onClicked: project.restart(); Layout.alignment: Qt.AlignHCenter }
-                        TextButton { text: "Open a project..."; visible: project.state === Project.Empty; onClicked: chooser.open(); Layout.alignment: Qt.AlignHCenter }
+                        Button { objectName: "restart"; text: "Restart the engine"; visible: project.state === Project.Stopped; onClicked: project.restart(); Layout.alignment: Qt.AlignHCenter }
+                        Button { text: "Open a project..."; visible: project.state === Project.Empty; onClicked: chooser.open(); Layout.alignment: Qt.AlignHCenter }
                     }
                 }
-                Slider {
+                Basic.Slider {  // the position in the song, until there is a timeline
                     id: strip
                     objectName: "strip"
                     anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
@@ -133,7 +134,7 @@ ApplicationWindow {
                 spacing: 8
                 Repeater {
                     model: app.answers
-                    TextButton { required property int index; required property string modelData; text: modelData; focus: index === app.enterAnswer; onClicked: app.answer(index) }
+                    Button { required property int index; required property string modelData; text: modelData; focus: index === app.enterAnswer; onClicked: app.answer(index) }
                 }
             }
         }

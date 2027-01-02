@@ -1,5 +1,6 @@
 #include "Keys.h"
 #include "App.h"
+#include "ValueControl.h"
 #include <QGuiApplication>
 #include <QInputMethodQueryEvent>
 #include <QKeyEvent>
@@ -23,7 +24,9 @@ Keys::Keys(App &app) : QObject(&app), m_app(app)
 {
     qGuiApp->installEventFilter(this);
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
-        if (state != Qt::ApplicationActive) m_app.project()->setDragging(false);
+        if (state == Qt::ApplicationActive) return;
+        ValueControl::cancelDrag();
+        m_app.project()->setDragging(false);
     });
 }
 
@@ -74,9 +77,11 @@ bool Keys::pressed(const QKeyEvent &key)
     if (key.key() == Qt::Key_Home) { project.stopPlaying(); return true; }
     const auto modifiers = key.modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
     const int which = letter(key);
-    if (modifiers == Qt::ControlModifier && which == Qt::Key_Z) project.undo();
-    else if (modifiers == Qt::ControlModifier && which == Qt::Key_Y) project.redo();
-    else if (modifiers == (Qt::ControlModifier | Qt::ShiftModifier) && which == Qt::Key_Z) project.redo();
+    const bool undo = modifiers == Qt::ControlModifier && which == Qt::Key_Z;
+    const bool redo = (modifiers == Qt::ControlModifier && which == Qt::Key_Y) || (modifiers == (Qt::ControlModifier | Qt::ShiftModifier) && which == Qt::Key_Z);
+    if (undo || redo) ValueControl::cancelDrag();
+    if (undo) project.undo();
+    else if (redo) project.redo();
     else if (modifiers == Qt::ControlModifier && which == Qt::Key_S) { if (!repeated) m_app.save(); }
     else return false;
     return true;

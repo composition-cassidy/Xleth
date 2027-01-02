@@ -3,7 +3,7 @@
 XLETH's new window lives in `qt/`. It replaces the Electron app when every box in `QT_PARITY.md` is ticked. Until
 then Electron ships and stays as it is. `ENGINE_API.md` says what the engine can do, `QT_PARITY.md` what the app must
 do, and this file how the Qt code is put together. If code and file disagree, fix one of them in the same commit.
-Written 2027-01-02, approved by Krasen the same day with changes, which are in here. **Status: the bare app of section 10 is built.**
+Written 2027-01-02, approved by Krasen the same day with changes, which are in here. **Status: the bare app of section 10, the themes and the value controls are built.**
 
 ## 1. The parts
 
@@ -43,8 +43,8 @@ header. A test checks the second part. This is what makes sections 2 and 3 possi
 - **Canvas Painter needs care.** A clip-by-clip copy of today's drawing ran at 38 frames a second in the test
   app. Draw a whole track in steps (bodies, then waveforms, then names), smooth only slanted edges, keep
   waveform shapes on the graphics card, skip tracks off screen. Overlapping clips need their own pass.
-- **Text fields, menus and dialogs** build on Qt Quick Controls "Basic", which already handles typing, focus
-  and screen readers. Knobs, faders and number boxes are ours, because stock ones break XLETH's drag rules.
+- **Knobs, faders, buttons and text fields are ours** (`src/controls`), each drawn by its own `paint()`. Stock
+  ones break XLETH's drag rules. Typing itself is Qt's. **Menus and dialogs** build on Qt Quick Controls "Basic".
 - **Qt 6.12.1, MSVC 2022, C++20.** Both test apps were measured on it. Canvas Painter is GPLv3, which fits
   XLETH's AGPL licence. A closed-source XLETH would need Qt's paid licence.
 
@@ -127,7 +127,8 @@ when the mouse was held still for over a second. The same signal holds autosave 
 `project.edit("Delete selection", [...])`, which puts one group around them. Other edits wait until the group
 is closed, so they cannot slip into it. A click that changes nothing sends nothing.
 
-Undo during a drag cancels the drag first. Ctrl+Z in a text field undoes typing and nothing else.
+Undo during a drag cancels the drag first. Ctrl+Z in a text field undoes typing and nothing else. Open: after Escape
+in a drag the engine keeps one undo step that changes nothing, because the start value is sent as an edit.
 
 ## 4. Who gets the keyboard
 
@@ -258,8 +259,8 @@ Then tick it in the same commit as the last fix, with its test and what is diffe
 
 A line is ticked only when all of it works. Tests run with `qt\build.bat test`, use Qt Test and need no mouse.
 
-**After the bare app:** the full theme loader and shared controls (knob, fader, number box, menu, dialog), because
-every panel stands on them. Then panels, tabs and the keyboard. Then the timeline.
+**After the bare app:** themes, value controls (both done), then menus and dialogs, because every panel stands on
+them. `xleth-qt-gallery` shows every control in every state. Then panels, tabs and the keyboard. Then the timeline.
 
 ## 10. Step 2: the bare app
 
@@ -271,7 +272,6 @@ recovery from a stopped or silent engine. Four areas with names: Preview works, 
 It reads the Electron app's settings, so sound device, preview quality and the Space key behave as set there.
 Left out on purpose:
 - Every panel. New Project, Save As, Import, Export, Welcome, splash and recent projects.
-- Any theme but the default. Only the colours it uses are read, from the shipped `xleth-default.json`.
 - "Delete regenerable files when closing", because it deletes files. The setting is ignored.
 - UI scale, rebound keys and the frameless title bar. It has a normal Windows title bar for now.
 - Offering `project.json.bak` for a damaged project. It says the project cannot be read and points to the backup.
@@ -295,4 +295,5 @@ Worst 1 % while playing, in ms, Qt / Electron:
 
 **The bare app on the desktop PC** (144 Hz, one refresh is 6.9 ms), 2027-01-02, same order: pictures 55.5 / 48.7,
 138.7 / 132.1, 55.8 / 55.7, 104.8 / 104.2. Window 7.6 / 8, 7.5 / 8, 11.5 / 11, 14.6 / 15.1. To screen 8.6 / 10.1,
-9.7 / 9.8, 10.3 / 29.1, 17.2 / 38.1. Not yet run on the laptop. Measure again when there is a timeline.
+9.7 / 9.8, 10.3 / 29.1, 17.2 / 38.1. Not yet run on the laptop. Measure again when there is a timeline. The 6.9 ms in the
+first two are no delay: it is the 16th longest of 1,600 gaps, and they only come in steps of one refresh.

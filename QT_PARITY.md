@@ -21,7 +21,7 @@ In the tables, a call such as `timeline.addClip` means `window.xleth.timeline.ad
 | 1 | Difficulty, the easiest things to lose, problems to decide on, checklist |
 | 2 | [Themes](#themes-and-look), [shortcuts](#shortcuts-and-gestures), [undo](#undo), [files](#file-handling), [crash recovery](#crash-recovery-and-protection-of-work), [saved data](#where-everything-is-saved) |
 | 3 | The 36 areas in full |
-| 4 | [Other wrong behaviour](#other-wrong-behaviour-in-todays-ui-115), [every engine call](#every-engine-and-main-process-call), [every test file](#every-test-file) |
+| 4 | [Other wrong behaviour](#other-wrong-behaviour-in-todays-ui-117), [every engine call](#every-engine-and-main-process-call), [every test file](#every-test-file) |
 
 # Part 1. Overview
 
@@ -122,7 +122,7 @@ Today's UI can lose work or data in these cases. Do not copy them by accident.
 | "Save as new theme" | Only the five base colours are kept. Advanced edits are lost | `ThemeEditor.tsx` |
 | Quick launcher whose program is missing | The failed start is not caught, and probably closes XLETH | `quick-launchers.js` |
 
-115 more, less serious, are listed in [Part 4](#other-wrong-behaviour-in-todays-ui-115).
+115 more, less serious, are listed in [Part 4](#other-wrong-behaviour-in-todays-ui-117).
 
 ## Calls the UI can make but never does
 
@@ -188,9 +188,9 @@ Some have a twin that is used. The UI plays with the top-level `play`, `pause`, 
 - [ ] Settings > Logs
 
 **[Themes and theme editor](#area-themes-and-theme-editor)** (`theming`)
-- [ ] Theme runtime (load, apply, save)
-- [ ] Shipped themes
-- [ ] Token system
+- [ ] Theme runtime (load, apply, save). Qt: loading and live switching work (test_theme); saving, renaming and deleting are still to do
+- [x] Shipped themes. Qt: test_theme
+- [x] Token system. Qt: test_theme, all 643 names against today's JavaScript. Different: a broken theme file says what is wrong
 - [ ] Appearance theme and chrome knobs
 - [ ] Theme editor
 - [ ] Theme editor, Simple tab and contrast readouts
@@ -199,11 +199,11 @@ Some have a twin that is used. The UI plays with the top-level `play`, `pause`, 
 - [ ] Global look and cursors
 
 **[Shared controls (knobs, menus, dialogs, meters)](#area-shared-controls-knobs-menus-dialogs-meters)** (`ui-kit`)
-- [ ] Value gesture law (every kit Knob, NumberBox, Fader, Slider)
-- [ ] Knob, NumberBox, Slider, Fader, FaderMeter (looks)
+- [x] Value gesture law (every kit Knob, NumberBox, Fader, Slider). Qt: test_controls, test_app. Different: a double-click on a fader opens its text field (today it opens unseen and the fader goes dead); opening and closing the text field changes nothing; Ctrl+Z during a drag cancels it
+- [ ] Knob, NumberBox, Slider, Fader, FaderMeter (looks). Qt: all but FaderMeter work (test_controls, `qt/gallery`)
 - [ ] Modulation ring on Knob and NumberBox
 - [ ] Legacy Fader and drag law (clip menu sliders)
-- [ ] Buttons, toggles, checkbox, text field
+- [x] Buttons, toggles, checkbox, text field. Qt: test_controls. Different: ghost and primary buttons look pressed while held
 - [ ] SegmentedControl, Tabs, Toolbar
 - [ ] Select (dropdown)
 - [ ] Menu (context and popover menus)
@@ -216,7 +216,7 @@ Some have a twin that is used. The UI plays with the top-level `play`, `pause`, 
 - [ ] Motion tiers
 - [ ] View animator (eased zoom and scroll)
 - [ ] Mouse wheel over sideways scrollers (global)
-- [ ] Icons, cursors, tokens, text selection, colour helpers, DPR
+- [ ] Icons, cursors, tokens, text selection, colour helpers, DPR. Qt: icons and tokens work
 
 **[Timeline: view, commands, menus](#area-timeline-view-commands-menus)** (`timeline-view`)
 - [ ] Timeline panel (arrangement shell)
@@ -15965,9 +15965,9 @@ Id `dev-surfaces`. Group: Main process. **Porting difficulty 1 of 5.** Only the 
 
 # Part 4. Reference tables
 
-## Other wrong behaviour in today's UI (115)
+## Other wrong behaviour in today's UI (117)
 
-All read from the code, none reproduced by running the app. Smaller ones and dead code are under "Dead or doubtful" in each area.
+All read from the code, none reproduced by running the app, except where it says so. Smaller ones and dead code are under "Dead or doubtful" in each area.
 
 | Area | Problem | What the user sees | Source |
 |---|---|---|---|
@@ -16086,6 +16086,8 @@ All read from the code, none reproduced by running the app. Smaller ones and dea
 | dev-surfaces | 30s performance capture reports a timeout failure | The panel shows Failed although the engine still writes the report files. | electron-main/worker.js 30 s timer; XlethSvcPerf.cpp sleep |
 | dev-surfaces | Performance capture stalls all engine calls | Transport and meters stop responding for the capture duration. | XlethSvcPerf.cpp Audio_CaptureAudioPerformanceReport |
 | main-files | New-project stretch default 6-13 silently becomes TD-PSOLA | Choosing an XLETH engine as default does not apply to new projects. | electron-main/settings.js sanitizeGlobalStretchMethod; SettingsPanel.jsx:964 |
+| preview-export | Wrong still after opening, **seen in the engine on 2027-01-03** | Now and then, after opening or restarting, the stopped preview shows each video's stand-in picture instead of the real one until you seek or play. Same engine, so probably in Electron too. | Likely XlethSvcPoster.cpp `maybeEnqueueCellThumbnail`: a still found on disk asks for no redraw |
+| ui-kit | Fader goes dead after a double-click, **fixed in Qt** | The fader ignores the wheel and keys until it is clicked elsewhere, because its text field opens without being shown. | ui-kit/Fader.tsx |
 
 ## Every engine and main-process call
 

@@ -17,6 +17,7 @@ function Invoke-Test([string]$exe, [string]$name, [string[]]$tests) {
 $failed = 0
 Invoke-Test 'test_units.exe' 'units' @()
 Invoke-Test 'test_theme.exe' 'theme' @()
+Invoke-Test 'test_controls.exe' 'controls' @()
 foreach ($scale in $Scales) {
     Write-Host "== $([double]$scale * 100)% =="
     $env:XLETH_TEST_PROJECT = & "$PSScriptRoot\copy-project.ps1" 'BFB 4'

@@ -1,4 +1,5 @@
 // The whole app with the real engine, on a marked copy of a project (run.ps1). One engine serves several tests, in order.
+#include "ValueControl.h"
 #include "App.h"
 #include "Engine.h"
 #include "Frames.h"
@@ -107,7 +108,9 @@ class AppRun : public QObject {
         QCOMPARE(project->folder(), folder);
         ask("transport_getState");
         QVERIFY2(std::abs(project->beat() - beat) < 0.01, qPrintable(QString("%1 for %2").arg(project->beat()).arg(beat)));
-        if (!before.isEmpty()) { QTRY_VERIFY_WITH_TIMEOUT((QTest::qWait(300), picture() == before), 20000); }
+        // Fails now and then, and rightly: the engine sometimes draws each video's stand-in still after opening and never
+        // the real picture (QT_PARITY.md, Part 4). Not QTRY_VERIFY: that counts its tries, not the time, and this one took 7 minutes to say no.
+        if (!before.isEmpty()) QVERIFY2(QTest::qWaitFor([&] { return picture() == before; }, 20000), "another picture than before the engine stopped, and it stays");
         comparePicture();
     }
     void killEngine()
@@ -218,19 +221,42 @@ private slots:
     {
         const QJsonObject track = ask("timeline_getTracks").toArray()[0].toObject();
         const auto volume = [&] { return ask("timeline_getTracks").toArray()[0].toObject()["volume"].toDouble(); };
-        const QPoint empty(40, window->height() - 60);
-        QTest::mousePress(window, Qt::LeftButton, {}, empty);
-        for (const double v : {0.11, 0.22}) {
-            engine().call("audio_setTrackVolume", {track["id"], v});
+        const double before = track["volume"].toDouble();
+        Slider slider(window->contentItem());
+        slider.setZ(1);
+        slider.setSize({212, 24});               // 200 pixels from 0 to 2
+        slider.setProperty("to", 2.0);
+        slider.setPosition({40, window->height() - 80.0});
+        slider.setValue(before);
+        const auto send = [&](double v) { slider.setValue(v); engine().call("audio_setTrackVolume", {track["id"], v}); };
+        connect(&slider, &ValueControl::change, this, send);
+        connect(&slider, &ValueControl::commit, this, send);
+        const QPoint at = slider.mapToScene({100, 12}).toPoint();
+        const auto move = [&](int x) {
+            QMouseEvent event(QEvent::MouseMove, QPointF(at + QPoint(x, 0)), window->mapToGlobal(QPointF(at + QPoint(x, 0))), Qt::NoButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(window, &event);
+        };
+        QTest::mousePress(window, Qt::LeftButton, {}, at);
+        for (const int x : {-20, -40}) {
+            move(x);
             QTest::qWait(1200);  // held still for longer than the engine waits without a drag
         }
-        engine().call("audio_setTrackVolume", {track["id"], 0.33});
-        QTest::mouseRelease(window, Qt::LeftButton, {}, empty);
+        move(-60);
+        QTest::mouseRelease(window, Qt::LeftButton, {}, at - QPoint(60, 0));
         QTest::qWait(50);
-        QVERIFY(std::abs(volume() - 0.33) < 1e-6);
+        QVERIFY2(std::abs(volume() - (before - 0.6)) < 1e-6, qPrintable(QString::number(volume())));
         project->undo();
-        QCOMPARE(volume(), track["volume"].toDouble());
+        QCOMPARE(volume(), before);
         QTRY_VERIFY(!project->dirty());
+
+        slider.setValue(before);                 // Escape half way puts the old value back
+        QTest::mousePress(window, Qt::LeftButton, {}, at);
+        move(-50);
+        QTRY_VERIFY(std::abs(volume() - before) > 0.1);
+        key(Qt::Key_Escape);
+        QTest::mouseRelease(window, Qt::LeftButton, {}, at);
+        QTest::qWait(50);
+        QCOMPARE(volume(), before);
     }
 
     void save()
