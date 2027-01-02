@@ -62,6 +62,14 @@ async function main() {
   }
   assert(gen.status === 0, 'generate-rpc-registries.js --check reports no drift');
 
+  // ENGINE_API.md lists every command a UI can send.
+  const read = (file) => fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8');
+  const documented = new Set(read('ENGINE_API.md').match(/^\w+(?=\()/gm));
+  const undocumented = [...read('engine/src/XlethEngineService.cpp').matchAll(/method == "(\w+)"/g)].map((m) => m[1])
+    .concat(METHODS.map((m) => m.method))
+    .filter((m) => !documented.has(m) && !['initFrameOutput', 'getFrameBuffer'].includes(m));
+  assert(undocumented.length === 0, `ENGINE_API.md lists every engine command ${undocumented.join(', ')}`);
+
   // ── 3. Every manifest method is exported by the built addon ──────────────
   console.log('\n[ addon exports every manifest method ]');
   const addon = require('./build/Release/xleth_native.node');
