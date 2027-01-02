@@ -30,3 +30,6 @@ qt_add_resources(xleth-qt-lib assets PREFIX / FILES ${REPO}/ui/assets/icon.ico $
 
 qt_add_executable(xleth-qt WIN32 src/main.cpp src/xleth-qt.rc)
 target_link_libraries(xleth-qt PRIVATE xleth-qt-lib xleth-qt-libplugin)
+
+enable_testing()
+add_subdirectory(tests)
