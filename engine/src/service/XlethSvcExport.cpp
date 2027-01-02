@@ -24,6 +24,7 @@
 #include "service/XlethSvcGlobals.h"
 #include "service/XlethSvcShared.h"
 #include "service/XlethSvcHelpers.h"
+#include "service/XlethSvcEvents.h"
 #include "service/XlethSvcExport.h"
 
 using namespace xleth::svc;
@@ -358,6 +359,7 @@ JsonApi::Value Audio_ExportStart(const JsonApi::CallbackInfo& info)
         std::cout << "[Bridge] ← audio.export " << (ok ? "done" : "stopped") << "\n" << std::flush;
     });
 
+    xleth::events::restart("export:progress");
     return JsonApi::Boolean::New(env, true);
 }
 
@@ -701,6 +703,7 @@ JsonApi::Value Video_ExportStart(const JsonApi::CallbackInfo& info)
 
     std::fprintf(stderr, "[Bridge] → video.export start path=%s range=%lld–%lld samples\n",
                  settings.outputPath.c_str(), (long long)startSample, (long long)endSample);
+    xleth::events::restart("video-export:progress");
     return JsonApi::Boolean::New(env, true);
 }
 

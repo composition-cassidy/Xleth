@@ -3,15 +3,16 @@
 //
 //   request  {"id":7,"m":"timeline_getClips","a":[...]}
 //   reply    {"id":7,"r":...}  |  {"id":7,"e":"message"}  |  {"id":7,"e":"...","unknown":true}
-//   event    {"ev":"ready","v":1}      (no "id"; the only event so far)
+//   ready    {"ev":"ready","v":1}
+//   event    {"ev":"transport","n":12,"d":{...}}, answered with {"ack":12}
 //
-// "x":true on a reply means it holds WireFormat.h markers. The UI starts this
-// process with a new pipe name and a one-time token in the environment, and its
-// first message is {"token":"...","v":1}.
+// "x":true on a reply or event means it holds WireFormat.h markers. The UI starts
+// this process with a new pipe name and a one-time token in the environment, and its
+// first message is {"token":"...","v":1}. ENGINE_API.md is the full description.
 //
 // Threads: main() owns the engine. It alone calls initialize, every command and
-// the 10 ms upkeep. The reader thread only fills the inbox. stdout and stderr stay
-// free for the engine's own log lines.
+// the 10 ms upkeep. The reader thread only fills the inbox and passes on "ack"s.
+// stdout and stderr stay free for the engine's own log lines.
 
 #include "EnginePipe.h"
 #include "WireFormat.h"
@@ -95,6 +96,13 @@ void readRequests(EnginePipe& pipe, Inbox& inbox)
     for (EnginePipe::Message in; pipe.read(in, INFINITE); in = {})
     {
         Request request{ nlohmann::json::parse(in.json, nullptr, false), std::move(in.binary) };
+        if (request.message.is_object() && request.message.contains("ack"))
+        {
+            const auto& number = request.message["ack"];
+            if (number.is_number_unsigned())
+                XlethEngineService::getInstance().acknowledgeEvent(number.get<std::uint64_t>());
+            continue;
+        }
         if (!request.message.is_object() || !request.message.contains("id"))
         {
             std::fprintf(stderr, "[EngineHost] unreadable request, closing\n");
@@ -157,6 +165,15 @@ void answer(EnginePipe& pipe, Request& request)
     pipe.send(json, binary);
 }
 
+void sendEvent(EnginePipe& pipe, const std::string& name, std::uint64_t number, nlohmann::json data)
+{
+    std::string binary;
+    auto message = nlohmann::json::object({ {"ev", name}, {"n", number} });
+    if (wire::pack(data, binary)) message["x"] = true;
+    message["d"] = std::move(data);
+    pipe.send(message.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), binary);
+}
+
 bool acceptUi(EnginePipe& pipe, const std::wstring& token)
 {
     const auto deadline = ::GetTickCount64() + kConnectMs;
@@ -211,6 +228,10 @@ int main()
     // Nothing here pumps Windows messages, exactly as in the Node host: JUCE's
     // timers and callAsync stay asleep (docs/ENGINE_HOST_PLAN.md, "Message loop").
     xleth::clap::useExternalMainThreadPump();
+
+    XlethEngineService::getInstance().setEventSink(
+        [&pipe](const std::string& event, std::uint64_t number, const nlohmann::json& data)
+        { sendEvent(pipe, event, number, data); });
 
     Inbox inbox;
     std::thread([&] { readRequests(pipe, inbox); }).detach();   // ends with the process

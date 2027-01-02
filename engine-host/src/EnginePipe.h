@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <list>
+#include <mutex>
 #include <string>
 
 // One duplex named pipe that only the current Windows user can open, carrying
@@ -14,8 +15,8 @@
 //
 //   u32 jsonBytes | u32 binaryBytes | json (UTF-8) | binary
 //
-// read() is for one reader thread and send() for one sending thread; the two may
-// run at the same time. JUCE's NamedPipe is not used here because it creates its
+// read() is for one reader thread. send() is for any thread, also while another one
+// is reading or sending. JUCE's NamedPipe is not used here because it creates its
 // pipes with the default permissions, which let every user on the PC read them.
 class EnginePipe
 {
@@ -57,5 +58,6 @@ private:
     };
     HANDLE pipe_ = nullptr;
     HANDLE readEvent_ = nullptr;
+    std::mutex sendMutex_;
     std::list<Write> writes_;   // still owned by Windows until they complete
 };

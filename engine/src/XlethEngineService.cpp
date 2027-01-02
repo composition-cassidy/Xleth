@@ -150,6 +150,7 @@ extern "C" {
 #include "service/XlethSvcGlobals.h"
 #include "service/XlethSvcShared.h"
 #include "service/XlethSvcHelpers.h"
+#include "service/XlethSvcEvents.h"
 #include "service/XlethSvcSandbox.h"
 #include "service/XlethSvcWaveform.h"
 #include "service/XlethSvcAutomation.h"
@@ -2804,7 +2805,15 @@ void XlethEngineService::tick()
         if (now >= nextDevice) {
             nextDevice = now + 250ms;
             // Two atomic loads on a healthy device.
-            audioEngine->checkDeviceHealth();
+            static int failedSeen = 0;
+            const bool reopened = audioEngine->checkDeviceHealth();
+            const int failed = audioEngine->deviceRecoveryFailures();
+            if (reopened)
+                xleth::events::reportError("audio-device", "The audio device stopped. Sound continues on "
+                                                           + audioEngine->getCurrentOutputDevice() + ".");
+            else if (failed > failedSeen)
+                xleth::events::reportError("audio-device", "The audio device stopped and could not be opened again.");
+            failedSeen = failed;
             pumpSlotBakes();
         }
         if (now >= nextRenders) {
@@ -2812,9 +2821,11 @@ void XlethEngineService::tick()
             if (serviceRenders()) lastRendering = now;
             if (now - lastRendering < 1500ms) nextRenders = now + 150ms;
         }
+        publishEngineState();
     } catch (const std::exception& e) {
         // No caller to report to: an RPC would have returned this as its error.
         std::fprintf(stderr, "[EngineTick] upkeep failed: %s\n", e.what());
+        xleth::events::reportError("upkeep", e.what());
     }
 }
 
@@ -2842,6 +2853,7 @@ nlohmann::json XlethEngineService::dispatch(const std::string& method,
 #undef XLETH_RPC_VOID
 
     if (method == "initialize") return Initialize(info).raw();
+    if (method == "events_subscribe") return Events_Subscribe(info).raw();
     if (method == "shutdown") { Shutdown(info); return JsonApi::Env{}.Undefined().raw(); }
     if (method == "getVideoDuration") return GetVideoDuration(info).raw();
     if (method == "setBPM") { SetBPM(info); return JsonApi::Env{}.Undefined().raw(); }

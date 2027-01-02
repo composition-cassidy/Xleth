@@ -148,6 +148,7 @@ bool EnginePipe::read(Message& out, unsigned timeoutMs)
 
 void EnginePipe::send(const std::string& json, const std::string& binary)
 {
+    std::lock_guard<std::mutex> lock(sendMutex_);
     while (!writes_.empty() && HasOverlappedIoCompleted(&writes_.front().ov))
         writes_.pop_front();
 
@@ -162,7 +163,7 @@ void EnginePipe::send(const std::string& json, const std::string& binary)
         && ::GetLastError() != ERROR_IO_PENDING)
     {
         // Its caller now waits for the UI's time limit, so say why.
-        std::fprintf(stderr, "[EngineHost] could not send a reply (error %lu)\n", ::GetLastError());
+        std::fprintf(stderr, "[EngineHost] could not send a message (error %lu)\n", ::GetLastError());
         writes_.pop_back();
     }
 }

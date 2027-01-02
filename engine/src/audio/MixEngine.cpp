@@ -1850,6 +1850,24 @@ std::string MixEngine::getPluginEditorStatus(int trackId, int nodeId, std::strin
     return editorHost_->isEditorOpen(trackId, nodeId) ? "open" : "closed";
 }
 
+std::vector<MixEngine::PluginEditorState> MixEngine::getPluginEditorStates() const
+{
+    std::set<std::pair<int,int>> keys;
+    {
+        std::lock_guard<std::mutex> lk(vstEditorCoordinatorsMutex_);
+        for (const auto& kv : vstEditorCoordinators_) keys.insert(kv.first);
+        for (const auto& kv : editorOpenFailures_)    keys.insert(kv.first);
+    }
+    std::vector<PluginEditorState> states;
+    for (const auto& [trackId, nodeId] : keys)
+    {
+        PluginEditorState s{ trackId, nodeId, {}, {} };
+        s.status = getPluginEditorStatus(trackId, nodeId, s.error);
+        if (s.status != "closed") states.push_back(std::move(s));
+    }
+    return states;
+}
+
 // ── Configuration ────────────────────────────────────────────────────────────
 
 void MixEngine::setTimeline(const Timeline* timeline)

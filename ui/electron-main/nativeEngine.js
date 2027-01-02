@@ -71,7 +71,12 @@ function startNativeEngine(exe, { cwd, env, connection = newConnection() }) {
       else { ready = true; child.emit('message', { ready: true }); }
       return;
     }
-    if (message.ev) { child.emit('engine-event', message.ev, message.d); return; }
+    if (message.ev) {
+      child.emit('message', { ev: message.ev, data: message.d });
+      // The engine keeps the next value of this event back until it hears this.
+      socket.write(encode({ ack: message.n }));
+      return;
+    }
     const method = methods.get(message.id);
     methods.delete(message.id);
     if (message.unknown && !warned.has(method)) {

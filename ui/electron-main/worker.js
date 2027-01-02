@@ -31,6 +31,9 @@ let log = (msg) => { process.stdout.write(String(msg) + '\n'); };
 let onUnexpectedExit = null;
 // Injected by main.js (init): told about every call the engine answered.
 let onReply = null;
+// event name → what to do with its value. Filled before startWorker().
+const eventHandlers = new Map();
+function onEngineEvent(name, handler) { eventHandlers.set(name, handler); }
 let stopping = false; // killWorker() was called: the next exit is ours
 
 function init(deps) {
@@ -263,8 +266,11 @@ async function startWorker() {
         addonError = null;
         log('[Worker] ready');
         if (!resolved) { resolved = true; clearTimeout(readyTimer); resolve(); }
+        // A refusal is logged by callWorker.
+        if (eventHandlers.size) callWorker('events_subscribe', [[...eventHandlers.keys()]]).catch(() => {});
         return;
       }
+      if (msg && msg.ev) { eventHandlers.get(msg.ev)?.(msg.data); return; }
       if (msg && typeof msg.id === 'number') {
         const p = pending.get(msg.id);
         if (!p) return;
@@ -387,6 +393,7 @@ module.exports = {
   init,
   startWorker,
   callWorker,
+  onEngineEvent,
   observeCalls,
   isWorkerReady,
   getAddonError,

@@ -931,6 +931,10 @@ public:
     // "protocol-mismatch" or "editor-host-error"); the next open clears it.
     std::string getPluginEditorStatus(int trackId, int nodeId, std::string& error) const;
 
+    // The same for every third-party editor that is opening, open or failed.
+    struct PluginEditorState { int trackId, nodeId; std::string status, error; };
+    std::vector<PluginEditorState> getPluginEditorStates() const;
+
     // Set the path to xleth-editor-host.exe. Call once after engine init.
     // Must be called before any openPluginEditor() on a VST node.
     void setEditorHostExe(const std::string& exePath);

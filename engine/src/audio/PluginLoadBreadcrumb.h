@@ -61,6 +61,10 @@ public:
     // Lower-case hex, as in createIdentifierString().
     static juce::String uidHex(int uid);
 
+    // Told the file's contents each time it is written, and a void var when it is
+    // deleted. Same thread as the load. Set by the engine service for the UI.
+    static inline void (*observer)(const juce::var& crumb) = nullptr;
+
     static bool isProcessAlive(int pid);
     static int  currentPid();
 

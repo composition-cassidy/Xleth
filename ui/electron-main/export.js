@@ -1,78 +1,51 @@
 'use strict';
 
-// ── Audio + Video export (progress polling + hardware-encoder / GPU queries) ──
-// Extracted from ui/main.js (S5 Stage 5 decomposition). Owns the two export
-// progress-poll intervals (audio + video) and exposes isExportBusy() for the
-// autosave gate in main.js. The video handlers are physically split from their
-// progress-poll helper in main.js by the WORLD-poll section (which stays inline);
-// they are reunited here. Progress events go to the main window via getWin().
+// ── Audio + video export ─────────────────────────────────────────────────────
+// Starts exports, passes the engine's progress events on to the window, and tells
+// the autosave gate in main.js whether an export is running.
 
 const { ipcMain } = require('electron');
-const { callWorker } = require('./worker');
+const { callWorker, onEngineEvent } = require('./worker');
 
 let getWin = () => null;
 
-let exportProgressInterval = null;
-function startExportProgressPoll() {
-  if (exportProgressInterval) return;
-  exportProgressInterval = setInterval(async () => {
-    try {
-      const p = await callWorker('audio_exportGetProgress', []);
-      if (!p) return;
-      const _w = getWin(); if (_w && !_w.isDestroyed()) _w.webContents.send('export:progress', p);
-      if (!p.running) {
-        clearInterval(exportProgressInterval);
-        exportProgressInterval = null;
-      }
-    } catch {}
-  }, 100);
-}
-
-
-let videoExportProgressInterval = null;
-function startVideoExportProgressPoll() {
-  if (videoExportProgressInterval) return;
-  videoExportProgressInterval = setInterval(async () => {
-    try {
-      const p = await callWorker('video_exportGetProgress', []);
-      if (!p) return;
-      const _w = getWin(); if (_w && !_w.isDestroyed()) _w.webContents.send('video-export:progress', p);
-      if (!p.running) {
-        clearInterval(videoExportProgressInterval);
-        videoExportProgressInterval = null;
-      }
-    } catch {}
-  }, 100);
-}
-
+// The engine's event names, which are also the window's channels.
+const running = { 'export:progress': false, 'video-export:progress': false };
 
 function isExportBusy() {
-  return exportProgressInterval !== null || videoExportProgressInterval !== null;
+  return Object.values(running).includes(true);
+}
+
+function onProgress(name, progress) {
+  if (!running[name]) return;   // the state of an export that ended before this start
+  if (!progress.running) running[name] = false;
+  const win = getWin();
+  if (win && !win.isDestroyed()) win.webContents.send(name, progress);
+}
+
+// Running from before the call: a short export can end before its start is answered.
+async function start(name, method, cfg) {
+  const wasRunning = running[name];
+  running[name] = true;
+  let ok = false;
+  try {
+    ok = await callWorker(method, [cfg]);
+    return ok;
+  } finally {
+    if (!ok && !wasRunning) running[name] = false;
+  }
 }
 
 function init(deps) {
   const { safeHandler } = deps;
   if (deps && typeof deps.getWin === 'function') getWin = deps.getWin;
 
-  // exportStart (audio + video) stays hand-written: after forwarding to the
-  // worker it kicks off the 100ms progress-poll interval — a real main-process
-  // side effect a generic manifest pass-through cannot express. The
-  // exportGetProgress / exportCancel handlers (audio + video), the hardware
-  // encoder queries, and gpu_getAvailableGpus all migrated to the RPC manifest
-  // (ui/rpc-manifest.js).
+  for (const name of Object.keys(running)) onEngineEvent(name, (p) => onProgress(name, p));
+
   ipcMain.handle('xleth:audio:exportStart',
-    safeHandler(async (_, cfg) => {
-      const ok = await callWorker('audio_exportStart', [cfg]);
-      if (ok) startExportProgressPoll();
-      return ok;
-    }));
-
-  ipcMain.handle('xleth:video:exportStart', safeHandler(async (_, cfg) => {
-    const ok = await callWorker('video_exportStart', [cfg]);
-    if (ok) startVideoExportProgressPoll();
-    return ok;
-  }));
-
+    safeHandler((_, cfg) => start('export:progress', 'audio_exportStart', cfg)));
+  ipcMain.handle('xleth:video:exportStart',
+    safeHandler((_, cfg) => start('video-export:progress', 'video_exportStart', cfg)));
 }
 
 module.exports = { init, isExportBusy };

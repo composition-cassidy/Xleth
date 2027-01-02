@@ -232,6 +232,14 @@ process.on('message', ({ id, method, args }) => {
   dispatchOne(id, method, args);
 });
 
+// The engine's events (ENGINE_API.md). shortcut: looked for every 50 ms, which is
+// enough for export progress. Call back from the addon if this host must stay.
+if (typeof xleth.events_take === 'function') {
+  setInterval(() => {
+    for (const { ev, data } of xleth.events_take()) process.send({ ev, data });
+  }, 50);
+}
+
 // Signal ready
 readySignalled = true;
 process.send({ ready: true });

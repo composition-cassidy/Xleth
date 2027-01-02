@@ -50,3 +50,13 @@ it('reports what the engine answered, but no failed call', async () => {
   await expect(failed).rejects.toThrow('broken');
   expect(onReply.mock.calls).toEqual([['project_load', ['C:\\A'], true]]);
 });
+
+it('subscribes to the events somebody waits for, and hands them over', async () => {
+  const handler = vi.fn();
+  worker.onEngineEvent('export:progress', handler);
+  engine.emit('message', { ready: true });
+  expect(engine.send.mock.calls[0][0]).toMatchObject({ method: 'events_subscribe', args: [['export:progress']] });
+  engine.emit('message', { ev: 'export:progress', data: { running: true } });
+  engine.emit('message', { ev: 'transport', data: {} });
+  expect(handler.mock.calls).toEqual([[{ running: true }]]);
+});

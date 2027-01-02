@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <exception>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -562,6 +563,32 @@ Napi::Value Media_TakeFinished(const Napi::CallbackInfo& info)
     return dispatchToService(info, "media_takeFinished");
 }
 
+Napi::Value Events_Subscribe(const Napi::CallbackInfo& info)
+{
+    return dispatchToService(info, "events_subscribe");
+}
+
+// The engine's events since the last call, as [{ ev, data }]. Taking one is also
+// its acknowledgement, so there is never more than one of each.
+struct WaitingEvent { std::string name; std::uint64_t number; nlohmann::json data; };
+std::mutex                g_eventsMutex;
+std::vector<WaitingEvent> g_events;
+
+Napi::Value Events_Take(const Napi::CallbackInfo& info)
+{
+    std::vector<WaitingEvent> events;
+    {
+        std::lock_guard<std::mutex> lock(g_eventsMutex);
+        events.swap(g_events);
+    }
+    auto out = nlohmann::json::array();
+    for (auto& e : events) {
+        XlethEngineService::getInstance().acknowledgeEvent(e.number);
+        out.push_back({ {"ev", e.name}, {"data", std::move(e.data)} });
+    }
+    return jsonToNapi(info.Env(), out);
+}
+
 Napi::Value Audio_RevertRegionAudio(const Napi::CallbackInfo& info)
 {
     return dispatchToService(info, "audio_revertRegionAudio");
@@ -755,6 +782,11 @@ Napi::Object Init(Napi::Env env, Napi::Object exports)
     std::setlocale(LC_CTYPE, ".UTF-8");
 #endif
     startMainThreadTick(env);
+    XlethEngineService::getInstance().setEventSink(
+        [](const std::string& name, std::uint64_t number, const nlohmann::json& data) {
+            std::lock_guard<std::mutex> lock(g_eventsMutex);
+            g_events.push_back({ name, number, data });
+        });
 
     // ── Manifest-generated exports (AUDIT.md S1) ─────────────────────────────
     // One export per line of XlethRpcExports.inc, generated from
@@ -887,6 +919,8 @@ Napi::Object Init(Napi::Env env, Napi::Object exports)
     exports.Set("audio_swapRegionAudio",    Napi::Function::New(env, Audio_SwapRegionAudio));
     exports.Set("audio_loadRegionAudio",    Napi::Function::New(env, Audio_LoadRegionAudio));
     exports.Set("audio_probeAudioDuration", Napi::Function::New(env, Audio_ProbeAudioDuration));
+    exports.Set("events_subscribe", Napi::Function::New(env, Events_Subscribe));
+    exports.Set("events_take", Napi::Function::New(env, Events_Take));
     exports.Set("media_start", Napi::Function::New(env, Media_Start));
     exports.Set("media_takeFinished", Napi::Function::New(env, Media_TakeFinished));
     exports.Set("audio_revertRegionAudio", Napi::Function::New(env, Audio_RevertRegionAudio));

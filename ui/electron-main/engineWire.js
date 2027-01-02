@@ -67,7 +67,8 @@ function decode(whole) {
   const message = JSON.parse(whole.toString('utf8', HEADER_BYTES, jsonEnd));
   if (message.x) {
     delete message.x;
-    message.r = unpack(message.r, whole.subarray(jsonEnd));
+    const value = message.ev ? 'd' : 'r';
+    message[value] = unpack(message[value], whole.subarray(jsonEnd));
   }
   return message;
 }

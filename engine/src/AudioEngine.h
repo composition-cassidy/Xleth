@@ -102,6 +102,8 @@ public:
     // audioDeviceAboutToStart -> MixEngine::prepare() has to land on the same
     // thread that owns the effect-chain graphs.
     bool checkDeviceHealth();
+    // Attempts to reopen a dead device since it last worked. 0 while it works.
+    int deviceRecoveryFailures() const { return watchdogFailedAttempts_; }
     bool reopenAudioDevice();
 
     // Contract tests only. Message/RPC thread.

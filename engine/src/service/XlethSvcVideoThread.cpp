@@ -32,6 +32,7 @@
 #include "service/XlethSvcGlobals.h"
 #include "service/XlethSvcShared.h"
 #include "service/XlethSvcHelpers.h"
+#include "service/XlethSvcEvents.h"
 #include "service/XlethSvcPoster.h"
 #include "service/XlethSvcProxy.h"
 #include "service/XlethSvcVideoThread.h"
@@ -86,6 +87,7 @@ void applyPreviewResolutionScaleInternal(float scale)
                          scale, sw, sh);
         } else {
             std::fprintf(stderr, "[Preview] ERROR: compositor re-init at %dx%d failed\n", sw, sh);
+            xleth::events::reportError("preview", "The preview could not change its size and has stopped.");
         }
     }
     g_previewDirty = true;

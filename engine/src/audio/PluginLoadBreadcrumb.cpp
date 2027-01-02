@@ -121,6 +121,7 @@ void PluginLoadBreadcrumb::finish()
     active_ = false;
     if (!file_.deleteFile())
         PHOST_LOG("could not delete %s\n", file_.getFullPathName().toRawUTF8());
+    if (observer) observer({});
 }
 
 void PluginLoadBreadcrumb::write()
@@ -138,8 +139,10 @@ void PluginLoadBreadcrumb::write()
     o->setProperty("context",          context_);
     o->setProperty("ts",               juce::Time::getCurrentTime().toISO8601(true));
 
-    if (!writeAtomically(file_, juce::JSON::toString(juce::var(o))))
+    const juce::var crumb(o);
+    if (!writeAtomically(file_, juce::JSON::toString(crumb)))
         PHOST_LOG("could not write load breadcrumb %s\n", file_.getFullPathName().toRawUTF8());
+    if (observer) observer(crumb);
 }
 
 juce::var PluginLoadBreadcrumb::takeOrphan(const juce::File& dataDir)

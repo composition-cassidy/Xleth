@@ -23,6 +23,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Added
 
+- **The engine tells its UI what changes.** `xleth-engine.exe` can now send play position, export, preview
+  file and clip-render progress, unsaved state, plugin loading and engine errors by itself, so a UI no longer
+  has to keep asking. A UI that falls behind gets only the newest value and cannot slow the engine down.
+  XLETH's export progress uses it; the rest is for the coming Qt app.
 - **H.264 export and proxies on PCs with no working encoder.** When neither the graphics card nor Windows
   can encode H.264 (Windows N without the Media Feature Pack, some Wine setups), XLETH now uses its own
   libx264. Exports there used to come out as MPEG-4 and proxies as the large all-intra kind. PCs where an

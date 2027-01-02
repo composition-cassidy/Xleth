@@ -18,6 +18,7 @@
 #include "service/XlethSvcGlobals.h"
 #include "service/XlethSvcShared.h"
 #include "service/XlethSvcHelpers.h"
+#include "service/XlethSvcEvents.h"
 #include "service/XlethSvcPoster.h"
 #include "service/XlethSvcProxy.h"
 #include "service/XlethSvcRegionMedia.h"
@@ -507,6 +508,8 @@ void noteGenFailure(int sourceId) {
         std::cerr << "[Gen] generation disabled for source=" << sourceId
                   << ": " << c << " consecutive failures — poster/proxy/thumbnail "
                      "jobs stopped this session; preview uses live decode\n";
+        xleth::events::reportError("proxy", "No preview file could be made for source "
+                                            + std::to_string(sourceId) + ".");
     }
 }
 
