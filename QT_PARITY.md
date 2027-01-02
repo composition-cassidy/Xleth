@@ -2,7 +2,7 @@
 
 This lists what today's Electron and React UI does, so the Qt version can be checked against it.
 
-- **Code state:** commit `0fd2b9e` on `main`, plus the export dialog and file picker changes of 2026-12-31. Four data-loss fixes of the same day are included: safe saving with a backup, unsaved-changes questions, the Save As overwrite question, and the loop region and Tempo lock in the project file. Two later fixes are included too: every saved edit marks the project unsaved, and "Create project" asks before replacing a project. The lines they changed were updated by hand; line numbers elsewhere in the touched files are from before them. The ten changes of 2027-01-01 are included as well: picture opacity by hand, Reel and Clone rows in Motion view, picking clips and notes together, click to move the playhead, sampler clicks and arp timing, the first Zoom/pan/rot keyframe, export file errors, the crash screen, the layer and effect drag fix, and clip edges over a whole neighbour. So is the phone video rotation fix of 2027-01-02.
+- **Code state:** commit `0fd2b9e` on `main`, plus the export dialog and file picker changes of 2026-12-31. Four data-loss fixes of the same day are included: safe saving with a backup, unsaved-changes questions, the Save As overwrite question, and the loop region and Tempo lock in the project file. Two later fixes are included too: every saved edit marks the project unsaved, and "Create project" asks before replacing a project. The lines they changed were updated by hand; line numbers elsewhere in the touched files are from before them. The ten changes of 2027-01-01 are included as well: picture opacity by hand, Reel and Clone rows in Motion view, picking clips and notes together, click to move the playhead, sampler clicks and arp timing, the first Zoom/pan/rot keyframe, export file errors, the crash screen, the layer and effect drag fix, and clip edges over a whole neighbour. So is the phone video rotation fix of 2027-01-02. What the engine move (Stages 1 to 5, up to `f439b48`) changed was updated on 2027-01-02: the engine is its own program, `xleth-engine.exe`, without Node or `ffmpeg.exe`; it sends events, looks after the audio device and autosaves by itself. `ENGINE_API.md` describes it. Where an older line here differs, `ENGINE_API.md` is right.
 - **Scope:** `ui/src` with its tests, `ui/main.js`, `ui/electron-main/`, `ui/addon-worker.js`, and the preload scripts and HTML pages they load. 1275 source files (221,189 lines) and 481 test files (about 6,181 cases).
 - **Method:** the code was read, not run. Anything called broken below was found by reading, so try it in the app before acting on it.
 - **Accuracy:** 240 facts picked at random from Part 3 were checked against the code. 221 were right in every detail and 19 had one detail wrong, since fixed. Expect a similar rate in the rest: about one entry in twelve may have a small error. Check the source line when an exact number matters.
@@ -85,9 +85,9 @@ Three things raise the difficulty everywhere:
 These are invisible in the UI, or look like details, and a rewrite could drop them without anyone noticing.
 
 1. **One undo step per gesture.** The UI tells the engine when the pointer goes down and up (`undo.setGesture`) and groups multi-call edits. Without both, one drag becomes many steps. See [Undo](#undo).
-2. **UI polling keeps the engine healthy.** The UI's repeated `getTransportState` call also runs the audio device watchdog and publishes finished sampler bakes (`XlethSvcTransport.cpp`). If Qt stops polling, an unplugged audio device never recovers.
+2. **The engine looks after itself.** `xleth-engine.exe` runs the audio device watchdog, publishes finished sampler bakes and autosaves without being asked. Until Stage 5 the UI's `getTransportState` polling drove the first two. Qt subscribes to events and does not poll for these.
 3. **Macro automation is played by the UI.** A UI timer drives it, and no engine or export code reads the lanes. Without that controller it stops working. By the code, exports already ignore it.
-4. **Panels refresh from UI events, not engine events.** After undo or redo the UI announces a list of `timelineEvents`. The engine sends nothing.
+4. **Panels refresh from UI events, not engine events.** After undo or redo the UI announces a list of `timelineEvents`. The engine sends events for playing, exports, proxies, unsaved changes, plugins and faults, but none for an edit, undo or redo: the UI must read again what it shows (`ENGINE_API.md`, "Not sent as events").
 5. **Keys go to the panel under the mouse first.** The keyboard manager checks the hovered panel, then the focused one. Keys are matched so that Caps Lock and non-Latin layouts work. See [Shortcuts](#shortcuts-and-gestures).
 6. **Knob and fader rules.** Fine drag without jumps, wheel lockout while a panel scrolls, typed units, reset, Escape to cancel.
 7. **Preview rendering depends on visibility.** The engine renders the picture only while a panel shows it and the window is not minimized.
@@ -652,7 +652,7 @@ Some have a twin that is used. The UI plays with the top-level `play`, `pause`, 
 - [ ] Network-computer warning (security)
 - [ ] Window lock and file trust (security)
 - [ ] Media server and `xleth-media://`
-- [ ] Engine calls, timeouts and messages (`worker.js`, `addon-worker.js`)
+- [ ] Engine calls, timeouts and messages (`worker.js`, `nativeEngine.js`)
 - [ ] Engine crash recovery
 - [ ] Quit sequence and unsaved-work protection
 - [ ] Session console log (Settings, Application, Logs)
@@ -788,7 +788,7 @@ Intended rule for Qt: every painted surface repaints at once. Today only part of
 - One token store with one "theme changed" signal that every painted widget connects to. Do not copy the epoch split.
 - Keep the JSON format, token names, resolution order, load migration and the `user-appearance` slug, so existing files and settings load unchanged. The bugs in saving themes are listed in the theming area.
 - One motion-tier value and one duration table; read the Windows animation setting live.
-- UI scale: Qt has no live window zoom, so it needs its own design (100..200 %, step 10, no restart).
+- UI scale (100..200 %, step 10, no restart): a test on 2027-01-02 showed a Qt Quick window can do it live and stay sharp. See `QT_APP.md`.
 - Windows high contrast and OS light/dark are not handled today; adding them would be new behaviour.
 
 ## Shortcuts and gestures
@@ -1480,7 +1480,7 @@ Text fields use normal Windows copy and paste.
 
 ### Crash recovery and protection of work: app-wide rules
 
-- The engine is a child Node process. The UI survives its death. Detail: main-boot.
+- The engine is its own program, `xleth-engine.exe`, started by the UI and reached over a named pipe. The UI survives its death. Detail: main-boot.
 - Work is protected by two things only: manual Save and autosave. Both write `project.json.tmp`, flush it to disk, copy the old file to `project.json.bak`, then rename the new one over `project.json`. A failed save leaves the old file as it was. One backup only: no recovery file, no journal.
 - Autosave runs in the engine every `autosaveInterval` min (default 5, 0 = off), also while the window is frozen or gone. It needs: no export, project has a folder, dirty, transport stopped, nothing dragged. Silent on success; a failure sends `engine:error` with the code `autosave`, which this UI does not show. `XlethSvcAutosave.cpp`
 - "Dirty" means the undo stack is past the savepoint, or `markDirty` was called. Callers: import, source relink, region audio relink, swap and revert, motion blur, global stretch method, Tempo lock, "Remove all missing", and tweaks in a plugin's own window. Setting a value to what it already was does not count.
@@ -1509,7 +1509,7 @@ Text fields use normal Windows copy and paste.
 |---|---|---|---|---|
 | Engine process dies with a workspace open | Native dialog "XLETH": "XLETH's audio engine stopped unexpectedly." or "...stopped while loading X by Y." Buttons "Restart XLETH" (default), "Not now" (Esc). Shown once per session | Last saved `project.json`. Restart passes `--xleth-reopen=<dir>` | Edits since last save, undo, UI-only state. Never-saved project: all of it | `main.js:2205`, `engineRecovery.js:43` |
 | Same, user picks "Not now" | UI stays up. Every engine call fails "Engine not ready: ...". Save toasts "Save failed: ..." | What is on disk | No way to save. No second prompt | `worker.js:290`, `XlethRoot.jsx:127` |
-| Engine dies at boot or on Welcome | No crash dialog. Welcome actions toast "Engine not ready: ..." | Disk | Nothing | `main.js:2206` |
+| Engine dies on Welcome | Native dialog with the same first line and "Restart XLETH to keep working." Buttons "Restart XLETH", "Close XLETH" | Disk | Nothing | `main.js` `handleEngineDeath` |
 | Engine hangs (alive, not answering) | Each call fails after 30 s "Engine command timed out: <method>". No dialog, no kill, no restart | Disk | Edits since save. Closing asks in a native box ("XLETH is not responding..."), then works | `worker.js:350` |
 | Third-party plugin load kills the engine | Toast, crash dialog, and one toast next launch. Detail: plugins | Project. Plugin is quarantined; its placeholder keeps settings | As engine death | `worker.js:290`, `engineRecovery.js:18` |
 | Engine stopped from outside under 30 s into a plugin load | Normal engine-death dialog, no blame | No quarantine | As engine death | `engineRecovery.js:7`, `:18` |
@@ -1526,9 +1526,9 @@ Text fields use normal Windows copy and paste.
 | Preview WebGL context lost | Preview may stay black or frozen. No message; loss is counted, nothing is rebuilt | Project, audio | Preview until remount or restart | `VideoPreview.jsx:676` |
 | Engine D3D11 device removed | No message; recorded in readback diagnostics only. No device re-creation found | Project, audio | Preview (and video export) until restart (inference) | `GridCompositor.cpp:2533` |
 | Preview shared memory fails | "Preview unavailable" / "...Sound and editing still work; restart XLETH to try again." | All | Picture | preview-export |
-| Audio device unplugged or stalled | Nothing. Engine reopens after 1500 ms of no callback; falls back to the Windows default. Retry 2000 ms, after 5 failures 10000 ms | All | Sound until reopened | `AudioEngine.cpp:79`, `:436` |
+| Audio device unplugged or stalled | Nothing: the engine sends `engine:error` with the code `audio-device`, which this UI does not show. Engine reopens after 1500 ms of no callback; falls back to the Windows default. Retry 2000 ms, after 5 failures 10000 ms | All | Sound until reopened | `AudioEngine.cpp:79`, `:436` |
 | Sleep and resume | Nothing. After resume the threshold is 150 ms | All | A short gap | `AudioEngine.cpp:82`, `:236` |
-| Engine start fails (missing exe or addon, not ready in 90 s) | Splash closes, Welcome shows with no warning. The error appears when the user tries to create or open | Disk | Nothing | `worker.js:258`, `main.js:2074` |
+| Engine start fails (missing exe, dies at start, no answer in 90 s) | Native dialog "XLETH's audio engine could not start." with the reason and the log's path. Buttons "Restart XLETH", "Close XLETH" | Disk | Nothing | `main.js` `endWithoutEngine`, `engineRecovery.js` `engineStartDialog` |
 | Workspace opened while an engine error is set | Plain red page "Addon error: ..." | Disk | Nothing | `main.js:720` |
 | Boot auto-load fails | Falls back to Welcome | Disk | Nothing | `main.js:2087` |
 | Missing media after "Open Project" | "Missing media (N)" dialog, "Relink" / "Ignore all" | Paths stay in the project | Nothing | `XlethRoot.jsx:305` |
@@ -1584,7 +1584,7 @@ No crash dumps: no `crashReporter`, `MiniDumpWriteDump` or unhandled exception f
 7. Renderer process death leaves a blank window. No reload, no message. (A render error shows the crash screen.)
 8. Engine hang is not detected.
 9. After "Not now" the app is a shell that cannot save and does not offer restart again.
-10. No notice for audio device loss or recovery. The watchdog only ticks when the UI polls `getTransportState` (`XlethSvcTransport.cpp:160`): a Qt UI or engine host must keep that tick.
+10. No notice for audio device loss or recovery, or for a failed autosave. The engine reports both as `engine:error`; this UI does not listen. Qt shows them.
 11. Missing media and plugin dialogs only appear for in-app "Open Project".
 12. No GPU device or WebGL context recovery.
 13. No single-instance lock.
@@ -1960,7 +1960,7 @@ Id `app-shell`. Group: Shell. **Porting difficulty 3 of 5.** Menus, dialogs and 
 
 **Rules to keep**
 - A plugin is blamed for an exit unless XLETH stopped the engine or it was stopped from outside (code 1 or null) less than 30 s into the load.
-- A death at startup or on Welcome uses other error paths; the dialog shows once per run.
+- A failed start and a death on Welcome have their own wording with "Restart XLETH" and "Close XLETH"; each dialog shows once per run.
 - "Not now" leaves the app open: every engine call fails, nothing can be saved, and restart is not offered again (`main.js:2205`).
 - A hung but alive engine has no handling: each call rejects after 30 s ("Engine command timed out: <method>"), with no dialog, kill or restart (`electron-main/worker.js`).
 - If the engine dies during an export, the 100 ms progress poll swallows its errors and keeps running, so the export dialog likely never finishes (`export.js:18`, from code).
@@ -2207,7 +2207,7 @@ Id `app-shell`. Group: Shell. **Porting difficulty 3 of 5.** Menus, dialogs and 
 - Space under a dialog is taken by the transport (by code).
 
 ### Porting notes for Qt
-- Free in Qt: menus with shortcuts (QAction), Delete row retitling on aboutToShow, dialogs with default and escape buttons, clipboard. Not free: a live 100 to 200 % UI scale (`QT_SCALE_FACTOR` is read at start), so it needs its own design.
+- Free in Qt: menus with shortcuts (QAction), Delete row retitling on aboutToShow, dialogs with default and escape buttons, clipboard. A live 100 to 200 % UI scale works too, see `QT_APP.md`.
 - The OS clipboard is used by only one editor: the Piano Roll also writes its copy as JSON of type "xleth-notes" and paste reads it when the in-memory clipboard is empty (`PianoRoll.jsx:841`). The hint bar version and the dev clip tuner only write text.
 - Frameless window: drag area, double-click maximize, snap and the two-row layout need native hit testing.
 - Keep the key routing rule: keys go to the panel under the pointer first; typing wins; transport Space/Home/M are global. Test Space with focused buttons on purpose.
@@ -14872,21 +14872,21 @@ Id `plugins`. Group: Files. **Porting difficulty 3 of 5.** Forms plus one keyboa
 Id `main-boot`. Group: Main process. **Porting difficulty 4 of 5.** The engine host, timeouts, restart into the project and plugin blame must be rebuilt without Electron.
 
 ### Process layout (what Qt replaces)
-**Files:** `ui/main.js`, `ui/addon-worker.js`, `ui/worker-dispatch-priority.js`, `ui/runtimePaths.js`, `ui/preload.js`, `ui/index.html`, `ui/electron-main/*.js`.
+**Files:** `ui/main.js`, `ui/electron-main/nativeEngine.js`, `engine-host/`, `ui/runtimePaths.js`, `ui/preload.js`, `ui/index.html`, `ui/electron-main/*.js`.
 
 **Shows**
-- Three processes: Electron main (windows, dialogs, files, media server), renderer (UI), and the engine worker (`addon-worker.js`, a child under its own `node.exe` that loads `xleth_native.node`).
+- Three processes: Electron main (windows, dialogs, files, media server), renderer (UI), and the engine, `xleth-engine.exe`, which the main process starts and talks to over a named pipe (`ENGINE_API.md`). Source builds can still run the old Node worker (`addon-worker.js`) with `XLETH_ENGINE_HOST=node`.
 - The engine is out of the UI process on purpose: it crashed inside Electron, and a plugin crash must not take the UI down.
 
 **Rules to keep**
 - Windows AppUserModelId is `com.xleth.app` (taskbar grouping, pins).
-- Engine host exe is `node/xleth-host/node.exe`, re-stamped with XLETH icon and name, so Volume Mixer and Task Manager show XLETH (`worker.js:127`). `XLETH_NODE_EXE` overrides. Dev falls back to `node` on PATH, then common install paths. Packaged has no fallback.
-- Worker env: `XLETH_BRIDGE_DIR`, `XLETH_FFMPEG_DIR`; cwd is the bridge dir. Packaged PATH is only bridge, ffmpeg, System32 and Windows (no user PATH). `ELECTRON_RUN_AS_NODE` is removed.
+- The engine is `xleth-engine.exe` in the `bridge` folder, with XLETH's icon and name, so Volume Mixer and Task Manager show XLETH. The package holds no Node.
+- Engine env: `XLETH_BRIDGE_DIR`; cwd is the bridge dir. Packaged PATH is only bridge, System32 and Windows (no user PATH).
 - Resources: dev reads `bridge/build/Release`, `shm_helper/build/Release`, `vendor/ffmpeg/bin`, `vendor/node` in the repo; packaged reads `process.resourcesPath` (`runtimePaths.js`). App code stays in the app bundle.
-- FFmpeg exe: bundled `ffmpeg.exe`; dev falls back to `ffmpeg` on PATH.
+- FFmpeg: the engine uses its libraries (the `av*` and `sw*` DLLs beside it). No `ffmpeg.exe` is shipped since Stage 4.
 - V8 heap of main and renderer capped at 512 MB (`--max-old-space-size=512`).
 - COOP/COEP headers are added to every page load (needed by Chromium only).
-- No single-instance lock, no file association, no file-path command line argument. A second launch starts a second XLETH (checked: no `requestSingleInstanceLock` / `second-instance` / `open-file` in main code, no `fileAssociations` in `electron-builder.json`). Two instances share one frame shared-memory name `XlethFrameBuffer`.
+- No single-instance lock, no file association, no file-path command line argument. A second launch starts a second XLETH (checked: no `requestSingleInstanceLock` / `second-instance` / `open-file` in main code, no `fileAssociations` in `electron-builder.json`). Each engine has preview memory of its own, `XlethFrameBuffer-<pid>`.
 - Installers: NSIS (per user, folder selectable, desktop and Start shortcuts, uninstall keeps app data) and portable exe.
 - A hook in `main.js` loads optional machine-local add-ons when present; absent in other checkouts and builds.
 
@@ -14896,7 +14896,7 @@ Id `main-boot`. Group: Main process. **Porting difficulty 4 of 5.** The engine h
 | `--xleth-reopen=<folder>` | Set by XLETH itself after an engine death. Opens that project at start, skipping Welcome, if `<folder>/project.json` exists |
 | `--xleth-use-dist` | Load the built `dist/index.html` instead of the dev server `http://localhost:5173` |
 | `XLETH_PLAYWRIGHT=1` | Same as above (smoke tests). Packaged builds always load dist |
-| `XLETH_NODE_EXE` | Node used for the engine worker |
+| `XLETH_ENGINE_HOST=node`, `XLETH_NODE_EXE` | Source builds only: run the engine in the old Node worker, and with which Node |
 | `XLETH_WORKER_READY_TIMEOUT_MS` | Engine ready timeout, default 90000 |
 | `XLETH_LOG_RENDERER_CONSOLE=1` | Copy renderer console into `startup.log` (off by default: it wrote to disk on every drag event) |
 | `XLETH_PERF` (not empty, not `0`) | Run the performance baseline and quit |
@@ -14928,10 +14928,9 @@ Id `main-boot`. Group: Main process. **Porting difficulty 4 of 5.** The engine h
 - Auto-open failure (load false or throws, or network paths declined) falls back to Welcome.
 - Splash status lines and percents: "Loading audio engine…" 15, "Connecting to engine bridge…" 35, "Starting compositor…" 65, "Finalizing startup…" 85, "Loading project…" 30 (Welcome starts a load), "Opening “name”…" or "Opening project…" 90 (auto-open) or 70 (from Welcome), "Ready." 100 (before Welcome or the workspace appears).
 - Order of pushes to the engine: `timeline_setGlobalStretchMethod` (from `defaultGlobalStretchMethod`, else `globalStretchMethod`, else 1; valid 1 to 5), `engine_setGlobalFormantPreserve` (`globalFormantPreserve`), `proxy_setCodec` (`proxyCodec` = `h264`\|`intra`, checked against `.requested`), `timeline_setPreviewProxyHeight` 480 only if `previewProxyHeight` is 480 (engine default 720), `project_setPurgeOnClose` only if `purgeRegenerableOnClose` is true (checks the echo), `audio_setOutputDevice` (`audioOutputDevice`), `audio_setBufferSize` (`audioBufferSize`), `audio_setSampleRate` (`audioSampleRate`). Audio goes while the splash is up so a device reopen is not heard. A failure only logs.
-- Engine fails to start: splash closes and Welcome shows with no warning (auto-open also ends on Welcome, because its load rejects). "Create project" and opening a recent or browsed project then toast an error containing "Engine not ready: <message>", so the workspace cannot be reached. Folder dialogs, recents and the checkbox still work. Messages include "Node.js executable not found: …", "Bridge addon not built — … Run: build bridge-clean", "Bridge addon binary missing: …", "Engine worker did not signal ready within 90s — see startup.log …".
+- Engine fails to start: the splash closes and a native dialog says "XLETH's audio engine could not start." with the reason ("…xleth-engine.exe is missing. Security software may have removed it.", "The engine did not answer within 90 seconds.", "XLETH's engine stopped (exit code N).") and the log's path. "Restart XLETH" keeps the project that was to be opened; "Close XLETH" ends it.
 - While the engine is not ready every engine IPC call rejects with "Engine not ready: <error or starting>". File picker, settings, layout, shell and window calls still work.
-- A worker that fails during module load exits after 100 ms so the splash cannot hang for ever (`addon-worker.js`).
-- After ready, an uncaught exception or unhandled rejection in the worker is only logged; the worker keeps running.
+- An engine that dies before it is ready ends the wait at once; one that says nothing is stopped after 90 s, so the splash cannot hang for ever.
 
 **Tests:** `worker.test.js` (crash report when a call was in flight, no report for a requested exit, only answered calls reported). **No test for:** boot order, boot target, defaults push.
 
@@ -15090,11 +15089,11 @@ Id `main-boot`. Group: Main process. **Porting difficulty 4 of 5.** The engine h
 
 **Tests:** `media-server.test.js` (bind, token, roots, escape, symlink, ranges, 404).
 
-### Engine calls, timeouts and messages (`worker.js`, `addon-worker.js`)
+### Engine calls, timeouts and messages (`worker.js`, `nativeEngine.js`)
 **Rules to keep**
 - Each engine call times out after 30 s: "Engine command timed out: <method>". A timeout does not kill the engine.
 - Missing native method: worker logs "UNIMPLEMENTED method" once and returns a "not implemented" reply, which the app turns into an error `notImplemented`; with `XLETH_STRICT_IPC=1` it throws.
-- The worker runs one call at a time. Only `waveform_getRegionPeaks`, `waveform_getRawSamples`, `waveform_getFilePeaks`, `waveform_getClipPeaks` are deferred one tick so meter and transport polls are not stuck behind a burst. They are never run in parallel: engine globals have no lock. A Qt host must keep that rule or add locks.
+- The worker runs one call at a time. Only `waveform_getRegionPeaks`, `waveform_getRawSamples`, `waveform_getFilePeaks`, `waveform_getClipPeaks` are deferred one tick so meter and transport polls are not stuck behind a burst. They are never run in parallel: engine globals have no lock. `xleth-engine.exe` keeps that rule itself and runs commands in the order they come.
 - Message rewrites by the worker: `getCurrentFrame` / `getFrameRGBA` / `getFrameBuffer` become width, height, pixel buffer (empty frame = 0x0); `midi_importFull` note data becomes a byte buffer; typed arrays (also one level inside objects) become plain number arrays.
 - Engine stdout/stderr go to the log, minus per-frame tags `[VoiceExit]`, `[VoiceWrite]`, `[ProcVoice]`, `[PatternTrig]`, `[NoteOffDiag]`, `[RenderClock]`, `[FrameCollector]`, `[RenderFrameCache]`, `[Compositor]`, `[VisualFX]`, `[RenderDecoder]`.
 - High-rate calls are not logged (transport, meters, clip queries, drag mutations); transport is logged only on change; large results are logged as shape only.
@@ -15272,10 +15271,10 @@ Id `main-boot`. Group: Main process. **Porting difficulty 4 of 5.** The engine h
 - The crash-time log export on a main-process crash happens inside that first handler, before the rethrow; not tested.
 
 ### Porting notes for Qt
-- Free in Qt: native dialogs, frameless or native window, shell open/reveal, drop paths, settings files, zoom via device pixel ratio (but Chromium zoom scales layout; `QT_SCALE_FACTOR` needs restart, so live 100 to 200 % needs own design).
+- Free in Qt: native dialogs, frameless or native window, shell open/reveal, drop paths, settings files, live 100 to 200 % zoom (`QT_APP.md`).
 - Droppable: preload bridge, media server, `xleth-media`, COOP/COEP, window lock, V8 cap, boot gate, SharedArrayBuffer limits.
 - Must be rebuilt: engine-out-of-process isolation with 30 s timeouts, ready timeout, crash dialog, relaunch-into-project, plugin blame and quarantine file, plugin editor owner HWND, hide (not destroy) the main window on project switch.
-- If the engine moves to a native host, keep: single-threaded dispatch, deferred waveform calls, the poll rates, and check what engine upkeep the UI polls drive.
+- The engine has moved to a native host (`xleth-engine.exe`). It keeps single-threaded dispatch and does its own upkeep; events replace the polls for transport, exports, proxies, unsaved changes and plugin windows. Meters are still asked for.
 - Add on purpose (not present today): single instance, file association, window position memory. Adding any is a behaviour change.
 - Keep the same `userData` path and JSON keys so users keep settings.
 - Splash and Welcome are custom-styled HTML: port as QML or painted widgets; splash animation is decorative but the progress values are real.
@@ -15858,7 +15857,7 @@ Id `dev-surfaces`. Group: Main process. **Porting difficulty 1 of 5.** Only the 
 - Health: "Overrunning" if deadline > 0 and (p99 >= deadline, or max >= deadline, or the overrun total rose since the last poll). "Warning" if p99 >= 60% of deadline, or dropped-sample count rose. Else "Healthy". The first poll compares against 0, so any past overrun shows "Overrunning" once.
 - Every colour is paired with a word.
 - Engine accepts 3 to 60 s; the capture call sleeps for the whole duration inside its handler (`XlethSvcPerf.cpp:1198`), so the Qt call must be asynchronous.
-- While it sleeps, the engine process handles no other request (one call at a time, `addon-worker.js`): transport, meter and telemetry calls queue for the whole capture. Audio itself runs on its own thread. A port should not stall the controls like this.
+- While it sleeps, the engine process handles no other request (one call at a time): transport, meter and telemetry calls queue for the whole capture. Audio itself runs on its own thread. A port should not stall the controls like this.
 - Bug (read from code, not run): the main process times out every engine call after 30 s (`electron-main/worker.js:350`). The "30s" capture always takes longer than that, so the panel should show "Failed: Engine command timed out: audio_captureAudioPerformanceReport" while the engine still writes both files afterwards. Do not copy this.
 - Report files are never rotated or deleted by the app.
 
@@ -16085,7 +16084,7 @@ All read from the code, none reproduced by running the app. Smaller ones and dea
 | app-shell | M key blanks an open mixer panel | Pressing M leaves the Mixer panel empty until M is pressed again, and does nothing visible when the mixer is closed. | TransportBar.jsx; mixerStore.js toggleMixer; MixerPanel.jsx |
 | app-shell | File shortcuts fire in dialogs and on selects | Ctrl+N, Ctrl+O and others act while a dialog is open. | XlethRoot.jsx getFileMenuShortcutLabel |
 | dev-surfaces | 30s performance capture reports a timeout failure | The panel shows Failed although the engine still writes the report files. | electron-main/worker.js 30 s timer; XlethSvcPerf.cpp sleep |
-| dev-surfaces | Performance capture stalls all engine calls | Transport and meters stop responding for the capture duration. | XlethSvcPerf.cpp Audio_CaptureAudioPerformanceReport; addon-worker.js |
+| dev-surfaces | Performance capture stalls all engine calls | Transport and meters stop responding for the capture duration. | XlethSvcPerf.cpp Audio_CaptureAudioPerformanceReport |
 | main-files | New-project stretch default 6-13 silently becomes TD-PSOLA | Choosing an XLETH engine as default does not apply to new projects. | electron-main/settings.js sanitizeGlobalStretchMethod; SettingsPanel.jsx:964 |
 
 ## Every engine and main-process call
