@@ -1,8 +1,7 @@
 'use strict';
 
 // ── Audio + video export ─────────────────────────────────────────────────────
-// Starts exports, passes the engine's progress events on to the window, and tells
-// the autosave gate in main.js whether an export is running.
+// Starts exports and passes the engine's progress events on to the window.
 
 const { ipcMain } = require('electron');
 const { callWorker, onEngineEvent } = require('./worker');
@@ -11,10 +10,6 @@ let getWin = () => null;
 
 // The engine's event names, which are also the window's channels.
 const running = { 'export:progress': false, 'video-export:progress': false };
-
-function isExportBusy() {
-  return Object.values(running).includes(true);
-}
 
 function onProgress(name, progress) {
   if (!running[name]) return;   // the state of an export that ended before this start
@@ -48,4 +43,4 @@ function init(deps) {
     safeHandler((_, cfg) => start('video-export:progress', 'video_exportStart', cfg)));
 }
 
-module.exports = { init, isExportBusy };
+module.exports = { init };

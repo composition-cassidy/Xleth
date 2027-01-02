@@ -57,6 +57,11 @@ public:
     bool continuesLiveEdit(const std::string& key);
     void recordApplied(std::unique_ptr<Command> cmd, std::string key);
     void setGesture(bool active);
+    bool isGestureActive() const { return gestureActive_; }
+    // When a press began or last changed something. Handlers that preview a drag
+    // without an undo entry say so with noteGestureStep().
+    std::chrono::steady_clock::time_point lastGestureStep() const { return gestureStepAt_; }
+    void noteGestureStep() { gestureStepAt_ = std::chrono::steady_clock::now(); }
     void setMergeWindow(std::chrono::milliseconds window) { mergeWindow_ = window; }
 
     bool canUndo() const;
@@ -198,6 +203,7 @@ private:
     std::string liveKey_;
     int  liveGesture_ = 0;
     std::chrono::steady_clock::time_point liveAt_{};
+    std::chrono::steady_clock::time_point gestureStepAt_{};
     int  gesture_ = 0;
     bool gestureActive_ = false;
     std::chrono::milliseconds mergeWindow_{ 1000 };

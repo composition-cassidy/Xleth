@@ -342,13 +342,18 @@ Napi::Value InitVideoSharedMemory(const Napi::CallbackInfo& info)
     return dispatchToService(info, "initVideoSharedMemory");
 }
 
+Napi::Value Engine_Configure(const Napi::CallbackInfo& info)
+{
+    return dispatchToService(info, "engine_configure");
+}
+
 // project_create / project_save / project_saveAs / project_hasProjectDir /
 // project_importSource / project_removeSource / project_validateMedia /
 // project_relinkSource / project_relinkRegionAudio / project_getInfo /
 // project_isDirty / project_isExportRunning are exported from the manifest
 // (XlethRpcExports.inc, AUDIT.md S1 slice 3). project_load / project_newBlank
 // keep hand-written wrappers because their electron-main handlers own per-call
-// logic (renderer broadcast + autosave restart) — the addon wrapper itself is
+// logic (renderer broadcast) — the addon wrapper itself is
 // still the mechanical dispatchToService pass-through.
 Napi::Value Project_Load(const Napi::CallbackInfo& info)
 {
@@ -812,6 +817,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports)
     exports.Set("getFrameBuffer",     Napi::Function::New(env, GetFrameBuffer));
     exports.Set("initFrameOutput",    Napi::Function::New(env, InitFrameOutput));
     exports.Set("initVideoSharedMemory", Napi::Function::New(env, InitVideoSharedMemory));
+    exports.Set("engine_configure", Napi::Function::New(env, Engine_Configure));
 
     // ── Phase 1 — Project ────────────────────────────────────────────────────
     // Most project exports come from the manifest (XlethRpcExports.inc, S1 slice

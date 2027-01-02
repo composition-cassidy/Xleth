@@ -202,6 +202,9 @@ public:
     // Whether a project directory has been set (via create/load/saveAs).
     bool hasProjectDir() const;
 
+    // Why the last saveProject() that returned false did.
+    const std::string& lastSaveError() const { return lastSaveError_; }
+
     // Load project.json from projectDir into a new Timeline.
     // Returns nullopt on failure (missing file, parse error, etc.).
     // After a successful load, effect chain JSON read from the file is
@@ -319,6 +322,7 @@ public:
 
 private:
     std::string projectDir_;
+    std::string lastSaveError_;
     // Temp folder of the unsaved project. Kept after the first save (its files
     // may still be open, and undo can bring its paths back) until the project
     // is closed.

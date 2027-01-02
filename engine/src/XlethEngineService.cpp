@@ -151,6 +151,7 @@ extern "C" {
 #include "service/XlethSvcShared.h"
 #include "service/XlethSvcHelpers.h"
 #include "service/XlethSvcEvents.h"
+#include "service/XlethSvcAutosave.h"
 #include "service/XlethSvcSandbox.h"
 #include "service/XlethSvcWaveform.h"
 #include "service/XlethSvcAutomation.h"
@@ -605,7 +606,7 @@ void Engine_SetGlobalFormantPreserve(const JsonApi::CallbackInfo& info)
 }
 
 // engine_configure({ setting: value }) → { ok, errors: { setting: message } }
-// A computer's audio and preview settings in one call, under the names XLETH's
+// A computer's audio, preview and autosave settings in one call, under the names XLETH's
 // settings file uses. The engine applies them in the order that works, whatever order
 // they came in. One that fails does not stop the others. null means "leave it".
 JsonApi::Value Engine_Configure(const JsonApi::CallbackInfo& info)
@@ -633,6 +634,7 @@ JsonApi::Value Engine_Configure(const JsonApi::CallbackInfo& info)
         { "previewResolutionAutoMode", "timeline_setPreviewResolutionAutoMode", "boolean" },
         { "previewEffectsBypass",      "timeline_setPreviewEffectsBypass",      "boolean" },
         { "previewPosterMode",         "timeline_setPreviewPosterMode",         "boolean" },
+        { "autosaveInterval",          "project_setAutosaveInterval",           "number" },
     };
     auto given = info[0].raw();
     auto errors = nlohmann::json::object();
@@ -1496,6 +1498,7 @@ JsonApi::Value Project_Create(const JsonApi::CallbackInfo& info)
     // default stretch method on it: with that in the file too, nothing is unsaved.
     bool ok = g_projectManager->createProject(dir, name, width, height, fps, aspectRatio,
                                               g_timeline->getGlobalStretchMethod());
+    if (ok) restartAutosave();
     if (ok) syncSlotBakeCacheDir();
     if (ok && g_undoManager) g_undoManager->markSavepoint();
     log.done(ok ? "true" : "false");
@@ -1580,21 +1583,11 @@ static void notePluginWindowEdits()
         g_undoManager->markDirty();
 }
 
-JsonApi::Value Project_Save(const JsonApi::CallbackInfo& info)
+// Project_Save's work, shared with autosave (XlethSvcAutosave.cpp).
+bool saveOpenProject(const char* logName)
 {
-    JsonApi::Env env = info.Env();
-    if (!isInitialised() || !g_projectManager || !g_timeline) {
-        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-    BridgeCallLog log("project.save");
+    BridgeCallLog log(logName);
     notePluginWindowEdits();
-    // A transient preview is intentionally not serializable. Autosave retries
-    // on its next interval after the pointer gesture commits or cancels.
-    if (!g_clipControlEdits.empty()) {
-        log.done("deferred: clip control edit active");
-        return JsonApi::Boolean::New(env, false);
-    }
     // A Color Grade drag still in flight is saved as its pre-drag value.
     const ColorGradeEditsSuspended gradeDragsSuspended;
     nlohmann::json effectChains, masterChain;
@@ -1615,7 +1608,22 @@ JsonApi::Value Project_Save(const JsonApi::CallbackInfo& info)
                                             sandboxWorkspace, g_motionViewState);
     if (ok && g_undoManager) g_undoManager->markSavepoint();
     log.done(ok ? "true" : "false");
-    return JsonApi::Boolean::New(env, ok);
+    return ok;
+}
+
+JsonApi::Value Project_Save(const JsonApi::CallbackInfo& info)
+{
+    JsonApi::Env env = info.Env();
+    if (!isInitialised() || !g_projectManager || !g_timeline) {
+        JsonApi::Error::New(env, "Engine not initialised.").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    // A transient preview is intentionally not serializable.
+    if (!g_clipControlEdits.empty()) {
+        BridgeCallLog("project.save").done("deferred: clip control edit active");
+        return JsonApi::Boolean::New(env, false);
+    }
+    return JsonApi::Boolean::New(env, saveOpenProject("project.save"));
 }
 
 JsonApi::Value Project_SaveAs(const JsonApi::CallbackInfo& info)
@@ -1866,6 +1874,7 @@ JsonApi::Value Project_NewBlank(const JsonApi::CallbackInfo& info)
     g_videoEventsDirty.store(true, std::memory_order_release);
     g_previewDirty.store(true);
 
+    restartAutosave();
     log.done("true");
     ret.Set("ok", JsonApi::Boolean::New(env, true));
     return ret;
@@ -2446,6 +2455,7 @@ JsonApi::Value Project_Load(const JsonApi::CallbackInfo& info)
                      LoadClock::now() - loadStart).count())
               << "ms\n" << std::flush;
 
+    restartAutosave();
     log.done("true");
     return JsonApi::Boolean::New(env, true);
 }
@@ -2873,6 +2883,7 @@ void XlethEngineService::tick()
             if (now - lastRendering < 1500ms) nextRenders = now + 150ms;
         }
         finishExports();
+        autosave();
         publishEngineState();
     } catch (const std::exception& e) {
         // No caller to report to: an RPC would have returned this as its error.
@@ -2906,6 +2917,7 @@ nlohmann::json XlethEngineService::dispatch(const std::string& method,
 
     if (method == "initialize") return Initialize(info).raw();
     if (method == "engine_configure") return Engine_Configure(info).raw();
+    if (method == "project_setAutosaveInterval") return Project_SetAutosaveInterval(info).raw();
     if (method == "preview_openMemory") return Preview_OpenMemory(info).raw();
     if (method == "events_subscribe") return Events_Subscribe(info).raw();
     if (method == "shutdown") { Shutdown(info); return JsonApi::Env{}.Undefined().raw(); }

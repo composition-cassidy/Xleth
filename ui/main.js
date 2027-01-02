@@ -99,15 +99,13 @@ mediaServer.init({
 });
 const { startMediaServer, getMediaPort, getMediaToken } = mediaServer;
 
-// ── Extracted main-process persistence stores + autosave (S5 Stage 2) ────────
+// ── Extracted main-process persistence stores (S5 Stage 2) ───────────────────
 // File-backed stores moved verbatim to ui/electron-main/: user settings +
-// layout.json (settings.js), user themes (themes.js), the autosave timer
-// (autosave.js) and the Grid Layout engine pass-throughs (grid-layout.js). Channel names, file paths and
-// defaults are unchanged. Handlers register at require time, except
-// grid-layout's, which are wrapped in safeHandler at registration and so
-// register inside init.
+// layout.json (settings.js), user themes (themes.js) and the Grid Layout engine
+// pass-throughs (grid-layout.js). Channel names, file paths and defaults are
+// unchanged. Handlers register at require time, except grid-layout's, which are
+// wrapped in safeHandler at registration and so register inside init.
 const settingsStore = require('./electron-main/settings');
-const autosave = require('./electron-main/autosave');
 const themesStore = require('./electron-main/themes');
 const fxPresets = require('./electron-main/fx-presets');
 const fxChains = require('./electron-main/fx-chains');
@@ -118,7 +116,6 @@ const recentProjects = require('./electron-main/recent-projects');
 const pluginLibrary = require('./electron-main/pluginLibrary');
 const engineRecovery = require('./electron-main/engineRecovery');
 settingsStore.init();
-autosave.init({ log, isExportBusy: () => exportHandlers.isExportBusy() });
 themesStore.init();
 fxPresets.init();
 fxChains.init();
@@ -129,7 +126,6 @@ pluginLibrary.init({ log });
 const unsavedGuard = require('./electron-main/unsavedGuard');
 unsavedGuard.init({ log, ipcMain, callWorker, isWorkerReady, getWindow: () => win, askNative: askCloseNative });
 const { loadSettings, saveSettings, getNewProjectGlobalStretchMethodDefault } = settingsStore;
-const { restartAutosaveTimer } = autosave;
 
 // Needs the settings store for its auto-export-on-quit preference, so it is
 // initialised here rather than beside its require at the top of the file.
@@ -258,7 +254,7 @@ protocol.registerSchemesAsPrivileged([
 // ── Engine backend ────────────────────────────────────────────────────────────
 // Engine process lifecycle (workerReady/addonError state, callWorker + SILENT_METHODS) extracted to
 // electron-main/worker.js (S5 Stage 1). The engine background tasks and
-// autosave timer below remain here — they belong to later stages.
+// other background tasks remain here — they belong to later stages.
 
 let engineBackgroundTasksStarted = false;
 
@@ -320,13 +316,21 @@ async function applyEngineDefaults() {
     const result = await callWorker('audio_setSampleRate', [saved.audioSampleRate]).catch(() => null);
     if (result && !result.ok) log(`applyEngineDefaults: restore sample rate failed: ${result.error}`);
   }
+
+  await applyAutosaveInterval().catch((e) => log(`applyEngineDefaults: autosave interval failed: ${e?.message}`));
+}
+
+// The engine autosaves by itself (XlethSvcAutosave.cpp); this only passes on the
+// interval. Never set: null, which leaves the engine's own 5 minutes.
+async function applyAutosaveInterval() {
+  const { errors } = await callWorker('engine_configure', [{ autosaveInterval: loadSettings().autosaveInterval ?? null }]);
+  if (errors.autosaveInterval) throw new Error(errors.autosaveInterval);
 }
 
 function startEngineBackgroundTasks() {
   if (engineBackgroundTasksStarted) return;
   engineBackgroundTasksStarted = true;
   scheduleWorldPoll(WORLD_POLL_ACTIVE_MS);
-  restartAutosaveTimer();
 }
 
 // ── BrowserWindow ─────────────────────────────────────────────────────────────
@@ -1065,8 +1069,8 @@ ipcMain.handle('xleth:readStartupLog', () => {
 
 // ── Phase 1 handlers — Project ────────────────────────────────────────────────
 // Extracted to electron-main/project.js (S5 Stage 3) — registers inside
-// init({ safeHandler }); pulls restartAutosaveTimer / the new-project
-// stretch-method default from the Stage 2 autosave.js / settings.js modules.
+// init({ safeHandler }); pulls the new-project stretch-method default from the
+// Stage 2 settings.js module.
 
 // ── Phase 1 handlers — Timeline queries ──────────────────────────────────────
 // Extracted to electron-main/timeline.js (S5 Stage 3).
@@ -1304,10 +1308,8 @@ ipcMain.handle('xleth:filePicker:probeDurations', async (_, filePaths) => {
 // ── Quick Launchers ──────────────────────────────────────────────────────────
 // Extracted to electron-main/quick-launchers.js (S5 Stage 5).
 
-// ── Autosave timer ────────────────────────────────────────────────────────────
-// Extracted to electron-main/autosave.js (S5 Stage 2), including the
-// xleth:autosave:restart handler. Export-progress state stays here and is
-// probed via the injected isExportBusy.
+// ── Autosave ──────────────────────────────────────────────────────────────────
+ipcMain.handle('xleth:autosave:restart', safeHandler(() => applyAutosaveInterval()));
 
 // ── Phase 7 — Preview visibility (panel show/hide) ───────────────────────────
 // Extracted to electron-main/preview-visibility.js (S5 Stage 5).
@@ -1355,9 +1357,7 @@ ipcMain.handle('xleth:timeline:setPlacementZOrder',
 // Extracted to electron-main/vst3.js (S5 Stage 5).
 
 // ── Audio + Video Export ─────────────────────────────────────────────────────
-// Extracted to electron-main/export.js (S5 Stage 5), including the two export
-// progress-poll intervals + isExportBusy() (consumed by the autosave gate). The
-// video export/hw-encoder/GPU handlers, physically split from here by the WORLD
+// Extracted to electron-main/export.js (S5 Stage 5). The video export/hw-encoder/GPU handlers, physically split from here by the WORLD
 // poll below, are extracted too. graphHandler untouched.
 
 // ── WORLD processing indicator poll (adaptive) ───────────────────────────────

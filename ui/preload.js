@@ -116,8 +116,8 @@ window.xleth = ({
   // create / save / saveAs / hasProjectDir / importSource / getSourceUsage / removeSource /
   // validateMedia / relinkSource / relinkRegionAudio / getInfo / isDirty /
   // isExportRunning come from the RPC manifest (attachRpcWrappers below).
-  // load + newBlank stay here — main.js broadcasts xleth:project-loaded and
-  // restarts autosave for them, so they are not pure pass-throughs. The
+  // load + newBlank stay here — main.js broadcasts xleth:project-loaded
+  // for them, so they are not pure pass-throughs. The
   // xleth:dialog:* wrappers own Electron dialogs; exportZip / getSourceThumbnail
   // are handled outside project.js.
   project: {

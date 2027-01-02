@@ -50,6 +50,10 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Changed
 
+- **Autosave no longer needs the window.** The engine now saves by itself, so it goes on when the window freezes.
+  The setting is the same, and it still never saves while you play or export. It also waits while you drag. A save
+  that had to wait now comes a second or two after you stop, not at the next interval. Projects never saved
+  still have no autosave.
 - **Choosing "H.264 (x264)" for an export now uses it.** The choice used to be ignored. Software mode also
   makes H.264 with x264 instead of MPEG-4. Auto picks the same encoder as before.
 - **A plain click moves the playhead.** With the Select tool, a click on empty space, a pattern block or an

@@ -231,6 +231,7 @@ JsonApi::Value ColorGrade_Preview(const JsonApi::CallbackInfo& info)
         }
     }
     if (ok) {
+        if (g_undoManager) g_undoManager->noteGestureStep();
         publishColorGradeSnapshot();
         g_previewDirty = true;   // a paused preview redraws with the new look
     }

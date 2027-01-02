@@ -1289,7 +1289,7 @@ const METHODS = [
   // ── Project lifecycle (AUDIT.md S1 slice 3) ──
   // Pure engine pass-throughs from ui/electron-main/project.js. project.load /
   // project.newBlank are NOT here: they own per-call main-process logic (broadcast
-  // xleth:project-loaded to all renderers + restartAutosaveTimer, and newBlank also
+  // xleth:project-loaded to all renderers, and newBlank also
   // reads the settings default to build its arg). The xleth:dialog:* handlers own
   // Electron dialogs, not engine calls, and stay hand-written too. All engine
   // handlers below dispatch with the value shape (return Handler(info).raw()).

@@ -569,6 +569,7 @@ bool ProjectManager::saveProject(const Timeline& timeline,
     try {
         replaceProjectFile(path, j.dump(4));
     } catch (const std::exception& e) {
+        lastSaveError_ = e.what();
         std::cerr << "[Project] ERROR saveProject: " << e.what() << "\n";
         return false;
     }

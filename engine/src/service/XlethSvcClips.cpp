@@ -636,6 +636,7 @@ JsonApi::Value Timeline_BeginClipControlEdit(const JsonApi::CallbackInfo& info)
     result.Set("sessionId", JsonApi::Number::New(env, edit.sessionId));
     result.Set("initial", initial);
     g_clipControlEdits[edit.sessionId] = edit;
+    g_undoManager->noteGestureStep();
     return result;
 }
 
@@ -655,6 +656,7 @@ JsonApi::Value Timeline_PreviewClipControlEdit(const JsonApi::CallbackInfo& info
     JsonApi::Object patch = info[1].As<JsonApi::Object>();
     if (!validateClipControlPatch(env, patch)) return env.Undefined();
     applyClipControlPatch(*clip, patch);
+    g_undoManager->noteGestureStep();
     publishLiveTimelineEdit(edit->clipId);
     g_previewDirty.store(true);
     return clipToJs(env, *clip);

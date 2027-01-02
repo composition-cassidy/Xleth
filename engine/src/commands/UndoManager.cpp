@@ -70,6 +70,7 @@ private:
 } // namespace
 
 void UndoManager::noteNewEdit() {
+    noteGestureStep();
     liveKey_.clear();   // whatever was being dragged, this is a different edit
     // Branch detection (pre-push): if the savepoint lies in the redo history
     // we're about to discard, the savepoint command is being destroyed.
@@ -106,6 +107,7 @@ void UndoManager::pushUndoEntry(std::unique_ptr<Command> cmd) {
 }
 
 void UndoManager::setGesture(bool active) {
+    if (active) noteGestureStep();
     if (active && !gestureActive_) ++gesture_;
     gestureActive_ = active;
 }
@@ -114,7 +116,7 @@ bool UndoManager::continuesLiveEdit(const std::string& key) {
     if (key.empty() || key != liveKey_ || liveGesture_ != gesture_) return false;
     const auto now = std::chrono::steady_clock::now();
     if (!gestureActive_ && now - liveAt_ >= mergeWindow_) return false;
-    liveAt_ = now;
+    liveAt_ = gestureStepAt_ = now;
     return true;
 }
 
@@ -169,6 +171,7 @@ void UndoManager::execute(std::unique_ptr<Command> cmd, Timeline& timeline) {
 }
 
 int UndoManager::beginGroup(std::string label) {
+    noteGestureStep();
     commitOpenGroup();   // groups do not nest
     openGroup_ = std::make_unique<OpenGroup>();
     openGroup_->token = nextGroupToken_++;

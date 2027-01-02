@@ -236,7 +236,7 @@ describe('rpc-manifest invariants', () => {
     // (thresholdDb=-54) / previewNote (velocity=0.8) stay hand-written in
     // ui/electron-main/timeline.js + patterns.js. project_load / project_newBlank
     // stay hand-written in ui/electron-main/project.js — they broadcast
-    // xleth:project-loaded + restart autosave. See docs/rpc-manifest.md.
+    // xleth:project-loaded. See docs/rpc-manifest.md.
     // audio_setEffectVisualizationEnabled / audio_drainEffectVizFrames stay
     // hand-written in ui/electron-main/effects.js — their handlers coerce args
     // (!!enabled / maxBuckets|0) and the drain returns the binary viz payload.

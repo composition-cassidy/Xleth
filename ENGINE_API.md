@@ -8,13 +8,12 @@ Working examples in this repository:
 
 | File | What it shows |
 |---|---|
-| `bridge/test_engine_events.js` | A whole client with no Electron: start, settings, project, play, seek, export, every event, preview memory |
+| `bridge/engineClient.js`, `test_engine_events.js` | A whole client with no Electron: start, settings, project, play, seek, export, every event, preview memory |
 | `engine/src/video/PreviewMemory.h` | Reading the preview. Standard C++ only, so a Qt app can include it as it is |
 | `ui/electron-main/nativeEngine.js`, `engineWire.js` | The client XLETH ships today |
 
-**Three things the UI still has to do itself:**
+**Two things the UI still has to do itself:**
 
-- **Trigger autosave.** The engine does not save on its own yet. See [Saving](#saving).
 - **Ask before opening a project that points at another computer.** XLETH's check is in `ui/main.js`
   ("This project uses files on another computer"). The engine opens such a project without asking.
 - **Work out whether a plugin took the engine down.** See [When the engine ends](#when-the-engine-ends).
@@ -103,6 +102,7 @@ files. Later calls work too and change only what they name.
 | `previewResolutionAutoMode` | true lets the engine lower and raise the preview size by itself |
 | `previewEffectsBypass` | true draws the preview without visual effects |
 | `previewPosterMode` | true shows still pictures in grid cells |
+| `autosaveInterval` | Minutes between autosaves. 5 until you say otherwise, 0 turns it off. See [Saving](#saving). |
 
 These are the names in XLETH's settings file, so a UI can pick them out and pass them on. `null` means "leave
 it". A setting that fails does not stop the others: `ok` is false and `errors` says why, by name, as in
@@ -146,6 +146,7 @@ An event is a whole value, not a change. Only the newest matters, and nothing is
 | `plugin-crashed` | A plugin crashed while playing and was switched off |
 | `preview` | The preview cannot draw |
 | `proxy` | A preview file could not be made. The preview reads the original instead. |
+| `autosave` | An autosave failed. The message says why. The project file is as it was, and it tries again at the next interval. |
 | `upkeep` | The engine's own background work failed |
 
 A command that fails says so in its reply, not in an event.
@@ -272,16 +273,26 @@ works on a copy.
 `project_save()` → `true`, or `false` if it did not save: no folder yet, or a control is being dragged.
 `project_saveAs(dir, name)` for the first time.
 
-**For now the UI must trigger autosave itself.** The engine will take this over before the Qt app replaces
-Electron. Until then, do what `ui/electron-main/autosave.js` does. On a timer (`autosaveInterval` minutes in the
-settings file, 5 if unset, 0 for off), call `project_save()` if all of these hold:
+**The engine autosaves by itself.** Do not run a timer of your own. Set the interval with
+`engine_configure({ autosaveInterval })`, in minutes: 5 if you never do, 0 for off. Opening or creating a project
+and setting the interval start the count again.
 
-- no export is running (`running` in both export events);
-- the project has a folder (`project_hasProjectDir()`);
-- there are unsaved changes (`project:dirty`);
-- nothing is playing (`isPlaying` in `transport`).
+- It writes the same `project.json` as `project_save()`, and only when there are unsaved changes.
+- It never saves while something plays, exports or is dragged. A save that is due then waits, and comes one to
+  two seconds after the last of them ends.
+- It works whether or not the UI answers.
+- It does not save a project that has no folder yet. Until the first `project_saveAs`, nothing protects it.
 
-If it returns `false`, try again at the next interval.
+A save shows as `project:dirty` turning false, a failed one as `engine:error` with the code `autosave`. Neither
+needs an answer.
+
+**Say when something is dragged.** Call `undo_setGesture(true)` when the mouse button goes down anywhere in your
+window and `undo_setGesture(false)` when it comes up or the window loses focus. This is also what makes one drag
+one undo step. An open `undo_beginGroup` and a clip or colour preview session count as a drag too. If nothing
+changes for 30 seconds, the engine takes the window for dead and saves anyway: clip controls and colour as they
+were before the drag, everything else as it is. Later steps of that drag count as new changes.
+
+Edits the UI still holds back, such as a Motion view state it sends after a delay, are not in the save.
 
 ## Ending
 
@@ -352,6 +363,7 @@ project_isDirty() → bool. True when there are edits past the last savepoint.
 project_getMotionViewState() → object | null
 project_setMotionViewState(state: object | null) → true
 project_setPurgeOnClose(enabled: boolean) → boolean: the value now in force.
+project_setAutosaveInterval(minutes: number) → true. 0 or less turns it off.
 project_takeLastPurge() → null | { projectDir, freedBytes, filesRemoved, filesFailed, categories[] }
 project_cleanupScan()
 project_cleanupRun() → { ok, freedBytes, filesRemoved, filesFailed, categories[] }

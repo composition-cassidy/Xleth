@@ -105,7 +105,7 @@ Today's UI can lose work or data in these cases. Do not copy them by accident.
 |---|---|---|
 | Shutting Windows down does not ask about unsaved work | A Windows shutdown, restart or sign-out discards edits without asking. New Project, Open Project, closing and quitting do ask | `main.js` |
 | "Save As" of an already saved project | Media is not copied. The new project still points into the old folder | `ProjectManager.cpp` `saveProjectAs` |
-| Projects never saved have no autosave | A crash loses everything except files left in a temp folder | `autosave.js` |
+| Projects never saved have no autosave | A crash loses everything except files left in a temp folder | `XlethSvcAutosave.cpp` |
 | Sandbox "Swap In" can reuse a file name after a restart | A new file can replace audio that the saved project still uses | `XlethSvcSandbox.cpp` |
 | ZIP export leaves files out | Extra Sampler slots (`slots/`) and LUT files are not packed | `projectZip.js` |
 | Exports ignore macro automation | What you hear and what you export differ | `macroAutomationPlayback.js` |
@@ -1395,7 +1395,7 @@ There is no drag from XLETH out to Explorer (no `startDrag` to the OS found).
 - Save: folderless project goes to the folder picker; project name = folder name. Before writing, call the two flushes (`flushKeptInsertsForSave`, `flushMotionViewState`). Failure toasts; success toast "Project saved."
 - Shortcuts Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S (rebindable); ignored while typing in a field.
 - Dirty = the undo manager has edits past the last savepoint (`project.isDirty`). `masterVolume` and Motion view state do not dirty the project.
-- Autosave: every `autosaveInterval` min (default 5, 0 off), overwrites `project.json` (the one before stays as `project.json.bak`). Skips if folderless, clean, playing or exporting. No UI sign. No separate autosave copy, no crash recovery file (the Welcome text "crash recovery" means only this).
+- Autosave: the engine does it, the UI only sets the interval. Every `autosaveInterval` min (default 5, 0 off), overwrites `project.json` (the one before stays as `project.json.bak`). Skips if folderless or clean; while playing, exporting or dragging it waits and saves 1 to 2 s after. No UI sign. No separate autosave copy, no crash recovery file (the Welcome text "crash recovery" means only this).
 - "New Project" refuses during an export; "Open Project" does not check.
 - Unsaved dialog: "Cancel", "Discard", "Save" (focused). Enter saves, Esc or backdrop cancels. Text: "You have unsaved changes. Save them before starting a new project?" (or "opening another project", "closing XLETH").
 - Open rules: a `project.json` path means its folder; a `project.json` naming another computer asks first (hosts remembered in `trustedNetworkHosts`); if `project.json` is missing or damaged and `project.json.bak` is readable, the backup is offered (the damaged file is kept as `project.json.damaged`); without a backup, unparseable JSON is refused; a failed load leaves the open project as it was. After load: missing plugins and missing media dialogs.
@@ -1482,7 +1482,7 @@ Text fields use normal Windows copy and paste.
 
 - The engine is a child Node process. The UI survives its death. Detail: main-boot.
 - Work is protected by two things only: manual Save and autosave. Both write `project.json.tmp`, flush it to disk, copy the old file to `project.json.bak`, then rename the new one over `project.json`. A failed save leaves the old file as it was. One backup only: no recovery file, no journal.
-- Autosave runs every `autosaveInterval` min (default 5, 0 = off). It needs: engine ready, no export, project has a folder, dirty, transport stopped. Silent on success and failure. `autosave.js:28`
+- Autosave runs in the engine every `autosaveInterval` min (default 5, 0 = off), also while the window is frozen or gone. It needs: no export, project has a folder, dirty, transport stopped, nothing dragged. Silent on success; a failure sends `engine:error` with the code `autosave`, which this UI does not show. `XlethSvcAutosave.cpp`
 - "Dirty" means the undo stack is past the savepoint, or `markDirty` was called. Callers: import, source relink, region audio relink, swap and revert, motion blur, global stretch method, Tempo lock, "Remove all missing", and tweaks in a plugin's own window. Setting a value to what it already was does not count.
 - **Plugin windows:** the editor host sends each change with a flag that says whether the user made it: a knob held in the window, or any change within 5 s of a click, wheel or key there (preset loads, plugins that report no knob hold). Changes from playback, mirrored automation and the state some plugins send on opening are applied but do not count. The flag arrives on the IPC thread; `project_isDirty` and the saves turn it into `markDirty` (`takePluginWindowEdit`). `PluginWindowEdits.h`, `EditorHostMain.cpp`
 - "New Project", "Open Project", closing and quitting ask about unsaved changes. Windows shutdown does not. `XlethRoot.jsx` `mayLeaveProject`, `electron-main/unsavedGuard.js`
@@ -1540,7 +1540,7 @@ Text fields use normal Windows copy and paste.
 | Older project | Silent migration | Content | Old format, on next save | `ProjectManager.cpp:688` |
 | Project uses another computer's files | Warning box "Open project" / "Cancel" (default) | n/a | n/a | `main.js:927` |
 | Save fails (cannot open, disk full) | Toast "Save failed. Check that the project folder is writable." Save As: "Save As failed - ..." | Memory. Failed Save As restores old folder and name | Nothing on disk: the old `project.json` is untouched | `ProjectManager.cpp` `replaceProjectFile`, `XlethRoot.jsx:122` |
-| Autosave fails | Nothing; log line, retry next tick | Memory | Nothing on disk, as above | `autosave.js:34` |
+| Autosave fails | Nothing; log line, retry at the next interval. The engine sends `engine:error` (code `autosave`), which the Qt app should show | Memory | Nothing on disk, as above | `XlethSvcAutosave.cpp` |
 | Settings, layout, recents write fails | Nothing (settings and recents swallow errors) | Session values | Change at next start. Corrupt settings read as `{}` | `settings.js:18-22` |
 | Plugin library file corrupt | Nothing; renamed `.corrupt-<ms>`, starts empty | Old file aside | Favourites etc. | `pluginLibrary.js:157` |
 | Export fails or is cancelled | Error text or "Export cancelled." (video keeps a partial file). A file that cannot be created: "Could not create the output file (<reason>). Choose another folder." | Project | The export | preview-export |
@@ -1649,7 +1649,7 @@ Rule: each reader validates and falls back to the default. The file has no versi
 | `keyboardShortcuts` | `{commandId: combo}`, changed ones only. Unknown or non-editable ids dropped | `shortcutOverrides.ts:21` | windowing |
 | `spacebarMode` | `play-pause` (default) or `play-stop` | `SettingsPanel.jsx:597` | app-shell |
 | `showWelcomeOnStartup` | bool, `true` | `main.js:798` | main-boot |
-| `autosaveInterval` | minutes, 5. 0 = off | `autosave.js:55` | main-files |
+| `autosaveInterval` | minutes, 5. 0 = off | `main.js` `applyAutosaveInterval` | main-files |
 | `consoleLogAutoExport` | bool, `true` | `console-log.js:33` | main-boot |
 | `trustedNetworkHosts` | array of host names, `[]` | `security.js:87` | main-boot |
 | `filePickerFavorites` | folder paths, `[]`. Missing folders are filtered out on read | `main.js:1238` | project-media |
@@ -1831,8 +1831,8 @@ Id `app-shell`. Group: Shell. **Porting difficulty 3 of 5.** Menus, dialogs and 
 - Both switches report space freed by "Delete regenerable files when closing a project": success toast "Freed SIZE of regenerable files from the previous project (N in use, left in place)." Silent when nothing was freed.
 - After Open: missing plugins (a JSON string holding an array) opens the Missing plugins dialog; media with `found === false` opens the Missing media dialog.
 - Project name after Open = `info.projectName`, else folder name, else "Project".
-- Main process side of a switch: splash "Starting new project…" or "Loading project…", workspace hidden while it covers, shown again when the engine is quiet; a failure shows "Failed: …" for 900 ms. A network path inside a project is confirmed first; saying no resolves false. Load restarts the autosave timer and broadcasts project-loaded.
-- Autosave (main process, `electron-main/autosave.js`): every `autosaveInterval` minutes (default 5, 0 = off), only if a project folder exists, it is dirty, transport is stopped and nothing is exporting. Silent: no toast. A failed autosave is only logged and retried at the next tick. Changing the interval restarts the timer (`xleth:autosave:restart`).
+- Main process side of a switch: splash "Starting new project…" or "Loading project…", workspace hidden while it covers, shown again when the engine is quiet; a failure shows "Failed: …" for 900 ms. A network path inside a project is confirmed first; saying no resolves false. Load broadcasts project-loaded.
+- Autosave is the engine's (`XlethSvcAutosave.cpp`). Silent: no toast, also when it fails. Changing the interval sends it to the engine (`xleth:autosave:restart`). Detail: [Autosave](#autosave).
 - File rows show the current (rebound) key. "Export as ZIP…" and "Clean up project…" have none.
 - File shortcuts act on key repeat too (holding Ctrl+S saves again and again).
 - File and zoom shortcuts have their own text guard (any INPUT, TEXTAREA or contenteditable), so a focused checkbox or slider disables Ctrl+S, Ctrl+O, Ctrl+E and UI zoom while the other router shortcuts still work (`XlethRoot.jsx:165`).
@@ -2710,7 +2710,7 @@ Id `settings`. Group: Shell. **Porting difficulty 2 of 5.** Mostly forms. The sh
 | "PanCrop and Track Motion motion blur" (General) | toggle | On/Off | Off | project, via `timeline.setMotionBlur` | at once, preview and export |
 | "Shutter angle" (General) | number box | 1 to 360, step 1, degrees | 180 | project (same call) | on gesture end |
 | "Spacebar behavior" (General) | dropdown | `play-pause` "Play / Pause", `play-stop` "Play / Stop" | `play-pause` | `spacebarMode` | at once |
-| "Autosave" (General) | dropdown | "Off" (0), "1 min", "5 min", "15 min", "30 min" | 5 | `autosaveInterval` | at once (timer restarted) |
+| "Autosave" (General) | dropdown | "Off" (0), "1 min", "5 min", "15 min", "30 min" | 5 | `autosaveInterval` | at once (the count starts again) |
 | "Filename format" (General) | dropdown | `sampleNameOnly` "Sample name only", `categoryAndName` "Category + sample name", `sourceAndName` "Source + sample name", `fullLegacy` "Full legacy" | `sampleNameOnly` | `sampleNamingFormat` | next sample audio or video export |
 | "Swirl with Vibrato" (Clip FX) | toggle | On/Off | Off | `clipVideoFxDefaults.swirlEnabled` | on "Apply to project" |
 | "Swirl" amount (Clip FX) | number box | -1 to 1, step 0.01 | 0.25 (see rules) | `clipVideoFxDefaults.swirlAmount` | on apply, and next time Swirl is ticked on a clip |
@@ -2771,11 +2771,11 @@ Plugins page settings belong to the plugins area (the page is just `PluginManage
 | Toggle "Formant preservation" | Engine then settings | `engine.setGlobalFormantPreserve`, `settings.set` | none | `:590` |
 | Toggle motion blur or change shutter | Sends both fields; shows the clamped echo | `timeline.setMotionBlur` {enabled, shutterAngle} | none | `:581` |
 | Pick spacebar mode | Transport bar switches at once | `settings.set`, event `xleth:spacebarMode-changed` {mode} | none | `:598` |
-| Pick autosave interval | Restarts the autosave timer | `settings.set`, `autosave.restart` | none | `:609` |
+| Pick autosave interval | Sends it to the engine, where the count starts again | `settings.set`, `autosave.restart` → `engine_configure` | none | `:609` |
 | Pick filename format | Saves only; main process reads it on each sample export | `settings.set` | none | `:745` |
 
 **Rules to keep**
-- Autosave (main process): saves only when the engine is ready, no export runs, the project has a folder, it is dirty, and transport is stopped. 0 disables. A skipped tick waits for the next interval.
+- Autosave (engine): saves only when no export runs, the project has a folder, it is dirty, transport is stopped and nothing is dragged. 0 disables. A save that has to wait comes 1 to 2 s after the last of these ends.
 - "Play / Stop": Space remembers the start position, stops and seeks back to it. In both modes a held Space (key repeat) counts as one press.
 - At app start the engine gets the stored new-project default stretch method and the stored formant value. A project created on Welcome saves that default method in its file and starts as saved.
 
@@ -3045,7 +3045,7 @@ Plugins page settings belong to the plugins area (the page is just `PluginManage
 - Mostly a plain form: list on the left, stacked pages on the right. Combo boxes, checkable buttons, tables are free in Qt.
 - Custom: the drag/wheel/type number box (shared control), the shortcut capture (Qt `QKeySequenceEdit` is not enough: conflicts, aliases, fixed rows, scopes, non-Latin fallback), contrast readout table, live theme application.
 - Keep the storage keys and value strings so existing `xleth-settings.json` keeps working, including `keyboardShortcuts` combo spelling (`event.key` names such as `ArrowLeft`, `' '`, lowercase letters). Qt key events need a mapping.
-- Main-process behaviour that must move into the Qt app or engine host: settings file, autosave timer and its gating, startup re-apply order (stretch default, formant, proxy codec and size, purge, audio device, buffer, rate), welcome/last-project boot choice, log capture and crash reports, launcher spawn.
+- Main-process behaviour that must move into the Qt app or engine host: settings file, startup re-apply order (stretch default, formant, proxy codec and size, purge, audio device, buffer, rate), welcome/last-project boot choice, log capture and crash reports, launcher spawn.
 - UI scale via window zoom has no direct Qt equivalent; use Qt scale factors and check custom painting at 200 %.
 - "Follow the system setting" must read the Windows animation setting itself.
 - The visual preview diagnostic collects WebGL state; redesign its contents for the Qt renderer.
@@ -11162,7 +11162,7 @@ Id `preview-export`. Group: Video. **Porting difficulty 4 of 5.** Live shared-me
 - On each open: reset progress state; `settings.get('videoMode')` (auto/software/hardware, else auto); `videoExport.computeDurationSeconds`; `timeline.getGridLayout` for the project canvas (fallback 1920x1080, 16:9, 30 fps). Then Custom is reseeded from the canvas and YouTube and Discord frame rates are overwritten with the project frame rate (saved fps is lost).
 - The duration (and so the Discord bitrate) is not re-read when tail settings change inside the dialog.
 - On switching to Discord: `videoExport.computeDurationSeconds` again.
-- While open: `audio.onExportProgress` (IPC `export:progress`) and `videoExport.onExportProgress` (IPC `video-export:progress`); main polls the engine every 100 ms until not running. Autosave is held off while either export runs.
+- While open: `audio.onExportProgress` (IPC `export:progress`) and `videoExport.onExportProgress` (IPC `video-export:progress`); main polls the engine every 100 ms until not running. The engine holds autosave off while either export runs.
 
 **Tests:** `RenderDialog.test.jsx` (cards, destination hint, audio start, bare name rules, Browse folder, range section, Custom controls, path clearing, canvas inheritance, fit). **No test for:** progress views (video panel is mocked out; no test of the audio loudness or clipping reports), cancel, preset save/load, software-encoder toasts.
 
@@ -14916,7 +14916,8 @@ Id `main-boot`. Group: Main process. **Porting difficulty 4 of 5.** The engine h
 | Launch | Media server starts; splash, engine boot and first window start side by side, none waits to begin | `initialize` | none | `main.js` whenReady |
 | Engine up | Saved machine settings are pushed before any project opens | see Rules | none | `applyEngineDefaults` |
 | Engine up | Frame shared memory created at 960x540 | `initVideoSharedMemory` | none | `ensureFrameShm` |
-| Engine up | WORLD job poll and autosave timer start | `cache_getWorldActiveJobs`, `project_save` | none | `startEngineBackgroundTasks` |
+| Engine up | WORLD job poll starts | `cache_getWorldActiveJobs` | none | `startEngineBackgroundTasks` |
+| Engine up | The autosave interval is sent | `engine_configure({ autosaveInterval })` | none | `applyAutosaveInterval` |
 | Workspace opens | Native window handle sent so plugin editor windows are owned popups (minimize with XLETH, no own taskbar button, stay above) | `audio_setMainWindowHandle` | none | `openWorkspaceWindow` |
 
 **Saves**
@@ -15045,7 +15046,7 @@ Id `main-boot`. Group: Main process. **Porting difficulty 4 of 5.** The engine h
 - The window is hidden, never destroyed: plugin editor windows are parented to its native handle.
 - Window is hidden only after the splash is visibly covering it. A fast switch shows no splash.
 - Window returns after engine calls go quiet.
-- Load (even one that returns false) and successful New restart the autosave timer and broadcast `xleth:project-loaded`. `xleth:project:load` returns false if the user declines the network prompt.
+- Load (even one that returns false) and successful New broadcast `xleth:project-loaded`. `xleth:project:load` returns false if the user declines the network prompt.
 - The renderer asks about unsaved changes before New Project, Open Project and closing (`XlethRoot.jsx` `mayLeaveProject`).
 
 **Tests:** `openProject.test.js` (filed under another area). **No test for:** switch splash.
@@ -15135,7 +15136,7 @@ Id `main-boot`. Group: Main process. **Porting difficulty 4 of 5.** The engine h
 **Rules to keep**
 - All windows closed quits (Windows).
 - `before-quit`: flush the debounced plugin library write, write the session log if enabled, call `shutdown` on the engine if it is ready (that is where "delete regenerable files" runs), kill the worker, quit.
-- Closing and quitting ask about unsaved changes first (`unsavedGuard.js`): the page shows the dialog, or a native box if the page or the engine does not answer (3 s and 5 s). Autosave is the other protection (`autosave.js`: every `autosaveInterval` minutes, default 5, 0 = off; only with a project folder, dirty, transport stopped, no export running; failures log and retry next tick). `xleth:autosave:restart` re-reads the interval.
+- Closing and quitting ask about unsaved changes first (`unsavedGuard.js`): the page shows the dialog, or a native box if the page or the engine does not answer (3 s and 5 s). Autosave is the other protection ([Autosave](#autosave)). The engine does it, so it goes on while the page or the whole window is frozen. `xleth:autosave:restart` sends the interval again.
 - Quitting is not blocked while an export is running.
 - Main-process uncaught exceptions are logged and written to the crash log. No renderer crash dialog or reload exists; `render-process-gone` is only noted.
 
@@ -15257,7 +15258,6 @@ Id `main-boot`. Group: Main process. **Porting difficulty 4 of 5.** The engine h
 ### Shared state and hand-offs
 - `xleth:project-loaded` resets every per-project store.
 - `openProject.js` learns the open project from engine replies (`project_create`, `saveAs`, `load`, `newBlank`) and feeds recents and the crash dialog.
-- Export busy state (export area) blocks autosave.
 - Settings area writes the keys applied at boot; some apply only at next start unless it also calls the engine.
 - `layout.json`, themes, fx presets, chains, recents, plugin library: stores initialised here, documented elsewhere.
 
@@ -15318,7 +15318,7 @@ Id `main-files`. Group: Main process. **Porting difficulty 3 of 5.** No UI, but 
 **Actions**
 | Input | What happens | Engine call or event | Undo | Source |
 |---|---|---|---|---|
-| Load a project | Network-path check, `project_load`, broadcast, autosave timer restarted | `project.load(dir)` (`xleth:project:load`), event `xleth:project-loaded` | not undoable | `project.js:47` |
+| Load a project | Network-path check, `project_load`, broadcast | `project.load(dir)` (`xleth:project:load`), event `xleth:project-loaded` | not undoable | `project.js:47` |
 | New blank project | Engine reset, using the saved default stretch method; broadcast and timer restart only when result `ok` | `project.newBlank` (`xleth:project:newBlank`, engine `project_newBlank`) | not undoable | `project.js:57` |
 | Switch project from inside the workspace | Splash ("Starting new project…" or "Loading project…"), workspace window hidden (not destroyed: plugin editor windows are parented to it), then "Ready." and reveal once the engine is quiet. On a throw the splash shows "Failed: <message>" for 900 ms. A switch faster than the splash paint never hides the window. A path ending `project.json` (any case) means its folder | `xleth:project:switchToNew`, `xleth:project:switchToLoad` | none | `main.js:923` |
 | "New project" folder picker | Folder dialog "Choose Project Folder", can create folders | `xleth:dialog:newProject` | | `main.js:1707` |
@@ -15327,7 +15327,7 @@ Id `main-files`. Group: Main process. **Porting difficulty 3 of 5.** No UI, but 
 
 **Rules to keep**
 - After any load or new project every window gets `xleth:project-loaded`. Effect node ids are reassigned on load, so all cached node ids, plugin editor references and selections must be dropped.
-- `project.load` broadcasts and restarts autosave even when the engine returns false (only a thrown call skips it). New blank does so only on `ok`.
+- `project.load` broadcasts even when the engine returns false (only a thrown call skips it). New blank does so only on `ok`.
 - A window still booting is skipped and gets its own broadcast after mounting, so it never loads twice.
 - A declined network warning returns false before the splash and before the engine touches anything.
 - `openProject.js` learns the open project only from successful engine replies: `project_create` and `project_saveAs` returning true (args dir, name), `project_load` true (dir), `project_newBlank` ok (clears to none). A failed open, save or new changes nothing. It feeds the recent list and the engine-crash dialog.
@@ -15377,28 +15377,29 @@ Id `main-files`. Group: Main process. **Porting difficulty 3 of 5.** No UI, but 
 **Tests:** `security.test.js` (main-boot area).
 
 ### Autosave
-**Files:** `autosave.js`.
+**Files:** `engine/src/service/XlethSvcAutosave.cpp`; the interval is sent by `main.js` `applyAutosaveInterval`. The Qt app only has to send the interval and say when something is dragged (`ENGINE_API.md`, "Saving").
 
 **Actions**
 | Input | What happens | Engine call or event | Undo | Source |
 |---|---|---|---|---|
-| Change autosave interval in Settings | Value stored, timer restarted | `settings.set('autosaveInterval')`, `autosave.restart` (`xleth:autosave:restart`) | none | `autosave.js:59` |
+| Change autosave interval in Settings | Value stored and sent to the engine, where the count starts again | `settings.set('autosaveInterval')`, `autosave.restart` (`xleth:autosave:restart`) → `engine_configure` | none | `main.js` `applyAutosaveInterval` |
 
 **Saves**
 - Overwrites the open project's `project.json` (same as Save, so the one before stays as `project.json.bak`). No separate autosave copy, no rotation.
 
 **Background calls and events**
-- Every N minutes, in order: engine ready, no audio or video export running, `project_hasProjectDir`, `project_isDirty`, transport not playing (`getTransportState`), then `project_save`. Any "no" skips until the next tick.
+- None from the UI. The engine checks once a second when a save is due: project has a folder and is dirty (if not, the next interval starts), then transport stopped, no export, nothing dragged. If one of these fails it keeps checking and saves once they have held for two checks in a row.
+- Dragged means: the pointer is down (`undo.setGesture`), an undo group is open, or a clip control or colour preview is open. After 30 s in which nothing changed it no longer counts, so a window that froze with the button down cannot stop autosave.
 
 **Rules to keep**
 - Default 5 minutes; 0 or negative disables.
 - Never autosaves an unsaved (folderless) project, so there is no protection for it.
 - Unlike manual save, autosave and ZIP export do not first push a Motion view change still in its debounce (`flushMotionViewState`) or kept plugin inserts.
-- Never saves during playback or export. Long continuous playback postpones saving.
-- Result only goes to the log; no UI indication. Errors are logged and retried next tick.
-- The timer is (re)started on project load, successful new project and the settings change. Start-up arming is done in `main.js`.
+- Never saves during playback, export or a drag. Long continuous playback postpones saving until it stops.
+- Result only goes to the log; no UI indication. A failure also sends `engine:error` (code `autosave`) and is retried at the next interval.
+- The count starts again on a successful project load, new or created project, and on the settings change.
 
-**Tests:** none.
+**Tests:** `bridge/test_autosave.js`.
 
 ### Recent projects store
 **Files:** `recent-projects.js`, `recentProjectsLogic.js`. **Opens:** read by the Welcome screen.
@@ -15468,7 +15469,7 @@ Id `main-files`. Group: Main process. **Porting difficulty 3 of 5.** No UI, but 
 - `audio_exportGetProgress` or `video_exportGetProgress` every 100 ms; sends to the main window; stops when `running` is false. Poll errors are ignored.
 
 **Rules to keep**
-- Autosave is blocked while either poll runs.
+- Autosave waits while an export runs; the engine checks that itself.
 - Progress payload, cancel and encoder queries come from the engine (manifest).
 - `video.computeDurationSeconds(startBeat, endBeat)` gives the export length.
 
@@ -15793,7 +15794,6 @@ Id `main-files`. Group: Main process. **Porting difficulty 3 of 5.** No UI, but 
 ### Shared state and hand-offs
 - `xleth:project-loaded`: reset signal for every store that caches per-project data.
 - `xleth:graph:changed` (track id or "master"): effect views refetch.
-- `export.isExportBusy` gates autosave.
 - `openProject.current()` feeds the engine-death dialog ("restart into the same project"); it also calls `pluginLibrary.flushSync()` before relaunch.
 - `openProject` feeds `recent-projects` `touchRecent`.
 - `external-edit` hands results to `externalEditStore`, which applies them with `audio.swapRegionAudio`.

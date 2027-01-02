@@ -8,6 +8,9 @@
 // From tick(), on the main thread.
 void finishExports();
 
+// From the start of an export until live audio is back after it.
+bool exportBusy();
+
 JsonApi::Value Audio_ExportStart(const JsonApi::CallbackInfo& info);
 JsonApi::Value Audio_ExportGetProgress(const JsonApi::CallbackInfo& info);
 JsonApi::Value Audio_ExportCancel(const JsonApi::CallbackInfo& info);

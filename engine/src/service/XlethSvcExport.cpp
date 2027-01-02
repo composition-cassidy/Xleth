@@ -407,6 +407,12 @@ void finishExports()
     }
 }
 
+bool exportBusy()
+{
+    return g_exportRunning.load() || g_exportPendingRealtimeRestore.load()
+        || g_audioSuspendedForExport.load() || (g_videoRenderer && g_videoRenderer->isRunning());
+}
+
 // audio_exportGetProgress() → { running, percent, phase, outputPath, error }
 // `running` is false only once live audio is back.
 JsonApi::Value Audio_ExportGetProgress(const JsonApi::CallbackInfo& info)

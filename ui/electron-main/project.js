@@ -4,12 +4,11 @@
 // Extracted from ui/main.js (S5 Stage 3 decomposition). Engine pass-throughs
 // for project lifecycle; handlers are wrapped in main.js's safeHandler at
 // registration time, so — like grid-layout.js — registration happens inside
-// init(). project:load / project:newBlank also restart the autosave timer and
-// broadcast xleth:project-loaded so renderers drop stale per-project state.
+// init(). project:load / project:newBlank also broadcast xleth:project-loaded
+// so renderers drop stale per-project state.
 
 const { ipcMain, webContents } = require('electron');
 const { callWorker } = require('./worker');
-const { restartAutosaveTimer } = require('./autosave');
 const { getNewProjectGlobalStretchMethodDefault, loadSettings, saveSettings } = require('./settings');
 const { confirmNetworkPaths } = require('./security');
 const { offerBackup } = require('./projectBackup');
@@ -19,9 +18,9 @@ const { offerBackup } = require('./projectBackup');
 // relinkRegionAudio / getInfo / isDirty / isExportRunning) moved to the RPC
 // manifest (ui/rpc-manifest.js, AUDIT.md S1 slice 3) — registered by
 // ui/electron-main/rpc-registry.js. Only load + newBlank stay hand-written
-// here: they broadcast xleth:project-loaded to every renderer and restart the
-// autosave timer (and newBlank also builds its arg from the settings default),
-// so they are not pure pass-throughs.
+// here: they broadcast xleth:project-loaded to every renderer (and newBlank
+// also builds its arg from the settings default), so they are not pure
+// pass-throughs.
 //
 // Exported as plain functions (not just IPC handlers) so main.js can call
 // them directly when orchestrating the workspace-window hide/splash/show
@@ -54,7 +53,6 @@ async function loadProject(dir) {
   // nodeIds have been reassigned by AudioGraph::fromJSON and any cached
   // nodeIds in the UI are now stale.
   broadcastProjectLoaded();
-  restartAutosaveTimer();
   return result;
 }
 
@@ -62,10 +60,7 @@ async function newBlankProject() {
   const result = await callWorker('project_newBlank', [getNewProjectGlobalStretchMethodDefault()]);
   // Broadcast so renderers drop any stale per-project state (plugin editor
   // refs, piano roll / mixer selections, etc.) — same pattern as project:load.
-  if (result && result.ok) {
-    broadcastProjectLoaded();
-    restartAutosaveTimer();
-  }
+  if (result && result.ok) broadcastProjectLoaded();
   return result;
 }
 
