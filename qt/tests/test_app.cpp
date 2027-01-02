@@ -108,8 +108,7 @@ class AppRun : public QObject {
         QCOMPARE(project->folder(), folder);
         ask("transport_getState");
         QVERIFY2(std::abs(project->beat() - beat) < 0.01, qPrintable(QString("%1 for %2").arg(project->beat()).arg(beat)));
-        // Fails now and then, and rightly: the engine sometimes draws each video's stand-in still after opening and never
-        // the real picture (QT_PARITY.md, Part 4). Not QTRY_VERIFY: that counts its tries, not the time, and this one took 7 minutes to say no.
+        // Not QTRY_VERIFY: that counts its tries, not the time, and one that failed took 7 minutes to say no.
         if (!before.isEmpty()) QVERIFY2(QTest::qWaitFor([&] { return picture() == before; }, 20000), "another picture than before the engine stopped, and it stays");
         comparePicture();
     }

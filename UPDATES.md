@@ -86,6 +86,9 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Fixed
 
+- **The stopped preview shows the right picture after you open a project.** With poster frames on (the default),
+  clips could show their video's general still instead of their own until you moved the playhead or played. The
+  engine now redraws by itself as soon as it has a clip's own still.
 - **The preview no longer stays black when a video export fails to start.**
 - **Phone videos filmed on their side are upright.** The preview, exports, stills, Color Grade and "Export
   Video" now turn the picture the way the file says (90, 180 or 270 degrees), as the media browser already

@@ -122,6 +122,7 @@ void maybeEnqueueSourcePoster(int sourceId) {
         if (!src->posterReady || src->posterPath != poster) {
             src->posterReady = true;
             src->posterPath  = poster;
+            g_previewDirty   = true;
             std::cout << "[Poster] valid sidecar engaged for source=" << sourceId
                       << " -> " << poster << " (no regeneration)\n";
         }
@@ -202,6 +203,7 @@ void buildPosterPrepass() {
         if (ProxyTranscoder::posterExists(src->filePath, proxiesDir)) { // on disk
             src->posterPath  = ProxyTranscoder::getPosterPath(src->filePath, proxiesDir);
             src->posterReady = true;
+            g_previewDirty   = true;
             continue;
         }
         if (genDisabled(sourceId)) continue;                 // failed too many times
@@ -232,6 +234,7 @@ void buildPosterPrepass() {
         // Already on disk from a prior session → engage now, no regeneration.
         if (posterFileExists(outPath)) {
             src->thumbnailPaths[c.bucket] = outPath;
+            g_previewDirty = true;
             continue;
         }
 
@@ -291,6 +294,9 @@ void maybeEnqueueCellThumbnail(int sourceId, double sourceStartTime) {
     // stem, which may contain non-ANSI characters.)
     if (posterFileExists(outPath)) {
         src->thumbnailPaths[bucket] = outPath;
+        // This tick's picture was collected before this still was known, so a
+        // stopped preview needs one more. Once per still: it is in memory now.
+        g_previewDirty = true;
         std::cout << "[Poster] thumbnail reused from disk source=" << sourceId
                   << " bucket=" << bucket << " -> " << outPath << "\n";
         return;
