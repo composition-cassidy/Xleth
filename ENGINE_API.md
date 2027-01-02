@@ -311,7 +311,7 @@ loading, or damages memory, can end the engine. If the last `plugin:loading` sai
 probably that one. In the next engine, `audio_getLastLoadCrash()` names it, and the plugin is left out from
 then on until `audio_unquarantinePlugin` lets it back in.
 
-Edits since the last save are gone, so offer to start a new engine and open the project again.
+Edits since the last save are gone, so offer to start a new engine and open the project again. Remember the play position before you subscribe to events: a new engine's first `transport` says beat 0. Seek to the old place once the project is open.
 
 ## Every command
 
