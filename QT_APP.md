@@ -3,7 +3,7 @@
 XLETH's new window lives in `qt/`. It replaces the Electron app when every box in `QT_PARITY.md` is ticked. Until
 then Electron ships and stays as it is. `ENGINE_API.md` says what the engine can do, `QT_PARITY.md` what the app must
 do, and this file how the Qt code is put together. If code and file disagree, fix one of them in the same commit.
-Written 2027-01-02, approved by Krasen the same day with changes, which are in here. **Status: step 2 is being built.**
+Written 2027-01-02, approved by Krasen the same day with changes, which are in here. **Status: the bare app of section 10 is built.**
 
 ## 1. The parts
 
@@ -21,12 +21,13 @@ Written 2027-01-02, approved by Krasen the same day with changes, which are in h
 
 | Part | Job | Who may use it |
 |---|---|---|
-| `Engine` | Process, pipe, replies, events, timeouts, preview memory | `Project` only |
+| `Engine` | Process, pipe, replies, events, timeouts | `Project` only |
 | `Project` | The open project, every edit, undo, save, play position, shared selection | Every panel |
 | `Theme` | Colours, sizes and motion from a theme file | Every panel |
 | `Settings` | This computer's settings. Section 7 | `Project`, `Theme`, the Settings panel |
-| `Keys` | Decides which panel gets a key. Section 4 | Panels register their keys with it |
-| `Preview` | Draws the engine's picture | The Preview panel |
+| `Keys` | Decides which panel gets a key, and tells `Project` when a drag begins and ends. Section 4 | Panels register their keys with it |
+| `App` | Questions, messages, opening and closing, Windows shutdown | The window |
+| `Preview`, `Frames` | Reads the engine's picture from shared memory and draws it | The Preview panel |
 
 **Panels never talk to the engine.** `Engine` is not visible to QML, and panel code does not include its
 header. A test checks the second part. This is what makes sections 2 and 3 possible: one place sees every edit.
@@ -53,9 +54,9 @@ header. A test checks the second part. This is what makes sections 2 and 3 possi
 qt/
   CMakeLists.txt   its own project. Neither the root CMakeLists.txt nor build.bat knows about it
   build.bat        builds into qt/build and runs the tests when asked
-  src/             Engine, Project, Theme, Settings, Keys, main
+  src/             the parts above, and main
   ui/              Main.qml and, later, one folder per panel
-  tests/
+  tests/           run.ps1 is all tests. measure/ compares the preview with the Electron app
 ```
 
 While developing, it starts the engine from `bridge/build/Release`.
@@ -87,6 +88,7 @@ region, tempo and folders too. (Today the loop bar stays wrong after an undo.)
 ### Late replies
 
 - **An answer asked for before the latest edit to that list is thrown away.** A newer one is on its way.
+- Long lists (the timeline's clips) are taken apart on a thread of their own, so the window does not stutter.
 - At most one request per list is on its way. Further edits meanwhile cause one more request after it, not ten.
 - Opening another project or restarting the engine starts a new session. Answers from the old one are dropped.
 - Answers about "the selected clip" carry the clip's id. If another is selected by then, they are dropped.
@@ -103,8 +105,8 @@ region, tempo and folders too. (Today the loop bar stays wrong after an undo.)
 ### Playing, and live values
 
 The button and playhead change at once, and the next `transport` event confirms or corrects them. Between
-events the playhead runs on the computer's clock. A difference under 30 ms is ignored, as today. Meters, loudness, spectrum and sampler positions have no events yet. `Project` asks for them once per tick and
-shares the answer. It asks only while a visible panel shows them.
+events the playhead runs on the computer's clock. A difference under 30 ms is ignored, as today. Meters, loudness, spectrum and
+sampler positions have no events yet. `Project` asks for them once per tick, only while a visible panel shows them.
 
 ## 3. Undo
 
@@ -171,9 +173,8 @@ into the Electron app's theme folder:
 - One signal, "theme changed", repaints everything at once. Today many meters and curves keep old colours.
 - No colour is written into panel code. A missing name is an error in the tests.
 
-**UI scale (100 to 200 %) without a restart.** `QT_PARITY.md` says Qt cannot do this. A small test on
-2027-01-02 shows it can, sharp at 110 % and 150 %. So it is one function in one place, and panels do not think about
-it. It uses a Qt function without a compatibility promise, so a test covers it. Two monitors with different scaling
+**UI scale (100 to 200 %) without a restart.** A small test on 2027-01-02 shows Qt can do this, sharp at 110 % and
+150 %. So it is one function in one place, and panels do not think about it. It uses a Qt function without a compatibility promise, so a test covers it. Two monitors with different scaling
 were not tried. Fallback: a restart.
 
 ## 6. The engine's own maths
@@ -294,5 +295,6 @@ Worst 1 % while playing, in ms, Qt / Electron:
 | Gap between window frames | 19.2 / 27.1 | 18.4 / 18.5 | 20.3 / 29.3 | 35.0 / 22.6 |
 | Finished picture to screen, middle | 24.0 / 28.2 | 19.8 / 27.0 | 25.2 / 90.8 | 34.5 / 76.1 |
 
-So on the laptop Qt stutters less than Electron on a first open, except for window frames in BFB 5. Qt's 80 to 140 ms
-window gaps were seen on the desktop PC. Scrolling is compared when there is a timeline.
+**The bare app on the desktop PC** (144 Hz, one refresh is 6.9 ms), 2027-01-02, same order: pictures 55.5 / 48.7,
+138.7 / 132.1, 55.8 / 55.7, 104.8 / 104.2. Window 7.6 / 8, 7.5 / 8, 11.5 / 11, 14.6 / 15.1. To screen 8.6 / 10.1,
+9.7 / 9.8, 10.3 / 29.1, 17.2 / 38.1. Not yet run on the laptop. Measure again when there is a timeline.
